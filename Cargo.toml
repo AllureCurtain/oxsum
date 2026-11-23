@@ -169,7 +169,7 @@ lettre = { version = "0.11", default-features = false, features = [
 printpdf = { version = "0.12", default-features = false }
 # The QR on the statement page, pointing at /verify: rendered as vector rectangles, so no
 # image feature and no PNG encode is needed. Default features off.
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
