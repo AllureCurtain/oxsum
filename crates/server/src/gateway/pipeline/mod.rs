@@ -1886,7 +1886,7 @@ async fn run(
             // completed either way.
             let mut response = error_response(error, surface);
             cost.stamp(&mut response);
-            stamp_charged(&mut response, charged);
+            stamp_charged(&mut response, charged.charge());
             return Ok(response);
         }
         Ok(response) => {
@@ -1915,7 +1915,7 @@ async fn run(
                             .await;
                         let mut response = error_response(error, surface);
                         cost.stamp(&mut response);
-                        stamp_charged(&mut response, charged);
+                        stamp_charged(&mut response, charged.charge());
                         return Ok(response);
                     }
                 };
@@ -2006,7 +2006,7 @@ async fn run(
                                 let mut response =
                                     error_response(GatewayError::Forbidden(message), surface);
                                 cost.stamp(&mut response);
-                                stamp_charged(&mut response, charged);
+                                stamp_charged(&mut response, charged.charge());
                                 return Ok(response);
                             }
                         }
@@ -2024,6 +2024,12 @@ async fn run(
                         };
                         turn.note_response_status(StatusCode::OK);
                         let charged = turn.settle(kind, charge, None).await;
+                        if !charged.is_success() {
+                            let mut response =
+                                error_response(GatewayError::SettlementUnconfirmed, surface);
+                            cost.stamp(&mut response);
+                            return Ok(response);
+                        }
                         // The write is keyed under the primary route — the
                         // channel a later lookup will resolve — so a failovered
                         // answer is not stored: it was produced under another
@@ -2034,7 +2040,7 @@ async fn run(
                         if served_at == (0, 0)
                             && let Some(((digest, policy), usage)) =
                                 cache_key.as_ref().zip(store_usage.as_ref())
-                            && charged.is_some()
+                            && charged.is_success()
                         {
                             // The source entry is the settlement the serving
                             // turn just wrote — derived from the hold key like
@@ -2059,7 +2065,7 @@ async fn run(
                         }
                         let mut response = Json(value).into_response();
                         cost.stamp(&mut response);
-                        stamp_charged(&mut response, charged);
+                        stamp_charged(&mut response, charged.charge());
                         response
                     }
                     Err(error) => {
@@ -2085,7 +2091,7 @@ async fn run(
                             surface,
                         );
                         cost.stamp(&mut response);
-                        stamp_charged(&mut response, charged);
+                        stamp_charged(&mut response, charged.charge());
                         return Ok(response);
                     }
                 }
@@ -2268,7 +2274,7 @@ async fn serve_cache_hit(
                 .await;
             let mut response = error_response(GatewayError::Forbidden(message), surface);
             cost.stamp(&mut response);
-            stamp_charged(&mut response, charged);
+            stamp_charged(&mut response, charged.charge());
             return Ok(response);
         }
     }
@@ -2292,13 +2298,18 @@ async fn serve_cache_hit(
             None,
         )
         .await;
+    if !charged.is_success() {
+        let mut response = error_response(GatewayError::SettlementUnconfirmed, surface);
+        cost.stamp(&mut response);
+        return Ok(response);
+    }
     let mut response = Json(hit.body).into_response();
     response.headers_mut().insert(
         crate::gateway::error::CACHE_STATUS,
         HeaderValue::from_static("hit"),
     );
     cost.stamp(&mut response);
-    stamp_charged(&mut response, charged);
+    stamp_charged(&mut response, charged.charge());
     Ok(response)
 }
 

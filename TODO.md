@@ -23,3 +23,4 @@ Open GitHub issues are the queue. This file is only the index. One row per open 
 | [#622](https://github.com/AllureCurtain/oxsum/issues/622) | test: external certification and promotion gates (T31) |
 | [#1251](https://github.com/AllureCurtain/oxsum/issues/1251) | docs: clarify the gateway model onboarding workflow |
 | [#1267](https://github.com/AllureCurtain/oxsum/issues/1267) | ci: allow database test shards to finish within a bounded budget |
+| [#1262](https://github.com/AllureCurtain/oxsum/issues/1262) | fix: require durable financial closure before gateway success |

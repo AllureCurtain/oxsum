@@ -1,5 +1,24 @@
 # API conventions
 
+Synchronous gateway completion requires confirmed durable financial closure
+(#1262), including a legitimate zero charge. A whole response whose closure is
+pending or unknown returns HTTP 503 with `SETTLEMENT_UNCONFIRMED`. Keep its
+`x-oxsum-request-id`, inspect `/api/v1/charge-receipt`, and retain the original
+`Idempotency-Key` for any retry within its documented retention period. The
+provider may already have executed; an error does not imply no charge, and a
+new key creates new work. Recovery never repeats inference to discover usage.
+An idempotent replay may retain the original error after recovery; the receipt
+is the current financial result.
+
+Streaming content is still incremental. The gateway holds success terminal
+frames (`finish_reason`, provider completion events, `[DONE]`) until closure,
+with a 256-KiB terminal suffix limit. If closure is not confirmed, it emits an
+error and ends without a normal success terminator. The HTTP 200 stream header
+alone does not establish successful completion. Durably observed partial work
+may be charged; missing evidence is waived under the pinned policy. This is an
+ordering guarantee, not a guarantee that the client received every byte.
+
+
 Field definitions for each endpoint are authoritative in `crates/server/openapi.yaml`; this file only records general conventions.
 
 Ledger evidence descriptions (#873) are bounded to 16,384 Unicode scalar values,

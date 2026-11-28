@@ -1,5 +1,32 @@
 # Technical decisions
 
+## 2026-11-28 — Confirm financial closure before declaring gateway success (#1262)
+
+A synchronous success requires the same operation to have a durable succeeded
+state, a recorded nonnegative charge (including zero), kind and completion time.
+The operation and ledger effects share the settlement transaction. The response
+boundary reads that operation with a two-second deadline after attempting the
+write, so a lost COMMIT acknowledgement can be reconciled without repeating
+paid execution. A nonterminal row is pending; an unavailable/missing row is
+unknown; a failed terminal row is distinct from success. All withhold success.
+Legacy closure also rolls back when its operation lease/CAS is lost.
+
+Whole and cache-hit responses return 503 `SETTLEMENT_UNCONFIRMED` when success
+is unconfirmed. Explicit idempotency retains the same operation and never
+reissues inference to discover its charge. The original error may remain the
+replayed HTTP body even after recovery; the charge receipt supplies current
+financial state. Existing 24-hour idempotency retention still applies.
+
+SSE continues to forward content while retaining the suffix beginning at a
+finish/completion marker, bounded at 256 KiB (legacy event framing is also
+bounded at 256 KiB; the strict policy retains its 64-KiB event bound). Closure
+releases that suffix; failures emit an error and withhold normal termination.
+An already-started HTTP 200 is therefore not a completion guarantee. Partial
+reported usage may still be billed, missing evidence remains conservatively
+waived, and terminal history is never reopened for a late debit. No atomic
+guarantee of client delivery or exactly-once delivery is claimed.
+
+
 ## 2026-11-14 — Every solana terminal meta records the payer and the delivered figures (#1186)
 
 The reconciliation CSV's `payer` column exported empty on every row because

@@ -101,6 +101,8 @@ pub enum GatewayError {
     /// with `Retry-After`, without the `X-RateLimit-*` headers a caller-owned
     /// limit carries (issue #235).
     PoolBusy,
+    /// Execution may have happened, but financial success is not confirmed.
+    SettlementUnconfirmed,
     /// Something in oxsum failed. The detail goes to the log, never to the caller.
     Internal,
 }
@@ -171,6 +173,7 @@ impl GatewayError {
             // A saturated pool refuses before any hold — nothing to record but
             // the 429 itself; the variant carries no message by design.
             | Self::PoolBusy
+            | Self::SettlementUnconfirmed
             | Self::Internal => None,
         }
     }
@@ -222,6 +225,7 @@ impl GatewayError {
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::SettlementUnconfirmed => StatusCode::SERVICE_UNAVAILABLE,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -467,6 +471,13 @@ impl IntoResponse for GatewayError {
                 )
                     .into_response()
             }
+            Self::SettlementUnconfirmed => error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Financial closure is not confirmed. The provider may have executed; check the charge receipt and retain the original Idempotency-Key.",
+                "api_error",
+                "SETTLEMENT_UNCONFIRMED",
+                None,
+            ),
             Self::Internal => error_response(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal error",
@@ -597,6 +608,12 @@ impl GatewayError {
                 )
                     .into_response();
             }
+            Self::SettlementUnconfirmed => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Financial closure is not confirmed. Check the charge receipt and retain the original Idempotency-Key.".to_owned(),
+                "api_error",
+                "SETTLEMENT_UNCONFIRMED",
+            ),
             Self::Internal => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal error".to_owned(),
