@@ -55,6 +55,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    oxsum_server::baseline::init()?;
     let database_url = required_env("DATABASE_URL")?;
     // Mutable while the boot's mint audit fills the whitelist's on-chain
     // decimals into the rail's terms — nothing else shares the `Arc` yet.

@@ -5319,3 +5319,23 @@ immutable receipt for replay without repeating provider I/O. The portal uses a
 selected ID to start the existing model editor with blank rates and output
 limit; saving a version and configuring customer sale and access remain
 separate operator decisions.
+
+## 2026-11-28 — Separate measured gateway baseline from historical D09 (#1258)
+
+Keep D09 unchanged and implement a release-process runner around the existing
+Rust/domain/HTTP stack, with no new runtime dependency. Use fixed independent
+arrivals and explicit unsent outcomes, clone a closed domain-provisioned
+population for each repetition, retain warm-up history, and check integer
+fixture expectations against each account and immutable operation receipt.
+Real workers run; recovery on a nominally clean operation is visible as a defect.
+
+Enable SQLx acquisition timing only alongside the baseline sink, preserving the
+existing timeout, pool size and checkout behavior. Use an opt-in UUID-only phase
+sink to distinguish receipt, authoritative
+admission, send boundary, checkpoint and settlement. A separate explicit pause
+switch permits deterministic SIGKILL fault boundaries and never applies to
+performance points. These are observation/fault changes, not revised billing
+behavior. Preserve unknown supplier cost, independently verify exported proofs,
+and keep loopback macOS evidence separate from the fixed Linux resource gate.
+Legacy's bounded 429 retry has no disable switch; success-only performance
+fixtures and a one-attempt oracle constrain it without changing the control.
