@@ -1973,22 +1973,6 @@ async fn closed_stream_receipt(world: &World, id: Uuid, expected_charge: i64) ->
             .await
             .unwrap();
     assert!(!held, "financial closure releases the entire reservation");
-    if std::env::var_os("OXSUM_BASELINE_PROOFS").is_some() {
-        let tenant: String = sqlx::query_scalar(
-            "SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1",
-        )
-        .bind(world.organization_id)
-        .fetch_one(&world.pool)
-        .await
-        .unwrap();
-        let wallet = oxsum_core::Tenants::new(world.pool.clone())
-            .get(&tenant)
-            .await
-            .unwrap();
-        let entry =
-            oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&format!("req-{id}:hold")));
-        let bundle = wallet.receipt_proof(entry, None).await.unwrap().unwrap();
-    }
     receipt.clone()
 }
 
