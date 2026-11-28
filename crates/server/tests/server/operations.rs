@@ -1602,7 +1602,8 @@ async fn provider_policy_pending_http_replay_never_claims_zero_before_closure() 
     ));
     let body = json!({"model":"chat-model","messages":[{"role":"user","content":"hello"}],"max_tokens":8,"store":true});
     let (status, headers, first) = policy_call(&world, body.clone(), "pending-response").await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(first["error"]["code"], "SETTLEMENT_UNCONFIRMED");
     assert!(!headers.contains_key("x-oxsum-charged-minor"));
     let id = headers["x-oxsum-request-id"].to_str().unwrap();
     let (_, receipt) = call(
@@ -1972,6 +1973,23 @@ async fn closed_stream_receipt(world: &World, id: Uuid, expected_charge: i64) ->
             .await
             .unwrap();
     assert!(!held, "financial closure releases the entire reservation");
+    if std::env::var_os("OXSUM_BASELINE_PROOFS").is_some() {
+        let tenant: String = sqlx::query_scalar(
+            "SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1",
+        )
+        .bind(world.organization_id)
+        .fetch_one(&world.pool)
+        .await
+        .unwrap();
+        let wallet = oxsum_core::Tenants::new(world.pool.clone())
+            .get(&tenant)
+            .await
+            .unwrap();
+        let entry =
+            oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&format!("req-{id}:hold")));
+        let bundle = wallet.receipt_proof(entry, None).await.unwrap().unwrap();
+        crate::support::export_baseline_proof(&bundle);
+    }
     receipt.clone()
 }
 
@@ -2139,19 +2157,28 @@ async fn provider_stream_client_drop_preserves_only_checkpointed_usage_and_close
         assert_eq!(response.status(), StatusCode::OK);
         let id = stream_request_id(&response);
         let mut body = response.into_body();
-        loop {
-            let frame = tokio::time::timeout(Duration::from_secs(15), body.frame())
-                .await
-                .unwrap()
-                .unwrap()
-                .unwrap();
-            if let Some(bytes) = frame.data_ref() {
-                let text = String::from_utf8_lossy(bytes);
-                if !reported || text.contains("prompt_tokens") {
-                    break;
+        // Drive the body while polling persisted evidence. The finish/usage
+        // suffix is now withheld, so it must not be used as a cancellation signal.
+        tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                tokio::select! {
+                    frame = body.frame() => {
+                        let frame = frame.unwrap().unwrap();
+                        if let Some(bytes) = frame.data_ref() {
+                            let text = String::from_utf8_lossy(bytes);
+                            assert!(!text.contains("[DONE]"));
+                            assert!(!text.contains("\"finish_reason\":\"stop\""));
+                            if !reported { break; }
+                        }
+                    }
+                    () = tokio::time::sleep(Duration::from_millis(10)) => {
+                        let ready: bool = sqlx::query_scalar("SELECT (observed->>'input') IS NOT NULL FROM oxsum.usage_recovery WHERE operation_id=$1")
+                            .bind(id).fetch_one(&world.pool).await.unwrap();
+                        if reported && ready { break; }
+                    }
                 }
             }
-        }
+        }).await.unwrap();
         // Evidence must be durable before the corresponding event reaches a caller.
         let observed: Value =
             sqlx::query_scalar("SELECT observed FROM oxsum.usage_recovery WHERE operation_id=$1")
@@ -2467,4 +2494,264 @@ async fn provider_settlement_reuses_warmed_wallet_without_bootstrap() {
     assert!(text.contains("[DONE]"));
     assert_eq!(trailers.unwrap()["x-oxsum-charged-minor"], "18");
     closed_stream_receipt(&world, id, 18).await;
+}
+
+async fn settlement_fault_world(slug: &str, stream: bool, before_evidence: bool) -> World {
+    let _ = dotenvy::dotenv();
+    let url = oxsum_testkit::suite_db_url(slug).unwrap();
+    let world = world(&url, 10000).await;
+    enable_provider_stream_policy(&world).await;
+    let statement = if before_evidence {
+        if stream {
+            "CREATE TRIGGER fail_financial_write BEFORE UPDATE OF observed ON oxsum.usage_recovery FOR EACH ROW WHEN ((NEW.observed->>'input') IS NOT NULL) EXECUTE FUNCTION oxsum.fail_financial_write();"
+        } else {
+            "CREATE TRIGGER fail_financial_write BEFORE UPDATE OF terminal_at ON oxsum.usage_recovery FOR EACH ROW EXECUTE FUNCTION oxsum.fail_financial_write();"
+        }
+    } else {
+        "CREATE TRIGGER fail_financial_write BEFORE UPDATE OF closed_at ON oxsum.usage_recovery FOR EACH ROW EXECUTE FUNCTION oxsum.fail_financial_write();"
+    };
+    sqlx::raw_sql(&format!("CREATE FUNCTION oxsum.fail_financial_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture persistence failure'; END $$; {statement}"))
+        .execute(&world.pool).await.unwrap();
+    world
+}
+
+async fn finish_fault_recovery(world: &World, id: Uuid, charge: i64) {
+    sqlx::raw_sql("DROP TRIGGER fail_financial_write ON oxsum.usage_recovery")
+        .execute(&world.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE oxsum.request_operations SET leased_until=clock_timestamp()-interval '1 second' WHERE operation_id=$1")
+        .bind(id).execute(&world.pool).await.unwrap();
+    sqlx::query("UPDATE oxsum.usage_recovery SET claim_until=clock_timestamp()-interval '1 second' WHERE operation_id=$1")
+        .bind(id).execute(&world.pool).await.unwrap();
+    let tenants = oxsum_core::Tenants::new(world.pool.clone());
+    oxsum_server::usage_recovery::recover_one(&world.db, &tenants, id, None)
+        .await
+        .unwrap();
+    closed_stream_receipt(world, id, charge).await;
+    assert_eq!(
+        world
+            .script
+            .chat_calls
+            .load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+}
+
+async fn whole_settlement_fault(slug: &str, before_evidence: bool) {
+    let world = settlement_fault_world(slug, false, before_evidence).await;
+    let body = json!({"model":"chat-model","messages":[{"role":"user","content":"hello"}],"max_tokens":32});
+    let (status, headers, result) = policy_call(&world, body.clone(), "whole-fault").await;
+    let id = Uuid::parse_str(headers["x-oxsum-request-id"].to_str().unwrap()).unwrap();
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{result}");
+    assert_eq!(result["error"]["code"], "SETTLEMENT_UNCONFIRMED");
+    assert!(!headers.contains_key("x-oxsum-charged-minor"));
+    let (replay_status, replay_headers, replay) =
+        policy_call(&world, body.clone(), "whole-fault").await;
+    assert_eq!(replay_status, status);
+    assert_eq!(replay, result);
+    assert_eq!(
+        replay_headers["x-oxsum-request-id"],
+        headers["x-oxsum-request-id"]
+    );
+    finish_fault_recovery(&world, id, if before_evidence { 0 } else { 18 }).await;
+    policy_call(&world, body, "whole-fault").await;
+    assert_eq!(
+        world
+            .script
+            .chat_calls
+            .load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+}
+
+#[tokio::test]
+async fn whole_success_requires_durable_usage_evidence() {
+    whole_settlement_fault("whole_evidence_fault", true).await;
+}
+
+#[tokio::test]
+async fn whole_success_requires_durable_financial_closure() {
+    whole_settlement_fault("whole_closure_fault", false).await;
+}
+
+async fn stream_settlement_fault(slug: &str, before_evidence: bool) {
+    let world = settlement_fault_world(slug, true, before_evidence).await;
+    *world.script.chat_stream.lock().unwrap() = Some(StreamAnswer {
+        chunks: provider_sse_frames(Some(provider_final_usage()), true),
+        end: StreamEnd::Pending,
+    });
+    let response = provider_stream_call(&world, "stream-fault").await;
+    let id = stream_request_id(&response);
+    let (text, trailers) = collect_provider_stream(response).await;
+    assert!(
+        text.contains("你好"),
+        "content streams before closure: {text}"
+    );
+    assert!(!text.contains("[DONE]"), "unconfirmed success: {text}");
+    assert!(
+        !text.contains("\"finish_reason\":\"stop\""),
+        "early success marker: {text}"
+    );
+    assert!(
+        text.contains(if before_evidence {
+            "stream_evidence_unavailable"
+        } else {
+            "SETTLEMENT_UNCONFIRMED"
+        }),
+        "{text}"
+    );
+    assert!(trailers.is_none_or(|h| !h.contains_key("x-oxsum-charged-minor")));
+    finish_fault_recovery(&world, id, if before_evidence { 0 } else { 18 }).await;
+    assert_stream_replay(
+        &world,
+        "stream-fault",
+        id,
+        if before_evidence { 0 } else { 18 },
+    )
+    .await;
+    assert_eq!(
+        world
+            .script
+            .chat_calls
+            .load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+}
+
+#[tokio::test]
+async fn stream_success_requires_durable_usage_evidence() {
+    stream_settlement_fault("stream_evidence_fault", true).await;
+}
+
+#[tokio::test]
+async fn stream_success_requires_durable_financial_closure() {
+    stream_settlement_fault("stream_closure_fault", false).await;
+}
+
+#[path = "operations_pg_fault.rs"]
+mod pg_fault;
+
+async fn lost_settlement_acknowledgement(slug: &str, stream: bool) {
+    let _ = dotenvy::dotenv();
+    let url = oxsum_testkit::suite_db_url(slug).unwrap();
+    let proxy = pg_fault::Proxy::start(&url).await;
+    let world = world(&proxy.url, 10000).await;
+    enable_provider_stream_policy(&world).await;
+    let id = if stream {
+        *world.script.chat_stream.lock().unwrap() = Some(StreamAnswer {
+            chunks: provider_sse_frames(Some(provider_final_usage()), true),
+            end: StreamEnd::Pending,
+        });
+        let response = provider_stream_call(&world, "lost-ack").await;
+        let id = stream_request_id(&response);
+        let (text, trailers) = collect_provider_stream(response).await;
+        assert!(text.contains("[DONE]"), "{text}");
+        assert_eq!(trailers.unwrap()["x-oxsum-charged-minor"], "18");
+        assert_stream_replay(&world, "lost-ack", id, 18).await;
+        id
+    } else {
+        let body = json!({"model":"chat-model","messages":[{"role":"user","content":"hello"}],"max_tokens":32});
+        let (status, headers, first) = policy_call(&world, body.clone(), "lost-ack").await;
+        assert_eq!(status, StatusCode::OK, "{first}");
+        assert_eq!(headers["x-oxsum-charged-minor"], "18");
+        assert_eq!(policy_call(&world, body, "lost-ack").await.2, first);
+        Uuid::parse_str(headers["x-oxsum-request-id"].to_str().unwrap()).unwrap()
+    };
+    assert_eq!(
+        proxy.lost_acknowledgements(),
+        1,
+        "the COMMIT reply was really removed"
+    );
+    closed_stream_receipt(&world, id, 18).await;
+    assert_eq!(
+        world
+            .script
+            .chat_calls
+            .load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+}
+
+#[tokio::test]
+async fn whole_lost_commit_acknowledgement_confirms_same_operation() {
+    lost_settlement_acknowledgement("whole_lost_ack", false).await;
+}
+
+#[tokio::test]
+async fn stream_lost_commit_acknowledgement_confirms_same_operation() {
+    lost_settlement_acknowledgement("stream_lost_ack", true).await;
+}
+
+#[tokio::test]
+async fn durable_zero_charge_can_complete_successfully() {
+    let url = oxsum_testkit::suite_url!().unwrap();
+    let world = world(&url, 10000).await;
+    enable_provider_stream_policy(&world).await;
+    *world.script.chat.lock().unwrap() = Some((
+        200,
+        json!({"id":"zero-whole","object":"chat.completion","choices":[{"index":0,"message":{"content":""},"finish_reason":"stop"}],"usage":{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0}}),
+    ));
+    let body = json!({"model":"chat-model","messages":[{"role":"user","content":"hello"}],"max_tokens":32});
+    let (status, headers, _) = policy_call(&world, body, "zero-whole").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["x-oxsum-charged-minor"], "0");
+    closed_stream_receipt(
+        &world,
+        Uuid::parse_str(headers["x-oxsum-request-id"].to_str().unwrap()).unwrap(),
+        0,
+    )
+    .await;
+    *world.script.chat_stream.lock().unwrap() = Some(StreamAnswer {
+        chunks: provider_sse_frames(
+            Some(json!({"prompt_tokens":0,"completion_tokens":0,"total_tokens":0})),
+            true,
+        ),
+        end: StreamEnd::Pending,
+    });
+    let response = provider_stream_call(&world, "zero-stream").await;
+    let id = stream_request_id(&response);
+    let (text, trailers) = collect_provider_stream(response).await;
+    assert!(text.contains("[DONE]"));
+    assert_eq!(trailers.unwrap()["x-oxsum-charged-minor"], "0");
+    closed_stream_receipt(&world, id, 0).await;
+}
+
+#[tokio::test]
+async fn legacy_whole_and_stream_withhold_success_when_settlement_rolls_back() {
+    let _ = dotenvy::dotenv();
+    let url = oxsum_testkit::suite_db_url("legacy_settlement_fault").unwrap();
+    let world = world(&url, 10000).await;
+    sqlx::raw_sql("CREATE FUNCTION oxsum.fail_closure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture closure failure'; END $$; CREATE TRIGGER fail_closure BEFORE UPDATE OF completed_at ON oxsum.request_operations FOR EACH ROW WHEN (NEW.completed_at IS NOT NULL) EXECUTE FUNCTION oxsum.fail_closure();")
+        .execute(&world.pool).await.unwrap();
+    let body = json!({"model":"chat-model","messages":[{"role":"user","content":"hello"}],"max_tokens":32});
+    let (status, _, result) = policy_call(&world, body.clone(), "legacy-whole-fault").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(result["error"]["code"], "SETTLEMENT_UNCONFIRMED");
+    policy_call(&world, body, "legacy-whole-fault").await;
+    *world.script.chat_stream.lock().unwrap() = Some(StreamAnswer {
+        chunks: provider_sse_frames(Some(provider_final_usage()), true),
+        end: StreamEnd::Pending,
+    });
+    let response = provider_stream_call(&world, "legacy-stream-fault").await;
+    let (text, trailers) = collect_provider_stream(response).await;
+    assert!(text.contains("你好"));
+    assert!(text.contains("SETTLEMENT_UNCONFIRMED"));
+    assert!(!text.contains("[DONE]"));
+    assert!(!text.contains("\"finish_reason\":\"stop\""));
+    assert!(trailers.is_none());
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM oxsum.usage_records WHERE request_id IN (SELECT operation_id::text FROM oxsum.request_operations WHERE organization_id=$1)")
+            .bind(world.organization_id)
+            .fetch_one(&world.pool)
+            .await
+            .unwrap();
+    assert_eq!(count, 0, "financial changes rolled back atomically");
+    assert_eq!(
+        world
+            .script
+            .chat_calls
+            .load(std::sync::atomic::Ordering::SeqCst),
+        2
+    );
 }

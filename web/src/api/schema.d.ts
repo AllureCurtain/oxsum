@@ -18088,6 +18088,19 @@ export interface paths {
          *     cannot return more than the freeze was computed for and its usage arrives in the final chunk.
          *     The request settles against that usage, capped at the freeze.
          *
+         *     A complete synchronous success requires confirmed durable financial closure,
+         *     including a valid zero charge. If closure is pending or cannot be confirmed,
+         *     the gateway returns 503 SETTLEMENT_UNCONFIRMED with the same request ID.
+         *     Consult the charge receipt and retry only with the original Idempotency-Key;
+         *     the provider may already have executed and durably observed work can be billed.
+         *     Never resubmit with a new key merely because this response was unsuccessful.
+         *     Streaming content remains incremental. Success terminal events (including
+         *     finish_reason, protocol completion events and [DONE]) are withheld until
+         *     closure; failure emits an error without a normal success terminator. Terminal
+         *     buffering is bounded at 256 KiB. HTTP 200 on an already-started stream is
+         *     not proof of successful completion. This orders success after commitment;
+         *     it does not guarantee client receipt or exactly-once delivery.
+         *
          *     Under explicitly accepted provider-reported text terms, the optional
          *     `thinking` field must be exactly `{"type":"disabled"}` and is forwarded
          *     unchanged. Enabled, malformed or extended thinking settings are refused
@@ -18194,6 +18207,7 @@ export interface paths {
                 429: components["responses"]["GatewayError"];
                 500: components["responses"]["GatewayError"];
                 502: components["responses"]["GatewayError"];
+                503: components["responses"]["GatewayError"];
             };
         };
         delete?: never;
@@ -18213,7 +18227,13 @@ export interface paths {
         put?: never;
         /**
          * Responses turn, billed by freezing credit first and settling against upstream usage
-         * @description The same freeze-then-settle contract as `/v1/chat/completions`, in OpenAI's
+         * @description Successful completion follows confirmed durable financial closure, as on
+         *     `/v1/chat/completions`. Pending or unknown closure is
+         *     SETTLEMENT_UNCONFIRMED; inspect the receipt using the request ID and retain
+         *     the original Idempotency-Key. Streaming success markers are withheld
+         *     until closure; an HTTP 200 header alone is not successful completion.
+         *
+         *     The same freeze-then-settle contract as `/v1/chat/completions`, in OpenAI's
          *     newer Responses wire (issue #495): `input` rather than `messages`,
          *     `instructions` for the system prompt, `max_output_tokens` the only output
          *     ceiling, and `store`/`previous_response_id` forwarded for the upstream's
@@ -18283,6 +18303,7 @@ export interface paths {
                 429: components["responses"]["GatewayError"];
                 500: components["responses"]["GatewayError"];
                 502: components["responses"]["GatewayError"];
+                503: components["responses"]["GatewayError"];
             };
         };
         delete?: never;
@@ -18492,7 +18513,13 @@ export interface paths {
         put?: never;
         /**
          * Anthropic Messages turn, billed by freezing credit first and settling against upstream usage
-         * @description The same freeze-then-settle contract as `/v1/chat/completions`, in Anthropic's
+         * @description Successful completion follows confirmed durable financial closure, as on
+         *     `/v1/chat/completions`. Pending or unknown closure is
+         *     SETTLEMENT_UNCONFIRMED; inspect the receipt using the request ID and retain
+         *     the original Idempotency-Key. Streaming success markers are withheld
+         *     until closure; an HTTP 200 header alone is not successful completion.
+         *
+         *     The same freeze-then-settle contract as `/v1/chat/completions`, in Anthropic's
          *     request and response shapes. The surface serves only channels whose `protocol` is
          *     `anthropic`: a model that no anthropic channel serves is refused 400, exactly as an
          *     unserved model is on the OpenAI surface — there is no cross-protocol translation.
@@ -18573,6 +18600,7 @@ export interface paths {
                 429: components["responses"]["AnthropicError"];
                 500: components["responses"]["AnthropicError"];
                 502: components["responses"]["AnthropicError"];
+                503: components["responses"]["AnthropicError"];
             };
         };
         delete?: never;
@@ -18592,7 +18620,13 @@ export interface paths {
         put?: never;
         /**
          * Embeddings, billed by freezing the input bound first and settling against upstream usage
-         * @description The input-only half of the gateway (issue #170), in OpenAI's request and response
+         * @description Successful completion follows confirmed durable financial closure, as on
+         *     `/v1/chat/completions`. Pending or unknown closure is
+         *     SETTLEMENT_UNCONFIRMED; inspect the receipt using the request ID and retain
+         *     the original Idempotency-Key. Streaming success markers are withheld
+         *     until closure; an HTTP 200 header alone is not successful completion.
+         *
+         *     The input-only half of the gateway (issue #170), in OpenAI's request and response
          *     shapes, served only by `openai` channels whose price for the model carries
          *     `mode: embeddings`. The turn freezes the input bound — token-array `input` counts
          *     exactly, string input at the usual text bound — plus the flat fee before upstream is
@@ -18647,6 +18681,7 @@ export interface paths {
                 429: components["responses"]["GatewayError"];
                 500: components["responses"]["GatewayError"];
                 502: components["responses"]["GatewayError"];
+                503: components["responses"]["GatewayError"];
             };
         };
         delete?: never;
@@ -18666,7 +18701,13 @@ export interface paths {
         put?: never;
         /**
          * Rerank, billed by freezing the input bound first and settling against upstream usage
-         * @description The second input-only surface (issue #170), in the shape Jina and Cohere speak:
+         * @description Successful completion follows confirmed durable financial closure, as on
+         *     `/v1/chat/completions`. Pending or unknown closure is
+         *     SETTLEMENT_UNCONFIRMED; inspect the receipt using the request ID and retain
+         *     the original Idempotency-Key. Streaming success markers are withheld
+         *     until closure; an HTTP 200 header alone is not successful completion.
+         *
+         *     The second input-only surface (issue #170), in the shape Jina and Cohere speak:
          *     `query` plus a `documents` array — strings or `{"text": …}` objects — whose combined
          *     text gives the input bound. The turn freezes that bound plus the flat fee under a
          *     `mode: rerank` price and settles against `usage.total_tokens`, capped at the freeze.
@@ -18706,6 +18747,7 @@ export interface paths {
                         "application/json": components["schemas"]["RerankResponse"];
                     };
                 };
+                503: components["responses"]["GatewayError"];
             };
         };
         delete?: never;
@@ -18725,7 +18767,13 @@ export interface paths {
         put?: never;
         /**
          * Gemini generateContent turn, billed by freezing credit first and settling against upstream usage
-         * @description The same freeze-then-settle contract as `/v1/chat/completions`, in Gemini's
+         * @description Successful completion follows confirmed durable financial closure, as on
+         *     `/v1/chat/completions`. Pending or unknown closure is
+         *     SETTLEMENT_UNCONFIRMED; inspect the receipt using the request ID and retain
+         *     the original Idempotency-Key. Streaming success markers are withheld
+         *     until closure; an HTTP 200 header alone is not successful completion.
+         *
+         *     The same freeze-then-settle contract as `/v1/chat/completions`, in Gemini's
          *     request and response shapes (issue #494). Two details make the surface unlike
          *     the other chat surfaces: the model is the path's `{model}` segment — a `model`
          *     body field may only repeat it, never disagree — and streaming is a separate
@@ -18799,6 +18847,7 @@ export interface paths {
                 429: components["responses"]["GatewayError"];
                 500: components["responses"]["GatewayError"];
                 502: components["responses"]["GatewayError"];
+                503: components["responses"]["GatewayError"];
             };
         };
         delete?: never;
@@ -18818,7 +18867,13 @@ export interface paths {
         put?: never;
         /**
          * Gemini streamGenerateContent turn — the same contract, streamed over SSE
-         * @description The streaming action of the Gemini surface (issue #494): everything the
+         * @description Successful completion follows confirmed durable financial closure, as on
+         *     `/v1/chat/completions`. Pending or unknown closure is
+         *     SETTLEMENT_UNCONFIRMED; inspect the receipt using the request ID and retain
+         *     the original Idempotency-Key. Streaming success markers are withheld
+         *     until closure; an HTTP 200 header alone is not successful completion.
+         *
+         *     The streaming action of the Gemini surface (issue #494): everything the
          *     `generateContent` entry documents applies, and upstream is called at
          *     `{baseUrl}/models/{model}:streamGenerateContent?alt=sse` instead. The
          *     answer is Gemini's event stream passed through unchanged; the last event
@@ -18869,6 +18924,7 @@ export interface paths {
                 429: components["responses"]["GatewayError"];
                 500: components["responses"]["GatewayError"];
                 502: components["responses"]["GatewayError"];
+                503: components["responses"]["GatewayError"];
             };
         };
         delete?: never;
@@ -26526,7 +26582,7 @@ export interface components {
                 /** @enum {string} */
                 type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_exceeded" | "insufficient_quota" | "api_error";
                 param?: string | null;
-                /** @description oxsum's own code: VALIDATION_ERROR, UNAUTHORIZED, FORBIDDEN, CONFLICT, INSUFFICIENT_FUNDS, KEY_LIMIT_EXCEEDED, RATE_LIMITED, TOO_MANY_HOLDS, TOKENS_PER_MINUTE, POOL_BUSY, IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_MISMATCH, UPSTREAM_ERROR or INTERNAL_ERROR. A key past its spend limit arrives as 429 KEY_LIMIT_EXCEEDED with the `insufficient_quota` type, the same type the 402 INSUFFICIENT_FUNDS refusal carries; a key past its request, concurrency or settled-token allowance arrives as 429 with the `rate_limit_exceeded` type and the `Retry-After`/`X-RateLimit-*` headers. A saturated connection pool arrives as 429 POOL_BUSY with `Retry-After` alone — backpressure, not a caller quota. */
+                /** @description oxsum's own code: VALIDATION_ERROR, UNAUTHORIZED, FORBIDDEN, CONFLICT, INSUFFICIENT_FUNDS, KEY_LIMIT_EXCEEDED, RATE_LIMITED, TOO_MANY_HOLDS, TOKENS_PER_MINUTE, POOL_BUSY, IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_MISMATCH, UPSTREAM_ERROR, SETTLEMENT_UNCONFIRMED or INTERNAL_ERROR. A key past its spend limit arrives as 429 KEY_LIMIT_EXCEEDED with the `insufficient_quota` type, the same type the 402 INSUFFICIENT_FUNDS refusal carries; a key past its request, concurrency or settled-token allowance arrives as 429 with the `rate_limit_exceeded` type and the `Retry-After`/`X-RateLimit-*` headers. A saturated connection pool arrives as 429 POOL_BUSY with `Retry-After` alone — backpressure, not a caller quota. */
                 code?: string | null;
             };
         };

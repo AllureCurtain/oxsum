@@ -1336,8 +1336,8 @@ async fn a_full_reason_usage_fault_rolls_back_ledger_settlement_and_terminal_sta
     .unwrap();
     assert_eq!(
         status,
-        StatusCode::OK,
-        "the provider response already arrived"
+        StatusCode::SERVICE_UNAVAILABLE,
+        "provider execution cannot establish uncommitted financial success"
     );
     let wallet = world.tenants.get(&world.tenant_id).await.unwrap();
     let hold = format!("req-{request}:hold");

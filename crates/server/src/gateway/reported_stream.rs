@@ -13,6 +13,7 @@ const MAX_EVENTS: usize = 1_000_000;
 pub(super) struct Event {
     pub bytes: Bytes,
     pub done: bool,
+    pub success: bool,
     pub text: Option<String>,
 }
 
@@ -69,6 +70,7 @@ impl Decoder {
             return Ok(Some(Event {
                 bytes: raw.into(),
                 done: false,
+                success: false,
                 text: None,
             }));
         }
@@ -81,6 +83,7 @@ impl Decoder {
             return Ok(Some(Event {
                 bytes: raw.into(),
                 done: true,
+                success: true,
                 text: None,
             }));
         }
@@ -177,6 +180,7 @@ impl Decoder {
         Ok(Some(Event {
             bytes: raw.into(),
             done: false,
+            success: self.finished,
             text: content,
         }))
     }

@@ -1,5 +1,12 @@
 # Architecture
 
+The synchronous gateway settlement boundary (#1262) confirms the operation
+committed with the ledger before emitting whole-response or SSE terminal
+success. Its bounded read reconciles lost commit acknowledgements against the
+same operation. Pending, unknown and failed outcomes stay explicit. SSE keeps
+only a bounded terminal suffix; content is streamed while it is produced.
+
+
 Business setup readiness (#843) lives in `crates/core/src/business_readiness.rs`.
 The HTTP adapter passes only the current personal token, the process encryption
 key and public-return-URL presence. The business-locked transaction rechecks current

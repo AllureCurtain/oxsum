@@ -12901,6 +12901,19 @@ paths:
         cannot return more than the freeze was computed for and its usage arrives in the final chunk.
         The request settles against that usage, capped at the freeze.
 
+        A complete synchronous success requires confirmed durable financial closure,
+        including a valid zero charge. If closure is pending or cannot be confirmed,
+        the gateway returns 503 SETTLEMENT_UNCONFIRMED with the same request ID.
+        Consult the charge receipt and retry only with the original Idempotency-Key;
+        the provider may already have executed and durably observed work can be billed.
+        Never resubmit with a new key merely because this response was unsuccessful.
+        Streaming content remains incremental. Success terminal events (including
+        finish_reason, protocol completion events and [DONE]) are withheld until
+        closure; failure emits an error without a normal success terminator. Terminal
+        buffering is bounded at 256 KiB. HTTP 200 on an already-started stream is
+        not proof of successful completion. This orders success after commitment;
+        it does not guarantee client receipt or exactly-once delivery.
+
         Under explicitly accepted provider-reported text terms, the optional
         `thinking` field must be exactly `{"type":"disabled"}` and is forwarded
         unchanged. Enabled, malformed or extended thinking settings are refused
@@ -12999,11 +13012,18 @@ paths:
         "429": { $ref: "#/components/responses/GatewayError" }
         "500": { $ref: "#/components/responses/GatewayError" }
         "502": { $ref: "#/components/responses/GatewayError" }
+        "503": { $ref: "#/components/responses/GatewayError" }
   /v1/responses:
     post:
       security: [{ bearer: [] }, { apiKeyHeader: [] }, { googApiKeyHeader: [] }]
       summary: Responses turn, billed by freezing credit first and settling against upstream usage
       description: |
+        Successful completion follows confirmed durable financial closure, as on
+        `/v1/chat/completions`. Pending or unknown closure is
+        SETTLEMENT_UNCONFIRMED; inspect the receipt using the request ID and retain
+        the original Idempotency-Key. Streaming success markers are withheld
+        until closure; an HTTP 200 header alone is not successful completion.
+
         The same freeze-then-settle contract as `/v1/chat/completions`, in OpenAI's
         newer Responses wire (issue #495): `input` rather than `messages`,
         `instructions` for the system prompt, `max_output_tokens` the only output
@@ -13066,6 +13086,7 @@ paths:
         "429": { $ref: "#/components/responses/GatewayError" }
         "500": { $ref: "#/components/responses/GatewayError" }
         "502": { $ref: "#/components/responses/GatewayError" }
+        "503": { $ref: "#/components/responses/GatewayError" }
   /v1/tasks:
     post:
       security: [{ bearer: [] }, { apiKeyHeader: [] }, { googApiKeyHeader: [] }]
@@ -13179,6 +13200,12 @@ paths:
     post:
       summary: Anthropic Messages turn, billed by freezing credit first and settling against upstream usage
       description: |
+        Successful completion follows confirmed durable financial closure, as on
+        `/v1/chat/completions`. Pending or unknown closure is
+        SETTLEMENT_UNCONFIRMED; inspect the receipt using the request ID and retain
+        the original Idempotency-Key. Streaming success markers are withheld
+        until closure; an HTTP 200 header alone is not successful completion.
+
         The same freeze-then-settle contract as `/v1/chat/completions`, in Anthropic's
         request and response shapes. The surface serves only channels whose `protocol` is
         `anthropic`: a model that no anthropic channel serves is refused 400, exactly as an
@@ -13259,11 +13286,18 @@ paths:
         "429": { $ref: "#/components/responses/AnthropicError" }
         "500": { $ref: "#/components/responses/AnthropicError" }
         "502": { $ref: "#/components/responses/AnthropicError" }
+        "503": { $ref: "#/components/responses/AnthropicError" }
   /v1/embeddings:
     post:
       security: [{ bearer: [] }, { apiKeyHeader: [] }, { googApiKeyHeader: [] }]
       summary: Embeddings, billed by freezing the input bound first and settling against upstream usage
       description: |
+        Successful completion follows confirmed durable financial closure, as on
+        `/v1/chat/completions`. Pending or unknown closure is
+        SETTLEMENT_UNCONFIRMED; inspect the receipt using the request ID and retain
+        the original Idempotency-Key. Streaming success markers are withheld
+        until closure; an HTTP 200 header alone is not successful completion.
+
         The input-only half of the gateway (issue #170), in OpenAI's request and response
         shapes, served only by `openai` channels whose price for the model carries
         `mode: embeddings`. The turn freezes the input bound — token-array `input` counts
@@ -13309,11 +13343,18 @@ paths:
         "429": { $ref: "#/components/responses/GatewayError" }
         "500": { $ref: "#/components/responses/GatewayError" }
         "502": { $ref: "#/components/responses/GatewayError" }
+        "503": { $ref: "#/components/responses/GatewayError" }
   /v1/rerank:
     post:
       security: [{ bearer: [] }, { apiKeyHeader: [] }, { googApiKeyHeader: [] }]
       summary: Rerank, billed by freezing the input bound first and settling against upstream usage
       description: |
+        Successful completion follows confirmed durable financial closure, as on
+        `/v1/chat/completions`. Pending or unknown closure is
+        SETTLEMENT_UNCONFIRMED; inspect the receipt using the request ID and retain
+        the original Idempotency-Key. Streaming success markers are withheld
+        until closure; an HTTP 200 header alone is not successful completion.
+
         The second input-only surface (issue #170), in the shape Jina and Cohere speak:
         `query` plus a `documents` array — strings or `{"text": …}` objects — whose combined
         text gives the input bound. The turn freezes that bound plus the flat fee under a
@@ -13344,10 +13385,17 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RerankResponse" }
+        "503": { $ref: "#/components/responses/GatewayError" }
   /v1beta/models/{model}:generateContent:
     post:
       summary: Gemini generateContent turn, billed by freezing credit first and settling against upstream usage
       description: |
+        Successful completion follows confirmed durable financial closure, as on
+        `/v1/chat/completions`. Pending or unknown closure is
+        SETTLEMENT_UNCONFIRMED; inspect the receipt using the request ID and retain
+        the original Idempotency-Key. Streaming success markers are withheld
+        until closure; an HTTP 200 header alone is not successful completion.
+
         The same freeze-then-settle contract as `/v1/chat/completions`, in Gemini's
         request and response shapes (issue #494). Two details make the surface unlike
         the other chat surfaces: the model is the path's `{model}` segment — a `model`
@@ -13415,10 +13463,17 @@ paths:
         "429": { $ref: "#/components/responses/GatewayError" }
         "500": { $ref: "#/components/responses/GatewayError" }
         "502": { $ref: "#/components/responses/GatewayError" }
+        "503": { $ref: "#/components/responses/GatewayError" }
   /v1beta/models/{model}:streamGenerateContent:
     post:
       summary: Gemini streamGenerateContent turn — the same contract, streamed over SSE
       description: |
+        Successful completion follows confirmed durable financial closure, as on
+        `/v1/chat/completions`. Pending or unknown closure is
+        SETTLEMENT_UNCONFIRMED; inspect the receipt using the request ID and retain
+        the original Idempotency-Key. Streaming success markers are withheld
+        until closure; an HTTP 200 header alone is not successful completion.
+
         The streaming action of the Gemini surface (issue #494): everything the
         `generateContent` entry documents applies, and upstream is called at
         `{baseUrl}/models/{model}:streamGenerateContent?alt=sse` instead. The
@@ -13461,6 +13516,7 @@ paths:
         "429": { $ref: "#/components/responses/GatewayError" }
         "500": { $ref: "#/components/responses/GatewayError" }
         "502": { $ref: "#/components/responses/GatewayError" }
+        "503": { $ref: "#/components/responses/GatewayError" }
 components:
   securitySchemes:
     bearer:
@@ -20332,7 +20388,7 @@ components:
                 oxsum's own code: VALIDATION_ERROR, UNAUTHORIZED, FORBIDDEN, CONFLICT,
                 INSUFFICIENT_FUNDS, KEY_LIMIT_EXCEEDED, RATE_LIMITED, TOO_MANY_HOLDS,
                 TOKENS_PER_MINUTE, POOL_BUSY, IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_MISMATCH,
-                UPSTREAM_ERROR or INTERNAL_ERROR.
+                UPSTREAM_ERROR, SETTLEMENT_UNCONFIRMED or INTERNAL_ERROR.
                 A key past its spend limit arrives as 429 KEY_LIMIT_EXCEEDED with the
                 `insufficient_quota` type, the same type the 402 INSUFFICIENT_FUNDS
                 refusal carries; a key past its request, concurrency or settled-token

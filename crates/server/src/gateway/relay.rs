@@ -780,20 +780,24 @@ impl Turn {
     /// it waits on the transaction the abandoned one still holds. An OpenAI SDK client closes the
     /// connection the moment it reads the terminator, so this is the ordinary case, not an edge one.
     ///
-    /// A settlement that fails is logged, not returned: the response may already be on its way, and
-    /// the hold it would have released stays outstanding for the sweeper (issue #13) instead of
-    /// turning into a 500 after upstream has already answered.
-    ///
-    /// The settled charge comes back for the caller to see: the response-cost header on a
-    /// non-streamed answer, the trailer on a streamed one (P4-3). `None` says the write did
-    /// not land, so nothing is stamped — the sweeper's settle reports its own number.
+    /// Return the confirmed durable operation outcome, distinguishing valid zero
+    /// from pending, failed and unknown. A bounded read also reconciles a commit
+    /// whose acknowledgement was lost; it never repeats an upstream request.
     pub async fn settle(
         &mut self,
         kind: SettlementKind,
         charge: Charge,
         reason: Option<&str>,
-    ) -> Option<i64> {
-        let mut plan = self.plan.take()?;
+    ) -> super::settlement::Outcome {
+        let Some(mut plan) = self.plan.take() else {
+            return super::settlement::Outcome::Unknown;
+        };
+        let db = plan.db.clone();
+        let organization_id = plan.organization_id;
+        let operation_id = plan
+            .operation
+            .as_ref()
+            .map(|operation| operation.operation_id);
         // The turn is settling: the heartbeat's lease-extension is over —
         // `settle_operation` going terminal would stop it on the next tick
         // anyway, but the abort is the immediate, explicit stop (issue #601).
@@ -803,16 +807,15 @@ impl Turn {
         let request = plan.request.clone();
         let reason = reason.map(str::to_owned);
         match tokio::spawn(async move { plan.write(kind, charge, reason).await }).await {
-            Ok(Ok(charged)) => charged,
+            Ok(Ok(_)) => {}
             Ok(Err(error)) => {
                 tracing::error!(%error, %request, "settling a gateway turn failed");
-                None
             }
             Err(error) => {
                 tracing::error!(%error, %request, "the settlement task did not finish");
-                None
             }
         }
+        super::settlement::confirm(&db, organization_id, operation_id).await
     }
 }
 
@@ -1413,13 +1416,11 @@ impl Plan {
                     .await?
                 {
                     oxsum_core::OperationSettle::Settled => {}
-                    oxsum_core::OperationSettle::AlreadySettled => {
-                        tracing::info!(request = %self.request,
-                            "the operation was already terminal — a raced settle lost the CAS");
-                    }
-                    oxsum_core::OperationSettle::LeaseLost => {
-                        tracing::warn!(request = %self.request,
-                            "the operation's lease was lost before the settle could write it");
+                    oxsum_core::OperationSettle::AlreadySettled
+                    | oxsum_core::OperationSettle::LeaseLost => {
+                        return Err(WalletError::Conflict(
+                            "operation settlement ownership changed".into(),
+                        ));
                     }
                 }
             }
@@ -1560,45 +1561,57 @@ pub fn stream(
             while let Some(frame) = strict.next().await { yield frame; }
             return;
         }
+        let Some(adapter) = turn.plan.as_ref().map(|plan| plan.adapter) else { return; };
+        let mut events = super::success_tail::Events::default();
+        let mut tail = super::success_tail::Tail::default();
         let mut terminated = false;
-        loop {
+        let mut failure = None;
+        'read: loop {
             match upstream.chunk().await {
                 Ok(Some(chunk)) => {
-                    terminated |= turn.observe(&chunk);
-                    yield Ok(Frame::data(chunk));
+                    let mut remaining = chunk.as_ref();
+                    while !remaining.is_empty() {
+                        let event = match events.next(&mut remaining) {
+                            Ok(Some(event)) => event,
+                            Ok(None) => continue,
+                            Err(reason) => { failure = Some(reason); break 'read; }
+                        };
+                        terminated |= turn.observe(&event);
+                        match tail.forward(&event, super::success_tail::success(&event, adapter)) {
+                            Ok(true) => yield Ok(Frame::data(event)),
+                            Ok(false) => {},
+                            Err(reason) => { failure = Some(reason); break 'read; }
+                        }
+                        // A final protocol marker carries all required evidence.
+                        // Gemini has no final sentinel and continues through EOF.
+                        if terminated && !adapter.closing_frame().is_empty() { break 'read; }
+                    }
                 }
-                Ok(None) => break,
-                Err(error) => {
-                    // Upstream dropped mid-stream. Whatever was forwarded already went out; the turn
-                    // settles on an estimate of it, and the client is closed off below.
-                    tracing::warn!(%error, "the upstream stream failed mid-flight");
+                Ok(None) => {
+                    if events.incomplete() { failure = Some("stream_incomplete"); }
                     break;
                 }
+                Err(error) => { failure = Some(stream_failure(&error)); break; }
             }
         }
-        // Upstream is done, whatever the client does next: what ends here is a finished turn.
-        turn.note_upstream_end();
-        // The streamed post_call (issue #502): the bytes are already out, so
-        // the policies' verdicts can only be recorded — flagged or blocked
-        // alike lands in the settlement's `guardrail` field, a blocked one
-        // marked `streamed`.
+        drop(upstream);
+        if failure.is_none() { turn.note_upstream_end(); }
         turn.evaluate_response_guardrails().await;
-        // Read the closing frame before `settle` gives the plan up.
         let closing_frame = turn.closing_frame();
         let (kind, charge) = turn.closing();
-        let charged = turn.settle(kind, charge, None).await;
-        if !terminated {
-            // Upstream ended without its own terminator, so an SSE reader would wait for an event
-            // that is never coming. Close the stream for it, in the protocol's own spelling.
-            yield Ok(Frame::data(Bytes::from_static(closing_frame)));
+        let outcome = turn.settle(kind, charge, failure).await;
+        if let Some(reason) = failure {
+            yield Ok(Frame::data(stream_error(reason)));
+        } else if outcome.is_success() {
+            let terminal = tail.release();
+            if !terminal.is_empty() { yield Ok(Frame::data(terminal)); }
+            if !terminated && !closing_frame.is_empty() {
+                yield Ok(Frame::data(Bytes::from_static(closing_frame)));
+            }
+        } else {
+            yield Ok(Frame::data(stream_error("SETTLEMENT_UNCONFIRMED")));
         }
-        // The trailer is last: the data frames must all be out before it. A settlement
-        // that did not land reports no number rather than a wrong one.
-        if let Some(charged) = charged
-            && let Ok(value) = HeaderValue::from_str(&charged.to_string())
-        {
-            let mut trailers = HeaderMap::new();
-            trailers.insert(crate::gateway::error::CHARGED_MINOR, value);
+        if let Some(trailers) = charge_trailers(outcome.charge()) {
             yield Ok(Frame::trailers(trailers));
         }
     }
@@ -1611,6 +1624,7 @@ fn reported_stream(
 ) -> impl Stream<Item = Result<Frame<Bytes>, std::io::Error>> + Send + 'static {
     async_stream::stream! {
         let mut decoder = super::reported_stream::Decoder::default();
+        let mut tail = super::success_tail::Tail::default();
         let failure;
         'read: loop {
             match upstream.chunk().await {
@@ -1638,17 +1652,25 @@ fn reported_stream(
                         }
                         if let Some(text) = &event.text { turn.note_text(text); }
                         turn.note_stream_progress();
+                        let forward = match tail.forward(&event.bytes, event.success) {
+                            Ok(forward) => forward,
+                            Err(_) => { failure = "stream_incomplete"; break 'read; }
+                        };
                         if event.done {
                             turn.provider_terminal("answered");
                             turn.evaluate_response_guardrails().await;
                             let charged = turn.settle(SettlementKind::Usage, Charge::Estimated, None).await;
                             // Never wait for provider EOF after its final protocol marker.
                             drop(upstream);
-                            yield Ok(Frame::data(event.bytes));
-                            if let Some(trailers) = charge_trailers(charged) { yield Ok(Frame::trailers(trailers)); }
+                            if charged.is_success() {
+                                yield Ok(Frame::data(tail.release()));
+                            } else {
+                                yield Ok(Frame::data(stream_error("SETTLEMENT_UNCONFIRMED")));
+                            }
+                            if let Some(trailers) = charge_trailers(charged.charge()) { yield Ok(Frame::trailers(trailers)); }
                             return;
                         }
-                        yield Ok(Frame::data(event.bytes));
+                        if forward { yield Ok(Frame::data(event.bytes)); }
                     }
                 }
                 Ok(None) => { failure = "stream_incomplete"; break; }
@@ -1664,8 +1686,14 @@ fn reported_stream(
         drop(upstream);
         let error = serde_json::json!({"error":{"type":"upstream_error","code":failure,"message":"The provider stream did not complete. Check the charge receipt for recorded usage and released funds."}});
         yield Ok(Frame::data(Bytes::from(format!("data: {error}\n\n"))));
-        if let Some(trailers) = charge_trailers(charged) { yield Ok(Frame::trailers(trailers)); }
+        if let Some(trailers) = charge_trailers(charged.charge()) { yield Ok(Frame::trailers(trailers)); }
     }
+}
+
+/// Protocol-native error shape; no success marker accompanies it.
+fn stream_error(code: &str) -> Bytes {
+    let error = serde_json::json!({"type":"error","error":{"type":"api_error","code":code,"message":"The response could not complete. Check the charge receipt; recorded usage may still be billed. Retain the original Idempotency-Key."}});
+    Bytes::from(format!("event: error\ndata: {error}\n\n"))
 }
 
 /// Preserve a body-read timeout separately from other interrupted transports.
