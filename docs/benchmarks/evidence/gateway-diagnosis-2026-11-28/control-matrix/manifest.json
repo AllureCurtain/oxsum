@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "created_utc": "2026-11-28T13:26:18Z",
+  "control_source": "f98e21700b379719c279921f06dba229af7cd7a6",
+  "runner_commit": {
+    "exit_code": 0,
+    "output": "f98e21700b379719c279921f06dba229af7cd7a6"
+  },
+  "competing_work_policy": "record and continue; interference still limits attribution",
+  "working_tree": {
+    "exit_code": 0,
+    "output": ""
+  },
+  "executable_sha256": "6c9459d13cb897889fe5f6ed2bb9120fa241fb9347a09333628bc6e72570ed18",
+  "runner_sha256": "25541296138c4a0725bb444dbe829609a94130a70a84906c46ce140b59775454",
+  "artifact_build_identity": {
+    "source": "f98e21700b379719c279921f06dba229af7cd7a6",
+    "base": "ee1750d58adfdd41a6ed03afc268fa460d6dfb69",
+    "previous_experiment": "9945e434fda4fa42699de379749dc2c8384ee2f9",
+    "delta": "Test-only proof exporter opens an existing ledger; production source unchanged. OXSUM_GIT_SHA explicitly pinned for the new build.",
+    "production_fixes": [
+      "PR #1263 merged as 9abad12e",
+      "PR #1265 reviewed production 1425b9e1, CI pending"
+    ],
+    "review": "current-agent review explicitly authorized by user; no independent reviewer",
+    "validation": "Prior full combined validation reused for unchanged production source; new C1 and focused Clippy required for the test helper.",
+    "build_log": "../combined-validation/proof-export-release-build.log",
+    "files": {
+      "oxsum": "6c9459d13cb897889fe5f6ed2bb9120fa241fb9347a09333628bc6e72570ed18",
+      "gateway_baseline": "25541296138c4a0725bb444dbe829609a94130a70a84906c46ce140b59775454"
+    },
+    "working_tree": ""
+  },
+  "cargo_lock_sha256": "4af08b9844fc456f423a676ff868e2ba7788a3034b511fd5a0c8f2855f51b9cd",
+  "embedded_assets": {
+    "web/dist/index.html": "6bf9bd3eaf9a1100bd31239845106bf7faf729e31e774a01b87f598351128004",
+    "crates/web/verify-wasm/.gitignore": "76445f9f644495a31966ec6ff81d292a317729dbe2c4d75d30393987b27d694e",
+    "crates/web/verify-wasm/verify_wasm.js": "26afa5be743466561c203e0d7668883671270f54a2c784f38cb3cde2be74545a",
+    "crates/web/verify-wasm/verify_wasm_bg.wasm": "139ebca4044e1d90d7ae90e483b52fab21256a8fc3930c43030bded644d4cc81"
+  },
+  "rust": {
+    "exit_code": 0,
+    "output": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: aarch64-apple-darwin\nrelease: 1.99.1\nLLVM version: 23.1.1"
+  },
+  "cargo": {
+    "exit_code": 0,
+    "output": "cargo 1.99.1 (5f94df478 2026-08-27)"
+  },
+  "mode": "matrix",
+  "build_profile": "release",
+  "release_artifact_role": "executed gateway and runner",
+  "features": "default (otlp)",
+  "environment_class": "local rehearsal",
+  "host": {
+    "hostname": "yaodeMac-Mini.local",
+    "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "cpu": {
+      "exit_code": 0,
+      "output": "12\n25769803776\nApple M6"
+    },
+    "storage": {
+      "exit_code": 0,
+      "output": "Filesystem      Size    Used   Avail Capacity iused ifree %iused  Mounted on\n/dev/disk3s5   460Gi   280Gi   149Gi    66%    6.1M  1.6G    0%   /System/Volumes/Data"
+    },
+    "storage_device": {
+      "exit_code": 0,
+      "output": "Device Identifier:         disk3s1s1\n   Device Node:               /dev/disk3s1s1\n   Whole:                     No\n   Part of Whole:             disk3\n\n   Volume Name:               Macintosh HD\n   Mounted:                   Yes\n   Mount Point:               /\n\n   Partition Type:            41504653-0000-11AA-AA11-00306543ECAC\n   File System Personality:   APFS\n   Type (Bundle):             apfs\n   Name (User Visible):       APFS\n   Owners:                    Enabled\n\n   OS Can Be Installed:       No\n   Booter Disk:               disk3s2\n   Recovery Disk:             disk3s3\n   Media Type:                \u901a\u7528\n   Protocol:                  Apple Fabric\n   SMART Status:              Verified\n   Volume UUID:               92A9DB42-2D0C-4600-93D7-3C9050753B99\n   Disk / Partition UUID:     92A9DB42-2D0C-4600-93D7-3C9050753B99\n\n   Disk Size:                 494.3 GB (494332366848 Bytes) (exactly 965492904 512-Byte-Units)\n   Device Block Size:         4096 Bytes\n\n   Volume Used Space:         13.8 GB (13756104704 Bytes) (exactly 26867392 512-Byte-Units)\n   Container Total Space:     494.3 GB (494332366848 Bytes) (exactly 965492904 512-Byte-Units)\n   Container Free Space:      160.4 GB (160437297152 Bytes) (exactly 313354096 512-Byte-Units)\n   Allocation Block Size:     4096 Bytes\n\n   Media OS Use Only:         No\n   Media Read-Only:           Yes\n   Volume Read-Only:          Yes (read-only mount flag set)\n\n   Device Location:           Internal\n   Removable Media:           Fixed\n\n   Solid State:               Yes\n   Hardware AES Support:      Yes\n\n   This disk is an APFS Volume Snapshot.  APFS Information:\n   APFS Snapshot Name:        com.apple.os.update-5EAEB3CC027918533FF72C50AB959F1FB19B7F17D4D1B9C09329E5C04E193F54\n   APFS Snapshot UUID:        92A9DB42-2D0C-4600-93D7-3C9050753B99\n   APFS Container:            disk3\n   APFS Physical Store:       disk0s2\n   APFS Volume Group:         6400BBB0-9C8D-4194-894E-9B527FA8B1E6\n   Encrypted:                 No\n   FileVault:                 Yes\n   Sealed:                    Yes\n   Locked:                    No\n\n   APFS Snapshots are defined upon this APFS Volume.  Snapshot list:\n   Snapshot UUID:             92A9DB42-2D0C-4600-93D7-3C9050753B99\n   Name:                      com.apple.os.update-5EAEB3CC027918533FF72C50AB959F1FB19B7F17D4D1B9C09329E5C04E193F54\n   XID:                       1788740"
+    },
+    "kernel": {
+      "exit_code": 0,
+      "output": "Darwin yaodeMac-Mini.local 27.2.0 Darwin Kernel Version 27.2.0: Wed Oct 14 23:45:26 PDT 2026; root:xnu-13432.41.4~25/RELEASE_ARM64_T8152 arm64"
+    }
+  },
+  "docker": {
+    "exit_code": 0,
+    "output": "12 8319238144 \"Docker Desktop\" \"7.0.14-linuxkit\" \"overlayfs\""
+  },
+  "database_image": {
+    "exit_code": 0,
+    "output": "sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73 postgres:17-alpine"
+  },
+  "database_version": {
+    "exit_code": 0,
+    "output": "PostgreSQL 17.12 on aarch64-unknown-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit"
+  },
+  "resource_boundary": "macOS gateway and runner; PostgreSQL inside the existing Docker VM; not the 4-vCPU/8-GiB Linux reference",
+  "placement": {
+    "gateway": "separate production process with normal jobs",
+    "generator_mock": "shared runner process",
+    "database": "loopback PostgreSQL Docker volume",
+    "observer_database_pool": 4
+  },
+  "transport": {
+    "http": "HTTP/1.1 loopback, no TLS or proxy",
+    "deadline_seconds": 30,
+    "connection_reuse": "reqwest pooled; maximum 1024 idle connections",
+    "client_retries": 0,
+    "legacy_upstream_retry": "no disable switch; fixture success and one-attempt oracle constrain execution"
+  },
+  "instrumentation": "opt-in synchronous NDJSON phase sink, five-second resource/metrics samples, every mock emission recorded",
+  "seed": 20261128,
+  "funding_minor": 1000000000,
+  "prices_minor_per_token": {
+    "input": 1,
+    "output": 1
+  },
+  "admission": {
+    "request_input_bound_bytes_at_least": 549,
+    "max_output_tokens": 64,
+    "tier_rpm": 100000,
+    "key_rpm": 100000,
+    "key_concurrent_holds": 2048,
+    "key_spend_cap": 1000000000,
+    "key_tpm": 100000000
+  },
+  "cache": "disabled; no cache configured",
+  "external_integrations": "none; synthetic provider only",
+  "original_pre_fix_control": "ee1750d58adfdd41a6ed03afc268fa460d6dfb69",
+  "external_guard": "/Users/yao/dev/projects/oxsum/.worktrees/gateway-baseline/scripts/gateway-baseline-guard.py",
+  "external_guard_sha256": "1e5c6b66c12ed3f3904d301f3544f476fa61ea36ad615a5de5bf92ca01239859"
+}

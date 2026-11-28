@@ -1,0 +1,87 @@
+[
+  {
+    "path": ".env",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "clock.json",
+    "bytes": 230,
+    "sha256": "ca560369f8a638ceae64426519fdb799a7b5e6182c4471c257d2eede77753116"
+  },
+  {
+    "path": "manifest.json",
+    "bytes": 85894,
+    "sha256": "13194ebe1a0fc0e82367da465534fdf2fdece213afc9329a7d44166de9d185e3"
+  },
+  {
+    "path": "measured-requests.ndjson",
+    "bytes": 19096268,
+    "sha256": "6818f9f1c2b4a80f6fb6890c6e26be097181251e7f5ce7094a730e9644106b4b"
+  },
+  {
+    "path": "measured-schedule.ndjson",
+    "bytes": 2761355,
+    "sha256": "be529ba0834731e48189f681918d33f4d16e7cad5cef150949f2cb91a4dcd5e3"
+  },
+  {
+    "path": "measurement-start.json",
+    "bytes": 114003,
+    "sha256": "e7258cfa81548659322a8a9b03d398e36b3e8030f6b4e08b5cb4675fb2af6116"
+  },
+  {
+    "path": "mock-receipts.ndjson",
+    "bytes": 3206119,
+    "sha256": "134c0b74fb3c946c535fd1bef2e2a540b3264813dbbf9176b1c95e57a184af99"
+  },
+  {
+    "path": "resources/docker-stats.raw",
+    "bytes": 156146,
+    "sha256": "90d6e71f6ae0c55e34962e96ad7d3d52cc75f500d725650ded87c3377cee3928"
+  },
+  {
+    "path": "resources/mock-emissions.ndjson",
+    "bytes": 201751426,
+    "sha256": "b1b43ff817980d6af518b2bdcf8e7b5b0faa3787fbfde94fbaec4558e69653d0"
+  },
+  {
+    "path": "resources/phases.ndjson",
+    "bytes": 25121440,
+    "sha256": "03606d141d8244f4325bfbad491a63ab19f773cc19849fbf52ed3ea3c31bbcf2"
+  },
+  {
+    "path": "resources/samples.ndjson",
+    "bytes": 2381315,
+    "sha256": "4acd6f63d997045db3ac978020d90cedf6083eecf7694bcebe06d3e08c09c49f"
+  },
+  {
+    "path": "runner.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "server.log",
+    "bytes": 56166364,
+    "sha256": "17c3f49d56a1cfe5e79820af7f295d67e7e7e286f6f991e1858b2704aec01134"
+  },
+  {
+    "path": "warmup-requests.ndjson",
+    "bytes": 1525389,
+    "sha256": "4f571a1199529b9e6150ce098a23169f54bd793e716ffecfd3d45d51da2fb570"
+  },
+  {
+    "path": "warmup-schedule.ndjson",
+    "bytes": 135552,
+    "sha256": "6ef1bbd3984df739e80975a0a30e2026af67ad0093b6729a9bf962370b3058db"
+  },
+  {
+    "path": "warmup-timing.json",
+    "bytes": 133,
+    "sha256": "16bbc5779fc4ed9bb345d2a48c01b4078ef9b3711ce5f045639e201cc0120fc7"
+  },
+  {
+    "path": "workload.json",
+    "bytes": 754,
+    "sha256": "ce7c9717a511100d43aa7f564a72efc3897df4d1d575475057b15545e79e4f50"
+  }
+]

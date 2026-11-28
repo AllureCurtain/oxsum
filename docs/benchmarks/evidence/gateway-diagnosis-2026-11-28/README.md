@@ -43,3 +43,26 @@ results plus pinned formatting/Clippy/build identity. The combined retry at
 at its predeclared disk floor. Both attempts remain in the inventory.
 The diagnosis report distinguishes the user-authorized current-agent review
 from an independent review; it makes no independent-review claim.
+
+
+Final continuation (2026-11-29): `control-report/report.md` lists 26 complete
+points and the interrupted legacy 80/s point. `control-matrix/guard-result.json`
+records the memory stop; `control-stopped-recovery/` records the separate clone
+recovery and final read-only audit. The source stopped DB and original incident
+DB remain unchanged. The original three points are not reused in the new matrix.
+
+`control-stopped-recovery/audit-method.json` explains export/parser and owner-field
+corrections in the audit helper. `financial-audit.json` is the final checked
+result; prior helper attempts stay in the raw inventory and are not product
+failures. The audit checks actual per-entry wallet/income postings, entry IDs,
+operation/usage/ledger ownership, all-customer balances, zero reservations and
+exact 192-minor charges for recorded completed replies. Recovery cannot turn the
+resource-stopped point into a clean performance pass.
+
+
+`control-bundle.json` identifies the separate portable reviewed-control archive.
+Its 1,210 packaged files were all verified against the embedded inventory. Raw
+process inventories remain local and hashed; the packaged copies omit unrelated
+processes, `.env` and synthetic credential files. The audit helper is archived
+at the bundle root; the copy here records its source, not an executable path
+relative to this curated subdirectory.

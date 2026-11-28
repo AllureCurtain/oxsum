@@ -1,0 +1,103 @@
+{
+  "status": "local baseline incomplete",
+  "gaps": [
+    "02-legacy-c0-sse-20-uniform-1: load system limited; capacity cannot be attributed solely to the gateway",
+    "03-reported-p0-20-uniform-1: load system limited; capacity cannot be attributed solely to the gateway",
+    "06-reported-p1-20-uniform-5: load system limited; capacity cannot be attributed solely to the gateway",
+    "08-legacy-p1-20-uniform-5: load system limited; capacity cannot be attributed solely to the gateway",
+    "09-reported-p1-20-uniform-1: load system limited; capacity cannot be attributed solely to the gateway",
+    "10-legacy-p0-20-uniform-2: load system limited; capacity cannot be attributed solely to the gateway",
+    "16-legacy-p1-20-uniform-1: load system limited; capacity cannot be attributed solely to the gateway",
+    "20-reported-p1-20-uniform-4: load system limited; capacity cannot be attributed solely to the gateway",
+    "27-legacy-p2-80-uniform-1: interrupted; no complete financial oracle or measurement summary",
+    "legacy/P2/80: missing capacity point",
+    "legacy/P2/160: missing capacity point",
+    "legacy/P3/hot=False: missing fairness point",
+    "legacy/P3/hot=True: missing fairness point",
+    "reported/P2/5: missing capacity point",
+    "reported/P2/10: missing capacity point",
+    "reported/P2/20: missing capacity point",
+    "reported/P2/40: missing capacity point",
+    "reported/P2/80: missing capacity point",
+    "reported/P2/160: missing capacity point",
+    "reported/P3/hot=False: missing fairness point",
+    "reported/P3/hot=True: missing fairness point"
+  ],
+  "measurement_limitations": [],
+  "roots": {
+    "matrix": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/control-matrix",
+    "contracts": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/control-c1-retry",
+    "faults": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/control-faults",
+    "historical": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/control-h0"
+  },
+  "run_count": 26,
+  "interrupted_points": [
+    {
+      "point": "27-legacy-p2-80-uniform-1",
+      "profile": "legacy",
+      "lane": "P2",
+      "rate": 80,
+      "planned_arrivals": 24000,
+      "recorded_outcomes": {
+        "completed": 13957,
+        "protocol_error": 7,
+        "generator_capacity_drop": 61
+      },
+      "recorded_rows": 14025,
+      "reason": "PostgreSQL effective memory ceiling"
+    }
+  ],
+  "unexecuted_points": 11,
+  "proof_classes": [
+    {
+      "kind": "usage",
+      "arithmetic": "Recomputed",
+      "count": 58
+    },
+    {
+      "kind": "upstream_error",
+      "arithmetic": "Recomputed",
+      "count": 11
+    },
+    {
+      "kind": "unpriced",
+      "arithmetic": "Recomputed",
+      "count": 1
+    },
+    {
+      "kind": "estimated",
+      "arithmetic": "Recomputed",
+      "count": 8
+    },
+    {
+      "kind": "hold",
+      "arithmetic": "NotASettlement",
+      "count": 6
+    },
+    {
+      "kind": "client_cancelled",
+      "arithmetic": "Recomputed",
+      "count": 8
+    },
+    {
+      "kind": "capped",
+      "arithmetic": "Recomputed",
+      "count": 1
+    },
+    {
+      "kind": "released",
+      "arithmetic": "Recomputed",
+      "count": 1
+    },
+    {
+      "kind": "upstream_unreachable",
+      "arithmetic": "Recomputed",
+      "count": 1
+    },
+    {
+      "kind": "swept",
+      "arithmetic": "Recomputed",
+      "count": 1
+    }
+  ]
+}

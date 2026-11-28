@@ -1,0 +1,11 @@
+{
+  "method": "Read-only PostgreSQL ledger export, then offline operation/usage/posting/customer checks.",
+  "notes": [
+    "The initial composite JSON export includes embedded line breaks; the parser now decodes successive JSON documents.",
+    "The first extended audit assumed customer_id was always populated. Legacy fixtures bind organization_id; final checking uses the actual legacy owner and validates usage tenant, ledger entry identity and individual entry wallet/income effects. Earlier audit outputs remain raw evidence.",
+    "No account state, charge, hold timeout or recovery row was changed by the audit.",
+    "Every previously succeeded operation remained unchanged; all 406 active operations closed as timed_out/swept at zero, with no additional provider traffic."
+  ],
+  "final_output": "audit-final/financial-audit.json",
+  "ledger_export": "recovered-ledger-postings.ndjson"
+}

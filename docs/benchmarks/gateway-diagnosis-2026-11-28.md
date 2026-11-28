@@ -1,7 +1,8 @@
 # Post-incident gateway diagnosis, 2026-11-28
 
-Status: bounded diagnosis and reviewed-fix continuation in progress. The original 3/38 control remains failed;
-this document never replaces it or counts new diagnostics as formal matrix points.
+Status: bounded continuation complete on 2026-11-29; comparable baseline incomplete.
+The new control has 26 completed points, one resource-stopped point and 11 unexecuted
+points. The original 3/38 failed control remains preserved separately.
 
 ## Independent work scopes
 
@@ -204,6 +205,88 @@ never increased provider receipts. Recovery took 1.42, 61.51, 62.57, 62.59,
 windows were retained; no recovery row was backdated. The guarded 38-point
 matrix then began from fresh seeds and output, without reusing original points.
 
+## Final local-control result
+
+The same frozen experiment completed 26 of 38 planned points over about four
+hours before the external guard stopped legacy P2 at 80/s. All 20 primary
+P0/P1 repetitions completed their 120,000 measured requests with exact financial
+outcomes and no recovery intervention. Four completed legacy capacity points
+added 22,500 correctly settled requests. Two direct calibrations completed
+12,000 requests and bypassed billing. All completed billing points ended with
+zero open holds or pending recovery and passed the original oracle.
+
+| Profile / lane | Repetitions | Completion p95 median, ms | Range of run p95, ms | Limited runs |
+| --- | ---: | ---: | ---: | ---: |
+| Legacy P0 | 5 | 44.720 | 41.973–50.108 | 1 |
+| Legacy P1 | 5 | 5,050.460 | 5,047.150–5,056.865 | 2 |
+| Reported P0 | 5 | 66.285 | 51.476–99.482 | 1 |
+| Reported P1 | 5 | 5,086.680 | 5,073.086–5,686.128 | 3 |
+
+The limited label records competing work or a generator/mock constraint; it is
+not a financial failure. Point 09 also had higher pool/transaction tails; this
+shared-host run does not isolate a single cause for its slower stream result.
+C0 SSE's limited label came from 18 competing-work samples, not a failed jitter
+threshold (mock p99 4.274 ms; dispatch p99 6.880 ms). Docker CLI CPU observations
+include an implausible 6,854.68% sample on the 12-CPU host; raw values remain
+retained, but that sample is not accepted as actual utilization or bottleneck
+attribution. Memory guard values come from separate cgroup/VM observations.
+
+| Legacy P2 offered/s | Completed / planned | Completion p95, ms | Outcome |
+| ---: | ---: | ---: | --- |
+| 5 | 1,500 / 1,500 | 5,079.567 | Complete, oracle passed |
+| 10 | 3,000 / 3,000 | 5,048.593 | Complete, oracle passed |
+| 20 | 6,000 / 6,000 | 5,038.091 | Complete, oracle passed |
+| 40 | 12,000 / 12,000 | 5,068.275 | Complete, oracle passed |
+| 80 | 13,957 recorded completions / 24,000 planned | Incomplete interval | Stopped at memory ceiling |
+| 160 | Unexecuted | — | Guard stopped the sequence |
+
+At point 27, PostgreSQL effective cgroup memory reached 5,974.5 MiB, exceeding
+the predeclared 5.8-GiB ceiling; VM available memory was about 1.65 GiB. Up to
+34 client backends were observed in that database, including the four-connection
+observer pool. The configured serving pool was 30. No new OOM occurred and the
+shared PostgreSQL service was never restarted. Effective memory fell after the
+owned workload stopped. This is a measured resource boundary, not evidence
+that increasing shared_buffers or work_mem would solve the physical-layout cost.
+
+The 80/s output contains 14,025 measured outcome rows: 13,957 completed, seven
+protocol errors and 61 generator-capacity drops. The last recorded completion
+was 180.381 seconds after the first measured scheduled arrival; the planned
+interval was 300 seconds. The 9,975 missing outcome rows include in-flight or
+unrecorded work and arrivals whose deadlines had not yet arrived. They are not
+all request failures. No full-interval throughput, complete financial oracle,
+or clean-path pass is assigned to this point.
+
+### Recovery audit of the stopped point
+
+The original stopped DB `oxsum_baseline_238d1864e2_27` remains unchanged. Normal
+workers ran without new provider/client traffic on a clone,
+`oxsum_baseline_recovery_238d1864e2_27`, with a separately declared pool of four,
+the unchanged 30-minute hold timeout and a 2,100-second safety bound. The 406
+active operations/open holds closed in 379.223 seconds as zero-charge swept
+operations. Final active operations, open holds and pending recovery were all
+zero. Previously succeeded operations were unchanged.
+
+A read-only export checked all 1,000 customer ledgers and all 15,570 final
+operations against usage rows and individual ledger postings. All 15,157
+recorded completed responses (1,200 warm-up plus 13,957 measured) matched the
+independent 192-minor expectation. Customer funding minus settled charges
+matched final balances, each ledger entry balanced, reserved funds were zero,
+and operation/usage/ledger ownership, entry identities and charges agreed.
+There were no duplicate settlements. The seven incomplete SSE responses had
+already committed exactly 192 minor each; they remain protocol errors. An
+error does not imply that provider execution or durable charging did not occur.
+The audit does not assert client delivery for unrecorded work, exported-proof
+coverage for this stopped point, or recovery-free performance.
+
+The full per-run tables, counter definitions and remaining gaps are in the
+[control report](evidence/gateway-diagnosis-2026-11-28/control-report/report.md).
+The baseline stays incomplete: reported P2, all fairness cases, legacy 160/s,
+S0 and the Linux reference are unexecuted. The historical H0 throughput target
+also remains unmet. Retain the fixed oracle and 1,000-wallet population; a
+separately reviewed resource/storage candidate is required before claiming the
+failed 80/s envelope. Shared-table PR #1266 is design only. No ledger migration
+or physical-layout rewrite was performed.
+
 ## Conclusions and remaining attribution
 
 1. The shared identity tables already contain all users, organizations, members
@@ -222,14 +305,16 @@ matrix then began from fresh seeds and output, without reusing original points.
    the incident. Actual session usage, audit work and VM limits matter.
 5. Increasing Docker from the old 3.81-GiB visible VM to its new 8-GiB setting
    made these finite diagnostics possible. With cache reuse, the 20/s whole
-   diagnostic passed. It does not prove the original table layout scales to
-   more customers, 30 fully used serving sessions, paced SSE or long runs.
+   diagnostic passed. The new control also completed primary paced SSE and legacy capacity up to
+   40/s, but stopped at the 80/s memory ceiling. Neither result establishes
+   larger populations, sustained 80/s service or endurance.
 
-The result supports retaining a provisional experiment on the current storage
-for further tests under the user-approved review workflow. It does not justify raising max_connections or
-work_mem, changing the financial oracle, dropping customer population, or
-calling the shared-store design finished. The remaining formal workloads may
-still make shared storage a prerequisite for their declared resource target.
+The measured result now bounds this experiment: 40/s completed once under the
+declared local conditions; 80/s hit the memory guard. The short-term fixes are
+merged, but the storage cost remains. The next capacity step needs a separately
+reviewed storage/resource change and a fresh matched control. No further pressure
+run, larger connection cap, weaker oracle or smaller population is used to turn
+this stopped target into a pass.
 
 ## Historical correction
 
@@ -246,3 +331,13 @@ Retain raw diagnostic output, databases and frozen binaries under
 `.worktrees/baseline-evidence/`. Deterministic pre-fix failures and repair checks
 are curated in [the diagnosis evidence directory](evidence/gateway-diagnosis-2026-11-28/README.md).
 The original incident DB and immutable original bundle are unchanged.
+
+The separately archived reviewed-control bundle is
+`.worktrees/gateway-reviewed-control-evidence-20261129.tar.gz` (656,663,838 bytes),
+SHA-256 `3c7dadca9d31a22a800a3954e34db212db45699c6ac2fac09ad2e94014202bcb`.
+All 1,210 packaged files were read back and verified against their byte digests.
+It includes the frozen executables, correctness gates, all 27 started matrix
+points and recovery audit. Synthetic credential files and `.env` are excluded;
+unrelated host process lists are removed with original hashes retained. This
+new bundle does not replace the original pre-fix bundle. Source for reproduction
+remains the recorded experiment; newly generated credentials/DBs are required.

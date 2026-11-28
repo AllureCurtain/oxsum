@@ -1,0 +1,13 @@
+{
+  "closed": true,
+  "reason": null,
+  "elapsed_seconds": 379.2225809590891,
+  "counts": {
+    "active": 0,
+    "holds": 0,
+    "pending_recovery": 0
+  },
+  "database_retained": "oxsum_baseline_recovery_238d1864e2_27",
+  "source_database_unchanged": "oxsum_baseline_238d1864e2_27",
+  "formal_matrix_pass": false
+}

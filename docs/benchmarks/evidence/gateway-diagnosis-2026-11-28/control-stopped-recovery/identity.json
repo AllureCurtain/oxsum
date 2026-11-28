@@ -1,0 +1,22 @@
+{
+  "source_database_preserved": "oxsum_baseline_238d1864e2_27",
+  "recovery_database": "oxsum_baseline_recovery_238d1864e2_27",
+  "binary_sha256": "6c9459d13cb897889fe5f6ed2bb9120fa241fb9347a09333628bc6e72570ed18",
+  "purpose": "recovery only on a clone; no client/provider traffic and no formal measurement pass",
+  "serving_pool": 4,
+  "hold_timeout": "30m unchanged",
+  "wall_bound_seconds": 2100,
+  "limits": {
+    "vm_available_min_bytes": 1610612736,
+    "postgres_effective_max_bytes": 6227702579,
+    "disk_available_min_bytes": 8589934592,
+    "wall_seconds": 720,
+    "sample_seconds": 3,
+    "consecutive_observation_failures": 2
+  },
+  "initial_counts": {
+    "active": 406,
+    "holds": 406,
+    "pending_recovery": 0
+  }
+}

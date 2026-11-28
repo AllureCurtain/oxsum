@@ -1,0 +1,779 @@
+[
+  {
+    "client": {
+      "index": 11349,
+      "request_id": "22279e9d-8e06-598d-96a9-ff219a83c3bf",
+      "operation_id": "75a3337e-f8fa-4518-8ec1-96e848997890",
+      "status": 200,
+      "outcome": "protocol_error",
+      "bytes": 22669
+    },
+    "operation": {
+      "operation_id": "75a3337e-f8fa-4518-8ec1-96e848997890",
+      "organization_id": "5d9c8104-5df5-4701-9764-1a0cf6804538",
+      "key_id": "661ae68d-9554-48ea-99c1-f6843d0efe86",
+      "surface": "chat",
+      "fingerprint": "5a5be3f7a04068fdb6eee98e94813d5bc7e762cdc87d101c97864c15fe2fe6e6/75a3337e-f8fa-4518-8ec1-96e848997890",
+      "bound_minor": 629,
+      "hold_key": "req-75a3337e-f8fa-4518-8ec1-96e848997890:hold",
+      "terms_version": 1,
+      "customer_id": null,
+      "state": "succeeded",
+      "lease_owner": "247612bf-5fae-488b-b3b4-ef9c6f4d9812",
+      "leased_until": "2026-11-28T17:27:59.201912+00:00",
+      "charged_minor": 192,
+      "outcome_kind": "usage",
+      "model": "baseline-chat",
+      "channel": "baseline",
+      "created_at": "2026-11-28T17:26:59.201912+00:00",
+      "updated_at": "2026-11-28T17:27:04.235058+00:00",
+      "completed_at": "2026-11-28T17:27:04.235058+00:00"
+    },
+    "usage": {
+      "request_id": "75a3337e-f8fa-4518-8ec1-96e848997890",
+      "tenant_id": "5d9c81045df5470197641a0cf6804538",
+      "key_id": "661ae68d-9554-48ea-99c1-f6843d0efe86",
+      "model": "baseline-chat",
+      "channel": "baseline",
+      "price_version": 1,
+      "kind": "usage",
+      "entry_id": "33e7d214-9a5f-523f-9fa2-7e4f395df9f3",
+      "input_tokens": 128,
+      "output_tokens": 64,
+      "cached_tokens": 0,
+      "cache_write_5m_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "reasoning_tokens": 0,
+      "tool_calls": 0,
+      "image_input_tokens": 0,
+      "audio_input_tokens": 0,
+      "video_input_tokens": 0,
+      "image_output_tokens": 0,
+      "audio_output_tokens": 0,
+      "service_tier": null,
+      "event_type": null,
+      "end_user": null,
+      "tags": {},
+      "usage_details": {
+        "provider_raw": {
+          "total_tokens": 192,
+          "prompt_tokens": 128,
+          "completion_tokens": 64
+        }
+      },
+      "charged_minor": 192,
+      "freeze_minor": 629,
+      "settled_at": "2026-11-28T17:27:04.235058+00:00",
+      "upstream_cost_minor": null,
+      "upstream_attempts": 1,
+      "status": "settled",
+      "failure_reason": null,
+      "provider_input_tokens": 128,
+      "provider_output_tokens": 64,
+      "local_input_tokens": null,
+      "local_output_tokens": null,
+      "mandate_id": null,
+      "cost_basis": "missing"
+    },
+    "ledger": {
+      "entry_id": "33e7d214-9a5f-523f-9fa2-7e4f395df9f3",
+      "customer_id": "5d9c8104-5df5-4701-9764-1a0cf6804538",
+      "description": {
+        "v": 15,
+        "request": "75a3337e-f8fa-4518-8ec1-96e848997890",
+        "channel": "baseline",
+        "model": "baseline-chat",
+        "servedModel": "baseline-chat",
+        "priceVersion": 1,
+        "kind": "usage",
+        "usage": {
+          "inputTokens": 128,
+          "outputTokens": 64
+        },
+        "lines": [
+          [
+            "input",
+            128,
+            1000000
+          ],
+          [
+            "output",
+            64,
+            1000000
+          ]
+        ],
+        "upstreamAttempts": 1,
+        "charged": 192,
+        "freeze": 629
+      },
+      "wallet_delta": -192,
+      "income_delta": 192
+    }
+  },
+  {
+    "client": {
+      "index": 11360,
+      "request_id": "ebbe3c22-ee79-5fd0-979c-a98cd26168aa",
+      "operation_id": "0c8ee85f-b90a-4b6d-a5bf-2ede42d4e65a",
+      "status": 200,
+      "outcome": "protocol_error",
+      "bytes": 22669
+    },
+    "operation": {
+      "operation_id": "0c8ee85f-b90a-4b6d-a5bf-2ede42d4e65a",
+      "organization_id": "b3484d63-8117-485e-983a-e062278a5021",
+      "key_id": "ac72c9e4-053b-47c8-a5f2-f8e55faa987d",
+      "surface": "chat",
+      "fingerprint": "513ec99a5c61b1ccbda34e682fbca6b8772946048a845e3caaf10536be12fb40/0c8ee85f-b90a-4b6d-a5bf-2ede42d4e65a",
+      "bound_minor": 629,
+      "hold_key": "req-0c8ee85f-b90a-4b6d-a5bf-2ede42d4e65a:hold",
+      "terms_version": 1,
+      "customer_id": null,
+      "state": "succeeded",
+      "lease_owner": "247612bf-5fae-488b-b3b4-ef9c6f4d9812",
+      "leased_until": "2026-11-28T17:27:59.338113+00:00",
+      "charged_minor": 192,
+      "outcome_kind": "usage",
+      "model": "baseline-chat",
+      "channel": "baseline",
+      "created_at": "2026-11-28T17:26:59.338113+00:00",
+      "updated_at": "2026-11-28T17:27:04.388502+00:00",
+      "completed_at": "2026-11-28T17:27:04.388502+00:00"
+    },
+    "usage": {
+      "request_id": "0c8ee85f-b90a-4b6d-a5bf-2ede42d4e65a",
+      "tenant_id": "b3484d638117485e983ae062278a5021",
+      "key_id": "ac72c9e4-053b-47c8-a5f2-f8e55faa987d",
+      "model": "baseline-chat",
+      "channel": "baseline",
+      "price_version": 1,
+      "kind": "usage",
+      "entry_id": "b1eb1154-0300-5c9e-9908-01e99b5e6302",
+      "input_tokens": 128,
+      "output_tokens": 64,
+      "cached_tokens": 0,
+      "cache_write_5m_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "reasoning_tokens": 0,
+      "tool_calls": 0,
+      "image_input_tokens": 0,
+      "audio_input_tokens": 0,
+      "video_input_tokens": 0,
+      "image_output_tokens": 0,
+      "audio_output_tokens": 0,
+      "service_tier": null,
+      "event_type": null,
+      "end_user": null,
+      "tags": {},
+      "usage_details": {
+        "provider_raw": {
+          "total_tokens": 192,
+          "prompt_tokens": 128,
+          "completion_tokens": 64
+        }
+      },
+      "charged_minor": 192,
+      "freeze_minor": 629,
+      "settled_at": "2026-11-28T17:27:04.388502+00:00",
+      "upstream_cost_minor": null,
+      "upstream_attempts": 1,
+      "status": "settled",
+      "failure_reason": null,
+      "provider_input_tokens": 128,
+      "provider_output_tokens": 64,
+      "local_input_tokens": null,
+      "local_output_tokens": null,
+      "mandate_id": null,
+      "cost_basis": "missing"
+    },
+    "ledger": {
+      "entry_id": "b1eb1154-0300-5c9e-9908-01e99b5e6302",
+      "customer_id": "b3484d63-8117-485e-983a-e062278a5021",
+      "description": {
+        "v": 15,
+        "request": "0c8ee85f-b90a-4b6d-a5bf-2ede42d4e65a",
+        "channel": "baseline",
+        "model": "baseline-chat",
+        "servedModel": "baseline-chat",
+        "priceVersion": 1,
+        "kind": "usage",
+        "usage": {
+          "inputTokens": 128,
+          "outputTokens": 64
+        },
+        "lines": [
+          [
+            "input",
+            128,
+            1000000
+          ],
+          [
+            "output",
+            64,
+            1000000
+          ]
+        ],
+        "upstreamAttempts": 1,
+        "charged": 192,
+        "freeze": 629
+      },
+      "wallet_delta": -192,
+      "income_delta": 192
+    }
+  },
+  {
+    "client": {
+      "index": 11348,
+      "request_id": "3a31aa29-035f-55e5-a245-1168180c3fb0",
+      "operation_id": "24ceafc6-e1fc-401d-90a8-f9971c47230c",
+      "status": 200,
+      "outcome": "protocol_error",
+      "bytes": 22669
+    },
+    "operation": {
+      "operation_id": "24ceafc6-e1fc-401d-90a8-f9971c47230c",
+      "organization_id": "9430b6d3-997d-4912-b1d2-690ce4437b72",
+      "key_id": "ee51e0d6-5553-47a8-bdd4-af829a13096c",
+      "surface": "chat",
+      "fingerprint": "8378088c41337f655994a8ab86d61d3255d60bdcd9634a241d2879a72d18e397/24ceafc6-e1fc-401d-90a8-f9971c47230c",
+      "bound_minor": 629,
+      "hold_key": "req-24ceafc6-e1fc-401d-90a8-f9971c47230c:hold",
+      "terms_version": 1,
+      "customer_id": null,
+      "state": "succeeded",
+      "lease_owner": "247612bf-5fae-488b-b3b4-ef9c6f4d9812",
+      "leased_until": "2026-11-28T17:27:59.190233+00:00",
+      "charged_minor": 192,
+      "outcome_kind": "usage",
+      "model": "baseline-chat",
+      "channel": "baseline",
+      "created_at": "2026-11-28T17:26:59.190233+00:00",
+      "updated_at": "2026-11-28T17:27:04.221081+00:00",
+      "completed_at": "2026-11-28T17:27:04.221081+00:00"
+    },
+    "usage": {
+      "request_id": "24ceafc6-e1fc-401d-90a8-f9971c47230c",
+      "tenant_id": "9430b6d3997d4912b1d2690ce4437b72",
+      "key_id": "ee51e0d6-5553-47a8-bdd4-af829a13096c",
+      "model": "baseline-chat",
+      "channel": "baseline",
+      "price_version": 1,
+      "kind": "usage",
+      "entry_id": "46772af6-dcbb-537e-9440-d24adcb2fafd",
+      "input_tokens": 128,
+      "output_tokens": 64,
+      "cached_tokens": 0,
+      "cache_write_5m_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "reasoning_tokens": 0,
+      "tool_calls": 0,
+      "image_input_tokens": 0,
+      "audio_input_tokens": 0,
+      "video_input_tokens": 0,
+      "image_output_tokens": 0,
+      "audio_output_tokens": 0,
+      "service_tier": null,
+      "event_type": null,
+      "end_user": null,
+      "tags": {},
+      "usage_details": {
+        "provider_raw": {
+          "total_tokens": 192,
+          "prompt_tokens": 128,
+          "completion_tokens": 64
+        }
+      },
+      "charged_minor": 192,
+      "freeze_minor": 629,
+      "settled_at": "2026-11-28T17:27:04.221081+00:00",
+      "upstream_cost_minor": null,
+      "upstream_attempts": 1,
+      "status": "settled",
+      "failure_reason": null,
+      "provider_input_tokens": 128,
+      "provider_output_tokens": 64,
+      "local_input_tokens": null,
+      "local_output_tokens": null,
+      "mandate_id": null,
+      "cost_basis": "missing"
+    },
+    "ledger": {
+      "entry_id": "46772af6-dcbb-537e-9440-d24adcb2fafd",
+      "customer_id": "9430b6d3-997d-4912-b1d2-690ce4437b72",
+      "description": {
+        "v": 15,
+        "request": "24ceafc6-e1fc-401d-90a8-f9971c47230c",
+        "channel": "baseline",
+        "model": "baseline-chat",
+        "servedModel": "baseline-chat",
+        "priceVersion": 1,
+        "kind": "usage",
+        "usage": {
+          "inputTokens": 128,
+          "outputTokens": 64
+        },
+        "lines": [
+          [
+            "input",
+            128,
+            1000000
+          ],
+          [
+            "output",
+            64,
+            1000000
+          ]
+        ],
+        "upstreamAttempts": 1,
+        "charged": 192,
+        "freeze": 629
+      },
+      "wallet_delta": -192,
+      "income_delta": 192
+    }
+  },
+  {
+    "client": {
+      "index": 11363,
+      "request_id": "a5f179d7-859b-5133-a836-0b1b524dc0cd",
+      "operation_id": "0a450a95-6f8d-4847-b5e3-bbeb96f75936",
+      "status": 200,
+      "outcome": "protocol_error",
+      "bytes": 22669
+    },
+    "operation": {
+      "operation_id": "0a450a95-6f8d-4847-b5e3-bbeb96f75936",
+      "organization_id": "3ef45bac-c850-46e1-bdc4-ea0c59153bab",
+      "key_id": "1bda5b15-f3e4-4dd4-aff0-2bc68ac8ccb8",
+      "surface": "chat",
+      "fingerprint": "b77b7be40ce92396580039940f11788b6b002e3fec9d6a726e256b3ade36469d/0a450a95-6f8d-4847-b5e3-bbeb96f75936",
+      "bound_minor": 629,
+      "hold_key": "req-0a450a95-6f8d-4847-b5e3-bbeb96f75936:hold",
+      "terms_version": 1,
+      "customer_id": null,
+      "state": "succeeded",
+      "lease_owner": "247612bf-5fae-488b-b3b4-ef9c6f4d9812",
+      "leased_until": "2026-11-28T17:27:59.376036+00:00",
+      "charged_minor": 192,
+      "outcome_kind": "usage",
+      "model": "baseline-chat",
+      "channel": "baseline",
+      "created_at": "2026-11-28T17:26:59.376036+00:00",
+      "updated_at": "2026-11-28T17:27:04.560184+00:00",
+      "completed_at": "2026-11-28T17:27:04.560184+00:00"
+    },
+    "usage": {
+      "request_id": "0a450a95-6f8d-4847-b5e3-bbeb96f75936",
+      "tenant_id": "3ef45bacc85046e1bdc4ea0c59153bab",
+      "key_id": "1bda5b15-f3e4-4dd4-aff0-2bc68ac8ccb8",
+      "model": "baseline-chat",
+      "channel": "baseline",
+      "price_version": 1,
+      "kind": "usage",
+      "entry_id": "62af2f3d-eb38-5038-b55b-83b4de4f6b61",
+      "input_tokens": 128,
+      "output_tokens": 64,
+      "cached_tokens": 0,
+      "cache_write_5m_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "reasoning_tokens": 0,
+      "tool_calls": 0,
+      "image_input_tokens": 0,
+      "audio_input_tokens": 0,
+      "video_input_tokens": 0,
+      "image_output_tokens": 0,
+      "audio_output_tokens": 0,
+      "service_tier": null,
+      "event_type": null,
+      "end_user": null,
+      "tags": {},
+      "usage_details": {
+        "provider_raw": {
+          "total_tokens": 192,
+          "prompt_tokens": 128,
+          "completion_tokens": 64
+        }
+      },
+      "charged_minor": 192,
+      "freeze_minor": 629,
+      "settled_at": "2026-11-28T17:27:04.560184+00:00",
+      "upstream_cost_minor": null,
+      "upstream_attempts": 1,
+      "status": "settled",
+      "failure_reason": null,
+      "provider_input_tokens": 128,
+      "provider_output_tokens": 64,
+      "local_input_tokens": null,
+      "local_output_tokens": null,
+      "mandate_id": null,
+      "cost_basis": "missing"
+    },
+    "ledger": {
+      "entry_id": "62af2f3d-eb38-5038-b55b-83b4de4f6b61",
+      "customer_id": "3ef45bac-c850-46e1-bdc4-ea0c59153bab",
+      "description": {
+        "v": 15,
+        "request": "0a450a95-6f8d-4847-b5e3-bbeb96f75936",
+        "channel": "baseline",
+        "model": "baseline-chat",
+        "servedModel": "baseline-chat",
+        "priceVersion": 1,
+        "kind": "usage",
+        "usage": {
+          "inputTokens": 128,
+          "outputTokens": 64
+        },
+        "lines": [
+          [
+            "input",
+            128,
+            1000000
+          ],
+          [
+            "output",
+            64,
+            1000000
+          ]
+        ],
+        "upstreamAttempts": 1,
+        "charged": 192,
+        "freeze": 629
+      },
+      "wallet_delta": -192,
+      "income_delta": 192
+    }
+  },
+  {
+    "client": {
+      "index": 11362,
+      "request_id": "f3a9af98-0871-59fa-ac84-d790404cd228",
+      "operation_id": "11801464-3fc2-4ee0-8ef9-4e93a2f63c6c",
+      "status": 200,
+      "outcome": "protocol_error",
+      "bytes": 22669
+    },
+    "operation": {
+      "operation_id": "11801464-3fc2-4ee0-8ef9-4e93a2f63c6c",
+      "organization_id": "17310419-acea-4658-8785-d1e748f62dfe",
+      "key_id": "ca6936e7-4a6d-467e-b51f-7f09fa4bbd05",
+      "surface": "chat",
+      "fingerprint": "bbf8e9b98028c70478407b30982673eabf9f2d2f9d0ab0f4e109c419a56d1d49/11801464-3fc2-4ee0-8ef9-4e93a2f63c6c",
+      "bound_minor": 629,
+      "hold_key": "req-11801464-3fc2-4ee0-8ef9-4e93a2f63c6c:hold",
+      "terms_version": 1,
+      "customer_id": null,
+      "state": "succeeded",
+      "lease_owner": "247612bf-5fae-488b-b3b4-ef9c6f4d9812",
+      "leased_until": "2026-11-28T17:27:59.368391+00:00",
+      "charged_minor": 192,
+      "outcome_kind": "usage",
+      "model": "baseline-chat",
+      "channel": "baseline",
+      "created_at": "2026-11-28T17:26:59.368391+00:00",
+      "updated_at": "2026-11-28T17:27:04.545521+00:00",
+      "completed_at": "2026-11-28T17:27:04.545521+00:00"
+    },
+    "usage": {
+      "request_id": "11801464-3fc2-4ee0-8ef9-4e93a2f63c6c",
+      "tenant_id": "17310419acea46588785d1e748f62dfe",
+      "key_id": "ca6936e7-4a6d-467e-b51f-7f09fa4bbd05",
+      "model": "baseline-chat",
+      "channel": "baseline",
+      "price_version": 1,
+      "kind": "usage",
+      "entry_id": "236fc5a6-c7d2-526a-b8ff-d684ff103d2d",
+      "input_tokens": 128,
+      "output_tokens": 64,
+      "cached_tokens": 0,
+      "cache_write_5m_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "reasoning_tokens": 0,
+      "tool_calls": 0,
+      "image_input_tokens": 0,
+      "audio_input_tokens": 0,
+      "video_input_tokens": 0,
+      "image_output_tokens": 0,
+      "audio_output_tokens": 0,
+      "service_tier": null,
+      "event_type": null,
+      "end_user": null,
+      "tags": {},
+      "usage_details": {
+        "provider_raw": {
+          "total_tokens": 192,
+          "prompt_tokens": 128,
+          "completion_tokens": 64
+        }
+      },
+      "charged_minor": 192,
+      "freeze_minor": 629,
+      "settled_at": "2026-11-28T17:27:04.545521+00:00",
+      "upstream_cost_minor": null,
+      "upstream_attempts": 1,
+      "status": "settled",
+      "failure_reason": null,
+      "provider_input_tokens": 128,
+      "provider_output_tokens": 64,
+      "local_input_tokens": null,
+      "local_output_tokens": null,
+      "mandate_id": null,
+      "cost_basis": "missing"
+    },
+    "ledger": {
+      "entry_id": "236fc5a6-c7d2-526a-b8ff-d684ff103d2d",
+      "customer_id": "17310419-acea-4658-8785-d1e748f62dfe",
+      "description": {
+        "v": 15,
+        "request": "11801464-3fc2-4ee0-8ef9-4e93a2f63c6c",
+        "channel": "baseline",
+        "model": "baseline-chat",
+        "servedModel": "baseline-chat",
+        "priceVersion": 1,
+        "kind": "usage",
+        "usage": {
+          "inputTokens": 128,
+          "outputTokens": 64
+        },
+        "lines": [
+          [
+            "input",
+            128,
+            1000000
+          ],
+          [
+            "output",
+            64,
+            1000000
+          ]
+        ],
+        "upstreamAttempts": 1,
+        "charged": 192,
+        "freeze": 629
+      },
+      "wallet_delta": -192,
+      "income_delta": 192
+    }
+  },
+  {
+    "client": {
+      "index": 11365,
+      "request_id": "e2352578-b893-5437-b898-ba767f650924",
+      "operation_id": "17679143-a2b9-4e65-9219-b8e0295dc492",
+      "status": 200,
+      "outcome": "protocol_error",
+      "bytes": 22669
+    },
+    "operation": {
+      "operation_id": "17679143-a2b9-4e65-9219-b8e0295dc492",
+      "organization_id": "06ce2fe3-065b-4cc8-b83d-1ef879cebd73",
+      "key_id": "a19c25dc-5b5c-4a12-9085-d059d29e2936",
+      "surface": "chat",
+      "fingerprint": "7880700d12758eeea6b72b65ca719fdf2f1a0fc9976cfb33f34d1392c92471a0/17679143-a2b9-4e65-9219-b8e0295dc492",
+      "bound_minor": 629,
+      "hold_key": "req-17679143-a2b9-4e65-9219-b8e0295dc492:hold",
+      "terms_version": 1,
+      "customer_id": null,
+      "state": "succeeded",
+      "lease_owner": "247612bf-5fae-488b-b3b4-ef9c6f4d9812",
+      "leased_until": "2026-11-28T17:27:59.402814+00:00",
+      "charged_minor": 192,
+      "outcome_kind": "usage",
+      "model": "baseline-chat",
+      "channel": "baseline",
+      "created_at": "2026-11-28T17:26:59.402814+00:00",
+      "updated_at": "2026-11-28T17:27:04.61818+00:00",
+      "completed_at": "2026-11-28T17:27:04.61818+00:00"
+    },
+    "usage": {
+      "request_id": "17679143-a2b9-4e65-9219-b8e0295dc492",
+      "tenant_id": "06ce2fe3065b4cc8b83d1ef879cebd73",
+      "key_id": "a19c25dc-5b5c-4a12-9085-d059d29e2936",
+      "model": "baseline-chat",
+      "channel": "baseline",
+      "price_version": 1,
+      "kind": "usage",
+      "entry_id": "020214ed-5cc5-5622-b214-31b52217fe55",
+      "input_tokens": 128,
+      "output_tokens": 64,
+      "cached_tokens": 0,
+      "cache_write_5m_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "reasoning_tokens": 0,
+      "tool_calls": 0,
+      "image_input_tokens": 0,
+      "audio_input_tokens": 0,
+      "video_input_tokens": 0,
+      "image_output_tokens": 0,
+      "audio_output_tokens": 0,
+      "service_tier": null,
+      "event_type": null,
+      "end_user": null,
+      "tags": {},
+      "usage_details": {
+        "provider_raw": {
+          "total_tokens": 192,
+          "prompt_tokens": 128,
+          "completion_tokens": 64
+        }
+      },
+      "charged_minor": 192,
+      "freeze_minor": 629,
+      "settled_at": "2026-11-28T17:27:04.61818+00:00",
+      "upstream_cost_minor": null,
+      "upstream_attempts": 1,
+      "status": "settled",
+      "failure_reason": null,
+      "provider_input_tokens": 128,
+      "provider_output_tokens": 64,
+      "local_input_tokens": null,
+      "local_output_tokens": null,
+      "mandate_id": null,
+      "cost_basis": "missing"
+    },
+    "ledger": {
+      "entry_id": "020214ed-5cc5-5622-b214-31b52217fe55",
+      "customer_id": "06ce2fe3-065b-4cc8-b83d-1ef879cebd73",
+      "description": {
+        "v": 15,
+        "request": "17679143-a2b9-4e65-9219-b8e0295dc492",
+        "channel": "baseline",
+        "model": "baseline-chat",
+        "servedModel": "baseline-chat",
+        "priceVersion": 1,
+        "kind": "usage",
+        "usage": {
+          "inputTokens": 128,
+          "outputTokens": 64
+        },
+        "lines": [
+          [
+            "input",
+            128,
+            1000000
+          ],
+          [
+            "output",
+            64,
+            1000000
+          ]
+        ],
+        "upstreamAttempts": 1,
+        "charged": 192,
+        "freeze": 629
+      },
+      "wallet_delta": -192,
+      "income_delta": 192
+    }
+  },
+  {
+    "client": {
+      "index": 11368,
+      "request_id": "a97e058c-0b6e-5282-9923-37984f1a028b",
+      "operation_id": "44604902-a074-4d05-9efc-a0fada45a7d9",
+      "status": 200,
+      "outcome": "protocol_error",
+      "bytes": 22669
+    },
+    "operation": {
+      "operation_id": "44604902-a074-4d05-9efc-a0fada45a7d9",
+      "organization_id": "fbe12dc2-4223-4bcb-a071-df78a71c574a",
+      "key_id": "7eeb172d-5622-4fef-8411-b7b95d9b2986",
+      "surface": "chat",
+      "fingerprint": "a054430fac4a09bb4abfdf3ad3cb53a5d28a3f83b3527ed2df89209ce064c598/44604902-a074-4d05-9efc-a0fada45a7d9",
+      "bound_minor": 629,
+      "hold_key": "req-44604902-a074-4d05-9efc-a0fada45a7d9:hold",
+      "terms_version": 1,
+      "customer_id": null,
+      "state": "succeeded",
+      "lease_owner": "247612bf-5fae-488b-b3b4-ef9c6f4d9812",
+      "leased_until": "2026-11-28T17:27:59.437194+00:00",
+      "charged_minor": 192,
+      "outcome_kind": "usage",
+      "model": "baseline-chat",
+      "channel": "baseline",
+      "created_at": "2026-11-28T17:26:59.437194+00:00",
+      "updated_at": "2026-11-28T17:27:04.623149+00:00",
+      "completed_at": "2026-11-28T17:27:04.623149+00:00"
+    },
+    "usage": {
+      "request_id": "44604902-a074-4d05-9efc-a0fada45a7d9",
+      "tenant_id": "fbe12dc242234bcba071df78a71c574a",
+      "key_id": "7eeb172d-5622-4fef-8411-b7b95d9b2986",
+      "model": "baseline-chat",
+      "channel": "baseline",
+      "price_version": 1,
+      "kind": "usage",
+      "entry_id": "6d12fa31-3679-55be-8bc5-5be3fb00621b",
+      "input_tokens": 128,
+      "output_tokens": 64,
+      "cached_tokens": 0,
+      "cache_write_5m_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "reasoning_tokens": 0,
+      "tool_calls": 0,
+      "image_input_tokens": 0,
+      "audio_input_tokens": 0,
+      "video_input_tokens": 0,
+      "image_output_tokens": 0,
+      "audio_output_tokens": 0,
+      "service_tier": null,
+      "event_type": null,
+      "end_user": null,
+      "tags": {},
+      "usage_details": {
+        "provider_raw": {
+          "total_tokens": 192,
+          "prompt_tokens": 128,
+          "completion_tokens": 64
+        }
+      },
+      "charged_minor": 192,
+      "freeze_minor": 629,
+      "settled_at": "2026-11-28T17:27:04.623149+00:00",
+      "upstream_cost_minor": null,
+      "upstream_attempts": 1,
+      "status": "settled",
+      "failure_reason": null,
+      "provider_input_tokens": 128,
+      "provider_output_tokens": 64,
+      "local_input_tokens": null,
+      "local_output_tokens": null,
+      "mandate_id": null,
+      "cost_basis": "missing"
+    },
+    "ledger": {
+      "entry_id": "6d12fa31-3679-55be-8bc5-5be3fb00621b",
+      "customer_id": "fbe12dc2-4223-4bcb-a071-df78a71c574a",
+      "description": {
+        "v": 15,
+        "request": "44604902-a074-4d05-9efc-a0fada45a7d9",
+        "channel": "baseline",
+        "model": "baseline-chat",
+        "servedModel": "baseline-chat",
+        "priceVersion": 1,
+        "kind": "usage",
+        "usage": {
+          "inputTokens": 128,
+          "outputTokens": 64
+        },
+        "lines": [
+          [
+            "input",
+            128,
+            1000000
+          ],
+          [
+            "output",
+            64,
+            1000000
+          ]
+        ],
+        "upstreamAttempts": 1,
+        "charged": 192,
+        "freeze": 629
+      },
+      "wallet_delta": -192,
+      "income_delta": 192
+    }
+  }
+]

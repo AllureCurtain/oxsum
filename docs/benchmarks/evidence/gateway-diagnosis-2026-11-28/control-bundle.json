@@ -1,0 +1,12 @@
+{
+  "path": "/Users/yao/dev/projects/oxsum/.worktrees/gateway-reviewed-control-evidence-20261129.tar.gz",
+  "sha256": "3c7dadca9d31a22a800a3954e34db212db45699c6ac2fac09ad2e94014202bcb",
+  "bytes": 656663838,
+  "files": 1210,
+  "raw_bytes": 4510093970,
+  "packaged_bytes": 4089967375,
+  "sanitized_process_lists": 71,
+  "scope": "Reviewed control f98e2170; 26 completed points, one resource stop, 11 unexecuted. Original incident remains in its separate unchanged bundle. No Linux or endurance claim.",
+  "exclusions": "Dotfiles including .env and synthetic credentials are excluded. Unrelated process lists are removed from observations/manifests; unmodified local originals retain raw hashes. Customer-map contains only synthetic fixture IDs, not credentials.",
+  "verified_files": 1210
+}

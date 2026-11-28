@@ -1,0 +1,28 @@
+{
+  "completed_response_checks": 15157,
+  "failed_completed_response_checks": 0,
+  "customers": 1000,
+  "failed_customer_checks": 0,
+  "operation_usage_ledger_mismatches": [],
+  "duplicate_ledger_errors": [],
+  "operation_states": {
+    "succeeded": 15164,
+    "timed_out": 406
+  },
+  "operation_outcomes": {
+    "usage": 15164,
+    "swept": 406
+  },
+  "recorded_measured_outcomes": {
+    "completed": 13957,
+    "protocol_error": 7,
+    "generator_capacity_drop": 61
+  },
+  "all_closed_operation_count": 15570,
+  "usage_count": 15570,
+  "settlement_count": 15570,
+  "operation_usage_set_match": true,
+  "operation_ledger_set_match": true,
+  "scope": "Read-only checks on recovered clone; exact 192-minor check for recorded client completions and all-customer balance/entry conservation. Interrupted or unrecorded deliveries are not relabeled successful; no full clean-path oracle, recovery-free claim or new exported-proof claim.",
+  "formal_matrix_pass": false
+}

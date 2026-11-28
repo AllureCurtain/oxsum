@@ -97,6 +97,18 @@ def main():
         rows = sum(1 for _ in (path.parent / "measured-requests.ndjson").open())
         if rows != cfg["duration_secs"] * cfg["rate"]:
             gaps.append(f"{path.parent.name}: intended arrivals missing")
+    interrupted = []
+    guard = read(roots["matrix"] / "guard-result.json") if (roots["matrix"] / "guard-result.json").exists() else {}
+    for path in sorted(roots["matrix"].glob("*/workload.json")):
+        if (path.parent / "summary.json").exists():
+            continue
+        cfg = read(path)
+        request_path = path.parent / "measured-requests.ndjson"
+        requests = [json.loads(line) for line in request_path.read_text().splitlines()] if request_path.exists() else []
+        interrupted.append({"point": path.parent.name, "profile": cfg["profile"], "lane": cfg["lane"], "rate": cfg["rate"],
+                            "planned_arrivals": cfg["duration_secs"] * cfg["rate"], "recorded_outcomes": dict(Counter(r["outcome"] for r in requests)),
+                            "recorded_rows": len(requests), "reason": guard.get("safety_stop") if guard.get("last_point") == path.parent.name else "incomplete output"})
+        gaps.append(f"{path.parent.name}: interrupted; no complete financial oracle or measurement summary")
     coverage = Counter((c["profile"], c["lane"], c["rate"], c["hot"]) for _, c, _ in runs)
     for profile in ("legacy", "reported"):
         for lane in ("P0", "P1"):
@@ -140,7 +152,7 @@ def main():
     (output / "resources.json").write_text(json.dumps(resources, indent=2)+"\n")
     rows = ["# Gateway baseline v1 — local rehearsal", "", f"Status: **{status}**.", "",
             "This is macOS/local Docker evidence. Reference 4-vCPU/8-GiB Linux certification and S0 endurance were not executed.", "",
-            f"Measured points: {len(runs)} / 38. All supplied points, including constrained and failed results, are retained below.", "",
+            f"Measured points: {len(runs)} / 38. Completed summaries are shown below; interrupted points are listed separately.", "",
             "## Primary repetitions", "", "| Profile | Lane | Runs | Completion p95 median (ms) | p95 range (ms) | Completed / offered |", "| --- | --- | ---: | ---: | ---: | ---: |"]
     for profile in ("legacy", "reported"):
         for lane in ("P0", "P1"):
@@ -168,6 +180,13 @@ def main():
         if cfg["lane"] not in ("P2", "P3"):
             continue
         rows.append(f"| {cfg['profile']} | {cfg['lane']} | {cfg['rate']} | {'80% hot' if cfg['hot'] else 'uniform'} | {summary['client']['outcomes'].get('completed', 0)} | {milliseconds(summary['client']['completion_us']['p95'])} | {milliseconds(summary['quiet_cohort']['completion_us']['p95'])} | {summary.get('load_system_limited')} |")
+    rows += ["", "## Interrupted points", ""]
+    for item in interrupted:
+        rows += [f"- {item['point']}: {item['reason']}; {item['recorded_rows']} recorded outcome rows of {item['planned_arrivals']} planned arrivals. Outcomes: `{json.dumps(item['recorded_outcomes'], sort_keys=True)}`."]
+    if interrupted:
+        rows += ["", "Missing outcome rows include in-flight/unrecorded and not-yet-offered work; they are not all failures. These points have no complete oracle, full-interval throughput or clean-path pass. A later recovery audit cannot change the interrupted measurement's status."]
+    else:
+        rows += ["No interrupted point directories found."]
     rows += ["", "## Counters, outcomes and drain", "",
              "| Point | Submitted / received / admitted / dispatched / settled | Outcomes | Client drain (s) | Additional settlement drain (s) | Recovery repairs |",
              "| --- | --- | --- | ---: | ---: | ---: |"]
@@ -183,7 +202,7 @@ def main():
             value = resource["processes"].get(role, {})
             return f"{value.get('cpu_percent_max', 0):.1f}% / {value.get('rss_mib_max', 0):.1f}"
         rows.append(f"| {name} | {process('gateway')} | {process('generator_and_mock')} | {resource['database_cpu_percent_max']}% / {resource['database_memory_mib_max']} | {resource['database_bytes_max']/2**20:.1f} | {resource['competing_samples']} |")
-    rows += ["", "These are sampled maxima across warm-up, measurement and audit, not continuous peaks. CPU 100% represents one logical CPU. PostgreSQL container memory excludes Docker VM overhead; processes must not be added as if they were simultaneous peaks. Raw traces retain database waits, transaction counters/ages, WAL position and job timing."]
+    rows += ["", "These are sampled maxima across warm-up, measurement and audit, not continuous peaks. CPU 100% represents one logical CPU. PostgreSQL container memory excludes Docker VM overhead; processes must not be added as if they were simultaneous peaks. Raw traces retain database waits, transaction counters/ages, WAL position and job timing. Docker CPU values are unvalidated CLI observations; values above the available CPU envelope must not be interpreted as actual utilization (point 09 includes such an anomalous sample)."]
     rows += ["", "## Financial and clean-path exceptions", ""]
     exceptions = False
     for path, _, summary in runs:
@@ -197,7 +216,7 @@ def main():
         rows += [f"- {message}" for message in audit.get("errors", []) + audit.get("inconclusive", [])]
         rows += [""]
     if not exceptions:
-        rows += ["No financial or clean-path exception in the supplied points.", ""]
+        rows += ["No financial or clean-path exception in the completed summaries. Interrupted points are excluded from this assertion.", ""]
     rows += ["", "## Historical target", "", f"H0 target results: `{json.dumps(h0.get('targets', {}))}`.", "",
              "H0 retains its historical submitted/scheduling-time counter, debug profile, skip ticks and disabled workers. An unmet target remains unmet.", "",
              "## Correctness and proof scope", "", f"C1 exported {sum(proofs.values())} independently checked proofs across {len(proofs)} classes.", "",
@@ -218,7 +237,7 @@ def main():
              "- Sparse customer samples establish quiet-cohort distributions, not each account's p99.", ""]
     (output / "report.md").write_text("\n".join(rows))
     (output / "readiness.json").write_text(json.dumps({"status": status, "gaps": gaps, "measurement_limitations": limitations, "roots": {k: str(v) for k, v in roots.items()},
-                                                     "run_count": len(runs), "proof_classes": [dict(kind=k, arithmetic=a, count=n) for (k, a), n in proofs.items()]}, indent=2)+"\n")
+                                                     "run_count": len(runs), "interrupted_points": interrupted, "unexecuted_points": 38-len(runs)-len(interrupted), "proof_classes": [dict(kind=k, arithmetic=a, count=n) for (k, a), n in proofs.items()]}, indent=2)+"\n")
     with (output / "inventory.ndjson").open("w") as inventory:
         for kind, root in roots.items():
             for path in sorted(root.rglob("*")):

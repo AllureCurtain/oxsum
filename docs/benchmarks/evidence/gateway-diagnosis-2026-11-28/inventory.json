@@ -1,8 +1,8 @@
 [
   {
     "path": "README.md",
-    "bytes": 2760,
-    "sha256": "7c3d81d92bdcbe7097de8c20388b67b47deb5d4eddf3b8da19b848e7f88c6535"
+    "bytes": 4130,
+    "sha256": "a67f3e381b01270939978b9994f7f0295a6c6c43a24146843aac57727bac4df2"
   },
   {
     "path": "before-durable-success.txt",
@@ -53,6 +53,11 @@
     "path": "combined-validation/summary.txt",
     "bytes": 1343,
     "sha256": "9a4fd7bfad9bc8ea4cf1bd9ec31c4d24894c0c428331bc3b3e638f12de7da222"
+  },
+  {
+    "path": "control-bundle.json",
+    "bytes": 790,
+    "sha256": "ce23f298f4de1536980b9fffcea0eee0361c26f228a06a8b34982b445b8308c9"
   },
   {
     "path": "control-c1/artifact-identity.json",
@@ -495,6 +500,156 @@
     "sha256": "5be8413728f6be1b818203b20b85db5df63354c0c281a221753f68b69b5ac712"
   },
   {
+    "path": "control-matrix/24-legacy-p2-10-uniform-1/raw-inventory.json",
+    "bytes": 4618,
+    "sha256": "078f378f1a91fe7f2164ca36df1210ca11fb7a0970d98b1ce68801c25feb8d03"
+  },
+  {
+    "path": "control-matrix/24-legacy-p2-10-uniform-1/summary.json",
+    "bytes": 5170,
+    "sha256": "4733ad3e26fbc9dfbcd93b34d2b871fda30c430a32ee8060812184281df8241a"
+  },
+  {
+    "path": "control-matrix/24-legacy-p2-10-uniform-1/workload.json",
+    "bytes": 754,
+    "sha256": "ed8f0989faf9212b07fa5164bc6103d02f1e1d86b0b2be819c933defc22cbf03"
+  },
+  {
+    "path": "control-matrix/25-legacy-p2-20-uniform-1/raw-inventory.json",
+    "bytes": 4620,
+    "sha256": "e0d65c4b97a98b4fb8854f9f6f9401c45dcbda18740e95336aa032f762b182bb"
+  },
+  {
+    "path": "control-matrix/25-legacy-p2-20-uniform-1/summary.json",
+    "bytes": 5147,
+    "sha256": "8e45d5f07c26b1e4bd24f6be09bf29136c182639b5f1d714d89cf99c8af2428c"
+  },
+  {
+    "path": "control-matrix/25-legacy-p2-20-uniform-1/workload.json",
+    "bytes": 754,
+    "sha256": "47f5b441eaaac84f1cbb6fae17554b296567ef84148b924deeb67648c88e31da"
+  },
+  {
+    "path": "control-matrix/26-legacy-p2-40-uniform-1/raw-inventory.json",
+    "bytes": 4626,
+    "sha256": "29f4cff5661706688e5282ac8cda7eb1a046d4ae1d96eaec0591c8de830675db"
+  },
+  {
+    "path": "control-matrix/26-legacy-p2-40-uniform-1/summary.json",
+    "bytes": 5220,
+    "sha256": "88ebd488eeb0060e5551fbd557851493414b8f3c070a14ef5a3cce26c611a15d"
+  },
+  {
+    "path": "control-matrix/26-legacy-p2-40-uniform-1/workload.json",
+    "bytes": 754,
+    "sha256": "86bc2564d263cc08a3ed186afddc1d978a4a95750dec2b23514adfc953de0a19"
+  },
+  {
+    "path": "control-matrix/27-legacy-p2-80-uniform-1/interrupted.json",
+    "bytes": 987,
+    "sha256": "6bc74fc3d558bb514b37a24c5ff61d178b7df434efa534fee3ec8a9984528c9b"
+  },
+  {
+    "path": "control-matrix/27-legacy-p2-80-uniform-1/raw-inventory.json",
+    "bytes": 2471,
+    "sha256": "a8ffd206c5b41d149dd5058c60f258dd262028234fd49854e120cfe58fc4afb8"
+  },
+  {
+    "path": "control-matrix/27-legacy-p2-80-uniform-1/workload.json",
+    "bytes": 754,
+    "sha256": "ce7c9717a511100d43aa7f564a72efc3897df4d1d575475057b15545e79e4f50"
+  },
+  {
+    "path": "control-matrix/customer-map.json",
+    "bytes": 108003,
+    "sha256": "9ade9892f68842e6c01cb3b297ea44209157a59ba49ab9557b44cf980e332cf3"
+  },
+  {
+    "path": "control-matrix/guard-preflight.json",
+    "bytes": 4944,
+    "sha256": "bae2cad36b6cc1663875cd039e21c7f3833d90677b9827cebdcba3888b22fe69"
+  },
+  {
+    "path": "control-matrix/guard-result.json",
+    "bytes": 261,
+    "sha256": "afbad3c1e9042fc68b7386ddbfd5c3ea7ef4ea50004a79936def84efbc4e51ca"
+  },
+  {
+    "path": "control-matrix/guard-stop.json",
+    "bytes": 135,
+    "sha256": "ddb68e1fc3a524af26b26fd648ef49d49c3b18618946d82ae0c3462cce5a217a"
+  },
+  {
+    "path": "control-matrix/manifest.json",
+    "bytes": 7790,
+    "sha256": "bc8eab9b813c92b8c17f2f965ec05b3ddb79bd025d2696ad0145e728e75262b6"
+  },
+  {
+    "path": "control-matrix/matrix.json",
+    "bytes": 2845,
+    "sha256": "1aa3546f7e85b38b3eba3fd746c3e08d7c4aa73eedb14405e7b8e2d3486c5e6f"
+  },
+  {
+    "path": "control-matrix/raw-root-inventory.json",
+    "bytes": 1438,
+    "sha256": "69711215dfaa6ece7dbcdcc2e3083fdb1a2d2d45c4cf0431810362ce980c7831"
+  },
+  {
+    "path": "control-report/inventory.ndjson",
+    "bytes": 186305,
+    "sha256": "4e3e1db43a5365cab94854b72157991729cf1615e88f1390a34c895998572184"
+  },
+  {
+    "path": "control-report/readiness.json",
+    "bytes": 3411,
+    "sha256": "320cef619c49e6bb2327ca571f79293c3d523f9c36346e20dc768dade2e3e080"
+  },
+  {
+    "path": "control-report/report.md",
+    "bytes": 14361,
+    "sha256": "dc2ad1f24e1b94e90fe291854ac0f4041215841328d95b0f14ba92a886cc19a4"
+  },
+  {
+    "path": "control-report/resources.json",
+    "bytes": 19690,
+    "sha256": "20d55ad36771692af0b0d367ee3f966ba602e88069b739f2b8931c9dc13dd1be"
+  },
+  {
+    "path": "control-stopped-recovery/audit-method.json",
+    "bytes": 899,
+    "sha256": "53833676f377975107b2782351e3c5160dd9cbc736f5bd2af6ca04849c56d07a"
+  },
+  {
+    "path": "control-stopped-recovery/audit-stopped-control.py",
+    "bytes": 7117,
+    "sha256": "2718af9d3ef5612c2e08fe42c2c4a93f2552625e312ae9787bc6a83d6defff7e"
+  },
+  {
+    "path": "control-stopped-recovery/financial-audit.json",
+    "bytes": 965,
+    "sha256": "ed3704a64487fdfed6f174da85406371c2ec2cd14d0a261e1cc5c10f6af5c3ef"
+  },
+  {
+    "path": "control-stopped-recovery/identity.json",
+    "bytes": 738,
+    "sha256": "d3745f09b38da8efdb132695c25fda7549198e4c9c5d559028b9390ac186c216"
+  },
+  {
+    "path": "control-stopped-recovery/protocol-errors.json",
+    "bytes": 23989,
+    "sha256": "375a964a18c0f4cede9248e9f185a95995cb7a0981627055692ff2d9c45a6592"
+  },
+  {
+    "path": "control-stopped-recovery/raw-inventory.json",
+    "bytes": 4210,
+    "sha256": "32d4df4e8be50ea87188de173fed38783a33643488d69a530279b596120e66c8"
+  },
+  {
+    "path": "control-stopped-recovery/result.json",
+    "bytes": 315,
+    "sha256": "f9c18417d336a3ebb5ea1f7b2496ddfa2a76b3e880a245ab0de3bfc24da19a08"
+  },
+  {
     "path": "diagnostic-cache-reported-pool30/preflight.json",
     "bytes": 5324,
     "sha256": "1366825ceb1fa0727e1da890ab524b79ddc379e5d2703d56c21017f98be168fd"
@@ -706,8 +861,8 @@
   },
   {
     "path": "readiness.json",
-    "bytes": 3280,
-    "sha256": "92d6daab9097ba82c7b5d04d393fe448481a7535c671006f7ef424d3aefc0d51"
+    "bytes": 4242,
+    "sha256": "52f5942ffcd673f30efd98337e68747b8a9e63ab481971e56ca106fae2d29103"
   },
   {
     "path": "server-suite-summary.txt",

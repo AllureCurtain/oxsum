@@ -1,0 +1,162 @@
+[
+  {
+    "path": ".env",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "attempts.ndjson",
+    "bytes": 5369616,
+    "sha256": "a1d689b64290051ab7980282ed1d7c701ff8b6c9be3d352b4bd49f6051adbc3a"
+  },
+  {
+    "path": "clock.json",
+    "bytes": 230,
+    "sha256": "9321594793ced57fa8e9de838e69e35ce28cbd1e0b6cd4266eae743ec989981f"
+  },
+  {
+    "path": "database-cleanup.execution.json",
+    "bytes": 317,
+    "sha256": "5b6759f69c2a967412da520649addf2af19df37749f1bc2940a7804b27cea948"
+  },
+  {
+    "path": "database-cleanup.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "financial-oracle.json",
+    "bytes": 2619970,
+    "sha256": "753a9b8f01d394d88d3747bcb74b25ea9b4ebd503966f2898356db83df9e2cd0"
+  },
+  {
+    "path": "manifest.json",
+    "bytes": 85894,
+    "sha256": "13194ebe1a0fc0e82367da465534fdf2fdece213afc9329a7d44166de9d185e3"
+  },
+  {
+    "path": "measured-requests.ndjson",
+    "bytes": 8194230,
+    "sha256": "430eb2fc6111e20091c601c65187aa1757e7736685a8bcc80411b28257e5344c"
+  },
+  {
+    "path": "measured-schedule.ndjson",
+    "bytes": 686001,
+    "sha256": "b828c62a4dde267d9cf5fc367a35e4f2e843fda59a7c86c71c4e8991014342e9"
+  },
+  {
+    "path": "measured-timing.json",
+    "bytes": 132,
+    "sha256": "b02e837a115ae5da316ae15e59e5997abde5b0a2911ce6df77111b49cacbfe27"
+  },
+  {
+    "path": "measurement-start.json",
+    "bytes": 114003,
+    "sha256": "e7258cfa81548659322a8a9b03d398e36b3e8030f6b4e08b5cb4675fb2af6116"
+  },
+  {
+    "path": "mock-receipts.ndjson",
+    "bytes": 1482105,
+    "sha256": "3851fc47a082c4549ef361a34158ce3e876c4b14909afc95955c09c78a6e1a7c"
+  },
+  {
+    "path": "operations.ndjson",
+    "bytes": 5519262,
+    "sha256": "1cb39f8f2dd5d7e656a5b0c4329db3909f6d55906378320aaa9afc82d3bc163c"
+  },
+  {
+    "path": "proof.json",
+    "bytes": 3288,
+    "sha256": "4afb7ef82e3154ccccb1bd9ce5440fa494b2517effc246fa7f6b22c7b6219a60"
+  },
+  {
+    "path": "recovery.ndjson",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "report.md",
+    "bytes": 527,
+    "sha256": "76e2b1b6744bf8b1f4db1257847262c1ab540ac5a5ae450a1f6cc7b851e15878"
+  },
+  {
+    "path": "requests.ndjson",
+    "bytes": 9719609,
+    "sha256": "e3aabc9a57c05e6db7676b575e61a20c1f351e624d4c0816560aaa1205f7e1df"
+  },
+  {
+    "path": "resources/docker-stats.ndjson",
+    "bytes": 244867,
+    "sha256": "387f810b40f250dcbea47770c25e34014352e0f651933e569339396b57b1fec8"
+  },
+  {
+    "path": "resources/docker-stats.raw",
+    "bytes": 240595,
+    "sha256": "2218b188eecd98e07f6ea7796cbec9e010a5e75f0d6f41c02e55419076af2b0d"
+  },
+  {
+    "path": "resources/mock-emissions.ndjson",
+    "bytes": 94303979,
+    "sha256": "b5142bd8825a286dddcae874bc9a2ee4d06becfa89a6a2b6ac14b5768d3c33b7"
+  },
+  {
+    "path": "resources/phases.ndjson",
+    "bytes": 11638850,
+    "sha256": "1913c0ad3780f898c3308aa47d0f75ab932ea4623377cdd6cd2113c913dbb890"
+  },
+  {
+    "path": "resources/samples.ndjson",
+    "bytes": 5251164,
+    "sha256": "efc004502140da1499ca8d44a349a6f19a2461d134b2f5a780ab46f5b52dcba3"
+  },
+  {
+    "path": "runner.execution.json",
+    "bytes": 315,
+    "sha256": "2210fa4dcf6d4abf32e7e4c979020b81382dcd00c2adfe691775bb73b7d7cb1b"
+  },
+  {
+    "path": "runner.log",
+    "bytes": 3643,
+    "sha256": "c23dd9ae280484965577e0603711ef6421b730da92a798e0a56e4f1e3f3fd950"
+  },
+  {
+    "path": "server.log",
+    "bytes": 29140862,
+    "sha256": "9e609d3d641022ae6986d5c8b26e6af8bf9b755943f68ffaf734aec39e969092"
+  },
+  {
+    "path": "settlement-drain.json",
+    "bytes": 109,
+    "sha256": "0446882b9d2c85ae5d754259e3aba77745dcafb0947e70f5a582ea37825567a6"
+  },
+  {
+    "path": "summary.json",
+    "bytes": 5147,
+    "sha256": "8e45d5f07c26b1e4bd24f6be09bf29136c182639b5f1d714d89cf99c8af2428c"
+  },
+  {
+    "path": "usage.ndjson",
+    "bytes": 7386389,
+    "sha256": "ebb2811dc1882c09142e25f7682db5d01654903a43a8c1341d7383f373f6da25"
+  },
+  {
+    "path": "warmup-requests.ndjson",
+    "bytes": 1525379,
+    "sha256": "1938a9c83f443da99bfb779975aaf1610f4cc2f38246e35efc2591f7756610ca"
+  },
+  {
+    "path": "warmup-schedule.ndjson",
+    "bytes": 135552,
+    "sha256": "f899cee48aca88f716060f5766e5318501520dd0778610aa4dc79fc4c502e055"
+  },
+  {
+    "path": "warmup-timing.json",
+    "bytes": 133,
+    "sha256": "e0a83b2082a5d6af1746a111a4c610714e406953a39cba765cb732e43d94a233"
+  },
+  {
+    "path": "workload.json",
+    "bytes": 754,
+    "sha256": "47f5b441eaaac84f1cbb6fae17554b296567ef84148b924deeb67648c88e31da"
+  }
+]

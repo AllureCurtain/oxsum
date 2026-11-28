@@ -1,0 +1,626 @@
+{
+  "01-legacy-c0-whole-20-uniform-1": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 80.8,
+        "rss_mib_max": 39.25,
+        "samples": 95
+      },
+      "gateway": {
+        "cpu_percent_max": 52.1,
+        "rss_mib_max": 25.671875,
+        "samples": 95
+      }
+    },
+    "database_bytes_first": 644134579,
+    "database_bytes_last": 644265651,
+    "database_bytes_max": 644265651,
+    "database_cpu_percent_max": 95.62,
+    "database_memory_mib_max": 1903.616,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "02-legacy-c0-sse-20-uniform-1": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 83.6,
+        "rss_mib_max": 54.265625,
+        "samples": 97
+      },
+      "gateway": {
+        "cpu_percent_max": 49.7,
+        "rss_mib_max": 25.5625,
+        "samples": 97
+      }
+    },
+    "database_bytes_first": 644150963,
+    "database_bytes_last": 644265651,
+    "database_bytes_max": 644265651,
+    "database_cpu_percent_max": 70.41,
+    "database_memory_mib_max": 1894.4,
+    "competing_samples": 18,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "03-reported-p0-20-uniform-1": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 98.4,
+        "rss_mib_max": 143.90625,
+        "samples": 103
+      },
+      "gateway": {
+        "cpu_percent_max": 38.1,
+        "rss_mib_max": 36.53125,
+        "samples": 103
+      }
+    },
+    "database_bytes_first": 645789363,
+    "database_bytes_last": 716674739,
+    "database_bytes_max": 716674739,
+    "database_cpu_percent_max": 148.97,
+    "database_memory_mib_max": 3574.784,
+    "competing_samples": 26,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "04-legacy-p0-20-uniform-3": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 98.8,
+        "rss_mib_max": 124.453125,
+        "samples": 102
+      },
+      "gateway": {
+        "cpu_percent_max": 36.2,
+        "rss_mib_max": 37.140625,
+        "samples": 102
+      }
+    },
+    "database_bytes_first": 644159155,
+    "database_bytes_last": 693810867,
+    "database_bytes_max": 693810867,
+    "database_cpu_percent_max": 173.61,
+    "database_memory_mib_max": 3641.344,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "05-legacy-p0-20-uniform-5": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 96.7,
+        "rss_mib_max": 124.0625,
+        "samples": 103
+      },
+      "gateway": {
+        "cpu_percent_max": 49.5,
+        "rss_mib_max": 36.53125,
+        "samples": 103
+      }
+    },
+    "database_bytes_first": 644150963,
+    "database_bytes_last": 694269619,
+    "database_bytes_max": 694269619,
+    "database_cpu_percent_max": 190.48,
+    "database_memory_mib_max": 3683.328,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "06-reported-p1-20-uniform-5": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 97.6,
+        "rss_mib_max": 144.484375,
+        "samples": 105
+      },
+      "gateway": {
+        "cpu_percent_max": 48.5,
+        "rss_mib_max": 204.53125,
+        "samples": 105
+      }
+    },
+    "database_bytes_first": 645871283,
+    "database_bytes_last": 722032307,
+    "database_bytes_max": 722032307,
+    "database_cpu_percent_max": 112.17,
+    "database_memory_mib_max": 3715.072,
+    "competing_samples": 3,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "07-legacy-p1-20-uniform-3": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 95.9,
+        "rss_mib_max": 116.875,
+        "samples": 105
+      },
+      "gateway": {
+        "cpu_percent_max": 47.8,
+        "rss_mib_max": 189.953125,
+        "samples": 105
+      }
+    },
+    "database_bytes_first": 644150963,
+    "database_bytes_last": 692885171,
+    "database_bytes_max": 692885171,
+    "database_cpu_percent_max": 99.36,
+    "database_memory_mib_max": 3302.4,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "08-legacy-p1-20-uniform-5": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 96.2,
+        "rss_mib_max": 127.0625,
+        "samples": 107
+      },
+      "gateway": {
+        "cpu_percent_max": 42.1,
+        "rss_mib_max": 184.546875,
+        "samples": 107
+      }
+    },
+    "database_bytes_first": 644159155,
+    "database_bytes_last": 720934579,
+    "database_bytes_max": 720934579,
+    "database_cpu_percent_max": 566.15,
+    "database_memory_mib_max": 3726.336,
+    "competing_samples": 12,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "09-reported-p1-20-uniform-1": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 99.0,
+        "rss_mib_max": 147.078125,
+        "samples": 105
+      },
+      "gateway": {
+        "cpu_percent_max": 37.5,
+        "rss_mib_max": 194.203125,
+        "samples": 105
+      }
+    },
+    "database_bytes_first": 645871283,
+    "database_bytes_last": 722493967,
+    "database_bytes_max": 722493967,
+    "database_cpu_percent_max": 6854.68,
+    "database_memory_mib_max": 4615.168,
+    "competing_samples": 29,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "10-legacy-p0-20-uniform-2": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 99.1,
+        "rss_mib_max": 122.125,
+        "samples": 103
+      },
+      "gateway": {
+        "cpu_percent_max": 45.6,
+        "rss_mib_max": 37.921875,
+        "samples": 103
+      }
+    },
+    "database_bytes_first": 644150963,
+    "database_bytes_last": 694654643,
+    "database_bytes_max": 694654643,
+    "database_cpu_percent_max": 163.35,
+    "database_memory_mib_max": 3670.016,
+    "competing_samples": 4,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "11-reported-p0-20-uniform-4": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 96.1,
+        "rss_mib_max": 130.421875,
+        "samples": 104
+      },
+      "gateway": {
+        "cpu_percent_max": 44.9,
+        "rss_mib_max": 45.0625,
+        "samples": 104
+      }
+    },
+    "database_bytes_first": 645871283,
+    "database_bytes_last": 716814003,
+    "database_bytes_max": 716814003,
+    "database_cpu_percent_max": 259.87,
+    "database_memory_mib_max": 3832.832,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "12-reported-p1-20-uniform-3": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 98.4,
+        "rss_mib_max": 142.046875,
+        "samples": 105
+      },
+      "gateway": {
+        "cpu_percent_max": 24.5,
+        "rss_mib_max": 200.421875,
+        "samples": 105
+      }
+    },
+    "database_bytes_first": 645871283,
+    "database_bytes_last": 722515635,
+    "database_bytes_max": 722515635,
+    "database_cpu_percent_max": 280.18,
+    "database_memory_mib_max": 4151.296,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "13-reported-p1-20-uniform-2": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 98.8,
+        "rss_mib_max": 142.4375,
+        "samples": 105
+      },
+      "gateway": {
+        "cpu_percent_max": 36.6,
+        "rss_mib_max": 176.375,
+        "samples": 105
+      }
+    },
+    "database_bytes_first": 645871283,
+    "database_bytes_last": 721450675,
+    "database_bytes_max": 721450675,
+    "database_cpu_percent_max": 242.5,
+    "database_memory_mib_max": 3895.296,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "14-reported-p0-20-uniform-2": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 99.3,
+        "rss_mib_max": 137.8125,
+        "samples": 104
+      },
+      "gateway": {
+        "cpu_percent_max": 42.2,
+        "rss_mib_max": 39.90625,
+        "samples": 104
+      }
+    },
+    "database_bytes_first": 645871283,
+    "database_bytes_last": 717010611,
+    "database_bytes_max": 717010611,
+    "database_cpu_percent_max": 243.8,
+    "database_memory_mib_max": 3432.448,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "15-legacy-p1-20-uniform-4": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 99.1,
+        "rss_mib_max": 125.109375,
+        "samples": 105
+      },
+      "gateway": {
+        "cpu_percent_max": 39.3,
+        "rss_mib_max": 173.78125,
+        "samples": 105
+      }
+    },
+    "database_bytes_first": 644150963,
+    "database_bytes_last": 695367347,
+    "database_bytes_max": 695367347,
+    "database_cpu_percent_max": 710.79,
+    "database_memory_mib_max": 4238.336,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "16-legacy-p1-20-uniform-1": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 100.0,
+        "rss_mib_max": 128.015625,
+        "samples": 105
+      },
+      "gateway": {
+        "cpu_percent_max": 37.5,
+        "rss_mib_max": 195.25,
+        "samples": 105
+      }
+    },
+    "database_bytes_first": 644150963,
+    "database_bytes_last": 695670451,
+    "database_bytes_max": 695670451,
+    "database_cpu_percent_max": 146.0,
+    "database_memory_mib_max": 3533.824,
+    "competing_samples": 26,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "17-legacy-p1-20-uniform-2": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 95.4,
+        "rss_mib_max": 126.734375,
+        "samples": 105
+      },
+      "gateway": {
+        "cpu_percent_max": 45.9,
+        "rss_mib_max": 201.703125,
+        "samples": 105
+      }
+    },
+    "database_bytes_first": 644150963,
+    "database_bytes_last": 692582067,
+    "database_bytes_max": 692582067,
+    "database_cpu_percent_max": 116.98,
+    "database_memory_mib_max": 3889.152,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "18-reported-p0-20-uniform-3": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 96.9,
+        "rss_mib_max": 135.421875,
+        "samples": 103
+      },
+      "gateway": {
+        "cpu_percent_max": 52.5,
+        "rss_mib_max": 34.96875,
+        "samples": 103
+      }
+    },
+    "database_bytes_first": 645871283,
+    "database_bytes_last": 717797043,
+    "database_bytes_max": 717797043,
+    "database_cpu_percent_max": 193.81,
+    "database_memory_mib_max": 3086.336,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "19-legacy-p0-20-uniform-1": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 97.9,
+        "rss_mib_max": 119.78125,
+        "samples": 103
+      },
+      "gateway": {
+        "cpu_percent_max": 38.2,
+        "rss_mib_max": 35.078125,
+        "samples": 103
+      }
+    },
+    "database_bytes_first": 644150963,
+    "database_bytes_last": 694302387,
+    "database_bytes_max": 694302387,
+    "database_cpu_percent_max": 177.41,
+    "database_memory_mib_max": 3565.568,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "20-reported-p1-20-uniform-4": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 98.4,
+        "rss_mib_max": 143.28125,
+        "samples": 105
+      },
+      "gateway": {
+        "cpu_percent_max": 42.0,
+        "rss_mib_max": 197.625,
+        "samples": 105
+      }
+    },
+    "database_bytes_first": 645871283,
+    "database_bytes_last": 722146995,
+    "database_bytes_max": 722146995,
+    "database_cpu_percent_max": 166.14,
+    "database_memory_mib_max": 3562.496,
+    "competing_samples": 2,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "21-legacy-p0-20-uniform-4": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 87.0,
+        "rss_mib_max": 129.09375,
+        "samples": 104
+      },
+      "gateway": {
+        "cpu_percent_max": 47.9,
+        "rss_mib_max": 63.96875,
+        "samples": 104
+      }
+    },
+    "database_bytes_first": 644150963,
+    "database_bytes_last": 694802099,
+    "database_bytes_max": 694802099,
+    "database_cpu_percent_max": 543.17,
+    "database_memory_mib_max": 4212.736,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "22-reported-p0-20-uniform-5": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 98.1,
+        "rss_mib_max": 139.921875,
+        "samples": 103
+      },
+      "gateway": {
+        "cpu_percent_max": 36.8,
+        "rss_mib_max": 38.296875,
+        "samples": 103
+      }
+    },
+    "database_bytes_first": 645871283,
+    "database_bytes_last": 717067955,
+    "database_bytes_max": 717067955,
+    "database_cpu_percent_max": 128.84,
+    "database_memory_mib_max": 3075.072,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "23-legacy-p2-5-uniform-1": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 95.7,
+        "rss_mib_max": 72.109375,
+        "samples": 102
+      },
+      "gateway": {
+        "cpu_percent_max": 47.6,
+        "rss_mib_max": 188.515625,
+        "samples": 102
+      }
+    },
+    "database_bytes_first": 644150963,
+    "database_bytes_last": 665171635,
+    "database_bytes_max": 665171635,
+    "database_cpu_percent_max": 60.71,
+    "database_memory_mib_max": 2606.08,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "24-legacy-p2-10-uniform-1": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 35.9,
+        "rss_mib_max": 86.171875,
+        "samples": 102
+      },
+      "gateway": {
+        "cpu_percent_max": 36.6,
+        "rss_mib_max": 193.453125,
+        "samples": 102
+      }
+    },
+    "database_bytes_first": 644150963,
+    "database_bytes_last": 673576627,
+    "database_bytes_max": 673576627,
+    "database_cpu_percent_max": 97.03,
+    "database_memory_mib_max": 2683.904,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "25-legacy-p2-20-uniform-1": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 98.0,
+        "rss_mib_max": 131.0625,
+        "samples": 104
+      },
+      "gateway": {
+        "cpu_percent_max": 50.0,
+        "rss_mib_max": 204.59375,
+        "samples": 104
+      }
+    },
+    "database_bytes_first": 644150963,
+    "database_bytes_last": 691926707,
+    "database_bytes_max": 691926707,
+    "database_cpu_percent_max": 96.81,
+    "database_memory_mib_max": 2905.088,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "26-legacy-p2-40-uniform-1": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 97.6,
+        "rss_mib_max": 220.40625,
+        "samples": 107
+      },
+      "gateway": {
+        "cpu_percent_max": 58.7,
+        "rss_mib_max": 525.125,
+        "samples": 107
+      }
+    },
+    "database_bytes_first": 644159155,
+    "database_bytes_last": 803010227,
+    "database_bytes_max": 803010227,
+    "database_cpu_percent_max": 1080.29,
+    "database_memory_mib_max": 5415.936,
+    "competing_samples": 0,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  }
+}

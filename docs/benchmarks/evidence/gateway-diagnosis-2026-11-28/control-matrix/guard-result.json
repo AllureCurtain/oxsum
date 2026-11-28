@@ -1,0 +1,9 @@
+{
+  "returncode": -15,
+  "safety_stop": "PostgreSQL effective memory ceiling",
+  "elapsed_seconds": 14479.73718433315,
+  "last_point": "27-legacy-p2-80-uniform-1",
+  "mode": "matrix",
+  "source": "f98e21700b379719c279921f06dba229af7cd7a6",
+  "success": false
+}

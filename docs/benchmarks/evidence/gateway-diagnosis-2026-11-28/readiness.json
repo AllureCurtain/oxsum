@@ -15,11 +15,14 @@
     "formal_matrix_acceptance": false
   },
   "comparable_matrix": {
-    "status": "running; completed point snapshots are retained, full matrix incomplete",
-    "new_control_points": 23,
+    "status": "stopped at predeclared memory ceiling; incomplete",
+    "new_control_points": 26,
     "remaining_original_points_unexecuted": 35,
     "s0_executed": false,
-    "linux_reference_executed": false
+    "linux_reference_executed": false,
+    "interrupted_points": 1,
+    "unexecuted_new_control_points": 11,
+    "stopped_point": "27-legacy-p2-80-uniform-1"
   },
   "prerequisites": {
     "registry_reuse": {
@@ -82,9 +85,34 @@
       "boundaries": 6,
       "all_reservations_released": true,
       "no_paid_request_replay": true
+    },
+    "matrix": {
+      "completed": 26,
+      "aborted": 1,
+      "not_executed": 11,
+      "financially_checked_measured_billing_requests": 142500,
+      "direct_calibration_requests": 12000,
+      "all_complete_billing_oracles_passed": true,
+      "complete_point_recovery_interventions": 0,
+      "legacy_capacity_completed_rates": [
+        5,
+        10,
+        20,
+        40
+      ],
+      "legacy_80_resource_stop": true
+    },
+    "stopped_point_recovery": {
+      "all_406_active_operations_closed": true,
+      "recovery_seconds": 379.2225809590891,
+      "recorded_completed_responses_checked": 15157,
+      "customers_checked": 1000,
+      "mismatches": 0,
+      "source_database_unchanged": true,
+      "formal_matrix_pass": false
     }
   },
-  "claim_boundary": "A finite whole-response pass is not an SSE, saturation, fairness, endurance or general scalability result.",
+  "claim_boundary": "Local bounded result only: primary repetitions and legacy 5\u201340/s complete; 80/s stopped by memory guard; 11 later points, fairness, endurance and reference remain unexecuted. No full comparable control acceptance.",
   "review": {
     "mode": "current-agent review",
     "user_authorized": true,

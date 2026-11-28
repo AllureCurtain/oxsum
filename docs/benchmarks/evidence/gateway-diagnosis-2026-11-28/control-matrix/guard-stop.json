@@ -1,0 +1,5 @@
+{
+  "reason": "PostgreSQL effective memory ceiling",
+  "point": "27-legacy-p2-80-uniform-1",
+  "elapsed_seconds": 14479.614861250157
+}

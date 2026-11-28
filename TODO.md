@@ -24,6 +24,4 @@ Open GitHub issues are the queue. This file is only the index. One row per open 
 | [#1251](https://github.com/AllureCurtain/oxsum/issues/1251) | docs: clarify the gateway model onboarding workflow |
 | [#1258](https://github.com/AllureCurtain/oxsum/issues/1258) | test: implement reproducible gateway baseline v1 |
 | [#1260](https://github.com/AllureCurtain/oxsum/issues/1260) | test: investigate baseline database OOM and completed-response settlement gaps |
-| [#1261](https://github.com/AllureCurtain/oxsum/issues/1261) | fix: reuse the application wallet registry during reported settlement |
-| [#1262](https://github.com/AllureCurtain/oxsum/issues/1262) | fix: require durable financial closure before gateway success |
 | [#1264](https://github.com/AllureCurtain/oxsum/issues/1264) | design: scope independent customer ledgers in shared physical tables |

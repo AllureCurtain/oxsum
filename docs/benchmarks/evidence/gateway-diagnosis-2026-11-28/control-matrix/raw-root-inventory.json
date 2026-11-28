@@ -1,0 +1,52 @@
+[
+  {
+    "path": ".legacy-credentials.json",
+    "bytes": 1728003,
+    "sha256": "4701a283b22bacd5ea1c606cf1d17471b95fb8717d0cdcd709c5a358ba647ea1"
+  },
+  {
+    "path": ".reported-credentials.json",
+    "bytes": 1728003,
+    "sha256": "a239919d56c8422132a2864e5408f4eaca7d1fa8bbc72d392f6dc544e58a01d0"
+  },
+  {
+    "path": "customer-map.json",
+    "bytes": 108003,
+    "sha256": "9ade9892f68842e6c01cb3b297ea44209157a59ba49ab9557b44cf980e332cf3"
+  },
+  {
+    "path": "driver.log",
+    "bytes": 2804,
+    "sha256": "5183226b6b838c02773ba254f5df1aa00ec2b447d6bdc5e32a18fe1c0da06b7a"
+  },
+  {
+    "path": "guard-preflight.json",
+    "bytes": 85359,
+    "sha256": "b58d9f8733778c2f22ba7f9dcbeb2df2977f73badcfb73ca0e843be9a7f9990b"
+  },
+  {
+    "path": "guard-result.json",
+    "bytes": 261,
+    "sha256": "afbad3c1e9042fc68b7386ddbfd5c3ea7ef4ea50004a79936def84efbc4e51ca"
+  },
+  {
+    "path": "guard-safety.ndjson",
+    "bytes": 397762225,
+    "sha256": "ad6bce3f828dbde98b3d9c275e220a6e1e88a2c36ac6d9f21b2ebee409d44228"
+  },
+  {
+    "path": "guard-stop.json",
+    "bytes": 135,
+    "sha256": "ddb68e1fc3a524af26b26fd648ef49d49c3b18618946d82ae0c3462cce5a217a"
+  },
+  {
+    "path": "manifest.json",
+    "bytes": 85894,
+    "sha256": "13194ebe1a0fc0e82367da465534fdf2fdece213afc9329a7d44166de9d185e3"
+  },
+  {
+    "path": "matrix.json",
+    "bytes": 2845,
+    "sha256": "1aa3546f7e85b38b3eba3fd746c3e08d7c4aa73eedb14405e7b8e2d3486c5e6f"
+  }
+]

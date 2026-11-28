@@ -1,0 +1,24 @@
+{
+  "status": "resource_stopped",
+  "formal_matrix_pass": false,
+  "reason": "PostgreSQL effective memory ceiling",
+  "planned_duration_seconds": 300,
+  "planned_arrivals": 24000,
+  "recorded_outcomes": {
+    "completed": 13957,
+    "protocol_error": 7,
+    "generator_capacity_drop": 61
+  },
+  "recorded_rows": 14025,
+  "last_recorded_completion_seconds_after_measurement_start": 180.380852,
+  "last_recorded_scheduled_seconds_after_measurement_start": 175.3,
+  "unrecorded_outcome_rows": 9975,
+  "unrecorded_scope": "Includes in-flight/unrecorded and not-yet-offered arrivals; not all are failures. No full-interval throughput or completed financial oracle.",
+  "safety_samples": 111,
+  "peak_postgres_effective_mib": 5974.546875,
+  "min_vm_available_gib": 1.6500167846679688,
+  "peak_run_database_client_backends_including_observer": 34,
+  "new_oom_kills": 0,
+  "preserved_database": "oxsum_baseline_238d1864e2_27",
+  "recovery_result": "../../control-stopped-recovery/result.json"
+}
