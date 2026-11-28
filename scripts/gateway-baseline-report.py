@@ -25,7 +25,8 @@ def resource_summary(path):
               "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
               "processes": {}, "database_bytes_first": None, "database_bytes_last": None,
               "database_bytes_max": 0, "database_cpu_percent_max": None,
-              "database_memory_mib_max": None, "competing_samples": 0}
+              "database_memory_mib_max": None, "competing_samples": 0,
+              "unavailable_docker_samples": 0, "resource_sample_errors": 0}
     for row in map(json.loads, (path / "resources/samples.ndjson").read_text().splitlines()):
         size = row.get("bytes")
         if size is not None:
@@ -34,6 +35,7 @@ def resource_summary(path):
             result["database_bytes_last"] = size
             result["database_bytes_max"] = max(result["database_bytes_max"], size)
         result["competing_samples"] += bool(row.get("competing_builds_or_tests"))
+        result["resource_sample_errors"] += "sample_error" in row
         for line in row.get("processes", "").splitlines():
             pid, cpu, rss, *_ = line.split()
             role = "gateway" if int(pid) == clock["server_pid"] else "generator_and_mock"
@@ -48,7 +50,11 @@ def resource_summary(path):
             if not line.strip():
                 continue
             row = json.loads(line)
-            cpu = float(row["CPUPerc"].rstrip("%"))
+            try:
+                cpu = float(row["CPUPerc"].rstrip("%"))
+            except ValueError:
+                result["unavailable_docker_samples"] += 1
+                continue
             result["database_cpu_percent_max"] = max(result["database_cpu_percent_max"] or 0, cpu)
             memory = re.fullmatch(r"([0-9.]+)([KMGT]?i?B)", row["MemUsage"].split(" / ")[0])
             if memory:
@@ -178,6 +184,20 @@ def main():
             return f"{value.get('cpu_percent_max', 0):.1f}% / {value.get('rss_mib_max', 0):.1f}"
         rows.append(f"| {name} | {process('gateway')} | {process('generator_and_mock')} | {resource['database_cpu_percent_max']}% / {resource['database_memory_mib_max']} | {resource['database_bytes_max']/2**20:.1f} | {resource['competing_samples']} |")
     rows += ["", "These are sampled maxima across warm-up, measurement and audit, not continuous peaks. CPU 100% represents one logical CPU. PostgreSQL container memory excludes Docker VM overhead; processes must not be added as if they were simultaneous peaks. Raw traces retain database waits, transaction counters/ages, WAL position and job timing."]
+    rows += ["", "## Financial and clean-path exceptions", ""]
+    exceptions = False
+    for path, _, summary in runs:
+        if summary["valid_clean_path"]:
+            continue
+        exceptions = True
+        audit = read(path / "financial-oracle.json")
+        rows += [f"### {path.name}", "",
+                 f"Oracle status: `{audit.get('status')}`. Open holds: {audit.get('open_holds')}; pending recovery: {audit.get('pending_recovery')}. "
+                 f"Background repairs: {summary['background_recovery_observations']}; missing success phase sets: {summary['missing_success_events']}; resource sample errors: {summary['resource_sample_errors']}.", ""]
+        rows += [f"- {message}" for message in audit.get("errors", []) + audit.get("inconclusive", [])]
+        rows += [""]
+    if not exceptions:
+        rows += ["No financial or clean-path exception in the supplied points.", ""]
     rows += ["", "## Historical target", "", f"H0 target results: `{json.dumps(h0.get('targets', {}))}`.", "",
              "H0 retains its historical submitted/scheduling-time counter, debug profile, skip ticks and disabled workers. An unmet target remains unmet.", "",
              "## Correctness and proof scope", "", f"C1 exported {sum(proofs.values())} independently checked proofs across {len(proofs)} classes.", "",

@@ -184,16 +184,20 @@ def performance(root, binary, runner, probe, allow_competing_work=False):
                     for line in clean.splitlines():
                         if line.strip():
                             parsed.write(json.dumps(json.loads(line))+"\n")
+                # A failed execution is still a result; preserve its review entry.
+                summary_file = out / "summary.json"
+                status = json.loads(summary_file.read_text()).get("valid_clean_path") if summary_file.exists() else None
+                (out / "report.md").write_text(f"# {profile} {lane} local baseline\n\n"
+                    f"{'Exploratory probe; not a readiness result.' if probe else 'One declared matrix repetition.'}\n\n"
+                    f"Clean-path status: {status}. False or absent status cannot pass readiness.\n\n"
+                    "Read manifest.json for artifact and host identity, workload.json and *-schedule.ndjson for the exact schedule, "
+                    "summary.json for outcomes and latency, and financial-oracle.json for every account/operation. "
+                    "Failed runs preserve their database and evidence. Synthetic credentials remain outside the bundle. "
+                    "Choose new run IDs/databases for reproduction. No Linux certification or endurance claim.\n")
         summary = json.loads((out / "summary.json").read_text())
         summaries.append({"path": out.name, "summary": summary})
         if not summary["valid_clean_path"]:
             raise RuntimeError(f"clean-path defect: {out}; evidence and database preserved")
-        (out / "report.md").write_text(f"# {profile} {lane} local baseline\n\n"
-            f"{'Exploratory probe; not a readiness result.' if probe else 'One declared matrix repetition.'}\n\n"
-            "Read manifest.json for artifact and host identity, workload.json and *-schedule.ndjson for the exact schedule, "
-            "summary.json for outcomes and latency, and financial-oracle.json for every account/operation. "
-            "Synthetic credentials remain outside the bundle. Recreate the dataset with the same profile and command; "
-            "choose a new run ID/database to avoid accidental replay. No Linux certification or endurance claim.\n")
         command([runner, "drop", out / "workload.json"], out / "database-cleanup.log")
     variations = {}
     for profile in ("legacy", "reported"):
