@@ -31,3 +31,4 @@
 {"path": "readiness.json", "bytes": 2743, "sha256": "c972e93f7163f1f4c87340f84921db40712539ee8832ddc0add822ae2ad1771d"}
 {"path": "resource-summary.json", "bytes": 2282, "sha256": "dcbb569fce7e815a05808ad8c4068b8dc7d6451649cb7b92e0f5ddbaaa883a0f"}
 {"path": "validation.json", "bytes": 357, "sha256": "87fb70abdfa3cfd00d5d69d82b169423557c3e43fe3b22e3091cf937835839d9"}
+{"path": "bundle.json", "bytes": 371, "sha256": "c65cccc12b2813e3a1b620a535720ea7ee505bcfae6a6bab1d702fcee1cff6c2"}

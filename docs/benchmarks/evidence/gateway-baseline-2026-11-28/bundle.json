@@ -1,0 +1,12 @@
+{
+  "path": "/Users/yao/dev/projects/oxsum/.worktrees/gateway-baseline-evidence-20261128.tar.gz",
+  "bytes": 78677010,
+  "sha256": "da19f36b2765a6791bc7152950316bddfcdf9bafb7e4a5a2dec1d31853673ba0",
+  "files": 1005,
+  "verified_against_internal_inventory": true,
+  "exclusions": [
+    "synthetic credential files",
+    ".env"
+  ],
+  "retained_database_included": false
+}
