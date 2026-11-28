@@ -197,7 +197,9 @@ processes every three seconds. It stops its own process group at 1.5 GiB VM
 available, 5.8 GiB effective PostgreSQL usage, 8 GiB host free disk, a new OOM,
 two consecutive unavailable observations, or 720 seconds wall time. The
 serving pool is additional to four observer/audit connections and one transient
-safety connection. Preflight records actual resources and executable hashes.
+safety connection. Preflight records actual resources, hardware, database version,
+settings/image, executable hashes and driver identity. Pool limits are ceilings;
+report observed connections separately from the configured maximum.
 Wallet opens are counted by the opt-in baseline trace in newly built diagnostic
 artifacts; frozen old artifacts report that count unavailable. All databases
 and failed output remain retained; no shared service is restarted.

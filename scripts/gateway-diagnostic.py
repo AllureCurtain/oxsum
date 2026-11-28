@@ -109,7 +109,12 @@ def main():
         "safety_connections_max": 1, "coverage": f"200 seconds at {args.rate}/s; deterministic round robin touches all 1000 wallets",
         "source_workload": str(args.source_workload.resolve()),
         "gateway_build_identity": json.loads((args.binary.parent / "identity.json").read_text()) if (args.binary.parent / "identity.json").exists() else None,
-        "driver_sha256": digest(__file__)})
+        "driver_sha256": digest(__file__),
+        "host_hardware": run(["sysctl", "hw.ncpu", "hw.memsize", "machdep.cpu.brand_string"]),
+        "database_version": sql("SELECT version()"),
+        "database_settings": json.loads(sql("SELECT json_object_agg(name,setting) FROM pg_settings WHERE name IN ('shared_buffers','work_mem','max_connections','maintenance_work_mem')")),
+        "database_image": run(["docker", "inspect", CONTAINER, "--format", "{{.Image}} {{.Config.Image}}"]),
+        "driver_revision": run(["git", "rev-parse", "HEAD"]).strip()})
     reason = unsafe(first, first["oom_kill"])
     if reason:
         save(root / "safety-stop.json", {"reason": reason, "phase": "preflight"})
