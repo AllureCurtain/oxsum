@@ -148,6 +148,17 @@ def performance(root, binary, runner, probe):
         save(out / "workload.json", cfg)
         if profile not in seeded:
             command([runner, "seed", out / "workload.json"], out / "seed.log")
+            database_url = os.environ.get("BASELINE_DATABASE_URL", "postgres://postgres:postgres@127.0.0.1:5432/postgres")
+            # Inspect the isolated template using the existing local PostgreSQL client.
+            if database_url == "postgres://postgres:postgres@127.0.0.1:5432/postgres":
+                population = capture("docker", "exec", "oxsum-postgres-1", "psql", "-U", "postgres", "-d", cfg["template"], "-Atc",
+                                     "SELECT json_build_object('customers',(SELECT count(*) FROM oxsum.organizations),'keys',(SELECT count(*) FROM oxsum.api_keys))")
+                if population["exit_code"]:
+                    raise RuntimeError("template population inspection failed")
+                counts = json.loads(population["output"])
+                save(out / "population.json", counts)
+                if counts != {"customers": cfg["customers"], "keys": cfg["customers"]*cfg["keys_each"]}:
+                    raise RuntimeError("template population differs from declared workload")
             seeded.add(profile)
         shutil.copyfile(root / "manifest.json", out / "manifest.json")
         # Do not call a point reproducible while another build/test is in flight.
