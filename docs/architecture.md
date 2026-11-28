@@ -49,6 +49,13 @@ same connection, and lazy plan rollover reuses the already-open gateway wallet.
 An authority snapshot that changed before reservation refuses before execution;
 an admitted turn retains its pinned model/route/price terms through settlement.
 
+Immediate provider-reported recovery retains a clone of the application `Tenants`
+registry in the turn (#1261), including its cancellation/drop path. Admission and
+closure therefore share the cached wallet; finalization does not reopen and
+bootstrap a wallet per request. Background workers retain their own shared
+registry. This removes repeated initialization, while the per-customer physical
+ledger schemas and PostgreSQL session metadata costs remain unchanged.
+
 Team deletion and member reassignment take the organization row `FOR UPDATE`
 before changing team/member rows (#859). Admission's earlier `FOR KEY SHARE`
 serializes its roster and budget read against both writers. A deletion therefore

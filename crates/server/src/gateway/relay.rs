@@ -27,8 +27,8 @@ use futures_core::Stream;
 use http_body::Frame;
 use oxsum_core::{
     Attribution, CountsProvenance, Db, PresentedMandate, Price, Serving, Settlement,
-    SettlementKind, SettlementMandate, UsageAdapter, UsageRecord, UsageRow, Wallet, WalletError,
-    entry_id_for, estimate_tokens, settlement_key_for,
+    SettlementKind, SettlementMandate, Tenants, UsageAdapter, UsageRecord, UsageRow, Wallet,
+    WalletError, entry_id_for, estimate_tokens, settlement_key_for,
 };
 use serde_json::Value;
 use tokio::sync::broadcast;
@@ -86,6 +86,7 @@ pub struct Turn {
 
 /// Everything a settlement needs, including the text the estimate is computed from.
 struct Plan {
+    tenants: Tenants,
     wallet: Arc<Wallet>,
     /// The watch row this hold was noted under, cleared once the turn settles: the sweeper only
     /// looks at rows, so a settled turn must leave none behind.
@@ -343,6 +344,7 @@ impl Turn {
     #[must_use]
     pub fn new(
         db: Db,
+        tenants: Tenants,
         wallet: Arc<Wallet>,
         request_id: &str,
         model: &str,
@@ -369,6 +371,7 @@ impl Turn {
         Self {
             plan: Some(Plan {
                 db,
+                tenants,
                 wallet,
                 hold_key: format!("req-{request_id}:hold"),
                 request: request_id.to_owned(),
@@ -890,10 +893,9 @@ impl Plan {
                     &self.guardrails,
                 )
                 .await?;
-            let tenants = oxsum_core::Tenants::new(self.db.pool().clone());
             let charged = crate::usage_recovery::recover_one(
                 &self.db,
-                &tenants,
+                &self.tenants,
                 operation.operation_id,
                 None,
             )
