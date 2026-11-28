@@ -38,7 +38,9 @@ Use `scripts/gateway-baseline-report.py --matrix MATRIX --contracts C1
 coverage and write the report, readiness status and SHA-256 evidence inventory.
 `scripts/gateway-baseline-cases.json` maps the required C1 cases to named tests;
 the report requires their executed pass evidence.
-It exits nonzero for missing, exploratory, invalid or load-system-limited points;
+It exits nonzero for missing, exploratory or invalid points, or load-system-limited
+primary/calibration/fairness points. Constrained P2 sweep points remain valid
+overload observations with explicit attribution limits;
 it never fills missing measurements from a successful probe.
 
 `--binary` and `--runner` accept exact existing executables. The wrapper uses

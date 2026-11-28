@@ -25,6 +25,7 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     gaps = []
+    limitations = []
     runs = []
     for path in sorted(roots["matrix"].glob("*/summary.json")):
         summary = read(path)
@@ -36,7 +37,11 @@ def main():
         if summary.get("exploratory") or not summary.get("valid_clean_path"):
             gaps.append(f"{path.parent.name}: exploratory or invalid clean path")
         if summary.get("load_system_limited"):
-            gaps.append(f"{path.parent.name}: load system limited")
+            message = f"{path.parent.name}: load system limited; capacity cannot be attributed solely to the gateway"
+            if cfg["lane"] == "P2":
+                limitations.append(message)
+            else:
+                gaps.append(message)
         rows = sum(1 for _ in (path.parent / "measured-requests.ndjson").open())
         if rows != cfg["duration_secs"] * cfg["rate"]:
             gaps.append(f"{path.parent.name}: intended arrivals missing")
@@ -107,12 +112,13 @@ def main():
              "## Reproduction", "", "Build the recorded commit with Cargo.lock, the recorded Rust toolchain, frontend assets and verifier WASM. Use `scripts/gateway-baseline.py` with fresh output directories. Read each manifest/workload file before reproduction; preserve resource placement, limits, transport, warm-up and observability. All repetitions and failed points remain in the evidence inventory.", "",
              "## Gaps and limitations", ""]
     rows += [f"- {gap}" for gap in gaps] or ["- No local readiness coverage gap identified by the bundle audit."]
+    rows += [f"- {limitation}" for limitation in limitations]
     rows += ["- Whole-stack resources share a local host/VM; these results do not establish Linux release capacity.",
              "- Phase/event instrumentation and SQLx pool timing add overhead and must be matched by later candidates.",
              "- Cross-process settlement lag uses wall-clock alignment; per-process intervals are monotonic.",
              "- Sparse customer samples establish quiet-cohort distributions, not each account's p99.", ""]
     (output / "report.md").write_text("\n".join(rows))
-    (output / "readiness.json").write_text(json.dumps({"status": status, "gaps": gaps, "roots": {k: str(v) for k, v in roots.items()},
+    (output / "readiness.json").write_text(json.dumps({"status": status, "gaps": gaps, "measurement_limitations": limitations, "roots": {k: str(v) for k, v in roots.items()},
                                                      "run_count": len(runs), "proof_classes": [dict(kind=k, arithmetic=a, count=n) for (k, a), n in proofs.items()]}, indent=2)+"\n")
     with (output / "inventory.ndjson").open("w") as inventory:
         for kind, root in roots.items():

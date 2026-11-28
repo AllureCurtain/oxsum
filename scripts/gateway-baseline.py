@@ -105,7 +105,7 @@ def configuration(root, binary, profile, lane, rate, hot, repeat, probe, ordinal
                 mock_port=41181, server_port=41182)
 
 
-def manifest(binary, runner):
+def manifest(binary, runner, mode):
     return {"schema": 1, "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "control_source": CONTROL, "runner_commit": capture("git", "rev-parse", "HEAD"),
             "working_tree": capture("git", "status", "--porcelain"), "executable_sha256": digest(binary),
@@ -113,7 +113,8 @@ def manifest(binary, runner):
             "artifact_build_identity": json.loads((binary.parent / "identity.json").read_text()) if (binary.parent / "identity.json").exists() else None, "cargo_lock_sha256": digest(ROOT / "Cargo.lock"),
             "embedded_assets": {str(p.relative_to(ROOT)): digest(p) for directory in (ROOT/"web/dist", ROOT/"crates/web/verify-wasm") for p in sorted(directory.rglob("*")) if p.is_file()},
             "rust": capture("rustc", "-Vv"), "cargo": capture("cargo", "-V"),
-            "build_profile": "release", "features": "default (otlp)", "environment_class": "local rehearsal",
+            "mode": mode, "build_profile": "historical debug test harness" if mode in ("h0", "c1") else "release",
+            "release_artifact_role": "identity only; this lane executes the test harness" if mode in ("h0", "c1") else "executed gateway and runner", "features": "default (otlp)", "environment_class": "local rehearsal",
             "host": {"hostname": platform.node(), "system": platform.platform(), "machine": platform.machine(),
                      "cpu": capture("sysctl", "-n", "hw.ncpu", "hw.memsize", "machdep.cpu.brand_string"),
                      "storage": capture("df", "-h", str(ROOT)), "storage_device": capture("diskutil", "info", "/"),
@@ -264,7 +265,7 @@ def main():
     runner = (args.runner or target / "release/examples/gateway_baseline").resolve()
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
-    save(root / "manifest.json", manifest(binary, runner))
+    save(root / "manifest.json", manifest(binary, runner, args.mode))
     try:
         if args.mode == "c1": correctness(root)
         elif args.mode == "h0": historical(root)
