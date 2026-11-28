@@ -1293,6 +1293,90 @@ async fn text_of(response: Response) -> String {
 // ── the tests ────────────────────────────────────────────────────────────────
 
 #[tokio::test]
+async fn baseline_invalid_and_revoked_keys_never_reach_the_provider() {
+    let world = world!(1_000_000);
+    world.answers(
+        "ok",
+        Answer::Completion {
+            usage: Some((10, 2)),
+        },
+    );
+    let body = simple(&world.model("ok"));
+    let response = chat(&world.app, "oxs-invalid-baseline", body.clone()).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let (status, _) = call(
+        &world.app,
+        "DELETE",
+        &format!("/api/v1/org/keys/{}", world.key_id),
+        None,
+        Some(&world.session),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let response = chat(&world.app, &world.key, body).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(world.script.seen().is_empty());
+    let wallet = world.wallet().await;
+    assert_eq!(wallet.reserved().await.unwrap(), 0);
+    assert_eq!(wallet.available().await.unwrap(), 1_000_000);
+}
+
+#[tokio::test]
+async fn baseline_concurrent_replay_and_discarded_reply_charge_once() {
+    let world = world!(1_000_000);
+    world.answers(
+        "ok",
+        Answer::Completion {
+            usage: Some((10, 2)),
+        },
+    );
+    let body = simple(&world.model("ok"));
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..16 {
+        let app = world.app.clone();
+        let key = world.key.clone();
+        let body = body.clone();
+        tasks.spawn(async move { chat_idem(&app, &key, "baseline-racing-replay", body).await });
+    }
+    let mut committed_id = None;
+    while let Some(response) = tasks.join_next().await {
+        let response = response.unwrap();
+        assert!(matches!(
+            response.status(),
+            StatusCode::OK | StatusCode::CONFLICT
+        ));
+        if response.status() == StatusCode::OK {
+            let id = request_id(&response);
+            if let Some(first) = &committed_id {
+                assert_eq!(&id, first);
+            }
+            committed_id = Some(id);
+        }
+        // Lose the reply after execution; no response body is used as authority.
+        drop(response);
+    }
+    let id = committed_id.expect("one admitted request succeeds");
+    world.idempotency_within(&id).await;
+    let replay = chat_idem(&world.app, &world.key, "baseline-racing-replay", body).await;
+    assert!(replayed(&replay));
+    assert_eq!(request_id(&replay), id);
+    assert_eq!(replay.status(), StatusCode::OK);
+    assert_eq!(world.script.seen().len(), 1);
+    assert_eq!(world.settlement(&id).await.unwrap()["charged"], 12);
+    let wallet = world.wallet().await;
+    assert_eq!(wallet.reserved().await.unwrap(), 0);
+    assert_eq!(wallet.available().await.unwrap(), 1_000_000 - 12);
+    let operations: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM oxsum.request_operations WHERE organization_id=$1",
+    )
+    .bind(uuid::Uuid::parse_str(&world.organization_id).unwrap())
+    .fetch_one(&world.pool)
+    .await
+    .unwrap();
+    assert_eq!(operations, 1);
+}
+
+#[tokio::test]
 async fn a_whole_answer_is_charged_from_upstreams_usage() {
     let world = world!(1_000_000);
     world.answers(
