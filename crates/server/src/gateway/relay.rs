@@ -1386,11 +1386,9 @@ impl Plan {
                     Err(error)
                 };
             }
-            // The winning attempt's usage — the figure the settle priced
-            // from — then the operation's terminal row. `AlreadySettled` and
-            // `LeaseLost` stay what the non-atomic path made them: logged, not
-            // fatal — the ledger write already decided this turn's money, and
-            // the row's terminal state is the recovery record.
+            // The winning attempt's usage and terminal operation share this
+            // financial transaction. Losing settlement ownership must roll back
+            // every effect; the caller then confirms the durable winner.
             if let Some(operation) = &self.operation {
                 if let Some(attempt_id) = self.winning_attempt {
                     self.db
