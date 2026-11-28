@@ -105,9 +105,10 @@ def configuration(root, binary, profile, lane, rate, hot, repeat, probe, ordinal
                 mock_port=41181, server_port=41182)
 
 
-def manifest(binary, runner, mode):
+def manifest(binary, runner, mode, allow_competing_work=False):
     return {"schema": 1, "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "control_source": CONTROL, "runner_commit": capture("git", "rev-parse", "HEAD"),
+            "competing_work_policy": "record and continue; interference still limits attribution" if allow_competing_work else "refuse at preflight; record during measurement",
             "working_tree": capture("git", "status", "--porcelain"), "executable_sha256": digest(binary),
             "runner_sha256": digest(runner),
             "artifact_build_identity": json.loads((binary.parent / "identity.json").read_text()) if (binary.parent / "identity.json").exists() else None, "cargo_lock_sha256": digest(ROOT / "Cargo.lock"),
@@ -137,12 +138,13 @@ def manifest(binary, runner, mode):
             "cache": "disabled; no cache configured", "external_integrations": "none; synthetic provider only"}
 
 
-def performance(root, binary, runner, probe):
+def performance(root, binary, runner, probe, allow_competing_work=False):
     points = [(p, lane, 5, False, 1) for p in ("legacy", "reported") for lane in ("P0", "P1")] if probe else matrix()
     save(root / "matrix.json", {"seed": SEED, "points": points, "exploratory": probe})
     seeded = set()
     summaries = []
     for ordinal, (profile, lane, rate, hot, repeat) in enumerate(points, 1):
+        print(f"Point {ordinal}/{len(points)}: {profile} {lane} {rate}/s {'hot' if hot else 'uniform'} repetition {repeat}", flush=True)
         cfg = configuration(root, binary, profile, lane, rate, hot, repeat, probe, ordinal)
         out = Path(cfg["output"])
         save(out / "workload.json", cfg)
@@ -165,14 +167,23 @@ def performance(root, binary, runner, probe):
         busy = competing_work()
         if busy:
             save(out / "competing-work.json", {"processes": busy})
-            raise RuntimeError(f"competing build/test before measurement; resume with a fresh point after it exits: {out}")
-        with (out / "resources/docker-stats.ndjson").open("x") as resource_log:
+            if not allow_competing_work:
+                raise RuntimeError(f"competing build/test before measurement; resume with a fresh point after it exits: {out}")
+            print("Competing work recorded; continuing under the explicit local environment policy", flush=True)
+        with (out / "resources/docker-stats.raw").open("x") as resource_log:
             observer = subprocess.Popen(["docker", "stats", "oxsum-postgres-1", "--format", "{{json .}}"], stdout=resource_log, stderr=subprocess.STDOUT)
             try:
                 command([runner, "run", out / "workload.json"], out / "runner.log")
             finally:
                 observer.terminate()
                 observer.wait(timeout=10)
+                # Docker's streaming CLI emits terminal controls even into a file.
+                raw = (out / "resources/docker-stats.raw").read_text()
+                clean = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", raw)
+                with (out / "resources/docker-stats.ndjson").open("x") as parsed:
+                    for line in clean.splitlines():
+                        if line.strip():
+                            parsed.write(json.dumps(json.loads(line))+"\n")
         summary = json.loads((out / "summary.json").read_text())
         summaries.append({"path": out.name, "summary": summary})
         if not summary["valid_clean_path"]:
@@ -245,7 +256,7 @@ def faults(root, binary, runner):
     save(root / "faults.json", {"passed": all(r["passed"] for r in results), "cases": results})
 
 
-def historical(root):
+def historical(root, allow_competing_work=False):
     env = {"DATABASE_URL": os.environ.get("BASELINE_DATABASE_URL", "postgres://postgres:postgres@127.0.0.1:5432/postgres"),
            "SOAK_REPORT": str(root / "h0-raw.json")}
     for key in list(os.environ):
@@ -254,7 +265,8 @@ def historical(root):
     busy = competing_work()
     if busy:
         save(root / "competing-work.json", {"processes": busy})
-        raise RuntimeError("competing build/test before historical measurement")
+        if not allow_competing_work:
+            raise RuntimeError("competing build/test before historical measurement")
     command(["bash", ROOT / "scripts/soak.sh", "--d09"], root / "h0.log", env, monitor=True)
     competing = [json.loads(line) for line in (root / "h0-host-load.ndjson").read_text().splitlines() if json.loads(line)["competing"]]
     raw = json.loads((root / "h0-raw.json").read_text())
@@ -270,18 +282,20 @@ def main():
     parser.add_argument("--mode", choices=("probe", "matrix", "c1", "h0", "faults"), required=True)
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--runner", type=Path)
+    parser.add_argument("--allow-competing-work", action="store_true",
+                        help="record concurrent local builds/tests and continue; retain all attribution/readiness limits")
     args = parser.parse_args()
     target = Path(json.loads(subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=ROOT))["target_directory"])
     binary = (args.binary or target / "release/oxsum").resolve()
     runner = (args.runner or target / "release/examples/gateway_baseline").resolve()
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
-    save(root / "manifest.json", manifest(binary, runner, args.mode))
+    save(root / "manifest.json", manifest(binary, runner, args.mode, args.allow_competing_work))
     try:
         if args.mode == "c1": correctness(root)
-        elif args.mode == "h0": historical(root)
+        elif args.mode == "h0": historical(root, args.allow_competing_work)
         elif args.mode == "faults": faults(root, binary, runner)
-        else: performance(root, binary, runner, args.mode == "probe")
+        else: performance(root, binary, runner, args.mode == "probe", args.allow_competing_work)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
         save(root / "failure.json", {"error": str(error), "evidence_preserved": True})
         print(error, file=sys.stderr)

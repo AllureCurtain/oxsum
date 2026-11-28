@@ -50,6 +50,14 @@ loopback development PostgreSQL endpoint (default local postgres credentials).
 The H0/C1 lanes use the existing test harness and keep its debug build profile.
 Build those before running any new performance lane.
 
+When explicitly measuring an occupied local environment, add
+`--allow-competing-work`. This records the policy in the manifest and permits
+preflight to continue while other builds/tests exist. Runtime interference,
+load-system limitations, financial checks and readiness gates remain unchanged.
+Such results describe the observed environment; they do not establish isolated
+gateway capacity. Docker resource output retains the original CLI trace beside
+parsed NDJSON records.
+
 Every output directory must be new. Failed runs preserve their database and
 all partial evidence. Successful points are audited before their own cloned
 database is removed. Template databases are retained so evidence can be
