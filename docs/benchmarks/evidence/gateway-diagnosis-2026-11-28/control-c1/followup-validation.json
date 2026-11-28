@@ -1,0 +1,9 @@
+{
+  "source": "f98e21700b379719c279921f06dba229af7cd7a6",
+  "fmt": true,
+  "strict_server_clippy": true,
+  "release_build": true,
+  "reused_workspace_cases": 2646,
+  "reused_shared_cases": 29,
+  "reuse_reason": "Only the optional test proof exporter changed; production source is identical to the fully validated experiment."
+}

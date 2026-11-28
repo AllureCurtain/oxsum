@@ -31,26 +31,42 @@
     },
     "durable_success": {
       "pr": 1265,
-      "source": "afb9f24f643aed7c50dcddebef2d426a7677a3dd",
+      "source": "1425b9e153cd8e00f3df4ac0cf4c92bd6543affc",
       "independent_review": false,
-      "status": "reviewed; CI pending"
+      "status": "reviewed, rebased on main; required CI pending"
     },
     "shared_storage": {
       "pr": 1266,
       "source": "40d56dc7",
       "status": "design candidate only; not implemented or migrated"
+    },
+    "ci_execution_budget": {
+      "pr": 1268,
+      "status": "merged",
+      "merge_source": "320150e2fa57f1ad0833b76e07a305a054b4ac76",
+      "required_checks": "passed",
+      "non_required_entire": "No reviewer approval; no blocking findings; user authorized current-agent review"
     }
   },
   "new_control": {
     "status": "not_ready",
-    "experimental_source": "9945e434fda4fa42699de379749dc2c8384ee2f9",
+    "experimental_source": "f98e21700b379719c279921f06dba229af7cd7a6",
     "production_fixes_merged_to_main": false,
     "combined_validation": "172 focused + 2646 workspace + 29 process-shared passed; pinned fmt and strict Clippy passed; frozen release built",
     "gates": [
       "C1 required cases and representative proof exports",
       "H0 and six process-loss boundaries on the experiment",
       "38 formal comparable workload measurements"
-    ]
+    ],
+    "proof_export_c1": {
+      "status": "passed",
+      "server": 207,
+      "core": 39,
+      "required_coverage": true,
+      "independently_verified_proofs": 96,
+      "outcome_arithmetic_classes": 10,
+      "previous_failed_attempt_retained": true
+    }
   },
   "claim_boundary": "A finite whole-response pass is not an SSE, saturation, fairness, endurance or general scalability result.",
   "review": {

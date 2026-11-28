@@ -1,0 +1,19 @@
+{
+  "command": [
+    "cargo",
+    "nextest",
+    "run",
+    "--locked",
+    "-p",
+    "oxsum-server",
+    "--test",
+    "server",
+    "-E",
+    "test(/^(gateway|operations|faults|cache|serving|tasks|heads|entitlement)::/)",
+    "--no-capture",
+    "--test-threads",
+    "4"
+  ],
+  "returncode": 0,
+  "duration_seconds": 315.09822449996136
+}

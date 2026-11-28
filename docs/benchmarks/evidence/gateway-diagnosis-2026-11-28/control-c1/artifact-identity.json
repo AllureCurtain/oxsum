@@ -1,0 +1,18 @@
+{
+  "source": "f98e21700b379719c279921f06dba229af7cd7a6",
+  "base": "ee1750d58adfdd41a6ed03afc268fa460d6dfb69",
+  "previous_experiment": "9945e434fda4fa42699de379749dc2c8384ee2f9",
+  "delta": "Test-only proof exporter opens an existing ledger; production source unchanged. OXSUM_GIT_SHA explicitly pinned for the new build.",
+  "production_fixes": [
+    "PR #1263 merged as 9abad12e",
+    "PR #1265 reviewed production 1425b9e1, CI pending"
+  ],
+  "review": "current-agent review explicitly authorized by user; no independent reviewer",
+  "validation": "Prior full combined validation reused for unchanged production source; new C1 and focused Clippy required for the test helper.",
+  "build_log": "../combined-validation/proof-export-release-build.log",
+  "files": {
+    "oxsum": "6c9459d13cb897889fe5f6ed2bb9120fa241fb9347a09333628bc6e72570ed18",
+    "gateway_baseline": "25541296138c4a0725bb444dbe829609a94130a70a84906c46ce140b59775454"
+  },
+  "working_tree": ""
+}

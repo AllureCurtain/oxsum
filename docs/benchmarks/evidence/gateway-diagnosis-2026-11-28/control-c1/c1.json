@@ -1,0 +1,15 @@
+{
+  "groups": [
+    {
+      "crate": "server",
+      "filter": "test(/^(gateway|operations|faults|cache|serving|tasks|heads|entitlement)::/)",
+      "passed": true
+    },
+    {
+      "crate": "core",
+      "filter": "test(/^(usage_recovery|billing_policies|operations|settlement_tx)::/)",
+      "passed": true
+    }
+  ],
+  "coverage": "repository contract/fault fixtures; process-loss and representative proof coverage require explicit review"
+}

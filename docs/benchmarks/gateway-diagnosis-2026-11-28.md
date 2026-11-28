@@ -135,9 +135,30 @@ load-system-limited label; it is still a bounded cold diagnostic.
 
 CI shard 1 of response-fix run 46140934930 hit its 15-minute job cap twice,
 without an assertion failure; attempt 2 had completed 844/886 selected cases.
-Issue #1267 / PR #1268 changes only that job budget to 20 minutes, retains the
-three partitions and all tests, and still fails on timeout. It does not weaken
-a correctness gate or replace the required completed CI result.
+Issue #1267 / PR #1268 changed only that job budget to 20 minutes, retained the
+three partitions and all tests, and still fails on timeout. Its three shards
+passed (15m03s, 11m09s, 14m44s), along with all required checks; it merged
+normally as `320150e2`. The non-required Entire check reported no approved
+reviewer, with CI/findings/up-to-date gates passed. The user-authorized
+current-agent review does not claim an independent approval. Branch protection
+was unchanged. The response fix is now based on that main at `1425b9e1`;
+its production diff is identical to the earlier reviewed `afb9f24f`.
+
+The first exact-source C1 run with proof export failed after 171 passes at the
+warmed-wallet regression. The production whole request and charge had passed;
+the optional test-only proof exporter then created a fresh `Tenants` registry,
+triggering the regression's deliberate `CREATE SCHEMA` rejection. The exporter
+now uses `Wallet::open_existing` so proof inspection cannot bootstrap storage.
+Experiment `f98e2170` differs only in this helper; its artifact freeze records
+new build metadata. The failed C1 output/proofs and 35 unexecuted server cases
+are retained. The fresh C1 run passed 207 server and 39 core tests, with all
+required named fixtures executed. Its 96 independently verified proofs cover
+10 outcome/arithmetic classes (capped, client_cancelled, estimated, hold,
+released, swept, unpriced, upstream_error, upstream_unreachable and usage),
+with no arithmetic mismatch. The new gateway hash is
+`6c9459d13cb897889fe5f6ed2bb9120fa241fb9347a09333628bc6e72570ed18`;
+the runner hash is unchanged. H0, process-loss and the formal matrix must use
+this new freeze; earlier diagnostic artifacts remain unchanged.
 
 ## Guarded continuation
 

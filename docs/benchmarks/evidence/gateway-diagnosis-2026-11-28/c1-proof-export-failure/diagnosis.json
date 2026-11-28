@@ -1,0 +1,11 @@
+{
+  "source": "9945e434fda4fa42699de379749dc2c8384ee2f9",
+  "server_cases_executed": 172,
+  "passed": 171,
+  "failed": "operations::provider_settlement_reuses_warmed_wallet_without_bootstrap",
+  "remaining_unexecuted": 35,
+  "reason": "The optional proof-export helper created a new Tenants registry and attempted CREATE SCHEMA, which the warmed-wallet regression deliberately rejects. Its production whole-response and exact charge assertions had already passed.",
+  "repair": "Read the already initialized ledger through Wallet::open_existing in the test-only proof helper. No production change.",
+  "repair_experiment_source": "f98e21700b379719c279921f06dba229af7cd7a6",
+  "raw_retained": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/control-c1"
+}

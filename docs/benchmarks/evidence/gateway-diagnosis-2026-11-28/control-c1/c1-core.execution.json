@@ -1,0 +1,19 @@
+{
+  "command": [
+    "cargo",
+    "nextest",
+    "run",
+    "--locked",
+    "-p",
+    "oxsum-core",
+    "--test",
+    "core",
+    "-E",
+    "test(/^(usage_recovery|billing_policies|operations|settlement_tx)::/)",
+    "--no-capture",
+    "--test-threads",
+    "4"
+  ],
+  "returncode": 0,
+  "duration_seconds": 68.51028941688128
+}

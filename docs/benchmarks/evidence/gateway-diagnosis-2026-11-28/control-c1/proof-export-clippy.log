@@ -1,0 +1,8 @@
+    Checking doubleentry v0.7.0 (/Users/yao/dev/projects/oxsum/.worktrees/gateway-control/crates/doubleentry)
+   Compiling oxsum-core v0.1.0 (/Users/yao/dev/projects/oxsum/.worktrees/gateway-control/crates/core)
+    Checking oxsum-testkit v0.1.0 (/Users/yao/dev/projects/oxsum/.worktrees/gateway-control/crates/testkit)
+    Checking oxsum-verify v0.1.0 (/Users/yao/dev/projects/oxsum/.worktrees/gateway-control/crates/verify)
+    Checking oxsum-web v0.1.0 (/Users/yao/dev/projects/oxsum/.worktrees/gateway-control/crates/web)
+    Checking oxsum-integrations v0.1.0 (/Users/yao/dev/projects/oxsum/.worktrees/gateway-control/crates/integrations)
+    Checking oxsum-server v0.1.0 (/Users/yao/dev/projects/oxsum/.worktrees/gateway-control/crates/server)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 24.67s
