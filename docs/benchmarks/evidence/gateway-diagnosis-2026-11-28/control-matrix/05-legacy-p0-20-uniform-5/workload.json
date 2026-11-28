@@ -1,0 +1,22 @@
+{
+  "output": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/control-matrix/05-legacy-p0-20-uniform-5",
+  "binary": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/artifacts-control/oxsum",
+  "credentials": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/control-matrix/.legacy-credentials.json",
+  "database": "oxsum_baseline_238d1864e2_5",
+  "template": "oxsum_baseline_238d1864e2_legacy",
+  "run_id": "cfa398d8-e479-5afd-a73f-727a35e13ed0",
+  "profile": "legacy",
+  "lane": "P0",
+  "customers": 1000,
+  "keys_each": 10,
+  "duration_secs": 300,
+  "warmup_secs": 120,
+  "rate": 20,
+  "ceiling": 1024,
+  "pool": 30,
+  "stream": false,
+  "direct": false,
+  "hot": false,
+  "mock_port": 41181,
+  "server_port": 41182
+}

@@ -15,8 +15,8 @@
     "formal_matrix_acceptance": false
   },
   "comparable_matrix": {
-    "status": "fresh 38-point matrix running with external resource guard",
-    "new_control_points": 0,
+    "status": "running; completed point snapshots are retained, full matrix incomplete",
+    "new_control_points": 7,
     "remaining_original_points_unexecuted": 35,
     "s0_executed": false,
     "linux_reference_executed": false
