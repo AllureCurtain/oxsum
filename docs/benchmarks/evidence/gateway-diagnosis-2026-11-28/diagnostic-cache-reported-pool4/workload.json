@@ -1,0 +1,23 @@
+{
+  "output": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/diagnostic-cache-reported-pool4",
+  "binary": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/artifacts-diagnostic-cache/oxsum",
+  "credentials": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/matrix-a/.reported-credentials.json",
+  "database": "oxsum_baseline_diag_1ea3c52cb32e",
+  "template": "oxsum_baseline_4e51a5831d_reported",
+  "run_id": "1ea3c52c-b32e-4363-9f1a-075a3ccfbf60",
+  "profile": "reported",
+  "lane": "P0",
+  "customers": 1000,
+  "keys_each": 10,
+  "duration_secs": 200,
+  "warmup_secs": 0,
+  "rate": 5,
+  "ceiling": 1024,
+  "pool": 4,
+  "stream": false,
+  "direct": false,
+  "hot": false,
+  "mock_port": 41181,
+  "server_port": 41182,
+  "pause_stage": null
+}

@@ -1,0 +1,15 @@
+{
+  "source": "9945e434fda4fa42699de379749dc2c8384ee2f9",
+  "production_fixes": [
+    "9f743109 / PR #1263, merged as 9abad12e",
+    "55a82a6c / PR #1265, rebased production equivalence reviewed at d33d6a71"
+  ],
+  "base": "ee1750d58adfdd41a6ed03afc268fa460d6dfb69",
+  "review": "self-review explicitly authorized by user; no independent reviewer",
+  "validation": "../combined-validation/results.json; all stages passed",
+  "files": {
+    "gateway_baseline": "25541296138c4a0725bb444dbe829609a94130a70a84906c46ce140b59775454",
+    "oxsum": "c3d24749ecbc7f78cd3a5d0384b7b9fedbde39d6cc782212067098c0bcf1d345"
+  },
+  "working_tree": ""
+}

@@ -1,0 +1,140 @@
+[
+  {
+    "name": "fmt",
+    "command": [
+      "bash",
+      "scripts/fmt-check.sh"
+    ],
+    "returncode": 0
+  },
+  {
+    "name": "focused",
+    "command": [
+      "cargo",
+      "nextest",
+      "run",
+      "--locked",
+      "-p",
+      "oxsum-server",
+      "--test",
+      "server",
+      "-j",
+      "8",
+      "-E",
+      "test(/^(operations|gateway|guardrails|cache|serving)::/)"
+    ],
+    "returncode": 0
+  },
+  {
+    "name": "workspace",
+    "command": [
+      "cargo",
+      "nextest",
+      "run",
+      "--locked",
+      "--workspace",
+      "-j",
+      "8",
+      "-E",
+      "not ((package(=oxsum-core) and binary(=core) and test(/^(generative|seed|jobs)::/)) or (package(=oxsum-server) and binary(=server) and test(/^jobs::/)))"
+    ],
+    "returncode": 0
+  },
+  {
+    "name": "shared-generative",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-p",
+      "oxsum-core",
+      "--test",
+      "core",
+      "generative::",
+      "--",
+      "--test-threads=4"
+    ],
+    "returncode": 0
+  },
+  {
+    "name": "shared-seed",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-p",
+      "oxsum-core",
+      "--test",
+      "core",
+      "seed::",
+      "--",
+      "--test-threads=4"
+    ],
+    "returncode": 0
+  },
+  {
+    "name": "shared-core-jobs",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-p",
+      "oxsum-core",
+      "--test",
+      "core",
+      "jobs::",
+      "--",
+      "--test-threads=4"
+    ],
+    "returncode": 0
+  },
+  {
+    "name": "shared-server-jobs",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-p",
+      "oxsum-server",
+      "--test",
+      "server",
+      "jobs::",
+      "--",
+      "--test-threads=4"
+    ],
+    "returncode": 0
+  },
+  {
+    "name": "clippy",
+    "command": [
+      "cargo",
+      "clippy",
+      "--locked",
+      "-p",
+      "oxsum-core",
+      "-p",
+      "oxsum-server",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "returncode": 0
+  },
+  {
+    "name": "release-build",
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--release",
+      "-p",
+      "oxsum-server",
+      "--bin",
+      "oxsum",
+      "--example",
+      "gateway_baseline"
+    ],
+    "returncode": 0
+  }
+]

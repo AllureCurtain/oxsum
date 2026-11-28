@@ -1833,3 +1833,11 @@ closed 1,000-wallet seed and an external resource monitor; parameters and
 stopping thresholds are documented in `docs/benchmarks/gateway-baseline.md`.
 It is separate from the full performance matrix and never pressures a retained
 incident database.
+
+
+For a reviewed replacement gateway control, `scripts/gateway-baseline-guard.py`
+runs the frozen experiment's C1, H0, process-loss or matrix lane with external
+memory/disk/observation and wall-time limits. See the
+[gateway baseline guide](benchmarks/gateway-baseline.md#guarded-reviewed-control-continuation)
+for its arguments and evidence boundaries. Its guard regression command is
+`python3 scripts/test-gateway-baseline-guard.py`.

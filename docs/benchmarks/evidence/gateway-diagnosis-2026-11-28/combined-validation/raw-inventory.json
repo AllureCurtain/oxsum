@@ -1,0 +1,52 @@
+[
+  {
+    "path": "clippy.log",
+    "bytes": 823,
+    "sha256": "6efa4814d6e469abd0319c33e211f593d0346423fdf3e00e4c434c38e4697ce4"
+  },
+  {
+    "path": "fmt.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "focused.log",
+    "bytes": 21342,
+    "sha256": "583a712b314d757e9b9afcd8986bcbb8fb1003af44eb8e7e393d0c46647ec2aa"
+  },
+  {
+    "path": "release-build.log",
+    "bytes": 169,
+    "sha256": "ac43f2eaa17dde4d7aaddbba10319e37b2d839b9fda968a435ae5481ac8402fb"
+  },
+  {
+    "path": "results.json",
+    "bytes": 2288,
+    "sha256": "ac942b8aa4767fa29eacc1cbb90af24bbf655fb510c28f08a725834952234544"
+  },
+  {
+    "path": "shared-core-jobs.log",
+    "bytes": 1312,
+    "sha256": "3bf9e00e4bbe32f038157af544669febc2d8fd1948d00c3d96e26ce926e63333"
+  },
+  {
+    "path": "shared-generative.log",
+    "bytes": 1114,
+    "sha256": "48403606ddcb73685fb01e929f3ab138f20388b9caf628bcb426fb3381497f19"
+  },
+  {
+    "path": "shared-seed.log",
+    "bytes": 474,
+    "sha256": "1402b073ea17df1abd6319fc3c0b3c58c4bdb02f41f653e7343e3f4b6aa2c7bb"
+  },
+  {
+    "path": "shared-server-jobs.log",
+    "bytes": 1592,
+    "sha256": "3e2fc24e697048ed895c1a474b8b429a6140c82ad21a54134e79f4c7b024fab9"
+  },
+  {
+    "path": "workspace.log",
+    "bytes": 313971,
+    "sha256": "fd46a66a6e99471ecf2228f36be7aac789b98c0bd2477deb94176679f40a42e8"
+  }
+]

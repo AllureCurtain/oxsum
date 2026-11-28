@@ -1,13 +1,208 @@
 [
   {
     "path": "README.md",
-    "sha256": "2dfeec63932d54ef0b63accc528f92c43ddde4a25157e3f204c9ca0deac4e25f",
-    "bytes": 1578
+    "sha256": "7c3d81d92bdcbe7097de8c20388b67b47deb5d4eddf3b8da19b848e7f88c6535",
+    "bytes": 2760
   },
   {
     "path": "before-durable-success.txt",
     "sha256": "e82fdec4b9327c790aceed90824a2d2b5b50f1f974f6282d8b89c04fbc6ba0fa",
     "bytes": 6130
+  },
+  {
+    "path": "combined-validation/artifact-identity.json",
+    "sha256": "5d7ea155583f55362f98b2f308dd0374362a9ac0aed06fa431816af9d79544b5",
+    "bytes": 636
+  },
+  {
+    "path": "combined-validation/raw-inventory.json",
+    "sha256": "48e3a407cbc01b24a0ae3c7063ee085c0eaffa86775054a32d383a9b3c1950e7",
+    "bytes": 1398
+  },
+  {
+    "path": "combined-validation/results.json",
+    "sha256": "ac942b8aa4767fa29eacc1cbb90af24bbf655fb510c28f08a725834952234544",
+    "bytes": 2288
+  },
+  {
+    "path": "combined-validation/summary.txt",
+    "sha256": "9a4fd7bfad9bc8ea4cf1bd9ec31c4d24894c0c428331bc3b3e638f12de7da222",
+    "bytes": 1343
+  },
+  {
+    "path": "diagnostic-cache-reported-pool30/preflight.json",
+    "sha256": "1366825ceb1fa0727e1da890ab524b79ddc379e5d2703d56c21017f98be168fd",
+    "bytes": 5324
+  },
+  {
+    "path": "diagnostic-cache-reported-pool30/raw-inventory.json",
+    "sha256": "d6b1f2318625109617451e99bfa8e3daf6555753455a84470f739c4877f33e32",
+    "bytes": 4006
+  },
+  {
+    "path": "diagnostic-cache-reported-pool30/result.json",
+    "sha256": "f204d266d0317900e9936f267c802247b2c958c6be48846eb3823ec0a410adf1",
+    "bytes": 874
+  },
+  {
+    "path": "diagnostic-cache-reported-pool30/summary.json",
+    "sha256": "6d33a4f5cf3063336815f16be3421fd55f3275f0d8c2b9c866e23bb22bb1fc59",
+    "bytes": 5061
+  },
+  {
+    "path": "diagnostic-cache-reported-pool30/workload.json",
+    "sha256": "d7349803ae87d316a3ac57a14a99d059afe8aff43f32e496753c811f59946bf1",
+    "bytes": 780
+  },
+  {
+    "path": "diagnostic-cache-reported-pool30-rate20/preflight.json",
+    "sha256": "79ffac933ba449f33e76ec9ad73a10643c677f41ccd69a2c97c38604061873aa",
+    "bytes": 5356
+  },
+  {
+    "path": "diagnostic-cache-reported-pool30-rate20/raw-inventory.json",
+    "sha256": "f3c8f4065bcbe387b2787365cebb41e830e5a292c4b1f237f77d79801a113859",
+    "bytes": 4014
+  },
+  {
+    "path": "diagnostic-cache-reported-pool30-rate20/result.json",
+    "sha256": "2049cb4e40de93df3d7b9c1ee0902aac136adc010b82392b62f76006ada5b9af",
+    "bytes": 881
+  },
+  {
+    "path": "diagnostic-cache-reported-pool30-rate20/summary.json",
+    "sha256": "eab6532f798deee4c96446fb683197202f42c7504080c92f3591d24d5237cf4e",
+    "bytes": 5060
+  },
+  {
+    "path": "diagnostic-cache-reported-pool30-rate20/workload.json",
+    "sha256": "bc84aae50a0a8e0fa77bfa3857e8599fbcc219376c32e10634644aa94f7239de",
+    "bytes": 788
+  },
+  {
+    "path": "diagnostic-cache-reported-pool4/preflight.json",
+    "sha256": "1d9701e6d62791b8f3afa8e1fd5b5a60dc30819333ec1afc524b77ebf1a70e74",
+    "bytes": 4768
+  },
+  {
+    "path": "diagnostic-cache-reported-pool4/raw-inventory.json",
+    "sha256": "85a6ca7400843a1790b443388a4385e938afdf0d80dbef00f84c30df1e4a9de9",
+    "bytes": 4006
+  },
+  {
+    "path": "diagnostic-cache-reported-pool4/result.json",
+    "sha256": "bf1cbc2ebea72afc99e56647e7e051041b822e8cb3d82e04b11e2088df0bf69c",
+    "bytes": 870
+  },
+  {
+    "path": "diagnostic-cache-reported-pool4/summary.json",
+    "sha256": "75cb7aeb0162565fcb33fe9ee78fa941dbff09c42f69990457976bb94838f763",
+    "bytes": 5055
+  },
+  {
+    "path": "diagnostic-cache-reported-pool4/workload.json",
+    "sha256": "802c11c72e431bf5dd4554a9884351e75f7e7fdbca2da394f8051ec1cbe917f7",
+    "bytes": 778
+  },
+  {
+    "path": "diagnostic-combined-reported-pool30-rate20/preflight.json",
+    "sha256": "db5c91223add89672aa3f49df87697cb31f70e258c87dfe92d6212aca54633df",
+    "bytes": 5583
+  },
+  {
+    "path": "diagnostic-combined-reported-pool30-rate20/raw-inventory.json",
+    "sha256": "d00c09b03fe904aa01f4301fbe7577606395f7eedb722e4185ce0cb3e62b0474",
+    "bytes": 2255
+  },
+  {
+    "path": "diagnostic-combined-reported-pool30-rate20/result.json",
+    "sha256": "18db619ae6b3fcb053893defac58f93d9ad2cbee5a17c756fd44b8926784f1bc",
+    "bytes": 893
+  },
+  {
+    "path": "diagnostic-combined-reported-pool30-rate20/workload.json",
+    "sha256": "7280dc1e3b74c408c38e6acc3ea2e1b0a7840c9eb43d88c65293ea04b104e4d2",
+    "bytes": 794
+  },
+  {
+    "path": "diagnostic-combined-reported-pool30-rate20-retry/preflight.json",
+    "sha256": "264ecee485cda71bfb0da20523f9cf4151d4cb4f1d6d1f8375e2b3f8a7b11cbb",
+    "bytes": 5593
+  },
+  {
+    "path": "diagnostic-combined-reported-pool30-rate20-retry/raw-inventory.json",
+    "sha256": "4c70e66df02bf83ab6be4696ccf0a146f4646573fb867b8caa74dc1b8f276e9c",
+    "bytes": 4014
+  },
+  {
+    "path": "diagnostic-combined-reported-pool30-rate20-retry/result.json",
+    "sha256": "20cc497e66874d4eea44d33676e2dff716e5a57eb3673d19f1e0258d24ed9c18",
+    "bytes": 892
+  },
+  {
+    "path": "diagnostic-combined-reported-pool30-rate20-retry/summary.json",
+    "sha256": "fdf6cbf5cfbf28e4200d42b0e72c8303a3e6d1088af295188eff8880142946ea",
+    "bytes": 5069
+  },
+  {
+    "path": "diagnostic-combined-reported-pool30-rate20-retry/workload.json",
+    "sha256": "d842ee5302382bc022558af748d72f84ab74c5a053e4ab80f195ab9ef2686104",
+    "bytes": 800
+  },
+  {
+    "path": "diagnostic-comparison.json",
+    "sha256": "85bebe04d4a9c85fb74155f8ff67c521e104598d5360b2ab5325918f1a861776",
+    "bytes": 6576
+  },
+  {
+    "path": "diagnostic-original-legacy-pool4/preflight.json",
+    "sha256": "887942d465babe123fe9e134fc566f2ec38726891b0ecf082fb5855c0bc12819",
+    "bytes": 4749
+  },
+  {
+    "path": "diagnostic-original-legacy-pool4/raw-inventory.json",
+    "sha256": "5195c19c08a1eb2bb03ca054926d36c7c3e1e5fd70c418ff915b845ef080733d",
+    "bytes": 4002
+  },
+  {
+    "path": "diagnostic-original-legacy-pool4/result.json",
+    "sha256": "ea0662b29973c476cb765a9444b83606f9f514b111f29ca893b514d97991aa97",
+    "bytes": 864
+  },
+  {
+    "path": "diagnostic-original-legacy-pool4/summary.json",
+    "sha256": "7fbba88f269cf9dda832eb71b912b23bcfaafbed2205b42af0d9889af2fb8f15",
+    "bytes": 5043
+  },
+  {
+    "path": "diagnostic-original-legacy-pool4/workload.json",
+    "sha256": "cc8aba4d8366ea0210a7dc279c7e6ca85798fe355411f408c457e29a97193967",
+    "bytes": 776
+  },
+  {
+    "path": "diagnostic-original-reported-pool4/preflight.json",
+    "sha256": "6856c33feb7b1605fe33df5c89a9ea3eca2e41d7c8e7dd57ce627cc46cad0d2b",
+    "bytes": 4757
+  },
+  {
+    "path": "diagnostic-original-reported-pool4/raw-inventory.json",
+    "sha256": "a64c6b01a07ed88f95e5afd4e80057131740609edb423ac23ac1e4e7a2a3ff35",
+    "bytes": 4007
+  },
+  {
+    "path": "diagnostic-original-reported-pool4/result.json",
+    "sha256": "e0f5631ffde1427aac056ff13bff48665ff850c8a10068c31deb11d9c51261b5",
+    "bytes": 872
+  },
+  {
+    "path": "diagnostic-original-reported-pool4/summary.json",
+    "sha256": "49205bc7efe76534c17cb93609a6439a2f25e6921eef0b86e59d9b2d25605299",
+    "bytes": 5066
+  },
+  {
+    "path": "diagnostic-original-reported-pool4/workload.json",
+    "sha256": "e2336647f707639a48b006fae88f871551e15214e7f937d5c05fc75f02b1914d",
+    "bytes": 784
   },
   {
     "path": "durable-clippy-fixed.txt",
@@ -38,6 +233,11 @@
     "path": "durable-terminal-tests.txt",
     "sha256": "5d794599116f0c325ff018e22390ef72a95b5ccfc87316b7950907d17c8e0e25",
     "bytes": 717
+  },
+  {
+    "path": "readiness.json",
+    "sha256": "a98ed8a1103cf538af5c545e4cc3429f9516abc9916fe4435aa8f6ed460f80ff",
+    "bytes": 2190
   },
   {
     "path": "server-suite-summary.txt",

@@ -1,0 +1,68 @@
+{
+  "limits": {
+    "vm_available_min_bytes": 1610612736,
+    "postgres_effective_max_bytes": 6227702579,
+    "disk_available_min_bytes": 8589934592,
+    "wall_seconds": 720,
+    "sample_seconds": 3,
+    "consecutive_observation_failures": 2
+  },
+  "resources": {
+    "vm_available_bytes": 7344832512,
+    "vm_total_bytes": 8319238144,
+    "postgres_current_bytes": 3963973632,
+    "postgres_effective_bytes": 982515712,
+    "oom_kill": 0,
+    "disk_available_bytes": 9124954112,
+    "memory_raw": "MemTotal:        8124256 kB\nMemFree:         1836244 kB\nMemAvailable:    7172688 kB\nBuffers:         1215000 kB\nCached:          3469648 kB\nSwapCached:            0 kB\nActive:           694672 kB\nInactive:        4258064 kB\nActive(anon):     431772 kB\nInactive(anon):    46656 kB\nActive(file):     262900 kB\nInactive(file):  4211408 kB\nUnevictable:           0 kB\nMlocked:               0 kB\nSwapTotal:       1048572 kB\nSwapFree:        1048572 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:                 0 kB\nWriteback:             0 kB\nAnonPages:        259160 kB\nMapped:           381932 kB\nShmem:            210356 kB\nKReclaimable:    1065504 kB\nSlab:            1190336 kB\nSReclaimable:    1065504 kB\nSUnreclaim:       124832 kB\nKernelStack:        5376 kB\nPageTables:         4952 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:     5110700 kB\nCommitted_AS:    1827548 kB\nVmallocTotal:   135288315904 kB\nVmallocUsed:       12308 kB\nVmallocChunk:          0 kB\nPercpu:             3984 kB\nAnonHugePages:    161792 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:      4096 kB\nFilePmdMapped:         0 kB\nBalloon:               0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\n3963973632\nanon 33529856\nfile 3232772096\nkernel 695865344\nkernel_stack 114688\npagetables 1921024\nsec_pagetables 0\npercpu 32592\nsock 0\nvmalloc 16384\nshmem 214913024\nzswap 0\nzswapped 0\nfile_mapped 203964416\nfile_dirty 0\nfile_writeback 0\nswapcached 0\nanon_thp 16777216\nfile_thp 4194304\nshmem_thp 0\ninactive_anon 0\nactive_anon 248217600\ninactive_file 2981457920\nactive_file 36401152\nunevictable 0\nslab_reclaimable 692982944\nslab_unreclaimable 758696\nslab 693741640\nworkingset_refault_anon 0\nworkingset_refault_file 2245\nworkingset_activate_anon 0\nworkingset_activate_file 0\nworkingset_restore_anon 0\nworkingset_restore_file 0\nworkingset_nodereclaim 0\npgdemote_kswapd 0\npgdemote_direct 0\npgdemote_khugepaged 0\npgdemote_proactive 0\npgscan 645060\npgsteal 645060\npswpin 0\npswpout 0\npgscan_kswapd 644652\npgscan_direct 0\npgscan_khugepaged 408\npgscan_proactive 0\npgsteal_kswapd 644652\npgsteal_direct 0\npgsteal_khugepaged 408\npgsteal_proactive 0\npgfault 497161057\npgmajfault 39\npgrefill 62707\npgactivate 0\npgdeactivate 0\npglazyfree 0\npglazyfreed 0\nswpin_zero 0\nswpout_zero 0\nzswpin 0\nzswpout 0\nzswpwb 0\nthp_fault_alloc 8633\nthp_collapse_alloc 165\nthp_swpout 0\nthp_swpout_fallback 0\nlow 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0\n",
+    "connections": [
+      {
+        "datname": "postgres",
+        "state": "active",
+        "wait_event_type": null,
+        "wait_event": null,
+        "count": 1
+      }
+    ]
+  },
+  "population": {
+    "customers": 1000,
+    "keys": 10000,
+    "wallet_schemas": 1000
+  },
+  "identity": "new local Docker 8-GiB setting; no Linux reference claim",
+  "gateway_sha256": "c3d24749ecbc7f78cd3a5d0384b7b9fedbde39d6cc782212067098c0bcf1d345",
+  "runner_sha256": "25541296138c4a0725bb444dbe829609a94130a70a84906c46ce140b59775454",
+  "serving_connections_max": 30,
+  "observer_and_audit_pool_max": 4,
+  "safety_connections_max": 1,
+  "coverage": "200 seconds at 20/s; deterministic round robin touches all 1000 wallets",
+  "source_workload": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/matrix-a/03-reported-p0-20-uniform-1/workload.json",
+  "gateway_build_identity": {
+    "source": "9945e434fda4fa42699de379749dc2c8384ee2f9",
+    "production_fixes": [
+      "9f743109 / PR #1263, merged as 9abad12e",
+      "55a82a6c / PR #1265, rebased production equivalence reviewed at d33d6a71"
+    ],
+    "base": "ee1750d58adfdd41a6ed03afc268fa460d6dfb69",
+    "review": "self-review explicitly authorized by user; no independent reviewer",
+    "validation": "../combined-validation/results.json; all stages passed",
+    "files": {
+      "gateway_baseline": "25541296138c4a0725bb444dbe829609a94130a70a84906c46ce140b59775454",
+      "oxsum": "c3d24749ecbc7f78cd3a5d0384b7b9fedbde39d6cc782212067098c0bcf1d345"
+    },
+    "working_tree": ""
+  },
+  "driver_sha256": "6e06e291b7ba6be603aa1f4f02979cb16f2941e8e21feebbf7e025dbbf2fa70d",
+  "host_hardware": "hw.ncpu: 12\nhw.memsize: 25769803776\nmachdep.cpu.brand_string: Apple M6\n",
+  "database_version": "PostgreSQL 17.12 on aarch64-unknown-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit\n",
+  "database_settings": {
+    "maintenance_work_mem": "65536",
+    "max_connections": "100",
+    "shared_buffers": "16384",
+    "work_mem": "4096"
+  },
+  "database_image": "sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73 postgres:17-alpine\n",
+  "driver_revision": "7116a9c9e985bd02bc24b344e92347216081fd3d",
+  "curation_note": "Host process list omitted; original preflight is retained and hashed in raw-inventory.json."
+}

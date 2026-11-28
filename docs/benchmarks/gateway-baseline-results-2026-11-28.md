@@ -190,3 +190,10 @@ funded wallets, explicit resource stops and recorded observer/audit connections.
 Neither additional memory nor smaller serving pools convert the old run into a
 pass or establish the isolated Linux reference. Original points are comparison
 evidence only, not passed points in the future matrix.
+
+## Post-incident continuation
+
+The original outcome and artifacts above are preserved. Follow-up bounded
+diagnostics, deterministic regressions and separate prerequisite PRs are
+reported in [the post-incident diagnosis](gateway-diagnosis-2026-11-28.md).
+Those new-environment runs do not count toward this failed 3/38 matrix.

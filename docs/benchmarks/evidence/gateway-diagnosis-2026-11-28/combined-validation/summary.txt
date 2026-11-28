@@ -1,0 +1,24 @@
+clippy.log
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 28.26s
+fmt.log
+focused.log
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 53.04s
+     Summary [  65.305s] 172 tests run: 172 passed, 652 skipped
+release-build.log
+    Finished `release` profile [optimized] target(s) in 3m 04s
+shared-core-jobs.log
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 779 filtered out; finished in 4.39s
+shared-generative.log
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 27.06s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 790 filtered out; finished in 85.98s
+oxsum-testkit: WARNING: could not drop scratch database oxsum_test_generative_1795869125_42437
+shared-seed.log
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.24s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 791 filtered out; finished in 4.37s
+shared-server-jobs.log
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.39s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 814 filtered out; finished in 2.82s
+workspace.log
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 09s
+     Summary [ 519.523s] 2646 tests run: 2646 passed (1 slow), 35 skipped

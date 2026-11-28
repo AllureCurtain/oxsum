@@ -208,3 +208,27 @@ These are bounded diagnostic runs in the changed Docker 8-GiB environment,
 not substitutes for full matrix points or the Linux reference deployment.
 Production prerequisites remain separate PRs. See the dated results report
 for the preserved original 3/38 outcome and historical H0 attribution correction.
+
+
+## Guarded reviewed-control continuation
+
+After reviewing prerequisite fixes, freeze an experiment's clean source and
+release artifacts. Run a required lane with an external resource guard:
+
+```bash
+python3 scripts/gateway-baseline-guard.py \
+  --worktree ../gateway-control \
+  --artifacts ../baseline-evidence/artifacts-diagnostic-combined \
+  --output ../baseline-evidence/control-c1 --mode c1
+```
+
+Modes are `c1`, `h0`, `faults` and `matrix`; each output must be fresh. The guard
+checks source cleanliness/revision and executable digests before launching the
+original lane. It retains the three-second diagnostic safety limits, fails
+closed after two unavailable observations and enforces finite per-point wall
+times. The experiment still uses the original population, workload, expected
+charges and correctness checks. It records shared-host interference, which can
+prevent a performance-readiness claim even when execution succeeds. Review
+`guard-result.json`, each lane's own outputs and proof coverage together.
+Run `python3 scripts/test-gateway-baseline-guard.py` to verify its process and
+resource stop behavior without stressing PostgreSQL.

@@ -23,3 +23,23 @@ COMMIT completion for the closure transaction and drops that acknowledgement.
 The gateway confirms the same durable operation; whole and SSE tests verify
 one provider call and one exact 18-minor outcome. Zero charge, pending, replay,
 client cancellation, legacy rollback and strict stream faults are also covered.
+
+The diagnostic-comparison.json and per-run subdirectories record bounded
+1,000-wallet diagnostics in the new Docker environment. They are not formal
+matrix repetitions. Raw safety/request/phase traces and financial per-account
+checks stay under .worktrees/baseline-evidence with the retained databases.
+
+Each diagnostic `raw-inventory.json` hashes every retained run file, including
+per-customer/per-operation financial evidence and safety traces. Curated
+preflight files omit the unrelated host process listing; the unmodified local
+original remains covered by its raw digest. The configured pool is a ceiling,
+while result.json records actual observed run-database client sessions,
+including the separately pooled audit connections.
+
+
+The combined-validation directory retains full-workspace and process-shared
+results plus pinned formatting/Clippy/build identity. The combined retry at
+20/s passed all 4,000 requests after an earlier attempt stopped before requests
+at its predeclared disk floor. Both attempts remain in the inventory.
+The diagnosis report distinguishes the user-authorized current-agent review
+from an independent review; it makes no independent-review claim.

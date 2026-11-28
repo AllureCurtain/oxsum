@@ -1,0 +1,23 @@
+{
+  "output": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/diagnostic-combined-reported-pool30-rate20",
+  "binary": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/artifacts-diagnostic-combined/oxsum",
+  "credentials": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/matrix-a/.reported-credentials.json",
+  "database": "oxsum_baseline_diag_f58e59f4af2b",
+  "template": "oxsum_baseline_4e51a5831d_reported",
+  "run_id": "f58e59f4-af2b-4b43-8e65-3f234d73188c",
+  "profile": "reported",
+  "lane": "P0",
+  "customers": 1000,
+  "keys_each": 10,
+  "duration_secs": 200,
+  "warmup_secs": 0,
+  "rate": 20,
+  "ceiling": 1024,
+  "pool": 30,
+  "stream": false,
+  "direct": false,
+  "hot": false,
+  "mock_port": 41181,
+  "server_port": 41182,
+  "pause_stage": null
+}
