@@ -42,3 +42,5 @@ Use this page to pick a document. Longer pages disagree with themselves in place
 | `docs/roadmap/` | Launch and release notes. Conclusions stay in markdown. Captures are not required reading |
 | `docs/runbooks/` | Operator runbooks: rehearsals and procedures that move real money or real state |
 | `TODO.md` | Open-issue index. `docs/history/TODO-log.md` is a frozen narrative, not a place to append |
+
+- [Shared ledger storage candidate](shared-ledger-storage-design.md): scoped physical tables, caller inventory, migration fencing and prototype gates (#1264); design only.
