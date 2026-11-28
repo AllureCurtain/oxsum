@@ -1,0 +1,97 @@
+diff --git a/crates/server/tests/server/operations.rs b/crates/server/tests/server/operations.rs
+index 595a8f26..4ad9ac19 100644
+--- a/crates/server/tests/server/operations.rs
++++ b/crates/server/tests/server/operations.rs
+@@ -2431,3 +2431,92 @@ async fn provider_policy_disabled_thinking_is_exact_forwarded_and_rejected_befor
+     );
+     assert_eq!(receipt["data"]["recovery"]["state"], "closed");
+ }
++
++
++async fn settlement_fault_world(slug: &str, stream: bool, before_evidence: bool) -> World {
++    let _ = dotenvy::dotenv();
++    let url = oxsum_testkit::suite_db_url(slug).unwrap();
++    let world = world(&url, 10000).await;
++    enable_provider_stream_policy(&world).await;
++    let statement = if before_evidence {
++        if stream {
++            "CREATE TRIGGER fail_financial_write BEFORE UPDATE OF observed ON oxsum.usage_recovery FOR EACH ROW WHEN ((NEW.observed->>'input') IS NOT NULL) EXECUTE FUNCTION oxsum.fail_financial_write();"
++        } else {
++            "CREATE TRIGGER fail_financial_write BEFORE UPDATE OF terminal_at ON oxsum.usage_recovery FOR EACH ROW EXECUTE FUNCTION oxsum.fail_financial_write();"
++        }
++    } else {
++        "CREATE TRIGGER fail_financial_write BEFORE UPDATE OF closed_at ON oxsum.usage_recovery FOR EACH ROW EXECUTE FUNCTION oxsum.fail_financial_write();"
++    };
++    sqlx::raw_sql(&format!("CREATE FUNCTION oxsum.fail_financial_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture persistence failure'; END $$; {statement}"))
++        .execute(&world.pool).await.unwrap();
++    world
++}
++
++async fn finish_fault_recovery(world: &World, id: Uuid, charge: i64) {
++    sqlx::raw_sql("DROP TRIGGER fail_financial_write ON oxsum.usage_recovery")
++        .execute(&world.pool).await.unwrap();
++    sqlx::query("UPDATE oxsum.request_operations SET leased_until=clock_timestamp()-interval '1 second' WHERE operation_id=$1")
++        .bind(id).execute(&world.pool).await.unwrap();
++    sqlx::query("UPDATE oxsum.usage_recovery SET claim_until=clock_timestamp()-interval '1 second' WHERE operation_id=$1")
++        .bind(id).execute(&world.pool).await.unwrap();
++    let tenants = oxsum_core::Tenants::new(world.pool.clone());
++    oxsum_server::usage_recovery::recover_one(&world.db, &tenants, id, None).await.unwrap();
++    closed_stream_receipt(world, id, charge).await;
++    assert_eq!(world.script.chat_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
++}
++
++async fn whole_settlement_fault(slug: &str, before_evidence: bool) {
++    let world = settlement_fault_world(slug, false, before_evidence).await;
++    let body = json!({"model":"chat-model","messages":[{"role":"user","content":"hello"}],"max_tokens":32});
++    let (status, headers, result) = policy_call(&world, body.clone(), "whole-fault").await;
++    let id = Uuid::parse_str(headers["x-oxsum-request-id"].to_str().unwrap()).unwrap();
++    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{result}");
++    assert_eq!(result["error"]["code"], "SETTLEMENT_UNCONFIRMED");
++    assert!(!headers.contains_key("x-oxsum-charged-minor"));
++    let (replay_status, replay_headers, replay) = policy_call(&world, body.clone(), "whole-fault").await;
++    assert_eq!(replay_status, status);
++    assert_eq!(replay, result);
++    assert_eq!(replay_headers["x-oxsum-request-id"], headers["x-oxsum-request-id"]);
++    finish_fault_recovery(&world, id, if before_evidence { 0 } else { 18 }).await;
++    policy_call(&world, body, "whole-fault").await;
++    assert_eq!(world.script.chat_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
++}
++
++#[tokio::test]
++async fn whole_success_requires_durable_usage_evidence() {
++    whole_settlement_fault("whole_evidence_fault", true).await;
++}
++
++#[tokio::test]
++async fn whole_success_requires_durable_financial_closure() {
++    whole_settlement_fault("whole_closure_fault", false).await;
++}
++
++async fn stream_settlement_fault(slug: &str, before_evidence: bool) {
++    let world = settlement_fault_world(slug, true, before_evidence).await;
++    *world.script.chat_stream.lock().unwrap() = Some(StreamAnswer {
++        chunks: provider_sse_frames(Some(provider_final_usage()), true),
++        end: StreamEnd::Pending,
++    });
++    let response = provider_stream_call(&world, "stream-fault").await;
++    let id = stream_request_id(&response);
++    let (text, trailers) = collect_provider_stream(response).await;
++    assert!(text.contains("你好"), "content streams before closure: {text}");
++    assert!(!text.contains("[DONE]"), "unconfirmed success: {text}");
++    assert!(!text.contains("\"finish_reason\":\"stop\""), "early success marker: {text}");
++    assert!(text.contains(if before_evidence { "stream_evidence_unavailable" } else { "SETTLEMENT_UNCONFIRMED" }), "{text}");
++    assert!(trailers.is_none_or(|h| !h.contains_key("x-oxsum-charged-minor")));
++    finish_fault_recovery(&world, id, if before_evidence { 0 } else { 18 }).await;
++    assert_stream_replay(&world, "stream-fault", id, if before_evidence { 0 } else { 18 }).await;
++    assert_eq!(world.script.chat_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
++}
++
++#[tokio::test]
++async fn stream_success_requires_durable_usage_evidence() {
++    stream_settlement_fault("stream_evidence_fault", true).await;
++}
++
++#[tokio::test]
++async fn stream_success_requires_durable_financial_closure() {
++    stream_settlement_fault("stream_closure_fault", false).await;
++}

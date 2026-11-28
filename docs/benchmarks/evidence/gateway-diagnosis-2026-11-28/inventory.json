@@ -1,0 +1,47 @@
+[
+  {
+    "path": "README.md",
+    "sha256": "2dfeec63932d54ef0b63accc528f92c43ddde4a25157e3f204c9ca0deac4e25f",
+    "bytes": 1578
+  },
+  {
+    "path": "before-durable-success.txt",
+    "sha256": "e82fdec4b9327c790aceed90824a2d2b5b50f1f974f6282d8b89c04fbc6ba0fa",
+    "bytes": 6130
+  },
+  {
+    "path": "durable-clippy-fixed.txt",
+    "sha256": "22d7c88ddeb4aae59a8ab7fc595aad6c6af984767f6dbb29dec6d5e9499ac82a",
+    "bytes": 186
+  },
+  {
+    "path": "durable-contract.txt",
+    "sha256": "f1243d5f11ec110809c49a1a524f5d243192e22930e64be5468d6cd674c1648d",
+    "bytes": 1619
+  },
+  {
+    "path": "durable-guardrail-recheck.txt",
+    "sha256": "72af59c8950231f81d93116f56d1fe7a2c7353dbfcfbe600a6c43b541eb3cfd0",
+    "bytes": 597
+  },
+  {
+    "path": "durable-lib-tests.txt",
+    "sha256": "03c49666c3e428f0447affb8a5ee0352eefe5ee9f677c0838700d030d1080f8e",
+    "bytes": 8945
+  },
+  {
+    "path": "durable-success-tests.patch",
+    "sha256": "ee22fd44690e5c429ab540f0cda133408a80a37f5a654befe397034e5fa96406",
+    "bytes": 5418
+  },
+  {
+    "path": "durable-terminal-tests.txt",
+    "sha256": "5d794599116f0c325ff018e22390ef72a95b5ccfc87316b7950907d17c8e0e25",
+    "bytes": 717
+  },
+  {
+    "path": "server-suite-summary.txt",
+    "sha256": "97a3655e2bf9d9ef11fbe47bb3b34c24b0c6c5d1ede8b9c28fb80acbab01f16b",
+    "bytes": 530
+  }
+]

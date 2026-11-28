@@ -1,0 +1,8 @@
+   Compiling oxsum-server v0.1.0 (/Users/yao/dev/projects/oxsum/.worktrees/durable-gateway-success/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.11s
+────────────
+ Nextest run ID ce940005-520c-4731-baad-6459c68e2aac with nextest profile: default
+    Starting 1 test across 1 binary (820 tests skipped)
+        PASS [   1.508s] (1/1) oxsum-server::server guardrails::a_full_reason_usage_fault_rolls_back_ledger_settlement_and_terminal_state
+────────────
+     Summary [   1.509s] 1 test run: 1 passed, 820 skipped

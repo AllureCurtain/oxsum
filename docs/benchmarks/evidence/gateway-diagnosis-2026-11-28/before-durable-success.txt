@@ -1,0 +1,113 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+────────────
+ Nextest run ID 18953ac9-5a67-4acb-b11c-5c1b065bdda8 with nextest profile: default
+    Starting 4 tests across 1 binary (813 tests skipped)
+        FAIL [   2.182s] (1/4) oxsum-server::server operations::whole_success_requires_durable_usage_evidence
+  stdout ───
+
+    running 1 test
+    test operations::whole_success_requires_durable_usage_evidence ... FAILED
+
+    failures:
+
+    failures:
+        operations::whole_success_requires_durable_usage_evidence
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 816 filtered out; finished in 1.96s
+
+  stderr ───
+    oxsum-testkit: created scratch database oxsum_test_whole_evidence_fault_1795864898_10649
+
+    thread 'operations::whole_success_requires_durable_usage_evidence' (79549740) panicked at crates/server/tests/server/operations.rs:2473:5:
+    assertion `left == right` failed: {"choices":[{"finish_reason":"stop","index":0,"message":{"content":"ok","role":"assistant"}}],"id":"chatcmpl-fixture-9","object":"chat.completion","usage":{"completion_tokens":7,"prompt_tokens":11,"total_tokens":18}}
+      left: 200
+     right: 503
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+    oxsum-testkit: dropped scratch database oxsum_test_whole_evidence_fault_1795864898_10649
+
+        FAIL [   2.188s] (2/4) oxsum-server::server operations::stream_success_requires_durable_usage_evidence
+  stdout ───
+
+    running 1 test
+    test operations::stream_success_requires_durable_usage_evidence ... FAILED
+
+    failures:
+
+    failures:
+        operations::stream_success_requires_durable_usage_evidence
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 816 filtered out; finished in 1.97s
+
+  stderr ───
+    oxsum-testkit: created scratch database oxsum_test_stream_evidence_fault_1795864898_10651
+
+    thread 'operations::stream_success_requires_durable_usage_evidence' (79549739) panicked at crates/server/tests/server/operations.rs:2506:5:
+    early success marker: data: {"choices":[{"delta":{"content":"你好","role":"assistant"},"finish_reason":null,"index":0}],"id":"a468bc05-1a3d-4f80-8aef-c430e4ee9444","model":"chat-model","object":"chat.completion.chunk","usage":null}
+
+    data: {"choices":[{"delta":{},"finish_reason":"stop","index":0}],"id":"a468bc05-1a3d-4f80-8aef-c430e4ee9444","model":"chat-model","object":"chat.completion.chunk","usage":null}
+
+    data: {"error":{"code":"stream_evidence_unavailable","message":"The provider stream did not complete. Check the charge receipt for recorded usage and released funds.","type":"upstream_error"}}
+
+
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+    oxsum-testkit: dropped scratch database oxsum_test_stream_evidence_fault_1795864898_10651
+
+        FAIL [   2.189s] (3/4) oxsum-server::server operations::whole_success_requires_durable_financial_closure
+  stdout ───
+
+    running 1 test
+    test operations::whole_success_requires_durable_financial_closure ... FAILED
+
+    failures:
+
+    failures:
+        operations::whole_success_requires_durable_financial_closure
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 816 filtered out; finished in 2.13s
+
+  stderr ───
+    oxsum-testkit: created scratch database oxsum_test_whole_closure_fault_1795864898_10648
+
+    thread 'operations::whole_success_requires_durable_financial_closure' (79549741) panicked at crates/server/tests/server/operations.rs:2473:5:
+    assertion `left == right` failed: {"choices":[{"finish_reason":"stop","index":0,"message":{"content":"ok","role":"assistant"}}],"id":"chatcmpl-fixture-9","object":"chat.completion","usage":{"completion_tokens":7,"prompt_tokens":11,"total_tokens":18}}
+      left: 200
+     right: 503
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+    oxsum-testkit: dropped scratch database oxsum_test_whole_closure_fault_1795864898_10648
+
+        FAIL [   2.189s] (4/4) oxsum-server::server operations::stream_success_requires_durable_financial_closure
+  stdout ───
+
+    running 1 test
+    test operations::stream_success_requires_durable_financial_closure ... FAILED
+
+    failures:
+
+    failures:
+        operations::stream_success_requires_durable_financial_closure
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 816 filtered out; finished in 2.13s
+
+  stderr ───
+    oxsum-testkit: created scratch database oxsum_test_stream_closure_fault_1795864898_10650
+
+    thread 'operations::stream_success_requires_durable_financial_closure' (79549746) panicked at crates/server/tests/server/operations.rs:2505:5:
+    unconfirmed success: data: {"choices":[{"delta":{"content":"你好","role":"assistant"},"finish_reason":null,"index":0}],"id":"a468bc05-1a3d-4f80-8aef-c430e4ee9444","model":"chat-model","object":"chat.completion.chunk","usage":null}
+
+    data: {"choices":[{"delta":{},"finish_reason":"stop","index":0}],"id":"a468bc05-1a3d-4f80-8aef-c430e4ee9444","model":"chat-model","object":"chat.completion.chunk","usage":null}
+
+    data: {"choices":[],"id":"a468bc05-1a3d-4f80-8aef-c430e4ee9444","model":"chat-model","object":"chat.completion.chunk","usage":{"completion_tokens":7,"prompt_tokens":11,"total_tokens":18}}
+
+    data: [DONE]
+
+
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+    oxsum-testkit: dropped scratch database oxsum_test_stream_closure_fault_1795864898_10650
+
+────────────
+     Summary [   2.189s] 4 tests run: 0 passed, 4 failed, 813 skipped
+        FAIL [   2.182s] (1/4) oxsum-server::server operations::whole_success_requires_durable_usage_evidence
+        FAIL [   2.188s] (2/4) oxsum-server::server operations::stream_success_requires_durable_usage_evidence
+        FAIL [   2.189s] (3/4) oxsum-server::server operations::whole_success_requires_durable_financial_closure
+        FAIL [   2.189s] (4/4) oxsum-server::server operations::stream_success_requires_durable_financial_closure
+error: test run failed

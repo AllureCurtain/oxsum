@@ -1,0 +1,34 @@
+
+> oxsum-web@0.1.0 codegen
+> npm run test:contract && openapi-typescript ../crates/server/openapi.yaml -o src/api/schema.d.ts
+
+
+> oxsum-web@0.1.0 test:contract
+> node --test tests/openapi-security.test.mjs tests/locale-integrity.test.mjs
+
+✔ there is more than one locale to compare (0.281041ms)
+✔ en.json is valid JSON (1.338834ms)
+✔ en.json has no duplicate keys (2.615083ms)
+✔ zh-CN.json is valid JSON (0.267833ms)
+✔ zh-CN.json has no duplicate keys (1.003334ms)
+✔ every locale carries the same keys, value types and placeholders (3.973042ms)
+✔ the duplicate-key scanner sees nested and top-level repeats (0.167084ms)
+✔ every security requirement names a declared scheme (0.654333ms)
+✔ a cookie is never required alongside an explicit machine credential (0.102292ms)
+✔ operations denying consumption access do not advertise a consumption credential (0.07675ms)
+✔ commercial and financial operations retain their audited credential boundaries (0.201625ms)
+✔ application statement history requires explicit scoped billing authority (0.049792ms)
+✔ monthly credit terms require personal Business authority (0.039625ms)
+✔ monthly statement inspection only advertises personal staff authority (0.03475ms)
+✔ monthly issuance is personal-only and requires reviewed exact intent (0.038333ms)
+✔ monthly repayments require personal staff and exact verified references (0.043708ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 67.212166
+✨ openapi-typescript 7.13.0
+🚀 ../crates/server/openapi.yaml → src/api/schema.d.ts [221.2ms]

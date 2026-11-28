@@ -1,0 +1,82 @@
+   Compiling oxsum-server v0.1.0 (/Users/yao/dev/projects/oxsum/.worktrees/durable-gateway-success/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 23.30s
+────────────
+ Nextest run ID 2f8a9c50-3980-4e0c-bfb5-5b813c316c80 with nextest profile: default
+    Starting 75 tests across 1 binary
+        PASS [   0.022s] ( 1/75) oxsum-server admin::diagnostics::tests::arbitrary_build_overrides_cannot_enter_the_report
+        PASS [   0.022s] ( 2/75) oxsum-server admin::tests::a_token_matches_only_itself
+        PASS [   0.022s] ( 3/75) oxsum-server config::tests::a_hold_timeout_that_is_not_a_sane_duration_is_refused
+        PASS [   0.023s] ( 4/75) oxsum-server admin::solana::tests::a_csv_field_quotes_only_when_it_must
+        PASS [   0.023s] ( 5/75) oxsum-server auth::scope_tests::unknown_routes_and_methods_have_no_inherited_customer_authority
+        PASS [   0.023s] ( 6/75) oxsum-server config::tests::a_channel_drops_the_trailing_slash_and_keeps_its_book
+        PASS [   0.024s] ( 7/75) oxsum-server config::tests::configuration_carries_its_bootstrap_channel_and_its_secrets
+        PASS [   0.026s] ( 8/75) oxsum-server config::tests::from_str_and_parse_agree
+        PASS [   0.013s] ( 9/75) oxsum-server config::tests::self_registration_intent_requires_the_mailer
+        PASS [   0.011s] (10/75) oxsum-server config::tests::solana_custody_refuses_a_malformed_multisig
+        PASS [   0.013s] (11/75) oxsum-server config::tests::solana_custody_accepts_a_matching_vault
+        PASS [   0.012s] (12/75) oxsum-server config::tests::solana_custody_marks_an_unset_multisig_as_unverified
+        PASS [   0.014s] (13/75) oxsum-server config::tests::parses_signup_modes
+        PASS [   0.015s] (14/75) oxsum-server config::tests::solana_cluster_declared_must_match_the_endpoint_shape
+        PASS [   0.015s] (15/75) oxsum-server config::tests::solana_custody_gates_the_mainnet_hot_wallet
+        PASS [   0.012s] (16/75) oxsum-server config::tests::solana_custody_refuses_a_mismatched_pay_to
+        PASS [   0.009s] (17/75) oxsum-server config::tests::the_sanctions_flag_parses_a_tri_state_and_refuses_garbage
+        PASS [   0.010s] (18/75) oxsum-server config::tests::solana_endpoints_imply_their_cluster
+        PASS [   0.010s] (19/75) oxsum-server config::tests::the_head_signing_seed_is_32_base64_bytes
+        PASS [   0.010s] (20/75) oxsum-server config::tests::the_rails_declaration_must_match_the_configured_rails
+        PASS [   0.010s] (21/75) oxsum-server config::tests::the_hold_timeout_defaults_to_thirty_minutes_and_parses_suffixes
+        PASS [   0.009s] (22/75) oxsum-server config::tests::the_sanctions_gate_requires_a_choice_on_mainnet
+        PASS [   0.009s] (23/75) oxsum-server config::tests::the_solana_endpoint_list_prefers_the_plural_and_splits_commas
+        PASS [   0.010s] (24/75) oxsum-server config::tests::the_session_cookie_secure_flag_defaults_to_off_and_parses_booleans
+        PASS [   0.009s] (25/75) oxsum-server config::tests::usdt_is_declared_by_the_whitelist_entry_or_the_mint_alone
+        PASS [   0.011s] (26/75) oxsum-server config::tests::the_solana_intent_ttl_defaults_to_fifteen_minutes
+        PASS [   0.010s] (27/75) oxsum-server config::tests::the_usdt_gate_refuses_either_half_of_a_mismatch
+        PASS [   0.011s] (28/75) oxsum-server config::tests::the_usdt_flag_parses_booleans_and_refuses_garbage
+        PASS [   0.011s] (29/75) oxsum-server gateway::error::tests::a_refused_freeze_states_the_price_without_customer_balance
+        PASS [   0.010s] (30/75) oxsum-server gateway::error::tests::an_upstream_error_object_is_passed_through
+        PASS [   0.012s] (31/75) oxsum-server gateway::error::tests::an_upstream_failure_without_a_body_is_generated
+        PASS [   0.013s] (32/75) oxsum-server gateway::error::tests::a_storage_failure_says_nothing_about_storage
+        PASS [   0.009s] (33/75) oxsum-server gateway::error::tests::errors_carry_the_anthropic_shape_on_the_messages_surface
+        PASS [   0.010s] (34/75) oxsum-server gateway::error::tests::errors_carry_the_openai_shape
+        PASS [   0.010s] (35/75) oxsum-server gateway::evidence::tests::complete_route_bytes_and_unbounded_legacy_condition_are_refused
+        PASS [   0.009s] (36/75) oxsum-server gateway::evidence::tests::kind_capacity_pins_the_complete_current_variant_set
+        PASS [   0.009s] (37/75) oxsum-server gateway::evidence::tests::maximal_encoded_schema_fits_and_pins_every_optional_field
+        PASS [   0.008s] (38/75) oxsum-server gateway::relay::tests::a_terminator_belongs_to_its_protocol
+        PASS [   0.013s] (39/75) oxsum-server gateway::evidence::tests::exact_budget_envelope_covers_every_finite_similarity_encoding_width
+        PASS [   0.010s] (40/75) oxsum-server gateway::relay::tests::a_usage_frame_is_kept_and_garbage_is_ignored
+        PASS [   0.007s] (41/75) oxsum-server gateway::relay::tests::anthropic_reports_merge_across_frames
+        PASS [   0.007s] (42/75) oxsum-server gateway::relay::tests::the_answer_text_is_read_from_a_delta_or_a_message
+        PASS [   0.009s] (43/75) oxsum-server gateway::relay::tests::frames_split_across_chunks_are_reassembled
+        PASS [   0.009s] (44/75) oxsum-server gateway::relay::tests::the_estimate_window_stops_growing
+        PASS [   0.009s] (45/75) oxsum-server gateway::relay::tests::usage_is_read_from_a_final_chunk_and_ignored_when_absent
+        PASS [   0.009s] (46/75) oxsum-server gateway::reported_stream::tests::split_utf8_duplicate_usage_and_done_are_bounded_and_not_summed
+        PASS [   0.010s] (47/75) oxsum-server gateway::reported_stream::tests::conflicts_and_unsupported_shapes_cannot_be_billed_as_trusted_usage
+        PASS [   0.008s] (48/75) oxsum-server gateway::request::tests::a_stream_asks_upstream_for_usage
+        PASS [   0.007s] (49/75) oxsum-server gateway::request::tests::an_anthropic_media_block_is_refused
+        PASS [   0.007s] (50/75) oxsum-server gateway::request::tests::anthropic_blocks_contribute_their_computable_text
+        PASS [   0.006s] (51/75) oxsum-server gateway::request::tests::gemini_model_comes_from_the_path
+        PASS [   0.007s] (52/75) oxsum-server gateway::request::tests::anthropic_refusals_and_bounds
+        PASS [   0.009s] (53/75) oxsum-server gateway::request::tests::gemini_parts_contribute_their_computable_text
+        PASS [   0.009s] (54/75) oxsum-server gateway::request::tests::gemini_refusals_and_bounds
+        PASS [   0.010s] (55/75) oxsum-server gateway::request::tests::null_counts_as_absent
+        PASS [   0.008s] (56/75) oxsum-server gateway::request::tests::provider_text_allows_only_exact_disabled_thinking_without_changing_legacy_forwarding
+        PASS [   0.008s] (57/75) oxsum-server gateway::request::tests::reads_a_gemini_request
+        PASS [   0.011s] (58/75) oxsum-server gateway::request::tests::keeps_unknown_fields_for_upstream
+        PASS [   0.012s] (59/75) oxsum-server gateway::request::tests::gemini_streams_on_the_action_not_a_field
+        PASS [   0.008s] (60/75) oxsum-server gateway::request::tests::reads_a_plain_request
+        PASS [   0.008s] (61/75) oxsum-server gateway::request::tests::reads_a_responses_request
+        PASS [   0.007s] (62/75) oxsum-server gateway::request::tests::refuses_an_image_because_the_input_bound_would_be_a_guess
+        PASS [   0.008s] (63/75) oxsum-server gateway::request::tests::reads_an_anthropic_request
+        PASS [   0.007s] (64/75) oxsum-server gateway::request::tests::refuses_attribution_past_its_bounds
+        PASS [   0.008s] (65/75) oxsum-server gateway::request::tests::reads_content_parts_and_an_absent_content
+        PASS [   0.009s] (66/75) oxsum-server gateway::request::tests::reads_the_callers_attribution
+        PASS [   0.008s] (67/75) oxsum-server gateway::request::tests::responses_items_contribute_text_and_serialized_structure
+        PASS [   0.008s] (68/75) oxsum-server gateway::request::tests::refuses_what_it_cannot_price
+        PASS [   0.006s] (69/75) oxsum-server gateway::request::tests::the_newer_output_ceiling_wins
+        PASS [   0.006s] (70/75) oxsum-server gateway::success_tail::tests::recognizes_all_stream_protocol_completion_markers
+        PASS [   0.007s] (71/75) oxsum-server gateway::request::tests::responses_refusals_and_the_stream_flags
+        PASS [   0.009s] (72/75) oxsum-server gateway::success_tail::tests::fragmented_events_keep_content_live_and_bound_terminal_tail
+        PASS [   0.042s] (73/75) oxsum-server usage_recovery::tests::stored_completion_get_is_correlated_bounded_and_never_posts
+        PASS [   0.116s] (74/75) oxsum-server gateway::relay::tests::stream_body_timeout_uses_strict_timeout_classification
+        PASS [   0.217s] (75/75) oxsum-server gateway::tests::a_request_without_a_key_is_refused_in_openais_shape
+────────────
+     Summary [   0.319s] 75 tests run: 75 passed, 0 skipped

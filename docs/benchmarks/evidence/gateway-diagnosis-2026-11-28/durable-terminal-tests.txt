@@ -1,0 +1,9 @@
+   Compiling oxsum-server v0.1.0 (/Users/yao/dev/projects/oxsum/.worktrees/durable-gateway-success/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.00s
+────────────
+ Nextest run ID 0a25c479-9a51-4170-aaa7-18f956765dc5 with nextest profile: default
+    Starting 2 tests across 1 binary (73 tests skipped)
+        PASS [   0.017s] (1/2) oxsum-server gateway::success_tail::tests::recognizes_all_stream_protocol_completion_markers
+        PASS [   0.021s] (2/2) oxsum-server gateway::success_tail::tests::fragmented_events_keep_content_live_and_bound_terminal_tail
+────────────
+     Summary [   0.022s] 2 tests run: 2 passed, 73 skipped

@@ -1,0 +1,5 @@
+ Nextest run ID c29723c5-41dc-4a5e-971b-5f070bf56d22 with nextest profile: default
+        FAIL [   2.034s] (387/816) oxsum-server::server guardrails::a_full_reason_usage_fault_rolls_back_ledger_settlement_and_terminal_state
+     Summary [ 254.771s] 816 tests run: 815 passed, 1 failed, 5 skipped
+        FAIL [   2.034s] (387/816) oxsum-server::server guardrails::a_full_reason_usage_fault_rolls_back_ledger_settlement_and_terminal_state
+See the preserved raw log under .worktrees/baseline-evidence/defect-reproduction-20261128.

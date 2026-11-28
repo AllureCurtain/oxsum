@@ -1,0 +1,25 @@
+# Deterministic gateway persistence failures
+
+Main before fixes: ee1750d58adfdd41a6ed03afc268fa460d6dfb69.
+Cache fix: 9f743109 (PR #1263). Durable-success fix: 55a82a6c (PR #1265).
+
+The four assertions in before-durable-success.txt intentionally failed on
+unchanged production behavior: whole HTTP 200 after evidence/closure failure,
+SSE DONE after closure failure, and finish_reason before evidence failure.
+These are failing desired invariants, not expected-failure product passes.
+Every fixture used an isolated disposable test database; no shared server was
+restarted or killed. The patch records the exact initial test fixture.
+
+Subsequent durable-server-tests.txt executes 816 cases: 815 passed, one retained
+old guardrail assertion expected HTTP 200. The contract now requires 503; its
+corrected focused rerun is durable-guardrail-recheck.txt. Production code was
+unchanged between those runs. Five opt-in tests were skipped. All 75 library
+tests passed; two terminal parser cases were rechecked after lint cleanup.
+The first Clippy log records a test-only collapsible-if lint and the fixed log
+records success. Contract tests and generated types are in durable-contract.txt.
+
+The lost-ack tests use a loopback PostgreSQL wire proxy. It observes the actual
+COMMIT completion for the closure transaction and drops that acknowledgement.
+The gateway confirms the same durable operation; whole and SSE tests verify
+one provider call and one exact 18-minor outcome. Zero charge, pending, replay,
+client cancellation, legacy rollback and strict stream faults are also covered.
