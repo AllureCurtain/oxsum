@@ -95,7 +95,9 @@ above 20 ms; such a point is labeled limited, rather than attributed to oxsum.
 
 The opt-in event sink correlates ingress, identified operation, admission
 commit, dispatch send boundary, upstream headers, usage checkpoints, durable
-settlement and background recovery. Dispatch is a local send boundary and
+settlement and background recovery. A due-queue poll is recorded separately
+from a worker that actually closes an operation, so a losing claim does not
+masquerade as a repair. Dispatch is a local send boundary and
 needs the independent mock receipt for delivery evidence. The sink writes
 synchronously; equivalent instrumentation is required for future candidates.
 Phase durations within a process use a monotonic clock. Cross-process settlement

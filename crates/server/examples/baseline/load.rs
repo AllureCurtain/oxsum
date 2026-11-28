@@ -348,6 +348,7 @@ pub fn summarize(
     let mut stages = BTreeMap::<String, BTreeMap<String, u128>>::new();
     let mut received = 0;
     let mut repairs = 0;
+    let mut recovery_attempts = 0;
     let ids: std::collections::HashSet<_> =
         measured.iter().map(|r| r.request_id.as_str()).collect();
     for line in BufReader::new(std::fs::File::open(
@@ -362,6 +363,9 @@ pub fn summarize(
         }
         if stage == "background_recovery" {
             repairs += 1;
+        }
+        if stage == "background_recovery_attempt" {
+            recovery_attempts += 1;
         }
         stages
             .entry(v["request_id"].as_str().unwrap_or("").into())
@@ -531,7 +535,7 @@ pub fn summarize(
         "goodput":{"count":good,"per_second":good as f64/cfg.duration_secs as f64,"slo":{"first_content_us":300_000,"completion_us":5_100_000}},
         "timing":timing,"rates_during_offered_interval":{"submitted":measured.iter().filter(|r|r.submitted_us.is_some()).count() as f64/cfg.duration_secs as f64,
             "completed":measured.iter().filter(|r|r.outcome=="completed").count() as f64/cfg.duration_secs as f64},
-        "background_recovery_observations":repairs,"oracle_passed":audit["passed"],"generator_constrained":drops,
+        "background_recovery_observations":repairs,"background_recovery_attempts":recovery_attempts,"oracle_passed":audit["passed"],"generator_constrained":drops,
         "exploratory":cfg.customers!=1000||cfg.keys_each!=10||cfg.duration_secs!=300||cfg.warmup_secs!=120,
         "safety_stop":cfg.output.join("safety-stop.json").exists(),
         "valid_clean_path":audit["passed"]==true&&repairs==0&&missing_success_events==0&&resource_errors==0&&!cfg.output.join("safety-stop.json").exists(),
