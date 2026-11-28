@@ -29,6 +29,26 @@ pub async fn balances(db: &Db, accounts: &[Account]) -> Result<Vec<Value>> {
     }
     Ok(rows)
 }
+fn expected_charge(
+    direct: bool,
+    receipts: usize,
+    completed: bool,
+    usage: Option<&Value>,
+) -> Option<i64> {
+    if direct || receipts == 0 {
+        return Some(0);
+    }
+    // Provider receipt alone does not prove that billable evidence arrived.
+    // Match raw reported components to the independent fixture, never a charge.
+    if completed
+        || usage
+            .is_some_and(|u| u["provider_input_tokens"] == 128 && u["provider_output_tokens"] == 64)
+    {
+        Some(support::CHARGE)
+    } else {
+        None
+    }
+}
 pub async fn audit(
     db: &Db,
     accounts: &[Account],
@@ -91,6 +111,8 @@ pub async fn audit(
     let tenants = Tenants::new(db.pool().clone());
     let mut checks = Vec::new();
     let mut errors = Vec::new();
+    let mut inconclusive = Vec::new();
+    let mut unresolved = vec![false; accounts.len()];
     let mut expected = vec![0_i64; accounts.len()];
     let mut warm = vec![0_i64; accounts.len()];
     let mut proofs = Vec::new();
@@ -101,14 +123,23 @@ pub async fn audit(
             .operation_id
             .as_ref()
             .and_then(|id| operations_by_id.get(id.as_str()).copied());
-        let expected_charge = if receipts == 1 && !cfg.direct {
-            support::CHARGE
+        let recorded_usage = operation
+            .and_then(|op| op["operation_id"].as_str())
+            .and_then(|id| usage_by_id.get(id).copied());
+        let charge = expected_charge(
+            cfg.direct,
+            receipts,
+            sample.outcome == "completed",
+            recorded_usage,
+        );
+        if let Some(charge) = charge {
+            expected[sample.customer] += charge;
+            if sample.phase == "warmup" {
+                warm[sample.customer] += charge;
+            }
         } else {
-            0
-        };
-        expected[sample.customer] += expected_charge;
-        if sample.phase == "warmup" {
-            warm[sample.customer] += expected_charge;
+            unresolved[sample.customer] = true;
+            inconclusive.push(format!("request {} interrupted before independently matched usage; manual policy review required", sample.request_id));
         }
         let mut valid = receipts <= 1 && (sample.submitted_us.is_some() || receipts == 0);
         let mut ledger_charge = None;
@@ -120,8 +151,9 @@ pub async fn audit(
             let records: Vec<_> = usage_by_id.get(id).into_iter().copied().collect();
             valid &= op["organization_id"] == accounts[sample.customer].id.to_string()
                 && op["key_id"] == accounts[sample.customer].keys[sample.key].id.to_string()
-                && op["charged_minor"] == expected_charge
-                && attempts.len() == receipts
+                && charge.is_none_or(|value| op["charged_minor"] == value)
+                && attempts.len() <= 1
+                && receipts <= attempts.len()
                 && records.len() == 1
                 && matches!(
                     op["state"].as_str(),
@@ -130,7 +162,7 @@ pub async fn audit(
             if matches!(op["outcome_kind"].as_str(), Some("swept" | "timed_out")) {
                 valid = false;
             }
-            if receipts == 1 {
+            if charge == Some(support::CHARGE) {
                 valid &= records.first().is_some_and(|u| {
                     u["input_tokens"] == 128
                         && u["output_tokens"] == 64
@@ -181,7 +213,7 @@ pub async fn audit(
                 }
             }
         } else {
-            valid &= expected_charge == 0;
+            valid &= charge == Some(0);
         }
         if sample.outcome == "completed" {
             valid &= receipts == 1;
@@ -193,7 +225,7 @@ pub async fn audit(
             ));
         }
         checks.push(json!({"request_id":sample.request_id,"operation_id":sample.operation_id,"customer":sample.customer,
-            "expected_charge":expected_charge,"ledger_charge":ledger_charge,"provider_receipts":receipts,"passed":valid}));
+            "expected_charge":charge,"ledger_charge":ledger_charge,"provider_receipts":receipts,"passed":valid && charge.is_some(),"inconclusive":charge.is_none()}));
     }
     if !seen.is_empty() {
         errors.push("provider observed unscheduled requests".into());
@@ -218,17 +250,18 @@ pub async fn audit(
             - balance["available"]
                 .as_i64()
                 .ok_or("final balance missing")?;
-        let valid = balance["available"] == expect
-            && balance["reserved"] == 0
+        let valid = balance["reserved"] == 0
             && initial[i]["reserved"] == 0
-            && initial[i]["available"] == support::FUNDING - warm[i]
-            && delta == expected[i] - warm[i];
+            && (unresolved[i]
+                || (balance["available"] == expect
+                    && initial[i]["available"] == support::FUNDING - warm[i]
+                    && delta == expected[i] - warm[i]));
         if !valid {
             errors.push(format!("customer {i} balance or reservation drift"));
         }
         customers.push(
-            json!({"customer_id":accounts[i].id,"expected_final":expect,"actual":balance,
-            "measurement_start":initial[i],"measured_charge":expected[i]-warm[i],"passed":valid}),
+            json!({"customer_id":accounts[i].id,"expected_final":if unresolved[i] {None} else {Some(expect)},"actual":balance,
+            "measurement_start":initial[i],"measured_charge":if unresolved[i] {None} else {Some(expected[i]-warm[i])},"passed":valid && !unresolved[i],"inconclusive":unresolved[i]}),
         );
     }
     let holds: i64 = sqlx::query_scalar("SELECT count(*) FROM oxsum.open_holds")
@@ -241,9 +274,26 @@ pub async fn audit(
     if holds != 0 || pending != 0 {
         errors.push("leaked reservation or pending recovery".into());
     }
-    let result = json!({"passed":errors.is_empty(),"errors":errors,"customers":customers,"operations":checks,"proofs":proofs,
+    let result = json!({"passed":errors.is_empty() && inconclusive.is_empty(),"status":if !errors.is_empty() {"failed"} else if !inconclusive.is_empty() {"inconclusive"} else {"passed"},"errors":errors,"inconclusive":inconclusive,"customers":customers,"operations":checks,"proofs":proofs,
         "open_holds":holds,"pending_recovery":pending,"supplier_cost":{"configured":"unknown; no wholesale price fixture","known_zero_is_not_assumed":true},
         "funding":{"wallet":true,"subscription":"not provisioned in performance fixture; C1 coverage separately","promotion":"not provisioned in performance fixture; C1 coverage separately"}});
     support::write_json(&cfg.output.join("financial-oracle.json"), &result)?;
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interrupted_provider_receipt_does_not_imply_billable_usage() {
+        assert_eq!(expected_charge(false, 1, false, None), None);
+        assert_eq!(expected_charge(false, 1, true, None), Some(192));
+        assert_eq!(expected_charge(false, 0, false, None), Some(0));
+        let charge_only = json!({"charged_minor": 192});
+        assert_eq!(expected_charge(false, 1, false, Some(&charge_only)), None);
+        let raw =
+            json!({"provider_input_tokens":128,"provider_output_tokens":64,"charged_minor":0});
+        assert_eq!(expected_charge(false, 1, false, Some(&raw)), Some(192));
+    }
 }

@@ -123,7 +123,10 @@ and must not be turned into a clean readiness pass.
 The oracle calculates 192 from fixture values, checks each operation's tenant,
 key, attempt count, raw usage, immutable settlement and terminal state, then
 each customer's opening balance, measured delta and final reservation. Unknown
-supplier cost must remain null. Representative serialized proof bundles are
+supplier cost must remain null. An interrupted call with a provider receipt but
+without independently matched raw usage is inconclusive, not automatically a
+192-minor charge or money drift. The runner preserves that point for policy
+review and cannot grant readiness; known observations remain checked. Representative serialized proof bundles are
 checked by the pure verifier; price binding and arithmetic status are recorded
 separately. An inclusion proof does not certify upstream truth or customer
 receipt. C1 exports additional proof classes with the same independent checker.

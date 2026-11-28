@@ -363,7 +363,10 @@ impl World {
             .receipt_proof(entry_id, None)
             .await
             .expect("the proof is built")
-            .map(|bundle| bundle.entry.description().as_str().to_owned());
+            .map(|bundle| {
+                crate::support::export_baseline_proof(&bundle);
+                bundle.entry.description().as_str().to_owned()
+            });
         text.map(|t| serde_json::from_str(&t).expect("the description is JSON"))
     }
     /// The operation row for a request id — `operation_id` is the request id.

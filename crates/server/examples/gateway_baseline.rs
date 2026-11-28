@@ -16,8 +16,7 @@ mod provider;
 #[path = "baseline/support.rs"]
 mod support;
 
-use axum::Router;
-use axum::routing::post;
+use axum::{Router, routing};
 use oxsum_core::Db;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -54,7 +53,7 @@ async fn run(cfg: Settings) -> Result<()> {
     let mock = provider::Mock::new(&cfg.output, origin)?;
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", cfg.mock_port)).await?;
     let app = Router::new()
-        .route("/v1/chat/completions", post(provider::respond))
+        .route("/v1/chat/completions", routing::post(provider::respond))
         .with_state(mock);
     let provider_task = tokio::spawn(async move { axum::serve(listener, app).await });
     let mut server = support::start_server(&cfg)?;

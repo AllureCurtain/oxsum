@@ -1,8 +1,7 @@
 //! Real SIGKILL at an observed phase, followed by ordinary worker recovery.
 use super::support::{Lines, Result, Settings};
 use super::{dataset, load, oracle, provider, support};
-use axum::Router;
-use axum::routing::post;
+use axum::{Router, routing};
 use oxsum_core::{Db, Tenants};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -28,7 +27,7 @@ pub async fn run(mut cfg: Settings) -> Result<()> {
     let mock = provider::Mock::new(&cfg.output, origin)?;
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", cfg.mock_port)).await?;
     let app = Router::new()
-        .route("/v1/chat/completions", post(provider::respond))
+        .route("/v1/chat/completions", routing::post(provider::respond))
         .with_state(mock);
     let task = tokio::spawn(async move { axum::serve(listener, app).await });
     let client = reqwest::Client::builder()
