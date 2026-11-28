@@ -1,0 +1,249 @@
+//! Fixture-derived integer oracle, immutable ledger reads and independent proofs.
+use super::dataset::Account;
+use super::load::Sample;
+use super::support::{self, Lines, Result, Settings};
+use oxsum_core::{Db, Tenants};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+pub async fn wait_drain(db: &Db) -> Result<()> {
+    let start = Instant::now();
+    loop {
+        let n:i64=sqlx::query_scalar("SELECT count(*) FROM oxsum.request_operations WHERE state NOT IN ('succeeded','failed','cancelled','timed_out')").fetch_one(db.pool()).await?;
+        if n == 0 {
+            return Ok(());
+        }
+        if start.elapsed() > Duration::from_secs(1330) {
+            return Err("drain exceeded lease + 900-second evidence + job lease + worker allowance (1330s); preserve database".into());
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+pub async fn balances(db: &Db, accounts: &[Account]) -> Result<Vec<Value>> {
+    let tenants = Tenants::new(db.pool().clone());
+    let mut rows = Vec::new();
+    for account in accounts {
+        let wallet = tenants.get(&account.tenant).await?;
+        rows.push(json!({"customer_id":account.id,"available":wallet.available().await?,"reserved":wallet.reserved().await?}));
+    }
+    Ok(rows)
+}
+pub async fn audit(
+    db: &Db,
+    accounts: &[Account],
+    cfg: &Settings,
+    samples: &[Sample],
+    initial: &[Value],
+) -> Result<Value> {
+    let operations: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(o) FROM oxsum.request_operations o ORDER BY created_at,operation_id",
+    )
+    .fetch_all(db.pool())
+    .await?;
+    let attempts: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(a) FROM oxsum.request_attempts a ORDER BY started_at,attempt_id",
+    )
+    .fetch_all(db.pool())
+    .await?;
+    let usage: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(u) FROM oxsum.usage_records u ORDER BY settled_at,request_id",
+    )
+    .fetch_all(db.pool())
+    .await?;
+    let recovery:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('operation_id',operation_id,'closed_at',closed_at,'close_reason',close_reason,'supplier_cost_minor',supplier_cost_minor,'observed',observed,'terminal_observation',terminal_observation,'lookup_attempts',lookup_attempts) FROM oxsum.usage_recovery").fetch_all(db.pool()).await?;
+    for (name, rows) in [
+        ("operations.ndjson", &operations),
+        ("attempts.ndjson", &attempts),
+        ("usage.ndjson", &usage),
+        ("recovery.ndjson", &recovery),
+    ] {
+        let out = Lines::new(&cfg.output.join(name))?;
+        for row in rows {
+            out.push(row)?;
+        }
+    }
+    let mock: Vec<Value> = std::fs::read_to_string(cfg.output.join("mock-receipts.ndjson"))?
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<std::result::Result<_, _>>()?;
+    let operations_by_id: BTreeMap<_, _> = operations
+        .iter()
+        .filter_map(|v| Some((v["operation_id"].as_str()?, v)))
+        .collect();
+    let usage_by_id: BTreeMap<_, _> = usage
+        .iter()
+        .filter_map(|v| Some((v["request_id"].as_str()?, v)))
+        .collect();
+    let mut attempts_by_id = BTreeMap::<&str, Vec<&Value>>::new();
+    for v in &attempts {
+        attempts_by_id
+            .entry(v["operation_id"].as_str().ok_or("attempt parent missing")?)
+            .or_default()
+            .push(v);
+    }
+    let mut seen = BTreeMap::<String, usize>::new();
+    for v in &mock {
+        *seen
+            .entry(v["request_id"].as_str().ok_or("mock id missing")?.into())
+            .or_default() += 1;
+    }
+    let tenants = Tenants::new(db.pool().clone());
+    let mut checks = Vec::new();
+    let mut errors = Vec::new();
+    let mut expected = vec![0_i64; accounts.len()];
+    let mut warm = vec![0_i64; accounts.len()];
+    let mut proofs = Vec::new();
+    let signing = oxsum_core::signing_key([8; 32])?;
+    for sample in samples {
+        let receipts = seen.remove(&sample.request_id).unwrap_or(0);
+        let operation = sample
+            .operation_id
+            .as_ref()
+            .and_then(|id| operations_by_id.get(id.as_str()).copied());
+        let expected_charge = if receipts == 1 && !cfg.direct {
+            support::CHARGE
+        } else {
+            0
+        };
+        expected[sample.customer] += expected_charge;
+        if sample.phase == "warmup" {
+            warm[sample.customer] += expected_charge;
+        }
+        let mut valid = receipts <= 1 && (sample.submitted_us.is_some() || receipts == 0);
+        let mut ledger_charge = None;
+        if cfg.direct {
+            valid &= operation.is_none();
+        } else if let Some(op) = operation {
+            let id = op["operation_id"].as_str().ok_or("operation id missing")?;
+            let attempts = attempts_by_id.get(id).cloned().unwrap_or_default();
+            let records: Vec<_> = usage_by_id.get(id).into_iter().copied().collect();
+            valid &= op["organization_id"] == accounts[sample.customer].id.to_string()
+                && op["key_id"] == accounts[sample.customer].keys[sample.key].id.to_string()
+                && op["charged_minor"] == expected_charge
+                && attempts.len() == receipts
+                && records.len() == 1
+                && matches!(
+                    op["state"].as_str(),
+                    Some("succeeded" | "failed" | "cancelled" | "timed_out")
+                );
+            if matches!(op["outcome_kind"].as_str(), Some("swept" | "timed_out")) {
+                valid = false;
+            }
+            if receipts == 1 {
+                valid &= records.first().is_some_and(|u| {
+                    u["input_tokens"] == 128
+                        && u["output_tokens"] == 64
+                        && u["charged_minor"] == 192
+                        && u["upstream_cost_minor"].is_null()
+                });
+                let wallet = tenants.get(&accounts[sample.customer].tenant).await?;
+                if let Some(hold) = op["hold_key"].as_str() {
+                    let record = wallet.settled_record(hold).await?;
+                    ledger_charge = record.as_ref().map(|r| r.charged);
+                    valid &= record.is_some_and(|r| {
+                        r.charged == 192
+                            && r.input_tokens == 128
+                            && r.output_tokens == 64
+                            && r.input_price == 1_000_000
+                            && r.output_price == 1_000_000
+                            && r.subscription.is_none()
+                            && r.cache.is_none()
+                    });
+                    if proofs.is_empty() {
+                        let entry = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(hold));
+                        let bundle = wallet
+                            .receipt_proof(entry, Some(&signing))
+                            .await?
+                            .ok_or("settlement proof absent")?;
+                        let hash = bundle.entry.content_hash();
+                        let bytes = serde_json::to_string(&bundle)?;
+                        let verified = oxsum_verify::verify_bundle(&bytes, &hash)?;
+                        let arithmetic = format!(
+                            "{:?}",
+                            oxsum_verify::verify_charge(bundle.entry.description().as_str())
+                        );
+                        let price_binding = oxsum_verify::verify_price_head(&bytes).is_ok();
+                        valid &= arithmetic != "Mismatch" && price_binding;
+                        support::write_json(
+                            &cfg.output.join("proof.json"),
+                            &json!({"bundle":bundle,"expected_hash":hash,"verified":verified,"arithmetic":arithmetic,"price_binding":price_binding,
+                            "scope":"inclusion and content integrity; no external witness or provider-truth claim"}),
+                        )?;
+                        valid &= verified;
+                        proofs.push(json!({"request_id":sample.request_id,"class":"successful-192-minor","verified":verified}));
+                    }
+                } else {
+                    valid = false;
+                }
+                if sample.outcome == "completed" {
+                    valid &= op["state"] == "succeeded";
+                }
+            }
+        } else {
+            valid &= expected_charge == 0;
+        }
+        if sample.outcome == "completed" {
+            valid &= receipts == 1;
+        }
+        if !valid {
+            errors.push(format!(
+                "request {} failed independent outcome check",
+                sample.request_id
+            ));
+        }
+        checks.push(json!({"request_id":sample.request_id,"operation_id":sample.operation_id,"customer":sample.customer,
+            "expected_charge":expected_charge,"ledger_charge":ledger_charge,"provider_receipts":receipts,"passed":valid}));
+    }
+    if !seen.is_empty() {
+        errors.push("provider observed unscheduled requests".into());
+    }
+    let mapped: std::collections::HashSet<_> = samples
+        .iter()
+        .filter_map(|s| s.operation_id.as_deref())
+        .collect();
+    if operations
+        .iter()
+        .any(|o| !mapped.contains(o["operation_id"].as_str().unwrap_or("")))
+    {
+        errors.push("unmapped durable operations".into());
+    }
+    let final_balances = balances(db, accounts).await?;
+    let mut customers = Vec::new();
+    for (i, balance) in final_balances.iter().enumerate() {
+        let expect = support::FUNDING - expected[i];
+        let delta = initial[i]["available"]
+            .as_i64()
+            .ok_or("initial balance missing")?
+            - balance["available"]
+                .as_i64()
+                .ok_or("final balance missing")?;
+        let valid = balance["available"] == expect
+            && balance["reserved"] == 0
+            && initial[i]["reserved"] == 0
+            && initial[i]["available"] == support::FUNDING - warm[i]
+            && delta == expected[i] - warm[i];
+        if !valid {
+            errors.push(format!("customer {i} balance or reservation drift"));
+        }
+        customers.push(
+            json!({"customer_id":accounts[i].id,"expected_final":expect,"actual":balance,
+            "measurement_start":initial[i],"measured_charge":expected[i]-warm[i],"passed":valid}),
+        );
+    }
+    let holds: i64 = sqlx::query_scalar("SELECT count(*) FROM oxsum.open_holds")
+        .fetch_one(db.pool())
+        .await?;
+    let pending: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM oxsum.usage_recovery WHERE closed_at IS NULL")
+            .fetch_one(db.pool())
+            .await?;
+    if holds != 0 || pending != 0 {
+        errors.push("leaked reservation or pending recovery".into());
+    }
+    let result = json!({"passed":errors.is_empty(),"errors":errors,"customers":customers,"operations":checks,"proofs":proofs,
+        "open_holds":holds,"pending_recovery":pending,"supplier_cost":{"configured":"unknown; no wholesale price fixture","known_zero_is_not_assumed":true},
+        "funding":{"wallet":true,"subscription":"not provisioned in performance fixture; C1 coverage separately","promotion":"not provisioned in performance fixture; C1 coverage separately"}});
+    support::write_json(&cfg.output.join("financial-oracle.json"), &result)?;
+    Ok(result)
+}

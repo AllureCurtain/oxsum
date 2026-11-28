@@ -752,7 +752,10 @@ impl World {
             .receipt_proof(entry_id, None)
             .await
             .expect("the proof is built")
-            .map(|bundle| bundle.entry);
+            .map(|bundle| {
+                crate::support::export_baseline_proof(&bundle);
+                bundle.entry
+            });
         bundle.map(|entry| entry.description().as_str().to_owned())
     }
 
@@ -807,7 +810,10 @@ impl World {
             .receipt_proof(entry_id, None)
             .await
             .expect("the proof is built")
-            .map(|bundle| bundle.entry);
+            .map(|bundle| {
+                crate::support::export_baseline_proof(&bundle);
+                bundle.entry
+            });
         bundle.map(|entry| {
             serde_json::from_str(entry.description().as_str()).expect("the description is JSON")
         })

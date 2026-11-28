@@ -1,0 +1,113 @@
+//! Open-loop local gateway baseline; see docs/benchmarks/gateway-baseline.md.
+#![allow(
+    clippy::expect_used,
+    reason = "benchmark invariants fail rather than fabricate evidence"
+)]
+#[path = "baseline/dataset.rs"]
+mod dataset;
+#[path = "baseline/faults.rs"]
+mod faults;
+#[path = "baseline/load.rs"]
+mod load;
+#[path = "baseline/oracle.rs"]
+mod oracle;
+#[path = "baseline/provider.rs"]
+mod provider;
+#[path = "baseline/support.rs"]
+mod support;
+
+use axum::Router;
+use axum::routing::post;
+use oxsum_core::Db;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use support::{Result, Settings};
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args().collect();
+    if args.len() != 3 {
+        return Err("usage: gateway_baseline seed|run|drop CONFIG.json".into());
+    }
+    let cfg: Settings = serde_json::from_slice(&std::fs::read(&args[2])?)?;
+    cfg.validate()?;
+    match args[1].as_str() {
+        "seed" => dataset::seed(&cfg).await,
+        "drop" => dataset::drop_database(&cfg.database).await,
+        "run" => run(cfg).await,
+        "fault" => faults::run(cfg).await,
+        _ => Err("unknown command".into()),
+    }
+}
+
+async fn run(cfg: Settings) -> Result<()> {
+    dataset::create_database(&cfg.database, Some(&cfg.template)).await?;
+    let db = Db::connect(&support::database_url(&cfg.database)?, 4).await?;
+    let accounts: Vec<dataset::Account> =
+        serde_json::from_slice(&std::fs::read(&cfg.credentials)?)?;
+    if accounts.len() != cfg.customers || accounts.iter().any(|a| a.keys.len() != cfg.keys_each) {
+        return Err("dataset population does not match workload".into());
+    }
+    let cfg = Arc::new(cfg);
+    let origin = Instant::now();
+    let unix_ns = support::unix_ns();
+    let mock = provider::Mock::new(&cfg.output, origin)?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", cfg.mock_port)).await?;
+    let app = Router::new()
+        .route("/v1/chat/completions", post(provider::respond))
+        .with_state(mock);
+    let provider_task = tokio::spawn(async move { axum::serve(listener, app).await });
+    let mut server = support::start_server(&cfg)?;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(30))
+        .pool_max_idle_per_host(cfg.ceiling)
+        .build()?;
+    support::wait_ready(&client, &cfg, &mut server).await?;
+    support::write_json(
+        &cfg.output.join("clock.json"),
+        &serde_json::json!({
+        "origin_unix_ns":unix_ns,"clock":"std::time::Instant","cross_process_alignment":"startup wall-clock mapping; phase durations within a process are monotonic",
+        "runner_pid":std::process::id(),"server_pid":server.id()}),
+    )?;
+    let sampler =
+        support::sample_resources(db.clone(), client.clone(), cfg.clone(), origin, server.id())?;
+    let accounts = Arc::new(accounts);
+    let warm = load::generate(
+        &cfg,
+        &accounts,
+        &client,
+        origin,
+        "warmup",
+        cfg.warmup_secs,
+        10,
+    )
+    .await?;
+    oracle::wait_drain(&db).await?;
+    let initial = oracle::balances(&db, &accounts).await?;
+    support::write_json(&cfg.output.join("measurement-start.json"), &initial)?;
+    let measured = load::generate(
+        &cfg,
+        &accounts,
+        &client,
+        origin,
+        "measured",
+        cfg.duration_secs,
+        cfg.rate,
+    )
+    .await?;
+    oracle::wait_drain(&db).await?;
+    let mut rows = warm;
+    rows.extend(measured);
+    load::correlate(&cfg, &mut rows)?;
+    let audit = oracle::audit(&db, &accounts, &cfg, &rows, &initial).await?;
+    server.stop()?;
+    sampler.abort();
+    provider_task.abort();
+    load::summarize(&cfg, &rows, &audit, unix_ns)?;
+    db.pool().close().await;
+    if audit["passed"] != true {
+        return Err("financial oracle failed; preserve database and evidence".into());
+    }
+    Ok(())
+}

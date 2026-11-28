@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Execute isolated gateway baseline lanes and preserve immutable evidence (#1258)."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import random
+import statistics
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+SEED = 20261128
+CONTROL = "ee1750d58adfdd41a6ed03afc268fa460d6dfb69"
+SERVER_FILTER = "test(/^(gateway|operations|faults|cache|serving|tasks|heads|entitlement)::/)"
+CORE_FILTER = "test(/^(usage_recovery|billing_policies|operations|settlement_tx)::/)"
+
+
+def capture(*args):
+    result = subprocess.run(args, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    return {"exit_code": result.returncode, "output": result.stdout.strip()}
+
+
+def save(path, value):
+    with path.open("x") as out:
+        json.dump(value, out, indent=2)
+        out.write("\n")
+
+
+def digest(path):
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def command(args, log, extra_env=None):
+    env = os.environ.copy()
+    env.update(extra_env or {})
+    start = time.monotonic()
+    print(f"Running {log.name}", flush=True)
+    with log.open("x") as out:
+        result = subprocess.run([str(a) for a in args], cwd=ROOT, stdout=out, stderr=subprocess.STDOUT, env=env)
+    save(log.with_suffix(".execution.json"), {"command": [str(a) for a in args], "returncode": result.returncode,
+                                           "duration_seconds": time.monotonic()-start})
+    if result.returncode:
+        raise RuntimeError(f"command failed ({result.returncode}); evidence retained at {log}")
+
+
+def matrix():
+    primary = [(profile, lane, 20, False, repeat) for profile in ("legacy", "reported")
+               for lane in ("P0", "P1") for repeat in range(1, 6)]
+    random.Random(SEED).shuffle(primary)
+    calibration = [("legacy", "C0-whole", 20, False, 1), ("legacy", "C0-sse", 20, False, 1)]
+    capacity = [(profile, "P2", rate, False, 1) for profile in ("legacy", "reported") for rate in (5, 10, 20, 40, 80, 160)]
+    fairness = [(profile, "P3", 20, hot, 1) for profile in ("legacy", "reported") for hot in (False, True)]
+    return calibration+primary+capacity+fairness
+
+
+def configuration(root, binary, profile, lane, rate, hot, repeat, probe, ordinal):
+    label = f"{ordinal:02}-{profile}-{lane.lower()}-{rate}-{'hot' if hot else 'uniform'}-{repeat}"
+    path = root / label
+    path.mkdir()
+    (path / "resources").mkdir()
+    identity = uuid.uuid5(uuid.UUID(root.name) if len(root.name) == 36 else uuid.NAMESPACE_URL, str(root / label))
+    token = hashlib.sha256(str(root).encode()).hexdigest()[:10]
+    return dict(output=str(path), binary=str(binary), credentials=str(root / f".{profile}-credentials.json"),
+                database=f"oxsum_baseline_{token}_{ordinal}", template=f"oxsum_baseline_{token}_{profile}", run_id=str(identity),
+                profile=profile, lane=lane, customers=10 if probe else 1000, keys_each=2 if probe else 10,
+                duration_secs=4 if probe else 300, warmup_secs=2 if probe else 120, rate=rate,
+                ceiling=1024, pool=30, stream=lane not in ("P0", "C0-whole"), direct=lane.startswith("C0"), hot=hot,
+                mock_port=41181, server_port=41182)
+
+
+def manifest(binary, runner):
+    return {"schema": 1, "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "control_source": CONTROL, "runner_commit": capture("git", "rev-parse", "HEAD"),
+            "working_tree": capture("git", "status", "--porcelain"), "executable_sha256": digest(binary),
+            "runner_sha256": digest(runner), "cargo_lock_sha256": digest(ROOT / "Cargo.lock"),
+            "rust": capture("rustc", "-Vv"), "cargo": capture("cargo", "-V"),
+            "build_profile": "release", "features": "default (otlp)", "environment_class": "local rehearsal",
+            "host": {"hostname": platform.node(), "system": platform.platform(), "machine": platform.machine(),
+                     "cpu": capture("sysctl", "-n", "hw.ncpu", "hw.memsize", "machdep.cpu.brand_string"),
+                     "storage": capture("df", "-h", str(ROOT))},
+            "docker": capture("docker", "info", "--format", "{{json .NCPU}} {{json .MemTotal}} {{json .OperatingSystem}} {{json .KernelVersion}} {{json .Driver}}"),
+            "database_image": capture("docker", "inspect", "oxsum-postgres-1", "--format", "{{.Image}} {{.Config.Image}}"),
+            "database_version": capture("docker", "exec", "oxsum-postgres-1", "psql", "-U", "postgres", "-d", "postgres", "-Atc", "SELECT version()"),
+            "resource_boundary": "macOS gateway and runner; PostgreSQL inside the existing Docker VM; not the 4-vCPU/8-GiB Linux reference",
+            "competing_processes": capture("ps", "-Ao", "pid,pcpu,pmem,comm"),
+            "placement": {"gateway": "separate production process with normal jobs", "generator_mock": "shared runner process",
+                          "database": "loopback PostgreSQL Docker volume", "observer_database_pool": 4},
+            "transport": {"http": "HTTP/1.1 loopback, no TLS or proxy", "deadline_seconds": 30,
+                          "connection_reuse": "reqwest pooled; maximum 1024 idle connections", "client_retries": 0,
+                          "legacy_upstream_retry": "no disable switch; fixture success and one-attempt oracle constrain execution"},
+            "instrumentation": "opt-in synchronous NDJSON phase sink, five-second resource/metrics samples, every mock emission recorded",
+            "seed": SEED, "funding_minor": 1_000_000_000, "prices_minor_per_token": {"input": 1, "output": 1},
+            "admission": {"request_input_bound_bytes_at_least": 549, "max_output_tokens": 64,
+                          "tier_rpm": 100_000, "key_rpm": 100_000, "key_concurrent_holds": 2048,
+                          "key_spend_cap": 1_000_000_000, "key_tpm": 100_000_000},
+            "cache": "disabled; no cache configured", "external_integrations": "none; synthetic provider only"}
+
+
+def performance(root, binary, runner, probe):
+    points = [(p, lane, 5, False, 1) for p in ("legacy", "reported") for lane in ("P0", "P1")] if probe else matrix()
+    save(root / "matrix.json", {"seed": SEED, "points": points, "exploratory": probe})
+    seeded = set()
+    summaries = []
+    for ordinal, (profile, lane, rate, hot, repeat) in enumerate(points, 1):
+        cfg = configuration(root, binary, profile, lane, rate, hot, repeat, probe, ordinal)
+        out = Path(cfg["output"])
+        save(out / "workload.json", cfg)
+        if profile not in seeded:
+            command([runner, "seed", out / "workload.json"], out / "seed.log")
+            seeded.add(profile)
+        shutil.copyfile(root / "manifest.json", out / "manifest.json")
+        # Do not call a point reproducible while another build/test is in flight.
+        processes = capture("ps", "-Ao", "comm")
+        busy = [line for line in processes["output"].splitlines()
+                if Path(line.strip()).name in {"cargo", "rustc", "cargo-nextest"}]
+        if busy:
+            save(out / "competing-work.json", {"processes": busy})
+            raise RuntimeError(f"competing build/test before measurement; resume with a fresh point after it exits: {out}")
+        with (out / "resources/docker-stats.ndjson").open("x") as resource_log:
+            observer = subprocess.Popen(["docker", "stats", "oxsum-postgres-1", "--format", "{{json .}}"], stdout=resource_log, stderr=subprocess.STDOUT)
+            try:
+                command([runner, "run", out / "workload.json"], out / "runner.log")
+            finally:
+                observer.terminate()
+                observer.wait(timeout=10)
+        summary = json.loads((out / "summary.json").read_text())
+        summaries.append({"path": out.name, "summary": summary})
+        if not summary["valid_clean_path"]:
+            raise RuntimeError(f"clean-path defect: {out}; evidence and database preserved")
+        (out / "report.md").write_text(f"# {profile} {lane} local baseline\n\n"
+            f"{'Exploratory probe; not a readiness result.' if probe else 'One declared matrix repetition.'}\n\n"
+            "Read manifest.json for artifact and host identity, workload.json and *-schedule.ndjson for the exact schedule, "
+            "summary.json for outcomes and latency, and financial-oracle.json for every account/operation. "
+            "Synthetic credentials remain outside the bundle. Recreate the dataset with the same profile and command; "
+            "choose a new run ID/database to avoid accidental replay. No Linux certification or endurance claim.\n")
+        command([runner, "drop", out / "workload.json"], out / "database-cleanup.log")
+    variations = {}
+    for profile in ("legacy", "reported"):
+        for lane in ("P0", "P1"):
+            group = [r["summary"] for r in summaries if r["summary"]["profile"] == profile and r["summary"]["lane"] == lane]
+            variation = {"repetitions": len(group)}
+            for metric in ("first_content_us", "completion_us"):
+                for quantile in ("p50", "p95", "p99"):
+                    values = [r["client"][metric][quantile] for r in group if r["client"][metric][quantile] is not None]
+                    if values:
+                        variation[f"{metric}_{quantile}"] = {"each": values, "median": statistics.median(values),
+                            "minimum": min(values), "maximum": max(values), "sample_stdev": statistics.stdev(values) if len(values)>1 else None}
+            variations[f"{profile}/{lane}"] = variation
+    save(root / "aggregate.json", {"variation": variations, "runs": summaries, "readiness": "exploratory" if probe else "performance matrix executed; C1/H0 and coverage review still required"})
+
+
+def correctness(root):
+    database = os.environ.get("BASELINE_DATABASE_URL", "postgres://postgres:postgres@127.0.0.1:5432/postgres")
+    proofs = root / "proofs"
+    proofs.mkdir()
+    groups = [("server", SERVER_FILTER), ("core", CORE_FILTER)]
+    results = []
+    for crate, selection in groups:
+        args = ["cargo", "nextest", "run", "--locked", "-p", f"oxsum-{crate}", "--test", crate,
+                "-E", selection, "--no-capture", "--test-threads", "4"]
+        command(args, root / f"c1-{crate}.log", {"DATABASE_URL": database, "OXSUM_BASELINE_PROOFS": str(proofs)})
+        results.append({"crate": crate, "filter": selection, "passed": True})
+    save(root / "c1.json", {"groups": results, "coverage": "repository contract/fault fixtures; process-loss and representative proof coverage require explicit review"})
+
+
+def faults(root, binary, runner):
+    stages = ["received", "admitted", "dispatched", "upstream_headers", "usage_checkpoint", "settled"]
+    results = []
+    for ordinal, stage in enumerate(stages, 1):
+        cfg = configuration(root, binary, "reported", "C1-process", 1, False, ordinal, True, ordinal)
+        cfg["pause_stage"] = stage
+        cfg["warmup_secs"] = 0
+        cfg["duration_secs"] = 1
+        out = Path(cfg["output"])
+        save(out / "workload.json", cfg)
+        if ordinal == 1:
+            command([runner, "seed", out / "workload.json"], out / "seed.log")
+        command([runner, "fault", out / "workload.json"], out / "fault.log")
+        result = json.loads((out / "summary.json").read_text())
+        results.append(result)
+        command([runner, "drop", out / "workload.json"], out / "database-cleanup.log")
+    save(root / "faults.json", {"passed": all(r["passed"] for r in results), "cases": results})
+
+
+def historical(root):
+    env = {"DATABASE_URL": os.environ.get("BASELINE_DATABASE_URL", "postgres://postgres:postgres@127.0.0.1:5432/postgres"),
+           "SOAK_REPORT": str(root / "h0-raw.json")}
+    for key in list(os.environ):
+        if key.startswith("SOAK_"):
+            raise ValueError(f"remove {key}: H0 must use its original defaults")
+    command([ROOT / "scripts/soak.sh", "--d09"], root / "h0.log", env)
+    raw = json.loads((root / "h0-raw.json").read_text())
+    save(root / "h0.json", {"raw": raw, "admitted_per_second_semantics": "submitted count divided by scheduling time; not authoritative admissions",
+                            "targets": {"submitted_per_second_at_least_20": raw["admitted_per_second"] >= 20,
+                                        "overhead_p95_below_100ms": raw["latency_us"]["overhead_upper_bound_p95"] < 100_000},
+                            "profile": "historical debug harness; workers disabled; original funding and 90-second timeout preserved"})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--mode", choices=("probe", "matrix", "c1", "h0", "faults"), required=True)
+    parser.add_argument("--binary", type=Path)
+    parser.add_argument("--runner", type=Path)
+    args = parser.parse_args()
+    target = Path(json.loads(subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=ROOT))["target_directory"])
+    binary = (args.binary or target / "release/oxsum").resolve()
+    runner = (args.runner or target / "release/examples/gateway_baseline").resolve()
+    root = args.output.resolve()
+    root.mkdir(parents=True, exist_ok=False)
+    save(root / "manifest.json", manifest(binary, runner))
+    try:
+        if args.mode == "c1": correctness(root)
+        elif args.mode == "h0": historical(root)
+        elif args.mode == "faults": faults(root, binary, runner)
+        else: performance(root, binary, runner, args.mode == "probe")
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
+        save(root / "failure.json", {"error": str(error), "evidence_preserved": True})
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

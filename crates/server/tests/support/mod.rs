@@ -330,3 +330,29 @@ pub async fn login(app: &Router, email: &str, password: &str) -> String {
         .unwrap()
         .to_owned()
 }
+
+/// Saves optional baseline proof evidence; ordinary test runs perform no file I/O.
+pub fn export_baseline_proof(bundle: &oxsum_verify::ProofBundle) {
+    let Some(directory) = std::env::var_os("OXSUM_BASELINE_PROOFS") else {
+        return;
+    };
+    let bytes = serde_json::to_string(bundle).expect("proof serializes");
+    let hash = bundle.entry.content_hash();
+    let arithmetic = format!(
+        "{:?}",
+        oxsum_verify::verify_charge(bundle.entry.description().as_str())
+    );
+    assert_ne!(arithmetic, "Mismatch");
+    assert!(oxsum_verify::verify_bundle(&bytes, &hash).expect("proof parses"));
+    let path = std::path::Path::new(&directory).join(format!("{}.json", bundle.entry.id()));
+    if !path.exists() {
+        std::fs::write(
+            path,
+            serde_json::to_vec_pretty(
+                &serde_json::json!({"bundle":bundle,"expected_hash":hash,"verified":true,"arithmetic":arithmetic}),
+            )
+            .expect("proof evidence serializes"),
+        )
+        .expect("proof evidence writes");
+    }
+}
