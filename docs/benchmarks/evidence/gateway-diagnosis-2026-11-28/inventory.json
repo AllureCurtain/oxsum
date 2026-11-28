@@ -255,6 +255,141 @@
     "sha256": "0ec412aba9823910a79d05cf14fe6dc2be09783140a3d59d22c1630d6fc2db4b"
   },
   {
+    "path": "control-matrix/08-legacy-p1-20-uniform-5/raw-inventory.json",
+    "bytes": 4620,
+    "sha256": "2a459792dc169ab7c1e4ee9859b8d05b62837d073b7692112fbcf1137ae046fb"
+  },
+  {
+    "path": "control-matrix/08-legacy-p1-20-uniform-5/summary.json",
+    "bytes": 5163,
+    "sha256": "115b29552e852b21c8f6bc8e4eb22f768b0a525eb073d764a19f309b1f02c618"
+  },
+  {
+    "path": "control-matrix/08-legacy-p1-20-uniform-5/workload.json",
+    "bytes": 753,
+    "sha256": "dd8b94a6ece694a8445bc67d7ec3c94bf92f03026c07521d4334431a98807189"
+  },
+  {
+    "path": "control-matrix/09-reported-p1-20-uniform-1/raw-inventory.json",
+    "bytes": 4627,
+    "sha256": "2f05fd127bf9a536f6b862a3def611323088861bd9b8e9d9ff8c26d2cb4be891"
+  },
+  {
+    "path": "control-matrix/09-reported-p1-20-uniform-1/summary.json",
+    "bytes": 5355,
+    "sha256": "eca160f5a9f7ce16a0646c0d434f0fadade77ed21a11fe9d35a67f7b554a6765"
+  },
+  {
+    "path": "control-matrix/09-reported-p1-20-uniform-1/workload.json",
+    "bytes": 761,
+    "sha256": "af44bfa82310308fe0a6f8eccd3f11a340d14f0664d883d28fe0e814adf001c0"
+  },
+  {
+    "path": "control-matrix/10-legacy-p0-20-uniform-2/raw-inventory.json",
+    "bytes": 4612,
+    "sha256": "b3307a4aa8c3f9ddd8ea0b95e6f1690eceec9604de05773cdf40a42a1a041cec"
+  },
+  {
+    "path": "control-matrix/10-legacy-p0-20-uniform-2/summary.json",
+    "bytes": 5037,
+    "sha256": "8901fa59c1627650ed3bf77cb8d77328094dc4e182a0c7275e58ebd7d8b462d8"
+  },
+  {
+    "path": "control-matrix/10-legacy-p0-20-uniform-2/workload.json",
+    "bytes": 755,
+    "sha256": "c5baaa8ee3cdd64d9c08f83679d85979dc12a4d179fafd1b34292a8af5770c48"
+  },
+  {
+    "path": "control-matrix/11-reported-p0-20-uniform-4/raw-inventory.json",
+    "bytes": 4619,
+    "sha256": "ecfa4aeb8d9d99a55588cdcf31d9c50c3d8b23d28c9f4f60176fb0f28171f02a"
+  },
+  {
+    "path": "control-matrix/11-reported-p0-20-uniform-4/summary.json",
+    "bytes": 5069,
+    "sha256": "d03f65d828737e85b650b000d8376a1d7ba8167a72e8463d12ade436a7c4bdf4"
+  },
+  {
+    "path": "control-matrix/11-reported-p0-20-uniform-4/workload.json",
+    "bytes": 763,
+    "sha256": "f3e3bdc5b35c1d866363713d5f923229420aef092bea6f6774ee01d328389f2f"
+  },
+  {
+    "path": "control-matrix/12-reported-p1-20-uniform-3/raw-inventory.json",
+    "bytes": 4627,
+    "sha256": "3aa4f79bbeabef24c77aef915a383ca15c80598201717d7b4d37c32e376f4ccd"
+  },
+  {
+    "path": "control-matrix/12-reported-p1-20-uniform-3/summary.json",
+    "bytes": 5317,
+    "sha256": "a2ba0720cbb96f801fe14dc84387dbf9540117da2c10186e49437dc6a335bb71"
+  },
+  {
+    "path": "control-matrix/12-reported-p1-20-uniform-3/workload.json",
+    "bytes": 762,
+    "sha256": "9d8c1c9616ba8a5d325a7eab59bdb14ff4bf7e9f91fd1ac85d641fdbd6d48ffa"
+  },
+  {
+    "path": "control-matrix/13-reported-p1-20-uniform-2/raw-inventory.json",
+    "bytes": 4627,
+    "sha256": "acde85b8069da081149689a16bd78f661433c9f77cd7db506bff6518766e347a"
+  },
+  {
+    "path": "control-matrix/13-reported-p1-20-uniform-2/summary.json",
+    "bytes": 5310,
+    "sha256": "8fb2a6369d65520638fa1f0c44c89b51e3e9c3993393d17eb7024fa1835cf3a2"
+  },
+  {
+    "path": "control-matrix/13-reported-p1-20-uniform-2/workload.json",
+    "bytes": 762,
+    "sha256": "d491b40873081c79722e28b4a294c213636e0b4654aa7b396b5efc174cac3bbe"
+  },
+  {
+    "path": "control-matrix/14-reported-p0-20-uniform-2/raw-inventory.json",
+    "bytes": 4619,
+    "sha256": "e31e5e3a572307bb2f36b7a5310489ebaa37bdd5213ac048faf7dc9322fd9dac"
+  },
+  {
+    "path": "control-matrix/14-reported-p0-20-uniform-2/summary.json",
+    "bytes": 5048,
+    "sha256": "bd0efab1b87b3902201546e383c78f2d06ca511d7f591ef31b4e14f1dddcd78d"
+  },
+  {
+    "path": "control-matrix/14-reported-p0-20-uniform-2/workload.json",
+    "bytes": 763,
+    "sha256": "41bcb93ef95bb9b24a07c854aa182eb7988e5cb8fe5edefd9b3573216fa9ede5"
+  },
+  {
+    "path": "control-matrix/15-legacy-p1-20-uniform-4/raw-inventory.json",
+    "bytes": 4763,
+    "sha256": "479165f2d3523f210a16c21c175b2adca2b138eeb5a15b217f8aa033578ffa2f"
+  },
+  {
+    "path": "control-matrix/15-legacy-p1-20-uniform-4/summary.json",
+    "bytes": 5163,
+    "sha256": "fb46e61be593f87c32c44670634b0c2d32fc5651d70d0f20e58de601a5ec77f5"
+  },
+  {
+    "path": "control-matrix/15-legacy-p1-20-uniform-4/workload.json",
+    "bytes": 754,
+    "sha256": "82dd20a6c526073aa07b009c33212310b02d0b184b08ce2fa4d8b0eb3a9cfe9e"
+  },
+  {
+    "path": "control-matrix/16-legacy-p1-20-uniform-1/raw-inventory.json",
+    "bytes": 4763,
+    "sha256": "7368578ca30fb193794498ce657ab9b3808562cb9a0ee1f082e40f2b6878aea3"
+  },
+  {
+    "path": "control-matrix/16-legacy-p1-20-uniform-1/summary.json",
+    "bytes": 5175,
+    "sha256": "1ffa3da4bb0e4c795ca55a78373d985f45f215c5505f2547d151629dec446330"
+  },
+  {
+    "path": "control-matrix/16-legacy-p1-20-uniform-1/workload.json",
+    "bytes": 754,
+    "sha256": "efc3fe5a6996a3beb7a544f59d34a6cfc1b6bf6df753213425d6dcf845041c4c"
+  },
+  {
     "path": "diagnostic-cache-reported-pool30/preflight.json",
     "bytes": 5324,
     "sha256": "1366825ceb1fa0727e1da890ab524b79ddc379e5d2703d56c21017f98be168fd"
@@ -466,8 +601,8 @@
   },
   {
     "path": "readiness.json",
-    "bytes": 3279,
-    "sha256": "2dd58e65f43d4a1e07d35082afff71b3cfe1522a4731b2f933743e2ab8968e0c"
+    "bytes": 3280,
+    "sha256": "70b1851f28c7c580c0c10f106fbc077e592b56aa5aeb698845a7ed5ddbdf0fa8"
   },
   {
     "path": "server-suite-summary.txt",
