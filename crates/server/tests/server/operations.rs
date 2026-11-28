@@ -1988,7 +1988,6 @@ async fn closed_stream_receipt(world: &World, id: Uuid, expected_charge: i64) ->
         let entry =
             oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&format!("req-{id}:hold")));
         let bundle = wallet.receipt_proof(entry, None).await.unwrap().unwrap();
-        crate::support::export_baseline_proof(&bundle);
     }
     receipt.clone()
 }
