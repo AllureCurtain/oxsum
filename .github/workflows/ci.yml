@@ -561,7 +561,9 @@ jobs:
     # Heavy tier (issues #552, #549, #1214). See build-tests above.
     if: needs.filter.outputs.heavy == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Two complete attempts reached 844/886 passing cases before the old
+    # 15-minute cap. Keep the full selection and a bounded completion window.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

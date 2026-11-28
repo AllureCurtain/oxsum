@@ -22,4 +22,4 @@ Open GitHub issues are the queue. This file is only the index. One row per open 
 | [#725](https://github.com/AllureCurtain/oxsum/issues/725) | feat: complete operator launch across portal and embedded adoption |
 | [#622](https://github.com/AllureCurtain/oxsum/issues/622) | test: external certification and promotion gates (T31) |
 | [#1251](https://github.com/AllureCurtain/oxsum/issues/1251) | docs: clarify the gateway model onboarding workflow |
-| [#1261](https://github.com/AllureCurtain/oxsum/issues/1261) | fix: reuse the application wallet registry during reported settlement |
+| [#1267](https://github.com/AllureCurtain/oxsum/issues/1267) | ci: allow database test shards to finish within a bounded budget |
