@@ -1,0 +1,10 @@
+{
+  "source_commit": "00a0b6681f5c90a9536c3fe4c374e3801f555c84",
+  "driver_commit": "c8957878044eaee3ccf16a2cedd85a62641982ac",
+  "command": "cargo build --locked --release -p oxsum-server --bin oxsum --example gateway_baseline",
+  "sha256": {
+    "gateway_baseline": "fcd2e9ded79219a002867c125502134b7501b4675cffbe6929c0cc584c7c5794",
+    "oxsum": "9149015c4db12c1bbb3e3dea97674b66a665cd53e5b9ea8ec9e483e17f4a85b3",
+    "build.log": "52e258a533ae35d618e7ace947172bd89e034bad934ad2eb2ddea95e5d254825"
+  }
+}

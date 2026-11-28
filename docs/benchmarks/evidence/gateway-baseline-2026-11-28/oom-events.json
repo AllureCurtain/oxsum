@@ -1,0 +1,28 @@
+[
+  {
+    "Type": "container",
+    "Action": "oom",
+    "Actor": {
+      "ID": "4eada77b5652e3f5ed21ee280f9bc7262d001f0de609fa07fd7a8aa82f7b3f7b",
+      "Attributes": {
+        "com.docker.compose.config-hash": "026a59a7520497c5d2b0d203eeb797bfa6f87b99216e57fd20b1c7fa7243c2e6",
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.image": "sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
+        "com.docker.compose.oneoff": "False",
+        "com.docker.compose.project": "oxsum",
+        "com.docker.compose.project.config_files": "/Users/yao/dev/projects/oxsum/compose.yaml",
+        "com.docker.compose.project.working_dir": "/Users/yao/dev/projects/oxsum",
+        "com.docker.compose.service": "postgres",
+        "com.docker.compose.version": "5.6.1",
+        "desktop.docker.io/ports.scheme": "v2",
+        "desktop.docker.io/ports/5432/tcp": "127.0.0.1:5432",
+        "image": "postgres:17-alpine",
+        "name": "oxsum-postgres-1"
+      }
+    },
+    "scope": "local",
+    "time": 1795860554,
+    "timeNano": 1795860554626475885
+  }
+]

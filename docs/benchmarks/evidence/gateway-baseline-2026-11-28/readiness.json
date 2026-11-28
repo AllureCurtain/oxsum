@@ -1,0 +1,85 @@
+{
+  "status": "local baseline incomplete",
+  "gaps": [
+    "01-legacy-c0-whole-20-uniform-1: load system limited; capacity cannot be attributed solely to the gateway",
+    "02-legacy-c0-sse-20-uniform-1: load system limited; capacity cannot be attributed solely to the gateway",
+    "03-reported-p0-20-uniform-1: exploratory or invalid clean path",
+    "03-reported-p0-20-uniform-1: load system limited; capacity cannot be attributed solely to the gateway",
+    "legacy/P0: requires five primary repetitions",
+    "legacy/P1: requires five primary repetitions",
+    "legacy/P2/5: missing capacity point",
+    "legacy/P2/10: missing capacity point",
+    "legacy/P2/20: missing capacity point",
+    "legacy/P2/40: missing capacity point",
+    "legacy/P2/80: missing capacity point",
+    "legacy/P2/160: missing capacity point",
+    "legacy/P3/hot=False: missing fairness point",
+    "legacy/P3/hot=True: missing fairness point",
+    "reported/P0: requires five primary repetitions",
+    "reported/P1: requires five primary repetitions",
+    "reported/P2/5: missing capacity point",
+    "reported/P2/10: missing capacity point",
+    "reported/P2/20: missing capacity point",
+    "reported/P2/40: missing capacity point",
+    "reported/P2/80: missing capacity point",
+    "reported/P2/160: missing capacity point",
+    "reported/P3/hot=False: missing fairness point",
+    "reported/P3/hot=True: missing fairness point",
+    "historical D09 overlapped competing build/test work"
+  ],
+  "measurement_limitations": [],
+  "roots": {
+    "matrix": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/matrix-a",
+    "contracts": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/c1-a",
+    "faults": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/faults-c",
+    "historical": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/h0-c"
+  },
+  "run_count": 3,
+  "proof_classes": [
+    {
+      "kind": "usage",
+      "arithmetic": "Recomputed",
+      "count": 48
+    },
+    {
+      "kind": "client_cancelled",
+      "arithmetic": "Recomputed",
+      "count": 7
+    },
+    {
+      "kind": "estimated",
+      "arithmetic": "Recomputed",
+      "count": 7
+    },
+    {
+      "kind": "hold",
+      "arithmetic": "NotASettlement",
+      "count": 6
+    },
+    {
+      "kind": "upstream_error",
+      "arithmetic": "Recomputed",
+      "count": 10
+    },
+    {
+      "kind": "swept",
+      "arithmetic": "Recomputed",
+      "count": 1
+    },
+    {
+      "kind": "capped",
+      "arithmetic": "Recomputed",
+      "count": 1
+    },
+    {
+      "kind": "unpriced",
+      "arithmetic": "Recomputed",
+      "count": 1
+    },
+    {
+      "kind": "upstream_unreachable",
+      "arithmetic": "Recomputed",
+      "count": 1
+    }
+  ]
+}

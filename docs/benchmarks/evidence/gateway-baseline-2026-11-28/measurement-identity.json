@@ -1,0 +1,90 @@
+{
+  "created_utc": "2026-11-28T09:43:00Z",
+  "control_source": "ee1750d58adfdd41a6ed03afc268fa460d6dfb69",
+  "runner_commit": {
+    "exit_code": 0,
+    "output": "14734843227a3d7f4fa1348b55cc9373b94367d2"
+  },
+  "competing_work_policy": "record and continue; interference still limits attribution",
+  "executable_sha256": "9149015c4db12c1bbb3e3dea97674b66a665cd53e5b9ea8ec9e483e17f4a85b3",
+  "runner_sha256": "fcd2e9ded79219a002867c125502134b7501b4675cffbe6929c0cc584c7c5794",
+  "artifact_build_identity": {
+    "source_commit": "00a0b668",
+    "driver_commit": "c8957878044eaee3ccf16a2cedd85a62641982ac",
+    "command": "cargo build --locked --release -p oxsum-server --bin oxsum --example gateway_baseline",
+    "sha256": {
+      "gateway_baseline": "fcd2e9ded79219a002867c125502134b7501b4675cffbe6929c0cc584c7c5794",
+      "oxsum": "9149015c4db12c1bbb3e3dea97674b66a665cd53e5b9ea8ec9e483e17f4a85b3",
+      "build.log": "52e258a533ae35d618e7ace947172bd89e034bad934ad2eb2ddea95e5d254825"
+    }
+  },
+  "cargo_lock_sha256": "4af08b9844fc456f423a676ff868e2ba7788a3034b511fd5a0c8f2855f51b9cd",
+  "rust": {
+    "exit_code": 0,
+    "output": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: aarch64-apple-darwin\nrelease: 1.99.1\nLLVM version: 23.1.1"
+  },
+  "cargo": {
+    "exit_code": 0,
+    "output": "cargo 1.99.1 (5f94df478 2026-08-27)"
+  },
+  "docker": {
+    "exit_code": 0,
+    "output": "12 4093521920 \"Docker Desktop\" \"7.0.14-linuxkit\" \"overlayfs\""
+  },
+  "database_image": {
+    "exit_code": 0,
+    "output": "sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73 postgres:17-alpine"
+  },
+  "database_version": {
+    "exit_code": 0,
+    "output": "PostgreSQL 17.12 on aarch64-unknown-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit"
+  },
+  "build_profile": "release",
+  "environment_class": "local rehearsal",
+  "resource_boundary": "macOS gateway and runner; PostgreSQL inside the existing Docker VM; not the 4-vCPU/8-GiB Linux reference",
+  "placement": {
+    "gateway": "separate production process with normal jobs",
+    "generator_mock": "shared runner process",
+    "database": "loopback PostgreSQL Docker volume",
+    "observer_database_pool": 4
+  },
+  "transport": {
+    "http": "HTTP/1.1 loopback, no TLS or proxy",
+    "deadline_seconds": 30,
+    "connection_reuse": "reqwest pooled; maximum 1024 idle connections",
+    "client_retries": 0,
+    "legacy_upstream_retry": "no disable switch; fixture success and one-attempt oracle constrain execution"
+  },
+  "instrumentation": "opt-in synchronous NDJSON phase sink, five-second resource/metrics samples, every mock emission recorded",
+  "admission": {
+    "request_input_bound_bytes_at_least": 549,
+    "max_output_tokens": 64,
+    "tier_rpm": 100000,
+    "key_rpm": 100000,
+    "key_concurrent_holds": 2048,
+    "key_spend_cap": 1000000000,
+    "key_tpm": 100000000
+  },
+  "seed": 20261128,
+  "funding_minor": 1000000000,
+  "prices_minor_per_token": {
+    "input": 1,
+    "output": 1
+  },
+  "host": {
+    "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "cpu": {
+      "exit_code": 0,
+      "output": "12\n25769803776\nApple M6"
+    },
+    "storage": {
+      "exit_code": 0,
+      "output": "Filesystem      Size    Used   Avail Capacity iused ifree %iused  Mounted on\n/dev/disk3s5   460Gi   409Gi    20Gi    96%    7.9M  207M    4%   /System/Volumes/Data"
+    },
+    "kernel": {
+      "exit_code": 0,
+      "output": "Darwin yaodeMac-Mini.local 27.2.0 Darwin Kernel Version 27.2.0: Wed Oct 14 23:45:26 PDT 2026; root:xnu-13432.41.4~25/RELEASE_ARM64_T8152 arm64"
+    }
+  }
+}

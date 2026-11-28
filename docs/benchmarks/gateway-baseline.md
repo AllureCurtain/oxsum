@@ -6,6 +6,11 @@ S0 endurance, and integrations are separate gates. A successful command is
 not by itself the `local baseline ready` decision: inspect all required lanes,
 correctness coverage, five repetitions and artifact manifests.
 
+The [2026-11-28 local execution](gateway-baseline-results-2026-11-28.md) stopped
+after 3 of 38 matrix points on a PostgreSQL OOM and six successful-response
+settlement mismatches. Its evidence is preserved; local readiness is blocked
+by #1260 and the unexecuted comparison points.
+
 The control production source is `ee1750d58adfdd41a6ed03afc268fa460d6dfb69`.
 The only serving changes are optional phase/pool observation and fault suspension.
 With `OXSUM_BASELINE_EVENTS` unset, no file or ingress middleware is installed.

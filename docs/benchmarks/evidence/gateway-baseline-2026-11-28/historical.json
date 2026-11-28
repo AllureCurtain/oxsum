@@ -1,0 +1,48 @@
+{
+  "raw": {
+    "accounting": {
+      "absolute_balance_drift_minor": 0,
+      "charged_minor": 41384,
+      "correct_operations": 5912,
+      "expected_minor": 41384,
+      "open_holds": 0,
+      "operations": 5912,
+      "reserved_minor": 0,
+      "usage_charged_minor": 41384,
+      "usage_rows": 5912
+    },
+    "admission_seconds": 300.002309125,
+    "admitted_per_second": 19.706514983978625,
+    "completed_per_second": 19.38425503481302,
+    "concurrency_limit": 100,
+    "configured_rate": 20,
+    "configured_seconds": 300,
+    "customer_accounts": 1000,
+    "elapsed_seconds_including_drain": 304.989796584,
+    "failures": 0,
+    "keys": 10000,
+    "latency_us": {
+      "overhead_upper_bound_p95": 71050,
+      "total_p50": 5035865,
+      "total_p95": 5071050,
+      "total_p99": 5161052,
+      "ttft_p50": 21055,
+      "ttft_p95": 53166,
+      "ttft_p99": 75443
+    },
+    "ledger_schemas": 1000,
+    "peak_upstream_streams": 100,
+    "pool_connections": 30,
+    "requests": 5912,
+    "stub_stream_ms": 5000,
+    "wallet_and_key_provisioning_seconds": 52.598084083
+  },
+  "load_system_limited": true,
+  "competing_samples": 5,
+  "admitted_per_second_semantics": "submitted count divided by scheduling time; not authoritative admissions",
+  "targets": {
+    "submitted_per_second_at_least_20": false,
+    "overhead_p95_below_100ms": true
+  },
+  "profile": "historical debug harness; workers disabled; original funding and 90-second timeout preserved"
+}

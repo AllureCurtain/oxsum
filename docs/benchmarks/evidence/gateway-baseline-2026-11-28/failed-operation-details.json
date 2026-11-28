@@ -1,0 +1,860 @@
+[
+  {
+    "check": {
+      "customer": 688,
+      "expected_charge": 192,
+      "inconclusive": false,
+      "ledger_charge": 0,
+      "operation_id": "9c8cbcf7-9a39-4418-b007-bb7b7454fed5",
+      "passed": false,
+      "provider_receipts": 1,
+      "request_id": "302284b7-046b-5357-a140-bd48480b696b"
+    },
+    "client": {
+      "phase": "measured",
+      "index": 3688,
+      "request_id": "302284b7-046b-5357-a140-bd48480b696b",
+      "customer": 688,
+      "key": 3,
+      "scheduled_us": 338224838,
+      "submitted_us": 338227176,
+      "ended_us": 353104905,
+      "status": 200,
+      "operation_id": "9c8cbcf7-9a39-4418-b007-bb7b7454fed5",
+      "first_byte_us": 353104893,
+      "first_content_us": 353104902,
+      "content_us": [
+        353104902
+      ],
+      "bytes": 291,
+      "outcome": "completed",
+      "error": null
+    },
+    "operation": {
+      "bound_minor": 629,
+      "channel": "baseline",
+      "charged_minor": 0,
+      "completed_at": "2026-11-28T10:10:32.268635+00:00",
+      "created_at": "2026-11-28T10:09:11.945313+00:00",
+      "customer_id": null,
+      "fingerprint": "e85e14fae876d6b8103ae7e0acd00bebefc725d06deabd768d7697aaaa062b95/9c8cbcf7-9a39-4418-b007-bb7b7454fed5",
+      "hold_key": "req-9c8cbcf7-9a39-4418-b007-bb7b7454fed5:hold",
+      "key_id": "bda554b0-3256-45cf-991c-fc4866397662",
+      "lease_owner": "1496ecdf-715e-4741-881c-cba33721205e",
+      "leased_until": null,
+      "model": "baseline-chat",
+      "operation_id": "9c8cbcf7-9a39-4418-b007-bb7b7454fed5",
+      "organization_id": "85da3355-edc4-4f42-8c6d-c9a4f8c1dd84",
+      "outcome_kind": "released",
+      "state": "failed",
+      "surface": "chat",
+      "terms_version": 1,
+      "updated_at": "2026-11-28T10:10:32.268635+00:00"
+    },
+    "usage": {
+      "audio_input_tokens": 0,
+      "audio_output_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "cache_write_5m_tokens": 0,
+      "cached_tokens": 0,
+      "channel": "baseline",
+      "charged_minor": 0,
+      "cost_basis": "missing",
+      "end_user": null,
+      "entry_id": "f04b7c07-93b6-5017-94e9-1f66401c9388",
+      "event_type": null,
+      "failure_reason": "provider-reported-text-v2: lookup_unavailable_unresolved_waived; terminal=worker_lost; unresolved components are waived, not observed zero usage",
+      "freeze_minor": 629,
+      "image_input_tokens": 0,
+      "image_output_tokens": 0,
+      "input_tokens": 0,
+      "key_id": "bda554b0-3256-45cf-991c-fc4866397662",
+      "kind": "released",
+      "local_input_tokens": null,
+      "local_output_tokens": null,
+      "mandate_id": null,
+      "model": "baseline-chat",
+      "output_tokens": 0,
+      "price_version": 1,
+      "provider_input_tokens": null,
+      "provider_output_tokens": null,
+      "reasoning_tokens": 0,
+      "request_id": "9c8cbcf7-9a39-4418-b007-bb7b7454fed5",
+      "service_tier": null,
+      "settled_at": "2026-11-28T10:10:32.26802+00:00",
+      "status": "settled",
+      "tags": {},
+      "tenant_id": "85da3355edc44f428c6dc9a4f8c1dd84",
+      "tool_calls": 0,
+      "upstream_attempts": 1,
+      "upstream_cost_minor": null,
+      "usage_details": {
+        "oxsumReasonEvidence": {
+          "failure": {
+            "commitment": {
+              "sha256": "6181d6c504cded65b0378be92d81052aca07d0229636b1c8c0caf4c1cb5b327a",
+              "utf8Bytes": 144
+            },
+            "reason": "provider-reported-text-v2: lookup_unavailable_unresolved_waived; terminal=worker_lost; unresolved components are waived, not observed zero usage"
+          },
+          "guardrails": [],
+          "version": 1
+        },
+        "providerEvidence": {
+          "closeReason": "lookup_unavailable_unresolved_waived",
+          "observed": {
+            "cacheMiss": null,
+            "cached": null,
+            "completionId": null,
+            "eligible": false,
+            "input": null,
+            "invalid": [],
+            "output": null,
+            "reasoning": null,
+            "total": null
+          },
+          "policyDigest": "337b1c99ba0da407d0c265d6efd6d0da1980126a5d6f1d3054a994a3b3b513fe",
+          "terminalObservation": "worker_lost",
+          "waived": [
+            "all_usage_and_request_fee"
+          ]
+        }
+      },
+      "video_input_tokens": 0
+    },
+    "recovery": {
+      "close_reason": "lookup_unavailable_unresolved_waived",
+      "closed_at": "2026-11-28T10:10:32.268635+00:00",
+      "lookup_attempts": 0,
+      "observed": {
+        "cacheMiss": null,
+        "cached": null,
+        "completionId": null,
+        "eligible": false,
+        "input": null,
+        "invalid": [],
+        "output": null,
+        "reasoning": null,
+        "total": null
+      },
+      "operation_id": "9c8cbcf7-9a39-4418-b007-bb7b7454fed5",
+      "supplier_cost_minor": null,
+      "terminal_observation": "worker_lost"
+    }
+  },
+  {
+    "check": {
+      "customer": 695,
+      "expected_charge": 192,
+      "inconclusive": false,
+      "ledger_charge": 0,
+      "operation_id": "c7aeae0b-d764-4628-8e51-3b2fee234130",
+      "passed": false,
+      "provider_receipts": 1,
+      "request_id": "c5b96afe-da4f-5ed5-896a-20b87d50872c"
+    },
+    "client": {
+      "phase": "measured",
+      "index": 3695,
+      "request_id": "c5b96afe-da4f-5ed5-896a-20b87d50872c",
+      "customer": 695,
+      "key": 3,
+      "scheduled_us": 338574838,
+      "submitted_us": 338577331,
+      "ended_us": 355215274,
+      "status": 200,
+      "operation_id": "c7aeae0b-d764-4628-8e51-3b2fee234130",
+      "first_byte_us": 355215266,
+      "first_content_us": 355215272,
+      "content_us": [
+        355215272
+      ],
+      "bytes": 291,
+      "outcome": "completed",
+      "error": null
+    },
+    "operation": {
+      "bound_minor": 629,
+      "channel": "baseline",
+      "charged_minor": 0,
+      "completed_at": "2026-11-28T10:10:32.324304+00:00",
+      "created_at": "2026-11-28T10:09:11.986851+00:00",
+      "customer_id": null,
+      "fingerprint": "3d3e947fbfa0b32d12a846bd5c9a6935ac8a54e2b04219a04ece8725704cc2bf/c7aeae0b-d764-4628-8e51-3b2fee234130",
+      "hold_key": "req-c7aeae0b-d764-4628-8e51-3b2fee234130:hold",
+      "key_id": "3a8cd4bb-ba2a-4af2-a383-a91fdacd0133",
+      "lease_owner": "c6ec4c0e-b4ce-4125-95ac-3a7a40337dde",
+      "leased_until": null,
+      "model": "baseline-chat",
+      "operation_id": "c7aeae0b-d764-4628-8e51-3b2fee234130",
+      "organization_id": "2c368bf0-008a-4cb0-a7e4-bfd86683bf28",
+      "outcome_kind": "released",
+      "state": "failed",
+      "surface": "chat",
+      "terms_version": 1,
+      "updated_at": "2026-11-28T10:10:32.324304+00:00"
+    },
+    "usage": {
+      "audio_input_tokens": 0,
+      "audio_output_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "cache_write_5m_tokens": 0,
+      "cached_tokens": 0,
+      "channel": "baseline",
+      "charged_minor": 0,
+      "cost_basis": "missing",
+      "end_user": null,
+      "entry_id": "2b8fb91b-5aa1-5d30-8882-b21c81fbff0e",
+      "event_type": null,
+      "failure_reason": "provider-reported-text-v2: lookup_unavailable_unresolved_waived; terminal=worker_lost; unresolved components are waived, not observed zero usage",
+      "freeze_minor": 629,
+      "image_input_tokens": 0,
+      "image_output_tokens": 0,
+      "input_tokens": 0,
+      "key_id": "3a8cd4bb-ba2a-4af2-a383-a91fdacd0133",
+      "kind": "released",
+      "local_input_tokens": null,
+      "local_output_tokens": null,
+      "mandate_id": null,
+      "model": "baseline-chat",
+      "output_tokens": 0,
+      "price_version": 1,
+      "provider_input_tokens": null,
+      "provider_output_tokens": null,
+      "reasoning_tokens": 0,
+      "request_id": "c7aeae0b-d764-4628-8e51-3b2fee234130",
+      "service_tier": null,
+      "settled_at": "2026-11-28T10:10:32.323773+00:00",
+      "status": "settled",
+      "tags": {},
+      "tenant_id": "2c368bf0008a4cb0a7e4bfd86683bf28",
+      "tool_calls": 0,
+      "upstream_attempts": 1,
+      "upstream_cost_minor": null,
+      "usage_details": {
+        "oxsumReasonEvidence": {
+          "failure": {
+            "commitment": {
+              "sha256": "6181d6c504cded65b0378be92d81052aca07d0229636b1c8c0caf4c1cb5b327a",
+              "utf8Bytes": 144
+            },
+            "reason": "provider-reported-text-v2: lookup_unavailable_unresolved_waived; terminal=worker_lost; unresolved components are waived, not observed zero usage"
+          },
+          "guardrails": [],
+          "version": 1
+        },
+        "providerEvidence": {
+          "closeReason": "lookup_unavailable_unresolved_waived",
+          "observed": {
+            "cacheMiss": null,
+            "cached": null,
+            "completionId": null,
+            "eligible": false,
+            "input": null,
+            "invalid": [],
+            "output": null,
+            "reasoning": null,
+            "total": null
+          },
+          "policyDigest": "337b1c99ba0da407d0c265d6efd6d0da1980126a5d6f1d3054a994a3b3b513fe",
+          "terminalObservation": "worker_lost",
+          "waived": [
+            "all_usage_and_request_fee"
+          ]
+        }
+      },
+      "video_input_tokens": 0
+    },
+    "recovery": {
+      "close_reason": "lookup_unavailable_unresolved_waived",
+      "closed_at": "2026-11-28T10:10:32.324304+00:00",
+      "lookup_attempts": 0,
+      "observed": {
+        "cacheMiss": null,
+        "cached": null,
+        "completionId": null,
+        "eligible": false,
+        "input": null,
+        "invalid": [],
+        "output": null,
+        "reasoning": null,
+        "total": null
+      },
+      "operation_id": "c7aeae0b-d764-4628-8e51-3b2fee234130",
+      "supplier_cost_minor": null,
+      "terminal_observation": "worker_lost"
+    }
+  },
+  {
+    "check": {
+      "customer": 689,
+      "expected_charge": 192,
+      "inconclusive": false,
+      "ledger_charge": 0,
+      "operation_id": "6f406ea3-5ff1-44e5-9448-70ae54b1246e",
+      "passed": false,
+      "provider_receipts": 1,
+      "request_id": "25d7577c-a438-5de6-9f22-c19040696a5e"
+    },
+    "client": {
+      "phase": "measured",
+      "index": 3689,
+      "request_id": "25d7577c-a438-5de6-9f22-c19040696a5e",
+      "customer": 689,
+      "key": 3,
+      "scheduled_us": 338274838,
+      "submitted_us": 338277568,
+      "ended_us": 355223574,
+      "status": 200,
+      "operation_id": "6f406ea3-5ff1-44e5-9448-70ae54b1246e",
+      "first_byte_us": 355223565,
+      "first_content_us": 355223571,
+      "content_us": [
+        355223571
+      ],
+      "bytes": 291,
+      "outcome": "completed",
+      "error": null
+    },
+    "operation": {
+      "bound_minor": 629,
+      "channel": "baseline",
+      "charged_minor": 0,
+      "completed_at": "2026-11-28T10:10:32.202762+00:00",
+      "created_at": "2026-11-28T10:09:11.934526+00:00",
+      "customer_id": null,
+      "fingerprint": "5eb4337b9b4a25b3b53df654e5d09ce7dfb66b8ed1c625f36fb89d75de2379a4/6f406ea3-5ff1-44e5-9448-70ae54b1246e",
+      "hold_key": "req-6f406ea3-5ff1-44e5-9448-70ae54b1246e:hold",
+      "key_id": "9cd7d5e9-a181-404c-a742-b7a101361ff7",
+      "lease_owner": "d20ad544-c9bc-4016-89af-09fe9951a972",
+      "leased_until": null,
+      "model": "baseline-chat",
+      "operation_id": "6f406ea3-5ff1-44e5-9448-70ae54b1246e",
+      "organization_id": "b1c153ba-31cc-4c78-8642-000253db4ce9",
+      "outcome_kind": "released",
+      "state": "failed",
+      "surface": "chat",
+      "terms_version": 1,
+      "updated_at": "2026-11-28T10:10:32.202762+00:00"
+    },
+    "usage": {
+      "audio_input_tokens": 0,
+      "audio_output_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "cache_write_5m_tokens": 0,
+      "cached_tokens": 0,
+      "channel": "baseline",
+      "charged_minor": 0,
+      "cost_basis": "missing",
+      "end_user": null,
+      "entry_id": "0fa5c0db-bab6-5a61-99bc-ac04a26b1d22",
+      "event_type": null,
+      "failure_reason": "provider-reported-text-v2: lookup_unavailable_unresolved_waived; terminal=worker_lost; unresolved components are waived, not observed zero usage",
+      "freeze_minor": 629,
+      "image_input_tokens": 0,
+      "image_output_tokens": 0,
+      "input_tokens": 0,
+      "key_id": "9cd7d5e9-a181-404c-a742-b7a101361ff7",
+      "kind": "released",
+      "local_input_tokens": null,
+      "local_output_tokens": null,
+      "mandate_id": null,
+      "model": "baseline-chat",
+      "output_tokens": 0,
+      "price_version": 1,
+      "provider_input_tokens": null,
+      "provider_output_tokens": null,
+      "reasoning_tokens": 0,
+      "request_id": "6f406ea3-5ff1-44e5-9448-70ae54b1246e",
+      "service_tier": null,
+      "settled_at": "2026-11-28T10:10:32.202207+00:00",
+      "status": "settled",
+      "tags": {},
+      "tenant_id": "b1c153ba31cc4c788642000253db4ce9",
+      "tool_calls": 0,
+      "upstream_attempts": 1,
+      "upstream_cost_minor": null,
+      "usage_details": {
+        "oxsumReasonEvidence": {
+          "failure": {
+            "commitment": {
+              "sha256": "6181d6c504cded65b0378be92d81052aca07d0229636b1c8c0caf4c1cb5b327a",
+              "utf8Bytes": 144
+            },
+            "reason": "provider-reported-text-v2: lookup_unavailable_unresolved_waived; terminal=worker_lost; unresolved components are waived, not observed zero usage"
+          },
+          "guardrails": [],
+          "version": 1
+        },
+        "providerEvidence": {
+          "closeReason": "lookup_unavailable_unresolved_waived",
+          "observed": {
+            "cacheMiss": null,
+            "cached": null,
+            "completionId": null,
+            "eligible": false,
+            "input": null,
+            "invalid": [],
+            "output": null,
+            "reasoning": null,
+            "total": null
+          },
+          "policyDigest": "337b1c99ba0da407d0c265d6efd6d0da1980126a5d6f1d3054a994a3b3b513fe",
+          "terminalObservation": "worker_lost",
+          "waived": [
+            "all_usage_and_request_fee"
+          ]
+        }
+      },
+      "video_input_tokens": 0
+    },
+    "recovery": {
+      "close_reason": "lookup_unavailable_unresolved_waived",
+      "closed_at": "2026-11-28T10:10:32.202762+00:00",
+      "lookup_attempts": 0,
+      "observed": {
+        "cacheMiss": null,
+        "cached": null,
+        "completionId": null,
+        "eligible": false,
+        "input": null,
+        "invalid": [],
+        "output": null,
+        "reasoning": null,
+        "total": null
+      },
+      "operation_id": "6f406ea3-5ff1-44e5-9448-70ae54b1246e",
+      "supplier_cost_minor": null,
+      "terminal_observation": "worker_lost"
+    }
+  },
+  {
+    "check": {
+      "customer": 701,
+      "expected_charge": 192,
+      "inconclusive": false,
+      "ledger_charge": 0,
+      "operation_id": "dcd286e0-ba78-4907-bb12-c0114d8cf7c9",
+      "passed": false,
+      "provider_receipts": 1,
+      "request_id": "213076de-ebc8-55d7-bf4b-ff52203ae057"
+    },
+    "client": {
+      "phase": "measured",
+      "index": 3701,
+      "request_id": "213076de-ebc8-55d7-bf4b-ff52203ae057",
+      "customer": 701,
+      "key": 3,
+      "scheduled_us": 338874838,
+      "submitted_us": 338876574,
+      "ended_us": 355227936,
+      "status": 200,
+      "operation_id": "dcd286e0-ba78-4907-bb12-c0114d8cf7c9",
+      "first_byte_us": 355227929,
+      "first_content_us": 355227934,
+      "content_us": [
+        355227934
+      ],
+      "bytes": 291,
+      "outcome": "completed",
+      "error": null
+    },
+    "operation": {
+      "bound_minor": 629,
+      "channel": "baseline",
+      "charged_minor": 0,
+      "completed_at": "2026-11-28T10:10:32.389628+00:00",
+      "created_at": "2026-11-28T10:09:12.018222+00:00",
+      "customer_id": null,
+      "fingerprint": "f946e20cd3ace662bb13e4148caf85f3a54ca9f766644ae7afc76cafd557abff/dcd286e0-ba78-4907-bb12-c0114d8cf7c9",
+      "hold_key": "req-dcd286e0-ba78-4907-bb12-c0114d8cf7c9:hold",
+      "key_id": "48f6517d-c615-412e-b956-91b524b67c07",
+      "lease_owner": "cbd79fcc-f042-4fda-8bb3-8b5dc20e220b",
+      "leased_until": null,
+      "model": "baseline-chat",
+      "operation_id": "dcd286e0-ba78-4907-bb12-c0114d8cf7c9",
+      "organization_id": "f36a4621-6571-492c-a3a2-1062ba4691d0",
+      "outcome_kind": "released",
+      "state": "failed",
+      "surface": "chat",
+      "terms_version": 1,
+      "updated_at": "2026-11-28T10:10:32.389628+00:00"
+    },
+    "usage": {
+      "audio_input_tokens": 0,
+      "audio_output_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "cache_write_5m_tokens": 0,
+      "cached_tokens": 0,
+      "channel": "baseline",
+      "charged_minor": 0,
+      "cost_basis": "missing",
+      "end_user": null,
+      "entry_id": "800ab1c9-12fe-5c37-9958-8f5256824cc5",
+      "event_type": null,
+      "failure_reason": "provider-reported-text-v2: lookup_unavailable_unresolved_waived; terminal=worker_lost; unresolved components are waived, not observed zero usage",
+      "freeze_minor": 629,
+      "image_input_tokens": 0,
+      "image_output_tokens": 0,
+      "input_tokens": 0,
+      "key_id": "48f6517d-c615-412e-b956-91b524b67c07",
+      "kind": "released",
+      "local_input_tokens": null,
+      "local_output_tokens": null,
+      "mandate_id": null,
+      "model": "baseline-chat",
+      "output_tokens": 0,
+      "price_version": 1,
+      "provider_input_tokens": null,
+      "provider_output_tokens": null,
+      "reasoning_tokens": 0,
+      "request_id": "dcd286e0-ba78-4907-bb12-c0114d8cf7c9",
+      "service_tier": null,
+      "settled_at": "2026-11-28T10:10:32.389103+00:00",
+      "status": "settled",
+      "tags": {},
+      "tenant_id": "f36a46216571492ca3a21062ba4691d0",
+      "tool_calls": 0,
+      "upstream_attempts": 1,
+      "upstream_cost_minor": null,
+      "usage_details": {
+        "oxsumReasonEvidence": {
+          "failure": {
+            "commitment": {
+              "sha256": "6181d6c504cded65b0378be92d81052aca07d0229636b1c8c0caf4c1cb5b327a",
+              "utf8Bytes": 144
+            },
+            "reason": "provider-reported-text-v2: lookup_unavailable_unresolved_waived; terminal=worker_lost; unresolved components are waived, not observed zero usage"
+          },
+          "guardrails": [],
+          "version": 1
+        },
+        "providerEvidence": {
+          "closeReason": "lookup_unavailable_unresolved_waived",
+          "observed": {
+            "cacheMiss": null,
+            "cached": null,
+            "completionId": null,
+            "eligible": false,
+            "input": null,
+            "invalid": [],
+            "output": null,
+            "reasoning": null,
+            "total": null
+          },
+          "policyDigest": "337b1c99ba0da407d0c265d6efd6d0da1980126a5d6f1d3054a994a3b3b513fe",
+          "terminalObservation": "worker_lost",
+          "waived": [
+            "all_usage_and_request_fee"
+          ]
+        }
+      },
+      "video_input_tokens": 0
+    },
+    "recovery": {
+      "close_reason": "lookup_unavailable_unresolved_waived",
+      "closed_at": "2026-11-28T10:10:32.389628+00:00",
+      "lookup_attempts": 0,
+      "observed": {
+        "cacheMiss": null,
+        "cached": null,
+        "completionId": null,
+        "eligible": false,
+        "input": null,
+        "invalid": [],
+        "output": null,
+        "reasoning": null,
+        "total": null
+      },
+      "operation_id": "dcd286e0-ba78-4907-bb12-c0114d8cf7c9",
+      "supplier_cost_minor": null,
+      "terminal_observation": "worker_lost"
+    }
+  },
+  {
+    "check": {
+      "customer": 694,
+      "expected_charge": 192,
+      "inconclusive": false,
+      "ledger_charge": 0,
+      "operation_id": "c813503c-8013-4f68-8565-b6153b3b51a2",
+      "passed": false,
+      "provider_receipts": 1,
+      "request_id": "2e383081-91f9-5c93-828c-89e576f8d373"
+    },
+    "client": {
+      "phase": "measured",
+      "index": 3694,
+      "request_id": "2e383081-91f9-5c93-828c-89e576f8d373",
+      "customer": 694,
+      "key": 3,
+      "scheduled_us": 338524838,
+      "submitted_us": 338526179,
+      "ended_us": 355232605,
+      "status": 200,
+      "operation_id": "c813503c-8013-4f68-8565-b6153b3b51a2",
+      "first_byte_us": 355232599,
+      "first_content_us": 355232603,
+      "content_us": [
+        355232603
+      ],
+      "bytes": 291,
+      "outcome": "completed",
+      "error": null
+    },
+    "operation": {
+      "bound_minor": 629,
+      "channel": "baseline",
+      "charged_minor": 0,
+      "completed_at": "2026-11-28T10:10:32.451804+00:00",
+      "created_at": "2026-11-28T10:09:12.045507+00:00",
+      "customer_id": null,
+      "fingerprint": "c2d3bfde80698638810b03661cdd41f85e1d3b5cf60bc53432f6a48f9c750732/c813503c-8013-4f68-8565-b6153b3b51a2",
+      "hold_key": "req-c813503c-8013-4f68-8565-b6153b3b51a2:hold",
+      "key_id": "bde455f3-9ad6-4b7d-aa0b-99b9117e0b39",
+      "lease_owner": "65b70d92-f45b-4b3b-9639-34180d7d3095",
+      "leased_until": null,
+      "model": "baseline-chat",
+      "operation_id": "c813503c-8013-4f68-8565-b6153b3b51a2",
+      "organization_id": "bf1dc892-8626-4363-9312-03a54760690d",
+      "outcome_kind": "released",
+      "state": "failed",
+      "surface": "chat",
+      "terms_version": 1,
+      "updated_at": "2026-11-28T10:10:32.451804+00:00"
+    },
+    "usage": {
+      "audio_input_tokens": 0,
+      "audio_output_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "cache_write_5m_tokens": 0,
+      "cached_tokens": 0,
+      "channel": "baseline",
+      "charged_minor": 0,
+      "cost_basis": "missing",
+      "end_user": null,
+      "entry_id": "cc4313a5-5fdb-539e-a92f-a3114d6c9c25",
+      "event_type": null,
+      "failure_reason": "provider-reported-text-v2: lookup_unavailable_unresolved_waived; terminal=worker_lost; unresolved components are waived, not observed zero usage",
+      "freeze_minor": 629,
+      "image_input_tokens": 0,
+      "image_output_tokens": 0,
+      "input_tokens": 0,
+      "key_id": "bde455f3-9ad6-4b7d-aa0b-99b9117e0b39",
+      "kind": "released",
+      "local_input_tokens": null,
+      "local_output_tokens": null,
+      "mandate_id": null,
+      "model": "baseline-chat",
+      "output_tokens": 0,
+      "price_version": 1,
+      "provider_input_tokens": null,
+      "provider_output_tokens": null,
+      "reasoning_tokens": 0,
+      "request_id": "c813503c-8013-4f68-8565-b6153b3b51a2",
+      "service_tier": null,
+      "settled_at": "2026-11-28T10:10:32.450995+00:00",
+      "status": "settled",
+      "tags": {},
+      "tenant_id": "bf1dc89286264363931203a54760690d",
+      "tool_calls": 0,
+      "upstream_attempts": 1,
+      "upstream_cost_minor": null,
+      "usage_details": {
+        "oxsumReasonEvidence": {
+          "failure": {
+            "commitment": {
+              "sha256": "6181d6c504cded65b0378be92d81052aca07d0229636b1c8c0caf4c1cb5b327a",
+              "utf8Bytes": 144
+            },
+            "reason": "provider-reported-text-v2: lookup_unavailable_unresolved_waived; terminal=worker_lost; unresolved components are waived, not observed zero usage"
+          },
+          "guardrails": [],
+          "version": 1
+        },
+        "providerEvidence": {
+          "closeReason": "lookup_unavailable_unresolved_waived",
+          "observed": {
+            "cacheMiss": null,
+            "cached": null,
+            "completionId": null,
+            "eligible": false,
+            "input": null,
+            "invalid": [],
+            "output": null,
+            "reasoning": null,
+            "total": null
+          },
+          "policyDigest": "337b1c99ba0da407d0c265d6efd6d0da1980126a5d6f1d3054a994a3b3b513fe",
+          "terminalObservation": "worker_lost",
+          "waived": [
+            "all_usage_and_request_fee"
+          ]
+        }
+      },
+      "video_input_tokens": 0
+    },
+    "recovery": {
+      "close_reason": "lookup_unavailable_unresolved_waived",
+      "closed_at": "2026-11-28T10:10:32.451804+00:00",
+      "lookup_attempts": 0,
+      "observed": {
+        "cacheMiss": null,
+        "cached": null,
+        "completionId": null,
+        "eligible": false,
+        "input": null,
+        "invalid": [],
+        "output": null,
+        "reasoning": null,
+        "total": null
+      },
+      "operation_id": "c813503c-8013-4f68-8565-b6153b3b51a2",
+      "supplier_cost_minor": null,
+      "terminal_observation": "worker_lost"
+    }
+  },
+  {
+    "check": {
+      "customer": 692,
+      "expected_charge": 192,
+      "inconclusive": false,
+      "ledger_charge": 0,
+      "operation_id": "7d2ddd10-6fce-4734-acf8-d1fde51b1856",
+      "passed": false,
+      "provider_receipts": 1,
+      "request_id": "9a8a69b2-89c3-5766-ba72-2c4b0ca39ad6"
+    },
+    "client": {
+      "phase": "measured",
+      "index": 3692,
+      "request_id": "9a8a69b2-89c3-5766-ba72-2c4b0ca39ad6",
+      "customer": 692,
+      "key": 3,
+      "scheduled_us": 338424838,
+      "submitted_us": 338426548,
+      "ended_us": 355238207,
+      "status": 200,
+      "operation_id": "7d2ddd10-6fce-4734-acf8-d1fde51b1856",
+      "first_byte_us": 355238201,
+      "first_content_us": 355238205,
+      "content_us": [
+        355238205
+      ],
+      "bytes": 291,
+      "outcome": "completed",
+      "error": null
+    },
+    "operation": {
+      "bound_minor": 629,
+      "channel": "baseline",
+      "charged_minor": 0,
+      "completed_at": "2026-11-28T10:10:32.523602+00:00",
+      "created_at": "2026-11-28T10:09:12.088716+00:00",
+      "customer_id": null,
+      "fingerprint": "20147cbd8a246ca7f213bf8f1c273983081f975688d9330951abacfc1dfcf9fc/7d2ddd10-6fce-4734-acf8-d1fde51b1856",
+      "hold_key": "req-7d2ddd10-6fce-4734-acf8-d1fde51b1856:hold",
+      "key_id": "3c32e866-e9fb-4f7f-97ac-528c339151c9",
+      "lease_owner": "bcf3fb5e-8653-42c8-968e-3aef0cc95521",
+      "leased_until": null,
+      "model": "baseline-chat",
+      "operation_id": "7d2ddd10-6fce-4734-acf8-d1fde51b1856",
+      "organization_id": "f52b1897-742c-42d8-8cdf-879505f790b7",
+      "outcome_kind": "released",
+      "state": "failed",
+      "surface": "chat",
+      "terms_version": 1,
+      "updated_at": "2026-11-28T10:10:32.523602+00:00"
+    },
+    "usage": {
+      "audio_input_tokens": 0,
+      "audio_output_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "cache_write_5m_tokens": 0,
+      "cached_tokens": 0,
+      "channel": "baseline",
+      "charged_minor": 0,
+      "cost_basis": "missing",
+      "end_user": null,
+      "entry_id": "512dde26-fff3-500c-a2a4-74bc3f592ccf",
+      "event_type": null,
+      "failure_reason": "provider-reported-text-v2: lookup_unavailable_unresolved_waived; terminal=worker_lost; unresolved components are waived, not observed zero usage",
+      "freeze_minor": 629,
+      "image_input_tokens": 0,
+      "image_output_tokens": 0,
+      "input_tokens": 0,
+      "key_id": "3c32e866-e9fb-4f7f-97ac-528c339151c9",
+      "kind": "released",
+      "local_input_tokens": null,
+      "local_output_tokens": null,
+      "mandate_id": null,
+      "model": "baseline-chat",
+      "output_tokens": 0,
+      "price_version": 1,
+      "provider_input_tokens": null,
+      "provider_output_tokens": null,
+      "reasoning_tokens": 0,
+      "request_id": "7d2ddd10-6fce-4734-acf8-d1fde51b1856",
+      "service_tier": null,
+      "settled_at": "2026-11-28T10:10:32.522957+00:00",
+      "status": "settled",
+      "tags": {},
+      "tenant_id": "f52b1897742c42d88cdf879505f790b7",
+      "tool_calls": 0,
+      "upstream_attempts": 1,
+      "upstream_cost_minor": null,
+      "usage_details": {
+        "oxsumReasonEvidence": {
+          "failure": {
+            "commitment": {
+              "sha256": "6181d6c504cded65b0378be92d81052aca07d0229636b1c8c0caf4c1cb5b327a",
+              "utf8Bytes": 144
+            },
+            "reason": "provider-reported-text-v2: lookup_unavailable_unresolved_waived; terminal=worker_lost; unresolved components are waived, not observed zero usage"
+          },
+          "guardrails": [],
+          "version": 1
+        },
+        "providerEvidence": {
+          "closeReason": "lookup_unavailable_unresolved_waived",
+          "observed": {
+            "cacheMiss": null,
+            "cached": null,
+            "completionId": null,
+            "eligible": false,
+            "input": null,
+            "invalid": [],
+            "output": null,
+            "reasoning": null,
+            "total": null
+          },
+          "policyDigest": "337b1c99ba0da407d0c265d6efd6d0da1980126a5d6f1d3054a994a3b3b513fe",
+          "terminalObservation": "worker_lost",
+          "waived": [
+            "all_usage_and_request_fee"
+          ]
+        }
+      },
+      "video_input_tokens": 0
+    },
+    "recovery": {
+      "close_reason": "lookup_unavailable_unresolved_waived",
+      "closed_at": "2026-11-28T10:10:32.523602+00:00",
+      "lookup_attempts": 0,
+      "observed": {
+        "cacheMiss": null,
+        "cached": null,
+        "completionId": null,
+        "eligible": false,
+        "input": null,
+        "invalid": [],
+        "output": null,
+        "reasoning": null,
+        "total": null
+      },
+      "operation_id": "7d2ddd10-6fce-4734-acf8-d1fde51b1856",
+      "supplier_cost_minor": null,
+      "terminal_observation": "worker_lost"
+    }
+  }
+]

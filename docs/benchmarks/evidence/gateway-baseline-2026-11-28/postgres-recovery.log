@@ -1,0 +1,8 @@
+2026-11-28 10:09:14.421 UTC [1] LOG:  server process (PID 40949) was terminated by signal 9: Killed
+2026-11-28 10:09:14.422 UTC [1] LOG:  terminating any other active server processes
+2026-11-28 10:09:14.636 UTC [1] LOG:  all server processes terminated; reinitializing
+2026-11-28 10:09:14.717 UTC [42481] LOG:  database system was interrupted; last known up at 2026-11-28 10:08:02 UTC
+2026-11-28 10:09:19.433 UTC [42481] LOG:  database system was not properly shut down; automatic recovery in progress
+2026-11-28 10:09:19.455 UTC [42481] LOG:  redo starts at 6/81108F0
+2026-11-28 10:09:20.433 UTC [42481] LOG:  redo done at 6/1513F590 system usage: CPU: user: 0.46 s, system: 0.42 s, elapsed: 0.97 s
+2026-11-28 10:09:21.711 UTC [1] LOG:  database system is ready to accept connections

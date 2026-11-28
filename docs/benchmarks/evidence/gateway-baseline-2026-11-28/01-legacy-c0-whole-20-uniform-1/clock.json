@@ -1,0 +1,7 @@
+{
+  "clock": "std::time::Instant",
+  "cross_process_alignment": "startup wall-clock mapping; phase durations within a process are monotonic",
+  "origin_unix_ns": 1795859059795940000,
+  "runner_pid": 64038,
+  "server_pid": 64039
+}

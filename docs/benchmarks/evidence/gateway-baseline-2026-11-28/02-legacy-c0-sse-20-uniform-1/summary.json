@@ -1,0 +1,203 @@
+{
+  "admission_phase_us": {
+    "count": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null
+  },
+  "admitted": 0,
+  "background_recovery_attempts": 0,
+  "background_recovery_observations": 0,
+  "client": {
+    "completion_us": {
+      "count": 6000,
+      "max": 5086572,
+      "p50": 5001939,
+      "p95": 5003878,
+      "p99": 5018308
+    },
+    "content_gap_us": {
+      "count": 594000,
+      "max": 174993,
+      "p50": 40016,
+      "p95": 42004,
+      "p99": 45438
+    },
+    "dispatch_delay_us": {
+      "count": 6000,
+      "max": 71039,
+      "p50": 2716,
+      "p95": 4292,
+      "p99": 11786
+    },
+    "first_byte_us": {
+      "count": 6000,
+      "max": 68857,
+      "p50": 767,
+      "p95": 2421,
+      "p99": 7658
+    },
+    "first_content_us": {
+      "count": 6000,
+      "max": 277521,
+      "p50": 201904,
+      "p95": 203932,
+      "p99": 217442
+    },
+    "offered": 6000,
+    "outcomes": {
+      "completed": 6000
+    },
+    "schedule_completion_us": {
+      "count": 6000,
+      "max": 5089550,
+      "p50": 5004772,
+      "p95": 5007666,
+      "p99": 5047684
+    },
+    "schedule_content_us": {
+      "count": 6000,
+      "max": 280611,
+      "p50": 204737,
+      "p95": 207631,
+      "p99": 250007
+    },
+    "scheduled": 6000,
+    "submitted": 6000
+  },
+  "competing_work_samples": 23,
+  "completed_per_second_including_drain": 19.674959901483142,
+  "dispatched": 0,
+  "evidence_class": "local rehearsal",
+  "exploratory": false,
+  "generator_constrained": false,
+  "goodput": {
+    "count": 0,
+    "per_second": 0.0,
+    "slo": {
+      "completion_us": 5100000,
+      "first_content_us": 300000
+    }
+  },
+  "lane": "C0-sse",
+  "limitations": [
+    "Loopback macOS rehearsal; generator and provider share the host with the gateway and Docker VM.",
+    "Legacy automatic 429 retry has no disable switch; successful fixtures plus one-route attribution enforce one attempt.",
+    "Cross-process settlement lag uses a recorded wall-clock mapping; database timestamps are not treated as monotonic client timings."
+  ],
+  "load_system_jitter_threshold_us": 20000,
+  "load_system_limited": true,
+  "missing_success_events": 0,
+  "mock_schedule_deviation_us": {
+    "count": 612000,
+    "max": 120990,
+    "p50": 1044,
+    "p95": 2394,
+    "p99": 11189
+  },
+  "oracle_passed": true,
+  "per_request_overhead_upper_bound_us": {
+    "count": 6000,
+    "max": 86572,
+    "p50": 1939,
+    "p95": 3878,
+    "p99": 18308
+  },
+  "phases_us": {},
+  "pool_acquire_us_whole_process": {
+    "count": 14133,
+    "max": 23310,
+    "p50": 384,
+    "p95": 838,
+    "p99": 1639
+  },
+  "profile": "legacy",
+  "quiet_cohort": {
+    "completion_us": {
+      "count": 6000,
+      "max": 5086572,
+      "p50": 5001939,
+      "p95": 5003878,
+      "p99": 5018308
+    },
+    "content_gap_us": {
+      "count": 594000,
+      "max": 174993,
+      "p50": 40016,
+      "p95": 42004,
+      "p99": 45438
+    },
+    "dispatch_delay_us": {
+      "count": 6000,
+      "max": 71039,
+      "p50": 2716,
+      "p95": 4292,
+      "p99": 11786
+    },
+    "first_byte_us": {
+      "count": 6000,
+      "max": 68857,
+      "p50": 767,
+      "p95": 2421,
+      "p99": 7658
+    },
+    "first_content_us": {
+      "count": 6000,
+      "max": 277521,
+      "p50": 201904,
+      "p95": 203932,
+      "p99": 217442
+    },
+    "offered": 6000,
+    "outcomes": {
+      "completed": 6000
+    },
+    "schedule_completion_us": {
+      "count": 6000,
+      "max": 5089550,
+      "p50": 5004772,
+      "p95": 5007666,
+      "p99": 5047684
+    },
+    "schedule_content_us": {
+      "count": 6000,
+      "max": 280611,
+      "p50": 204737,
+      "p95": 207631,
+      "p99": 250007
+    },
+    "scheduled": 6000,
+    "submitted": 6000
+  },
+  "rates_during_offered_interval": {
+    "completed": 20.0,
+    "submitted": 20.0
+  },
+  "received": 0,
+  "resource_sample_errors": 0,
+  "safety_stop": false,
+  "settled": 0,
+  "settlement_drain": {
+    "measured_seconds_after_client_drain": 0.014723208,
+    "warmup_seconds_after_client_drain": 0.004928167
+  },
+  "settlement_lag_us": {
+    "count": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null
+  },
+  "settlement_latency_us": {
+    "count": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null
+  },
+  "timing": {
+    "drain_seconds": 4.956148917000007,
+    "including_drain_seconds": 304.956148833,
+    "offered_seconds": 300,
+    "start_us": 165371791
+  },
+  "valid_clean_path": true
+}

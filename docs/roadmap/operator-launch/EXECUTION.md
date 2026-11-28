@@ -737,3 +737,32 @@ three proof bundles (old, restored-old, restored) verified offline via
 the candidate SDK with 0 network fetches and tampered inputs rejected.
 Native binaries constitute development-artifact evidence, not
 final-candidate provenance.
+
+### Gateway baseline v1 blocked by local database loss — 2026-11-28 (#1258, #1260)
+
+PR #1259 adds the independent release-process runner and preserves D09 separately.
+The user selected the occupied local macOS/Docker environment. C1's required
+mapping passed (198 server / 39 core distinct tests, 82 independently verified
+proof exports), and all six real SIGKILL/restart boundaries passed on the frozen
+artifacts. The existing full-workspace validation passed 2,662 tests with six
+opt-ins skipped.
+
+The formal 38-point matrix stopped after its third point. Both direct
+calibrations completed 6,000/6,000 requests; their results retain competing-work
+limitations. Accepted reported-usage P0 at 20/s completed 5,769/6,000 requests,
+with 203 POOL_BUSY and 28 internal errors. At 18:09:14 Asia/Shanghai, Docker
+recorded an OOM kill and PostgreSQL restarted its backends. Six client-completed
+responses later closed failed/released for zero charge, against the independent
+192-minor successful-response fixture. The 1,152-minor shortfall is a baseline
+expectation failure, not evidence of duplicate charging or customer loss.
+Unknown durable usage was waived by the existing policy. Normal workers repaired
+43 operations; all holds and recovery records closed after 95.657 seconds of
+additional drain. The failed database and evidence are retained under #1260;
+production behavior and oracle expectations were not changed to grant a pass.
+
+H0-c conserved all 41,384 minor units for 5,912 operations, with no failures or
+leaks. Its submitted/scheduling-time rate was 19.7065/s (>=20/s unmet), p95 overhead
+71.050 ms (<100 ms met); competing work was observed. The five primary repeats,
+remaining gateway lanes, capacity sweep and fairness remain unexecuted. Local
+baseline readiness, reference Linux certification, S0 endurance, and integration
+acceptance remain open. See the [results and evidence](../../benchmarks/gateway-baseline-results-2026-11-28.md).

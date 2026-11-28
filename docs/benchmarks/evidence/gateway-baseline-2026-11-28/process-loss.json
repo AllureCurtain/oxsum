@@ -1,0 +1,527 @@
+{
+  "passed": true,
+  "cases": [
+    {
+      "crash": {
+        "configured_operation_lease_seconds": 60,
+        "drain_bound_seconds": 1330,
+        "event": {
+          "monotonic_ns": 405988541,
+          "related_id": null,
+          "request_id": "2e9d36d5-6547-5138-b606-e40a9cb0ff1c",
+          "stage": "received",
+          "unix_ns": 1795857698932352541
+        },
+        "evidence_window_seconds": 900,
+        "hold_sweep_interval_seconds": 60,
+        "hold_timeout_seconds": 60,
+        "killed_at_seconds": 0.423013,
+        "killed_pid": 52561,
+        "recovered_at_seconds": 1.829253625,
+        "recovery_seconds": 1.4062406250000001,
+        "replacement_pid": 52589,
+        "signal": "SIGKILL",
+        "worker_claim_lease_seconds": 300,
+        "worker_poll_seconds": 5
+      },
+      "customers": [
+        {
+          "available": 1000000000,
+          "customer_id": "bb7aa15b-848c-4034-a052-1640222d282a",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "5324d6d6-d5e8-489a-af2a-232dc827e482",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "e5a8fb3a-0619-4344-acb9-efbfc3b23044",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "513196e8-56fd-4e13-ac27-9242d59bc4a1",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "f4b273b7-ce42-4fbe-aba3-333346aebb75",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "0b1a64ef-a1bf-4b9a-a188-7a6515d2dfab",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "05ce4054-dc23-4c1a-abd4-1084aa190eef",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "45a5ab77-6f54-45d7-a39f-816544519b40",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "d882f0ef-d347-4a19-aa5f-523294245d02",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "77025268-5174-462d-a62c-457393a5ba52",
+          "reserved": 0
+        }
+      ],
+      "expected_charge_minor": 0,
+      "expected_provider_receipts": 0,
+      "interpretation": "The observer parks only this dedicated fault process at the recorded boundary, then its parent sends SIGKILL. Replacement uses normal workers; no row backdating or forced settlement.",
+      "open_holds": 0,
+      "passed": true,
+      "pending_recovery": 0,
+      "proof_verified": null,
+      "provider_receipts": 0,
+      "receipts_after_replay": 0,
+      "replay_status": null,
+      "stage": "received"
+    },
+    {
+      "crash": {
+        "configured_operation_lease_seconds": 60,
+        "drain_bound_seconds": 1330,
+        "event": {
+          "monotonic_ns": 484070875,
+          "related_id": null,
+          "request_id": "416f7868-f068-44af-8177-6135a7003e5c",
+          "stage": "admitted",
+          "unix_ns": 1795857701509095875
+        },
+        "evidence_window_seconds": 900,
+        "hold_sweep_interval_seconds": 60,
+        "hold_timeout_seconds": 60,
+        "killed_at_seconds": 0.490012209,
+        "killed_pid": 52622,
+        "recovered_at_seconds": 63.078857584,
+        "recovery_seconds": 62.588845375,
+        "replacement_pid": 52628,
+        "signal": "SIGKILL",
+        "worker_claim_lease_seconds": 300,
+        "worker_poll_seconds": 5
+      },
+      "customers": [
+        {
+          "available": 1000000000,
+          "customer_id": "bb7aa15b-848c-4034-a052-1640222d282a",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "5324d6d6-d5e8-489a-af2a-232dc827e482",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "e5a8fb3a-0619-4344-acb9-efbfc3b23044",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "513196e8-56fd-4e13-ac27-9242d59bc4a1",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "f4b273b7-ce42-4fbe-aba3-333346aebb75",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "0b1a64ef-a1bf-4b9a-a188-7a6515d2dfab",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "05ce4054-dc23-4c1a-abd4-1084aa190eef",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "45a5ab77-6f54-45d7-a39f-816544519b40",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "d882f0ef-d347-4a19-aa5f-523294245d02",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "77025268-5174-462d-a62c-457393a5ba52",
+          "reserved": 0
+        }
+      ],
+      "expected_charge_minor": 0,
+      "expected_provider_receipts": 0,
+      "interpretation": "The observer parks only this dedicated fault process at the recorded boundary, then its parent sends SIGKILL. Replacement uses normal workers; no row backdating or forced settlement.",
+      "open_holds": 0,
+      "passed": true,
+      "pending_recovery": 0,
+      "proof_verified": true,
+      "provider_receipts": 0,
+      "receipts_after_replay": 0,
+      "replay_status": 200,
+      "stage": "admitted"
+    },
+    {
+      "crash": {
+        "configured_operation_lease_seconds": 60,
+        "drain_bound_seconds": 1330,
+        "event": {
+          "monotonic_ns": 479625083,
+          "related_id": "45e1f0fb-69fd-43aa-b896-b2c5f613b4a1",
+          "request_id": "171045f0-9f40-4d75-bba0-0f60ced7b0c2",
+          "stage": "dispatched",
+          "unix_ns": 1795857765056660083
+        },
+        "evidence_window_seconds": 900,
+        "hold_sweep_interval_seconds": 60,
+        "hold_timeout_seconds": 60,
+        "killed_at_seconds": 0.489270917,
+        "killed_pid": 52765,
+        "recovered_at_seconds": 63.074615917,
+        "recovery_seconds": 62.585345000000004,
+        "replacement_pid": 52766,
+        "signal": "SIGKILL",
+        "worker_claim_lease_seconds": 300,
+        "worker_poll_seconds": 5
+      },
+      "customers": [
+        {
+          "available": 1000000000,
+          "customer_id": "bb7aa15b-848c-4034-a052-1640222d282a",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "5324d6d6-d5e8-489a-af2a-232dc827e482",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "e5a8fb3a-0619-4344-acb9-efbfc3b23044",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "513196e8-56fd-4e13-ac27-9242d59bc4a1",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "f4b273b7-ce42-4fbe-aba3-333346aebb75",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "0b1a64ef-a1bf-4b9a-a188-7a6515d2dfab",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "05ce4054-dc23-4c1a-abd4-1084aa190eef",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "45a5ab77-6f54-45d7-a39f-816544519b40",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "d882f0ef-d347-4a19-aa5f-523294245d02",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "77025268-5174-462d-a62c-457393a5ba52",
+          "reserved": 0
+        }
+      ],
+      "expected_charge_minor": 0,
+      "expected_provider_receipts": 0,
+      "interpretation": "The observer parks only this dedicated fault process at the recorded boundary, then its parent sends SIGKILL. Replacement uses normal workers; no row backdating or forced settlement.",
+      "open_holds": 0,
+      "passed": true,
+      "pending_recovery": 0,
+      "proof_verified": true,
+      "provider_receipts": 0,
+      "receipts_after_replay": 0,
+      "replay_status": 200,
+      "stage": "dispatched"
+    },
+    {
+      "crash": {
+        "configured_operation_lease_seconds": 60,
+        "drain_bound_seconds": 1330,
+        "event": {
+          "monotonic_ns": 484705208,
+          "related_id": null,
+          "request_id": "00c25f77-358d-4111-b7e6-168fed3f7c45",
+          "stage": "upstream_headers",
+          "unix_ns": 1795857828567888208
+        },
+        "evidence_window_seconds": 900,
+        "hold_sweep_interval_seconds": 60,
+        "hold_timeout_seconds": 60,
+        "killed_at_seconds": 0.49789,
+        "killed_pid": 52842,
+        "recovered_at_seconds": 63.072999625,
+        "recovery_seconds": 62.575109625,
+        "replacement_pid": 52844,
+        "signal": "SIGKILL",
+        "worker_claim_lease_seconds": 300,
+        "worker_poll_seconds": 5
+      },
+      "customers": [
+        {
+          "available": 1000000000,
+          "customer_id": "bb7aa15b-848c-4034-a052-1640222d282a",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "5324d6d6-d5e8-489a-af2a-232dc827e482",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "e5a8fb3a-0619-4344-acb9-efbfc3b23044",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "513196e8-56fd-4e13-ac27-9242d59bc4a1",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "f4b273b7-ce42-4fbe-aba3-333346aebb75",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "0b1a64ef-a1bf-4b9a-a188-7a6515d2dfab",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "05ce4054-dc23-4c1a-abd4-1084aa190eef",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "45a5ab77-6f54-45d7-a39f-816544519b40",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "d882f0ef-d347-4a19-aa5f-523294245d02",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "77025268-5174-462d-a62c-457393a5ba52",
+          "reserved": 0
+        }
+      ],
+      "expected_charge_minor": 0,
+      "expected_provider_receipts": 1,
+      "interpretation": "The observer parks only this dedicated fault process at the recorded boundary, then its parent sends SIGKILL. Replacement uses normal workers; no row backdating or forced settlement.",
+      "open_holds": 0,
+      "passed": true,
+      "pending_recovery": 0,
+      "proof_verified": true,
+      "provider_receipts": 1,
+      "receipts_after_replay": 1,
+      "replay_status": 200,
+      "stage": "upstream_headers"
+    },
+    {
+      "crash": {
+        "configured_operation_lease_seconds": 60,
+        "drain_bound_seconds": 1330,
+        "event": {
+          "monotonic_ns": 5497226291,
+          "related_id": null,
+          "request_id": "99f6a63b-f633-4c6d-ab7c-bd0f15c45548",
+          "stage": "usage_checkpoint",
+          "unix_ns": 1795857897140382291
+        },
+        "evidence_window_seconds": 900,
+        "hold_sweep_interval_seconds": 60,
+        "hold_timeout_seconds": 60,
+        "killed_at_seconds": 5.508889875,
+        "killed_pid": 52912,
+        "recovered_at_seconds": 62.1577135,
+        "recovery_seconds": 56.648823625,
+        "replacement_pid": 52919,
+        "signal": "SIGKILL",
+        "worker_claim_lease_seconds": 300,
+        "worker_poll_seconds": 5
+      },
+      "customers": [
+        {
+          "available": 999999808,
+          "customer_id": "bb7aa15b-848c-4034-a052-1640222d282a",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "5324d6d6-d5e8-489a-af2a-232dc827e482",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "e5a8fb3a-0619-4344-acb9-efbfc3b23044",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "513196e8-56fd-4e13-ac27-9242d59bc4a1",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "f4b273b7-ce42-4fbe-aba3-333346aebb75",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "0b1a64ef-a1bf-4b9a-a188-7a6515d2dfab",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "05ce4054-dc23-4c1a-abd4-1084aa190eef",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "45a5ab77-6f54-45d7-a39f-816544519b40",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "d882f0ef-d347-4a19-aa5f-523294245d02",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "77025268-5174-462d-a62c-457393a5ba52",
+          "reserved": 0
+        }
+      ],
+      "expected_charge_minor": 192,
+      "expected_provider_receipts": 1,
+      "interpretation": "The observer parks only this dedicated fault process at the recorded boundary, then its parent sends SIGKILL. Replacement uses normal workers; no row backdating or forced settlement.",
+      "open_holds": 0,
+      "passed": true,
+      "pending_recovery": 0,
+      "proof_verified": true,
+      "provider_receipts": 1,
+      "receipts_after_replay": 1,
+      "replay_status": 200,
+      "stage": "usage_checkpoint"
+    },
+    {
+      "crash": {
+        "configured_operation_lease_seconds": 60,
+        "drain_bound_seconds": 1330,
+        "event": {
+          "monotonic_ns": 5602110333,
+          "related_id": null,
+          "request_id": "1ef7a52a-9d29-4a99-a154-1ef20eae42f8",
+          "stage": "settled",
+          "unix_ns": 1795857959885621333
+        },
+        "evidence_window_seconds": 900,
+        "hold_sweep_interval_seconds": 60,
+        "hold_timeout_seconds": 60,
+        "killed_at_seconds": 5.611392625,
+        "killed_pid": 52957,
+        "recovered_at_seconds": 6.026813625,
+        "recovery_seconds": 0.41542100000000026,
+        "replacement_pid": 52963,
+        "signal": "SIGKILL",
+        "worker_claim_lease_seconds": 300,
+        "worker_poll_seconds": 5
+      },
+      "customers": [
+        {
+          "available": 999999808,
+          "customer_id": "bb7aa15b-848c-4034-a052-1640222d282a",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "5324d6d6-d5e8-489a-af2a-232dc827e482",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "e5a8fb3a-0619-4344-acb9-efbfc3b23044",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "513196e8-56fd-4e13-ac27-9242d59bc4a1",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "f4b273b7-ce42-4fbe-aba3-333346aebb75",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "0b1a64ef-a1bf-4b9a-a188-7a6515d2dfab",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "05ce4054-dc23-4c1a-abd4-1084aa190eef",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "45a5ab77-6f54-45d7-a39f-816544519b40",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "d882f0ef-d347-4a19-aa5f-523294245d02",
+          "reserved": 0
+        },
+        {
+          "available": 1000000000,
+          "customer_id": "77025268-5174-462d-a62c-457393a5ba52",
+          "reserved": 0
+        }
+      ],
+      "expected_charge_minor": 192,
+      "expected_provider_receipts": 1,
+      "interpretation": "The observer parks only this dedicated fault process at the recorded boundary, then its parent sends SIGKILL. Replacement uses normal workers; no row backdating or forced settlement.",
+      "open_holds": 0,
+      "passed": true,
+      "pending_recovery": 0,
+      "proof_verified": true,
+      "provider_receipts": 1,
+      "receipts_after_replay": 1,
+      "replay_status": 200,
+      "stage": "settled"
+    }
+  ]
+}

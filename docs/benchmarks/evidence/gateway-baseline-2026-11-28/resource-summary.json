@@ -1,0 +1,74 @@
+{
+  "01-legacy-c0-whole-20-uniform-1": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 15.9,
+        "rss_mib_max": 29.234375,
+        "samples": 101
+      },
+      "gateway": {
+        "cpu_percent_max": 38.3,
+        "rss_mib_max": 26.796875,
+        "samples": 101
+      }
+    },
+    "database_bytes_first": 643569331,
+    "database_bytes_last": 643700403,
+    "database_bytes_max": 643700403,
+    "database_cpu_percent_max": 84.99,
+    "database_memory_mib_max": 1285.12,
+    "competing_samples": 56,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "02-legacy-c0-sse-20-uniform-1": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 40.3,
+        "rss_mib_max": 26.296875,
+        "samples": 99
+      },
+      "gateway": {
+        "cpu_percent_max": 21.3,
+        "rss_mib_max": 25.421875,
+        "samples": 99
+      }
+    },
+    "database_bytes_first": 643610291,
+    "database_bytes_last": 643724979,
+    "database_bytes_max": 643724979,
+    "database_cpu_percent_max": 83.26,
+    "database_memory_mib_max": 1239.04,
+    "competing_samples": 23,
+    "unavailable_docker_samples": 0,
+    "resource_sample_errors": 0
+  },
+  "03-reported-p0-20-uniform-1": {
+    "sampling": "five-second process/database snapshots; Docker CLI interval",
+    "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+    "processes": {
+      "generator_and_mock": {
+        "cpu_percent_max": 99.2,
+        "rss_mib_max": 132.125,
+        "samples": 121
+      },
+      "gateway": {
+        "cpu_percent_max": 42.7,
+        "rss_mib_max": 733.203125,
+        "samples": 121
+      }
+    },
+    "database_bytes_first": 646354611,
+    "database_bytes_last": 752359091,
+    "database_bytes_max": 752408243,
+    "database_cpu_percent_max": 410.6,
+    "database_memory_mib_max": 3453.952,
+    "competing_samples": 12,
+    "unavailable_docker_samples": 11,
+    "resource_sample_errors": 1
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "workspace": {
+    "passed": 2662,
+    "skipped": 6,
+    "reused": true
+  },
+  "runner_unit_tests": 4,
+  "supplemental_proof_tests": 4,
+  "doctests": {
+    "passed": true,
+    "discovered": 0
+  },
+  "clippy": "core/server --all-targets -D warnings passed",
+  "frontend": "production build passed",
+  "verifier_wasm": "built with wasm-bindgen 0.2.129"
+}

@@ -1,0 +1,18 @@
+{
+  "classification": "database OOM with completed-response settlement mismatch; baseline blocked",
+  "incident_local_time": "2026-11-28T18:09:14+08:00",
+  "incident_utc": "2026-11-28T10:09:14Z",
+  "expected_charge_minor_including_warmup": 1338048,
+  "actual_charge_minor_including_warmup": 1336896,
+  "undercharge_minor_relative_to_success_fixture": 1152,
+  "failed_operation_checks": 6,
+  "failed_customer_checks": 6,
+  "open_holds": 0,
+  "pending_recovery": 0,
+  "final_states": {
+    "succeeded": 6963,
+    "failed": 44
+  },
+  "background_repairs": 43,
+  "caveat": "The 1,152-minor difference is against the declared successful-response fixture. Recovery waived missing durable evidence under the existing policy; this is not evidence of double-entry imbalance, duplicate charging or a customer loss."
+}

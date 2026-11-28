@@ -1,0 +1,22 @@
+{
+  "output": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/matrix-a/01-legacy-c0-whole-20-uniform-1",
+  "binary": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/artifacts-b/oxsum",
+  "credentials": "/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/matrix-a/.legacy-credentials.json",
+  "database": "oxsum_baseline_4e51a5831d_1",
+  "template": "oxsum_baseline_4e51a5831d_legacy",
+  "run_id": "b79b2022-5811-5d39-b7f1-ac40c8c838f9",
+  "profile": "legacy",
+  "lane": "C0-whole",
+  "customers": 1000,
+  "keys_each": 10,
+  "duration_secs": 300,
+  "warmup_secs": 120,
+  "rate": 20,
+  "ceiling": 1024,
+  "pool": 30,
+  "stream": false,
+  "direct": true,
+  "hot": false,
+  "mock_port": 41181,
+  "server_port": 41182
+}
