@@ -1,0 +1,110 @@
+{
+  "registry": {
+    "pr": 1263,
+    "merge_commit": "9abad12eaa5426cede167af8e4f51f3acd27b521"
+  },
+  "ci_budget": {
+    "pr": 1268,
+    "merge_commit": "320150e2fa57f1ad0833b76e07a305a054b4ac76"
+  },
+  "durable_success": {
+    "pr": 1265,
+    "reviewed_head": "1425b9e153cd8e00f3df4ac0cf4c92bd6543affc",
+    "merge_commit": "59a878ed00555e78f76fa9a4061e4b1348971f28",
+    "merged_at": "2026-11-28T13:25:31Z",
+    "checks": [
+      {
+        "name": "heavy-tier",
+        "conclusion": "success",
+        "status": "completed",
+        "details_url": "https://github.com/AllureCurtain/oxsum/actions/runs/46147606692/job/140992539624"
+      },
+      {
+        "name": "test-shard (3/3)",
+        "conclusion": "success",
+        "status": "completed",
+        "details_url": "https://github.com/AllureCurtain/oxsum/actions/runs/46147606692/job/140988524751"
+      },
+      {
+        "name": "test-shard (2/3)",
+        "conclusion": "success",
+        "status": "completed",
+        "details_url": "https://github.com/AllureCurtain/oxsum/actions/runs/46147606692/job/140988524734"
+      },
+      {
+        "name": "solana-e2e",
+        "conclusion": "success",
+        "status": "completed",
+        "details_url": "https://github.com/AllureCurtain/oxsum/actions/runs/46147606692/job/140988524701"
+      },
+      {
+        "name": "test-shard (1/3)",
+        "conclusion": "success",
+        "status": "completed",
+        "details_url": "https://github.com/AllureCurtain/oxsum/actions/runs/46147606692/job/140988524656"
+      },
+      {
+        "name": "test-extras",
+        "conclusion": "success",
+        "status": "completed",
+        "details_url": "https://github.com/AllureCurtain/oxsum/actions/runs/46147606692/job/140988524628"
+      },
+      {
+        "name": "build-tests",
+        "conclusion": "success",
+        "status": "completed",
+        "details_url": "https://github.com/AllureCurtain/oxsum/actions/runs/46147606692/job/140987426104"
+      },
+      {
+        "name": "test",
+        "conclusion": "success",
+        "status": "completed",
+        "details_url": "https://github.com/AllureCurtain/oxsum/actions/runs/46147606692/job/140987426053"
+      },
+      {
+        "name": "fmt",
+        "conclusion": "success",
+        "status": "completed",
+        "details_url": "https://github.com/AllureCurtain/oxsum/actions/runs/46147606692/job/140987105419"
+      },
+      {
+        "name": "clippy",
+        "conclusion": "success",
+        "status": "completed",
+        "details_url": "https://github.com/AllureCurtain/oxsum/actions/runs/46147606692/job/140987105374"
+      },
+      {
+        "name": "frontend",
+        "conclusion": "success",
+        "status": "completed",
+        "details_url": "https://github.com/AllureCurtain/oxsum/actions/runs/46147606692/job/140987067465"
+      },
+      {
+        "name": "wasm",
+        "conclusion": "success",
+        "status": "completed",
+        "details_url": "https://github.com/AllureCurtain/oxsum/actions/runs/46147606692/job/140987067428"
+      },
+      {
+        "name": "filter",
+        "conclusion": "success",
+        "status": "completed",
+        "details_url": "https://github.com/AllureCurtain/oxsum/actions/runs/46147606692/job/140987067351"
+      },
+      {
+        "name": "publishable",
+        "conclusion": "success",
+        "status": "completed",
+        "details_url": "https://github.com/AllureCurtain/oxsum/actions/runs/46147606692/job/140987067088"
+      },
+      {
+        "name": "Entire Gates",
+        "conclusion": "neutral",
+        "status": "completed",
+        "details_url": "https://github.com/AllureCurtain/oxsum/commit/1425b9e153cd8e00f3df4ac0cf4c92bd6543affc"
+      }
+    ]
+  },
+  "review": "current-agent review explicitly selected by user; no sub-agent or independent reviewer",
+  "merge": "normal rebase merges; required checks green; no admin bypass or protection changes"
+}

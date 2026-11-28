@@ -1,0 +1,9 @@
+{
+  "command": [
+    "bash",
+    "/Users/yao/dev/projects/oxsum/.worktrees/gateway-control/scripts/soak.sh",
+    "--d09"
+  ],
+  "returncode": 0,
+  "duration_seconds": 412.3867685839068
+}

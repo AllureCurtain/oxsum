@@ -20,9 +20,11 @@ this document never replaces it or counts new diagnostics as formal matrix point
 The user explicitly selected review by the current agent, declined a sub-agent,
 and authorized merging reviewed fixes after required checks. This supersedes the
 independent-review prerequisite for this local continuation; no independent
-review is claimed. PR #1263 merged as `9abad12e` on 2026-11-28. The response fix
-remains gated by CI. The provisional experiment composes both fixes and the
-harness; full comparable measurements remain incomplete.
+review is claimed. PR #1263 merged as `9abad12e` on 2026-11-28. The response fix merged normally as `59a878ed` after all six required checks
+and all three integration shards passed. The extra CI budget fix merged as
+`320150e2`. No admin bypass or branch-protection change was used. The frozen
+experiment composes both fixes and the harness; full comparable measurements
+remain incomplete.
 
 ## Method and boundaries
 
@@ -180,6 +182,27 @@ proof coverage, complete measurement coverage and validity still govern
 baseline readiness. C1/H0 use the experiment's debug test harness; release
 artifacts execute only the process-loss and performance lanes. Other local
 work is recorded under the user's accepted shared-environment policy.
+
+## New-control historical result
+
+H0 completed on `f98e2170` with all 1,000 funded wallets / 10,000 keys and a
+peak of 100 upstream streams. All 5,935 requests had exact financial outcomes:
+41,545 minor expected and charged, zero balance drift, zero open holds and no
+failures. The p95 overhead upper bound was 64.604 ms (the <100-ms target passes).
+Its historical submitted-count/scheduling-time rate was 19.7832/s, so the >=20/s
+target remains unmet. The complete historical lane took 414.6 seconds including
+build, provisioning, measurement and checks; no safety stop or competing-work
+sample was recorded. This legacy debug-harness result cannot stand in for the
+new release reported-usage matrix or its workers-enabled behavior.
+
+All six new-control SIGKILL/restart cases passed on the frozen release:
+received, admitted, dispatched, upstream_headers, usage_checkpoint and settled.
+The first four closed at zero as independently expected; checkpoint and settled
+loss preserved exactly 192 minor. All holds/recovery records closed, and replay
+never increased provider receipts. Recovery took 1.42, 61.51, 62.57, 62.59,
+56.64 and 0.42 seconds respectively. Ordinary workers and original lease/evidence
+windows were retained; no recovery row was backdated. The guarded 38-point
+matrix then began from fresh seeds and output, without reusing original points.
 
 ## Conclusions and remaining attribution
 

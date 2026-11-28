@@ -110,6 +110,46 @@
     "sha256": "276cf27579f91087522c816d709f6f655a2215a20387c09fb96ac2ba094c90de"
   },
   {
+    "path": "control-faults/faults.json",
+    "bytes": 16682,
+    "sha256": "838870a75586f11c1d4a5fe68335f300ef2c9f8e344142cbd0df1140d33438ce"
+  },
+  {
+    "path": "control-faults/guard-result.json",
+    "bytes": 234,
+    "sha256": "22d5af7027d58fff79969625b01bed60b2fd5b1f14e18f37cedd6a45ba0bd89f"
+  },
+  {
+    "path": "control-faults/raw-inventory.json",
+    "bytes": 24604,
+    "sha256": "20f8f1b36857f7cd58794f6cf75ff58f5b106005a73f8a19b1b4857336b34598"
+  },
+  {
+    "path": "control-h0/guard-result.json",
+    "bytes": 198,
+    "sha256": "600150aaccf7c8bf59a950b4c0f5138932cb65803c8b9f20bb0399d28fed245e"
+  },
+  {
+    "path": "control-h0/h0-raw.json",
+    "bytes": 999,
+    "sha256": "6eaf66ce96395364d1ecbca5563caa500a7173a6162ef55ac67520aaec17e4fc"
+  },
+  {
+    "path": "control-h0/h0.execution.json",
+    "bytes": 187,
+    "sha256": "e51d76f5ea6e83d3f5cf19f90744ba2a336bd45e58533656d82074075150e84e"
+  },
+  {
+    "path": "control-h0/h0.json",
+    "bytes": 1469,
+    "sha256": "f65824352d5e0cb66a62a11d3f989e07523baa9c13be3741a12887e1da7b6146"
+  },
+  {
+    "path": "control-h0/raw-inventory.json",
+    "bytes": 1393,
+    "sha256": "fd3753b12f53affd7ed9cd3744e7f235579e5463ee824b8521a70a9c5739f57d"
+  },
+  {
     "path": "diagnostic-cache-reported-pool30/preflight.json",
     "bytes": 5324,
     "sha256": "1366825ceb1fa0727e1da890ab524b79ddc379e5d2703d56c21017f98be168fd"
@@ -315,9 +355,14 @@
     "sha256": "5d794599116f0c325ff018e22390ef72a95b5ccfc87316b7950907d17c8e0e25"
   },
   {
+    "path": "merged-fixes.json",
+    "bytes": 3893,
+    "sha256": "803a62e3c73c356b880fbd1513e9176e658ae07606ff52fa55c2d998251fc068"
+  },
+  {
     "path": "readiness.json",
-    "bytes": 2769,
-    "sha256": "693b6d7007cdf1710fa870e4637ca4d84fd2019cc7e414b3aab04a1b8e8f53ff"
+    "bytes": 3266,
+    "sha256": "a65725f9da1948d9c9bf0547f49fbe25a719c30f36a9bdde9e165a063f2211e5"
   },
   {
     "path": "server-suite-summary.txt",

@@ -1,0 +1,9 @@
+{
+  "returncode": 0,
+  "safety_stop": null,
+  "elapsed_seconds": 268.5380577079486,
+  "last_point": "06-reported-c1-process-1-uniform-6",
+  "mode": "faults",
+  "source": "f98e21700b379719c279921f06dba229af7cd7a6",
+  "success": true
+}

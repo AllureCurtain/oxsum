@@ -1,0 +1,52 @@
+[
+  {
+    "path": "driver.log",
+    "bytes": 15,
+    "sha256": "8593204943542b99d4a6115e6bb2a5ca77b6368756922b4973e336fd09b27905"
+  },
+  {
+    "path": "guard-preflight.json",
+    "bytes": 82806,
+    "sha256": "104ffb378dacf090cb460dfae8e1f59fbd642611a782e8952ceeaddf22c8cb2e"
+  },
+  {
+    "path": "guard-result.json",
+    "bytes": 198,
+    "sha256": "600150aaccf7c8bf59a950b4c0f5138932cb65803c8b9f20bb0399d28fed245e"
+  },
+  {
+    "path": "guard-safety.ndjson",
+    "bytes": 11037644,
+    "sha256": "5a2ee882913652e12d73f66206bb5c307063d4fd11c432dd651f64eb400d876f"
+  },
+  {
+    "path": "h0-host-load.ndjson",
+    "bytes": 4628,
+    "sha256": "7b6678f78e25d243027bb296c4e63600884e59a26b61521054919cf4e0d81152"
+  },
+  {
+    "path": "h0-raw.json",
+    "bytes": 999,
+    "sha256": "6eaf66ce96395364d1ecbca5563caa500a7173a6162ef55ac67520aaec17e4fc"
+  },
+  {
+    "path": "h0.execution.json",
+    "bytes": 187,
+    "sha256": "e51d76f5ea6e83d3f5cf19f90744ba2a336bd45e58533656d82074075150e84e"
+  },
+  {
+    "path": "h0.json",
+    "bytes": 1469,
+    "sha256": "f65824352d5e0cb66a62a11d3f989e07523baa9c13be3741a12887e1da7b6146"
+  },
+  {
+    "path": "h0.log",
+    "bytes": 3235,
+    "sha256": "d27da6ecf7e5227988d3191d13ae65065b05c642a3c0462a144689e100663470"
+  },
+  {
+    "path": "manifest.json",
+    "bytes": 84385,
+    "sha256": "2c70e5862eba593bd1c14c25fa5f132c3d517f7de9130365a336cddea90d69b3"
+  }
+]
