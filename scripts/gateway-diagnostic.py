@@ -82,6 +82,7 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--runner", type=Path, required=True)
     parser.add_argument("--pool", type=int, choices=(4, 8, 30), required=True)
+    parser.add_argument("--rate", type=int, choices=(5, 20), default=5)
     args = parser.parse_args()
     cfg = json.loads(args.source_workload.read_text())
     assert cfg["customers"] == 1000 and cfg["keys_each"] == 10
@@ -94,7 +95,7 @@ def main():
     identity = uuid.uuid4()
     cfg.update(output=str(root), binary=str(args.binary.resolve()), run_id=str(identity),
                database=f"oxsum_baseline_diag_{identity.hex[:12]}", duration_secs=200,
-               warmup_secs=0, rate=5, pool=args.pool, stream=False, direct=False, hot=False,
+               warmup_secs=0, rate=args.rate, pool=args.pool, stream=False, direct=False, hot=False,
                lane="P0", pause_stage=None)
     # Reuse only the closed seed, never a failed/measured database.
     population = json.loads(sql("SELECT json_build_object('customers',(SELECT count(*) FROM oxsum.organizations),'keys',(SELECT count(*) FROM oxsum.api_keys),'wallet_schemas',(SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'ledger_%'))", cfg["template"]))
@@ -105,7 +106,7 @@ def main():
         "identity": "new local Docker 8-GiB setting; no Linux reference claim",
         "gateway_sha256": digest(args.binary), "runner_sha256": digest(args.runner),
         "serving_connections_max": args.pool, "observer_and_audit_pool_max": 4,
-        "safety_connections_max": 1, "coverage": "200 seconds at 5/s; deterministic round robin touches all 1000 wallets",
+        "safety_connections_max": 1, "coverage": f"200 seconds at {args.rate}/s; deterministic round robin touches all 1000 wallets",
         "source_workload": str(args.source_workload.resolve()),
         "gateway_build_identity": json.loads((args.binary.parent / "identity.json").read_text()) if (args.binary.parent / "identity.json").exists() else None,
         "driver_sha256": digest(__file__)})
@@ -157,6 +158,10 @@ def main():
     plan = root / "measured-schedule.ndjson"
     if plan.exists():
         result["distinct_scheduled_customers"] = len({json.loads(line)["customer"] for line in plan.read_text().splitlines()})
+    requests = root / "measured-requests.ndjson"
+    if requests.exists():
+        actual = [json.loads(line) for line in requests.read_text().splitlines()]
+        result["distinct_completed_customers"] = len({row["customer"] for row in actual if row["outcome"] == "completed"})
     save(root / "diagnostic-result.json", result)
     print(json.dumps({k: v for k, v in result.items() if k not in {"financial-oracle.json", "summary.json"}}, indent=2))
     if reason or process.returncode:

@@ -185,7 +185,8 @@ them as the 192-minor performance fixture.
 
 `scripts/gateway-diagnostic.py` runs exactly one fresh clone of a closed
 1,000-funded-wallet/10,000-key seed. Specify its source workload, frozen binary,
-runner, new output path and pool (4, 8 or 30). It schedules 5/s for 200 seconds,
+runner, new output path and pool (4, 8 or 30). It schedules 5/s for 200 seconds by default (`--rate 20` is an explicit
+subsequent load-step diagnostic),
 without warm-up, touching every customer round-robin. Compare legacy and
 reported at the same small pool first; only compare 30 connections if the first
 pair stays within the resource envelope. Change one variable at a time.
