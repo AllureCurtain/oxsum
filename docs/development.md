@@ -1112,6 +1112,11 @@ so the formatter matches the one the local scripts run:
   `postgres:17-alpine` service and runs the scratch-database sweep before the
   tests — an interrupted run's residue cannot bleed into the next shard's
   timing (issue #271).
+The database-backed test-shard jobs have a 20-minute execution budget (#1267).
+The previous 15-minute limit canceled two progressing, assertion-clean runs
+near 844/886 cases. The three partitions, selected tests and required heavy-tier
+check are unchanged; a timeout still fails the gate.
+
 - `test-extras` (heavy tier): downloads the same artifact, extracts both archives, and runs
   the core `generative::`, `seed::`, `jobs::` and server `jobs::` modules
   through `scripts/run-shared-suites.py`. Each module runs in one aggregate
