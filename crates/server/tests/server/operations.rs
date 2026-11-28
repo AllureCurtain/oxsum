@@ -1980,8 +1980,8 @@ async fn closed_stream_receipt(world: &World, id: Uuid, expected_charge: i64) ->
         .fetch_one(&world.pool)
         .await
         .unwrap();
-        let wallet = oxsum_core::Tenants::new(world.pool.clone())
-            .get(&tenant)
+        // Proof inspection must not bootstrap a ledger or defeat a DDL fault.
+        let wallet = oxsum_core::Wallet::open_existing(world.pool.clone(), &tenant)
             .await
             .unwrap();
         let entry =
