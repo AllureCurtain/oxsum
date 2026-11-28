@@ -1432,6 +1432,7 @@ async fn run(
         });
     let mut turn = Turn::new(
         state.db.clone(),
+        state.tenants.clone(),
         wallet,
         request_id,
         &request.model,
@@ -2181,6 +2182,7 @@ async fn serve_cache_hit(
         });
     let mut turn = Turn::new(
         state.db.clone(),
+        state.tenants.clone(),
         wallet,
         request_id,
         &request.model,

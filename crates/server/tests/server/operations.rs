@@ -2431,3 +2431,40 @@ async fn provider_policy_disabled_thinking_is_exact_forwarded_and_rejected_befor
     );
     assert_eq!(receipt["data"]["recovery"]["state"], "closed");
 }
+
+#[tokio::test]
+async fn provider_settlement_reuses_warmed_wallet_without_bootstrap() {
+    let _ = dotenvy::dotenv();
+    // A separate database keeps the DDL fault local even under cargo test.
+    let url = oxsum_testkit::suite_db_url("reported_wallet_cache").unwrap();
+    let world = world(&url, 10000).await;
+    enable_provider_stream_policy(&world).await;
+    let body = json!({"model":"chat-model","messages":[{"role":"user","content":"hello"}],"max_tokens":32});
+    let (status, headers, _) = policy_call(&world, body.clone(), "warm-wallet").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["x-oxsum-charged-minor"], "18");
+    // Opening any wallet now fails at its first bootstrap statement. Admission
+    // has already opened this customer through the application's registry.
+    sqlx::raw_sql("CREATE FUNCTION oxsum.reject_reopened_wallet() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'unexpected wallet bootstrap after warm-up'; END $$; CREATE EVENT TRIGGER reject_reopened_wallet ON ddl_command_start WHEN TAG IN ('CREATE SCHEMA') EXECUTE FUNCTION oxsum.reject_reopened_wallet();")
+        .execute(&world.pool).await.unwrap();
+    let (status, headers, _) = policy_call(&world, body, "reuse-whole").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers
+            .get("x-oxsum-charged-minor")
+            .and_then(|v| v.to_str().ok()),
+        Some("18")
+    );
+    let id = Uuid::parse_str(headers["x-oxsum-request-id"].to_str().unwrap()).unwrap();
+    closed_stream_receipt(&world, id, 18).await;
+    *world.script.chat_stream.lock().unwrap() = Some(StreamAnswer {
+        chunks: provider_sse_frames(Some(provider_final_usage()), true),
+        end: StreamEnd::Pending,
+    });
+    let response = provider_stream_call(&world, "reuse-stream").await;
+    let id = stream_request_id(&response);
+    let (text, trailers) = collect_provider_stream(response).await;
+    assert!(text.contains("[DONE]"));
+    assert_eq!(trailers.unwrap()["x-oxsum-charged-minor"], "18");
+    closed_stream_receipt(&world, id, 18).await;
+}
