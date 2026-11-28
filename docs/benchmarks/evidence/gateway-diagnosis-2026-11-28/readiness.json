@@ -16,7 +16,7 @@
   },
   "comparable_matrix": {
     "status": "running; completed point snapshots are retained, full matrix incomplete",
-    "new_control_points": 16,
+    "new_control_points": 23,
     "remaining_original_points_unexecuted": 35,
     "s0_executed": false,
     "linux_reference_executed": false
