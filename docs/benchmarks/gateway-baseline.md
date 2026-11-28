@@ -179,3 +179,29 @@ Review all distinct fixture outcome classes and supported surfaces against the
 adopted specification before accepting C1 coverage. The selected existing tests
 retain their own synthetic token counts and expected prices; do not relabel
 them as the 192-minor performance fixture.
+
+
+## Bounded post-incident diagnosis
+
+`scripts/gateway-diagnostic.py` runs exactly one fresh clone of a closed
+1,000-funded-wallet/10,000-key seed. Specify its source workload, frozen binary,
+runner, new output path and pool (4, 8 or 30). It schedules 5/s for 200 seconds,
+without warm-up, touching every customer round-robin. Compare legacy and
+reported at the same small pool first; only compare 30 connections if the first
+pair stays within the resource envelope. Change one variable at a time.
+
+The external monitor records VM available memory, raw/effective PostgreSQL
+cgroup memory, OOM events, all database connections/waits, host disk and competing
+processes every three seconds. It stops its own process group at 1.5 GiB VM
+available, 5.8 GiB effective PostgreSQL usage, 8 GiB host free disk, a new OOM,
+two consecutive unavailable observations, or 720 seconds wall time. The
+serving pool is additional to four observer/audit connections and one transient
+safety connection. Preflight records actual resources and executable hashes.
+Wallet opens are counted by the opt-in baseline trace in newly built diagnostic
+artifacts; frozen old artifacts report that count unavailable. All databases
+and failed output remain retained; no shared service is restarted.
+
+These are bounded diagnostic runs in the changed Docker 8-GiB environment,
+not substitutes for full matrix points or the Linux reference deployment.
+Production prerequisites remain separate PRs. See the dated results report
+for the preserved original 3/38 outcome and historical H0 attribution correction.

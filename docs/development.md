@@ -1825,3 +1825,11 @@ gate. Keep the original Docker CLI trace beside its parsed resource records.
 and must be absent for normal/performance serving. `BASELINE_DATABASE_URL`
 selects a loopback PostgreSQL endpoint. `OXSUM_BASELINE_PROOFS` enables optional
 contract-test proof exports. All are unset by default; see `.env.example`.
+
+
+A bounded post-incident gateway diagnostic is available through
+`python3 scripts/gateway-diagnostic.py --help`. It uses a fresh clone of a
+closed 1,000-wallet seed and an external resource monitor; parameters and
+stopping thresholds are documented in `docs/benchmarks/gateway-baseline.md`.
+It is separate from the full performance matrix and never pressures a retained
+incident database.

@@ -103,6 +103,15 @@ the required baseline.
 
 ## Historical and correctness lanes
 
+Historical H0/D09 (`crates/server/tests/server/capacity.rs:147`) already
+opened and funded every one of its 1,000 customer wallets and asserted the
+ledger-schema count. The separate `business.rs:279` identity/lazy-migration
+smoke retained one ledger. The initial memory assessment conflated these
+scopes; table count alone does not explain the difference between H0 and the
+reported P0 incident. Billing/recovery paths, normal workers, stream timing
+and process topology also differ. The retained assessment has an appended
+correction; its original text and read-only probe remain available.
+
 H0-c retained the original debug harness, disabled workers, funding, timeout,
 100 slots and skip-tick semantics. It completed 5,912 requests with zero failures,
 41,384 minor units charged exactly, zero drift, zero holds and zero reserved.
@@ -157,3 +166,27 @@ Complete raw evidence, exploratory/failed attempts and frozen executables remain
 at `/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence`. Synthetic credential
 files stay outside the distributed bundle. The local result does not authorize
 Linux certification, endurance completion or integration acceptance.
+
+
+## Authorized continuation after review
+
+The original control remains failed at 3/38. Its raw evidence, database and
+frozen artifacts remain intact. New deterministic fixtures reproduced both
+whole-response success after a failed evidence/closure write and premature SSE
+finish/DONE markers. These are isolated scratch-database failures, not another
+shared-cluster outage; desired invariants fail on unchanged main, rather than
+being marked expected-pass acceptance.
+
+Production prerequisites are separated: #1261 / PR #1263 reuses the application
+wallet registry; #1262 gates protocol success on confirmed financial closure.
+The baseline PR contains diagnosis and evidence only. A shared-table backend
+with independent logical ledgers remains a design candidate; narrow fixes and
+bounded measurements must first establish whether it is required for the
+stated target. Any new control is composed and frozen on an experiment branch.
+
+Docker now has an 8-GiB setting (7.75 GiB visible in the VM); this is a new local
+environment identity. Finite diagnostic runs use fresh databases, all 1,000
+funded wallets, explicit resource stops and recorded observer/audit connections.
+Neither additional memory nor smaller serving pools convert the old run into a
+pass or establish the isolated Linux reference. Original points are comparison
+evidence only, not passed points in the future matrix.

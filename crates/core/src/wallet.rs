@@ -298,6 +298,10 @@ impl Wallet {
     ///
     /// The schema name is derived server-side from the validated tenant id and is never taken from external input.
     pub async fn open(pool: PgPool, tenant_id: &str) -> Result<Self, WalletError> {
+        if std::env::var_os("OXSUM_BASELINE_EVENTS").is_some() {
+            tracing::info!(target: "oxsum::baseline", tenant_id, baseline.wallet_open = true,
+                "baseline wallet open attempt");
+        }
         validate_tenant_id(tenant_id)?;
         let ledger = LedgerId::new(format!("tenant-{tenant_id}")).map_err(invalid)?;
         let schema = format!("ledger_{tenant_id}");
