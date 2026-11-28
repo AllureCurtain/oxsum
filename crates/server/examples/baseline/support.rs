@@ -232,8 +232,12 @@ pub fn sample_resources(
                 let storage=sqlx::query("SELECT pg_database_size(current_database()) AS bytes, pg_current_wal_lsn()::text AS wal").fetch_one(db.pool()).await?;
                 let jobs:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(j) FROM oxsum.jobs j").fetch_all(db.pool()).await?;
                 let ps=Command::new("ps").args(["-p",&format!("{},{}",pid,std::process::id()),"-o","pid=,pcpu=,rss=,etime="]).output()?;
+                let all_processes=Command::new("ps").args(["-Ao","comm="]).output()?;
+                let competing:Vec<String>=String::from_utf8_lossy(&all_processes.stdout).lines()
+                    .filter(|line| Path::new(line.trim()).file_name().and_then(|v|v.to_str()).is_some_and(|name|matches!(name,"cargo"|"rustc"|"cargo-nextest")))
+                    .map(str::to_owned).collect();
                 let metrics=client.get(format!("{}/metrics",cfg.base())).bearer_auth(ADMIN).send().await?.text().await?;
-                Ok(json!({"at_us":origin.elapsed().as_micros(),"database":database,"active_transaction_age_ms":transactions,"waits":waits,"bytes":storage.get::<i64,_>("bytes"),"wal":storage.get::<String,_>("wal"),"jobs":jobs,"processes":String::from_utf8_lossy(&ps.stdout),"metrics":metrics}))
+                Ok(json!({"at_us":origin.elapsed().as_micros(),"database":database,"active_transaction_age_ms":transactions,"waits":waits,"bytes":storage.get::<i64,_>("bytes"),"wal":storage.get::<String,_>("wal"),"jobs":jobs,"processes":String::from_utf8_lossy(&ps.stdout),"competing_builds_or_tests":competing,"metrics":metrics}))
             }.await;
             let row = sample.unwrap_or_else(|e| json!({"sample_error":e.to_string()}));
             if let Err(error) = lines.push(&row) {

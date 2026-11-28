@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import platform
 import random
+import re
 import statistics
 import shutil
 import subprocess
@@ -37,13 +38,42 @@ def digest(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def command(args, log, extra_env=None):
+def competing_work():
+    snapshot = capture("ps", "-Ao", "pid=,ppid=,comm=")
+    processes = {}
+    for line in snapshot["output"].splitlines():
+        parts = line.strip().split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            processes[int(parts[0])] = (int(parts[1]), parts[2])
+    busy = []
+    for pid, (_, executable) in processes.items():
+        if Path(executable).name not in {"cargo", "rustc", "cargo-nextest"}:
+            continue
+        ancestor = pid
+        visited = set()
+        while ancestor in processes and ancestor not in visited and ancestor != os.getpid():
+            visited.add(ancestor)
+            ancestor = processes[ancestor][0]
+        if ancestor != os.getpid():
+            busy.append({"pid": pid, "executable": executable})
+    return busy
+
+
+def command(args, log, extra_env=None, monitor=False):
     env = os.environ.copy()
     env.update(extra_env or {})
     start = time.monotonic()
     print(f"Running {log.name}", flush=True)
     with log.open("x") as out:
-        result = subprocess.run([str(a) for a in args], cwd=ROOT, stdout=out, stderr=subprocess.STDOUT, env=env)
+        if monitor:
+            result = subprocess.Popen([str(a) for a in args], cwd=ROOT, stdout=out, stderr=subprocess.STDOUT, env=env)
+            with (log.parent / "h0-host-load.ndjson").open("x") as trace:
+                while result.poll() is None:
+                    trace.write(json.dumps({"elapsed_seconds": time.monotonic()-start, "competing": competing_work()})+"\n")
+                    trace.flush()
+                    time.sleep(5)
+        else:
+            result = subprocess.run([str(a) for a in args], cwd=ROOT, stdout=out, stderr=subprocess.STDOUT, env=env)
     save(log.with_suffix(".execution.json"), {"command": [str(a) for a in args], "returncode": result.returncode,
                                            "duration_seconds": time.monotonic()-start})
     if result.returncode:
@@ -120,9 +150,7 @@ def performance(root, binary, runner, probe):
             seeded.add(profile)
         shutil.copyfile(root / "manifest.json", out / "manifest.json")
         # Do not call a point reproducible while another build/test is in flight.
-        processes = capture("ps", "-Ao", "comm")
-        busy = [line for line in processes["output"].splitlines()
-                if Path(line.strip()).name in {"cargo", "rustc", "cargo-nextest"}]
+        busy = competing_work()
         if busy:
             save(out / "competing-work.json", {"processes": busy})
             raise RuntimeError(f"competing build/test before measurement; resume with a fresh point after it exits: {out}")
@@ -159,6 +187,18 @@ def performance(root, binary, runner, probe):
     save(root / "aggregate.json", {"variation": variations, "runs": summaries, "readiness": "exploratory" if probe else "performance matrix executed; C1/H0 and coverage review still required"})
 
 
+def contract_coverage(root):
+    required = json.loads((ROOT / "scripts/gateway-baseline-cases.json").read_text())
+    passed = set()
+    for log in root.glob("*.log"):
+        passed.update(re.findall(r"test ([\w:]+) \.\.\. ok", log.read_text()))
+    groups = {name: {"required": names, "missing": [n for n in names if n not in passed]}
+              for name, names in required.items()}
+    return {"passed": all(not group["missing"] for group in groups.values()), "groups": groups,
+            "process_loss": "six real SIGKILL boundaries audited separately",
+            "proof_scope": "exported inclusion/content and integer arithmetic; price binding separately in performance proof"}
+
+
 def correctness(root):
     database = os.environ.get("BASELINE_DATABASE_URL", "postgres://postgres:postgres@127.0.0.1:5432/postgres")
     proofs = root / "proofs"
@@ -170,6 +210,7 @@ def correctness(root):
                 "-E", selection, "--no-capture", "--test-threads", "4"]
         command(args, root / f"c1-{crate}.log", {"DATABASE_URL": database, "OXSUM_BASELINE_PROOFS": str(proofs)})
         results.append({"crate": crate, "filter": selection, "passed": True})
+    save(root / "coverage.json", contract_coverage(root))
     save(root / "c1.json", {"groups": results, "coverage": "repository contract/fault fixtures; process-loss and representative proof coverage require explicit review"})
 
 
@@ -198,9 +239,14 @@ def historical(root):
     for key in list(os.environ):
         if key.startswith("SOAK_"):
             raise ValueError(f"remove {key}: H0 must use its original defaults")
-    command(["bash", ROOT / "scripts/soak.sh", "--d09"], root / "h0.log", env)
+    busy = competing_work()
+    if busy:
+        save(root / "competing-work.json", {"processes": busy})
+        raise RuntimeError("competing build/test before historical measurement")
+    command(["bash", ROOT / "scripts/soak.sh", "--d09"], root / "h0.log", env, monitor=True)
+    competing = [json.loads(line) for line in (root / "h0-host-load.ndjson").read_text().splitlines() if json.loads(line)["competing"]]
     raw = json.loads((root / "h0-raw.json").read_text())
-    save(root / "h0.json", {"raw": raw, "admitted_per_second_semantics": "submitted count divided by scheduling time; not authoritative admissions",
+    save(root / "h0.json", {"raw": raw, "load_system_limited": bool(competing), "competing_samples": len(competing), "admitted_per_second_semantics": "submitted count divided by scheduling time; not authoritative admissions",
                             "targets": {"submitted_per_second_at_least_20": raw["admitted_per_second"] >= 20,
                                         "overhead_p95_below_100ms": raw["latency_us"]["overhead_upper_bound_p95"] < 100_000},
                             "profile": "historical debug harness; workers disabled; original funding and 90-second timeout preserved"})

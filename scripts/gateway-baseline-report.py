@@ -55,6 +55,10 @@ def main():
         if coverage[("legacy", lane, 20, False)] < 1:
             gaps.append(f"{lane}: missing direct calibration")
     contracts = read(roots["contracts"] / "c1.json") if (roots["contracts"] / "c1.json").exists() else {}
+    coverage_path = roots["contracts"] / "coverage.json"
+    contract_coverage = read(coverage_path) if coverage_path.exists() else {}
+    if not contract_coverage.get("passed"):
+        gaps.append("explicit required C1 fixture coverage missing or incomplete")
     faults = read(roots["faults"] / "faults.json") if (roots["faults"] / "faults.json").exists() else {}
     h0 = read(roots["historical"] / "h0.json") if (roots["historical"] / "h0.json").exists() else {}
     if not contracts.get("groups") or not all(g.get("passed") for g in contracts.get("groups", [])):
@@ -63,6 +67,8 @@ def main():
         gaps.append("six process-loss boundaries missing or failed")
     if not h0:
         gaps.append("historical D09 execution missing")
+    if h0.get("load_system_limited") or (roots["historical"] / "competing-work-observed.json").exists():
+        gaps.append("historical D09 overlapped competing build/test work")
     proofs = Counter()
     for path in (roots["contracts"] / "proofs").glob("*.json"):
         proof = read(path)

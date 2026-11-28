@@ -36,6 +36,8 @@ python3 scripts/gateway-baseline.py --mode matrix --output /absolute/new/matrix
 Use `scripts/gateway-baseline-report.py --matrix MATRIX --contracts C1
 --faults FAULTS --historical H0 --output NEW_REPORT` to audit completed lane
 coverage and write the report, readiness status and SHA-256 evidence inventory.
+`scripts/gateway-baseline-cases.json` maps the required C1 cases to named tests;
+the report requires their executed pass evidence.
 It exits nonzero for missing, exploratory, invalid or load-system-limited points;
 it never fills missing measurements from a successful probe.
 
@@ -105,10 +107,11 @@ Goodput uses successful, correctly settled operations with first content <=300
 ms and completion <=5,100 ms. These are declared initial SLOs, not an assertion
 that they were achieved. The per-request latency minus scripted wait is an
 overhead upper bound. C0 has no financial admission/settlement or billing goodput.
-Throughput over the offered interval and including drain remain separate.
+Throughput over the offered interval and including client drain remain separate.
+`settlement-drain.json` records the additional wait for financial closure.
 
 Resource evidence includes gateway/runner process CPU/RSS, Docker database
-CPU/memory, PostgreSQL activity/wait categories, transaction counters,
+CPU/memory, competing build/test processes, PostgreSQL activity/wait categories, transaction counters,
 database size/WAL position, jobs and `/metrics` snapshots every five seconds.
 Active transaction ages are sampled, and admission/settlement transaction phases
 are timed separately. Safety stops are declared at 4 GiB RSS per owned process,

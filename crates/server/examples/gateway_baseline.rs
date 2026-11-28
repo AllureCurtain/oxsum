@@ -82,7 +82,9 @@ async fn run(cfg: Settings) -> Result<()> {
         10,
     )
     .await?;
+    let warmup_drain = Instant::now();
     oracle::wait_drain(&db).await?;
+    let warmup_settlement_drain = warmup_drain.elapsed().as_secs_f64();
     let initial = oracle::balances(&db, &accounts).await?;
     support::write_json(&cfg.output.join("measurement-start.json"), &initial)?;
     let measured = load::generate(
@@ -95,7 +97,13 @@ async fn run(cfg: Settings) -> Result<()> {
         cfg.rate,
     )
     .await?;
+    let settlement_drain = Instant::now();
     oracle::wait_drain(&db).await?;
+    support::write_json(
+        &cfg.output.join("settlement-drain.json"),
+        &serde_json::json!({"warmup_seconds_after_client_drain":warmup_settlement_drain,
+            "measured_seconds_after_client_drain":settlement_drain.elapsed().as_secs_f64()}),
+    )?;
     let mut rows = warm;
     rows.extend(measured);
     load::correlate(&cfg, &mut rows)?;

@@ -450,7 +450,21 @@ pub fn summarize(
     }
     let mock_delay = distribution(mock_delays);
     let client_report = client_summary(&measured);
-    let load_limited = drops
+    let resource_samples: Vec<Value> =
+        std::fs::read_to_string(cfg.output.join("resources/samples.ndjson"))?
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<std::result::Result<_, _>>()?;
+    let competing_samples = resource_samples
+        .iter()
+        .filter(|v| {
+            v["competing_builds_or_tests"]
+                .as_array()
+                .is_some_and(|a| !a.is_empty())
+        })
+        .count();
+    let load_limited = competing_samples > 0
+        || drops
         || mock_delay["p99"].as_i64().is_some_and(|v| v > 20_000)
         || client_report["dispatch_delay_us"]["p99"]
             .as_i64()
@@ -469,11 +483,12 @@ pub fn summarize(
                 })
         })
         .count();
-    let resource_errors = std::fs::read_to_string(cfg.output.join("resources/samples.ndjson"))?
-        .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+    let resource_errors = resource_samples
+        .iter()
         .filter(|v| v.get("sample_error").is_some())
         .count();
+    let settlement_drain: Value =
+        serde_json::from_slice(&std::fs::read(cfg.output.join("settlement-drain.json"))?)?;
     let overhead = distribution(
         measured
             .iter()
@@ -509,7 +524,7 @@ pub fn summarize(
     }
     let summary = json!({"lane":cfg.lane,"profile":cfg.profile,"evidence_class":"local rehearsal","client":client_report,"mock_schedule_deviation_us":mock_delay,"load_system_limited":load_limited,
         "load_system_jitter_threshold_us":20_000,"per_request_overhead_upper_bound_us":overhead,
-        "missing_success_events":missing_success_events,"resource_sample_errors":resource_errors,
+        "missing_success_events":missing_success_events,"resource_sample_errors":resource_errors,"competing_work_samples":competing_samples,"settlement_drain":settlement_drain,
         "quiet_cohort":client_summary(&quiet),"received":received,"admitted":admitted,"dispatched":dispatched,"settled":settled,
         "admission_phase_us":distribution(admission),"phases_us":phase_distributions,"pool_acquire_us_whole_process":distribution(pool_waits),
         "completed_per_second_including_drain":completed as f64/including_drain,"settlement_latency_us":distribution(settled_lat),"settlement_lag_us":distribution(lag),

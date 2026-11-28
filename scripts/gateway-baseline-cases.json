@@ -1,0 +1,58 @@
+{
+  "ordinary_and_sse": [
+    "gateway::a_whole_answer_is_charged_from_upstreams_usage",
+    "gateway::a_streamed_turn_charges_the_usage_of_its_last_chunk",
+    "operations::provider_stream_split_duplicate_usage_done_and_replay_settle_once"
+  ],
+  "refusal_and_scope": [
+    "gateway::baseline_invalid_and_revoked_keys_never_reach_the_provider",
+    "tasks::foreign_key_cannot_read",
+    "gateway::a_freeze_beyond_the_balance_is_refused_before_upstream_is_contacted",
+    "gateway::a_key_spend_limit_is_refused_before_upstream_is_contacted",
+    "gateway::a_model_allowlist_gates_the_gateway",
+    "tasks::grouped_task_submission_cannot_use_a_forbidden_channel"
+  ],
+  "concurrent_and_lost_replies": [
+    "gateway::baseline_concurrent_replay_and_discarded_reply_charge_once",
+    "settlement_tx::a_fault_mid_settle_leaves_nothing_behind",
+    "settlement_tx::a_settle_and_the_operation_close_commit_together"
+  ],
+  "interrupted_protocol": [
+    "gateway::a_client_that_goes_away_settles_what_it_received",
+    "gateway::a_truncated_stream_settles_under_the_degraded_policy",
+    "gateway::a_missing_usage_report_settles_under_the_degraded_policy",
+    "operations::provider_stream_client_drop_preserves_only_checkpointed_usage_and_closes_once",
+    "operations::provider_stream_conflicting_component_stays_unknown_after_repeated_report",
+    "operations::provider_stream_eof_and_transport_failure_do_not_manufacture_completion",
+    "operations::provider_stream_missing_usage_waives_unknown_components_and_releases_hold"
+  ],
+  "fenced_recovery": [
+    "usage_recovery::streamed_checkpoint_survives_worker_loss_and_fences_late_writes",
+    "usage_recovery::stale_claim_rolls_back_and_deadline_does_not_accept_late_report",
+    "usage_recovery::post_ledger_failure_rolls_back_then_concurrent_finalizers_debit_once"
+  ],
+  "pinned_terms": [
+    "gateway::a_price_change_lands_on_later_requests_and_not_on_the_one_in_flight",
+    "billing_policies::admission_and_acceptance_share_one_boundary_and_terms_survive_restart"
+  ],
+  "cache_retry_attribution": [
+    "cache::a_repeat_ask_is_served_from_the_cache_and_billed_as_a_hit",
+    "cache::a_quota_funded_cache_hit_commits_complete_evidence",
+    "gateway::failover_and_a_bounded_retry_after_recover_the_turn",
+    "serving::a_cache_hit_records_cache_reuse_and_no_upstream_call",
+    "serving::a_prebyte_refusal_retries_under_one_operation"
+  ],
+  "supported_surfaces": [
+    "serving::every_surface_produces_an_operation_and_settles",
+    "serving::the_gemini_surface_produces_an_operation",
+    "serving::the_messages_surface_produces_an_operation",
+    "gateway::an_embeddings_turn_bills_the_reported_input",
+    "gateway::a_rerank_turn_bills_query_and_documents_together",
+    "tasks::poll_to_succeeded_settles"
+  ],
+  "funding_and_cost": [
+    "usage_recovery::deferred_subscription_closure_releases_only_its_original_period",
+    "operations::charge_receipt_shows_expired_promo_and_unknown_provenance",
+    "gateway::a_tracked_turns_upstream_cost_sits_beside_its_charge"
+  ]
+}
