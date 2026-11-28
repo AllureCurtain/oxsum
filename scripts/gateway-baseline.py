@@ -198,7 +198,7 @@ def historical(root):
     for key in list(os.environ):
         if key.startswith("SOAK_"):
             raise ValueError(f"remove {key}: H0 must use its original defaults")
-    command([ROOT / "scripts/soak.sh", "--d09"], root / "h0.log", env)
+    command(["bash", ROOT / "scripts/soak.sh", "--d09"], root / "h0.log", env)
     raw = json.loads((root / "h0-raw.json").read_text())
     save(root / "h0.json", {"raw": raw, "admitted_per_second_semantics": "submitted count divided by scheduling time; not authoritative admissions",
                             "targets": {"submitted_per_second_at_least_20": raw["admitted_per_second"] >= 20,
