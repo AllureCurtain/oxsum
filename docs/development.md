@@ -1815,6 +1815,10 @@ H0 and full-matrix commands. Output paths must be new. Performance builds
 finish before measurement; only successful audited cloned databases are
 removed. Failed runs retain their database and evidence. No reference Linux
 certification or eight-hour endurance claim follows from a local run.
+Use `--allow-competing-work` only for an explicitly selected occupied local
+environment: it records concurrent work and continues through the preflight,
+while preserving load-system attribution limits and every correctness/readiness
+gate. Keep the original Docker CLI trace beside its parsed resource records.
 
 `OXSUM_BASELINE_EVENTS` enables the optional phase sink;
 `OXSUM_BASELINE_PAUSE_STAGE` deliberately suspends a dedicated fault process
