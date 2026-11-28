@@ -1802,3 +1802,22 @@ checks original evidence natively but explicitly skips the packed-JavaScript ste
 The application runtime uses `OXSUM_APPLICATION_CREDENTIAL` and the optional signed
 receiver `OXSUM_NOTIFICATION_SECRET`; neither is an owner login. See the example
 README for private-store lifecycle and the limited local checkout page.
+
+### Reproducible gateway baseline v1 (#1258)
+
+The new [baseline runner](benchmarks/gateway-baseline.md) preserves `soak.sh`
+as H0 and adds independent arrival scheduling, separate release server and
+production workers, explicit legacy/reported billing profiles, fixed provider
+scripts, financial/proof checks and full local evidence bundles. Its
+[adopted specification](benchmarks/gateway-baseline-v1.md) defines readiness.
+Run `python3 scripts/gateway-baseline.py --help` for probe, C1, process-loss,
+H0 and full-matrix commands. Output paths must be new. Performance builds
+finish before measurement; only successful audited cloned databases are
+removed. Failed runs retain their database and evidence. No reference Linux
+certification or eight-hour endurance claim follows from a local run.
+
+`OXSUM_BASELINE_EVENTS` enables the optional phase sink;
+`OXSUM_BASELINE_PAUSE_STAGE` deliberately suspends a dedicated fault process
+and must be absent for normal/performance serving. `BASELINE_DATABASE_URL`
+selects a loopback PostgreSQL endpoint. `OXSUM_BASELINE_PROOFS` enables optional
+contract-test proof exports. All are unset by default; see `.env.example`.

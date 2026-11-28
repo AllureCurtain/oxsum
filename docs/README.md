@@ -7,6 +7,7 @@ Use this page to pick a document. Longer pages disagree with themselves in place
 | What oxsum is, in one sitting | [Product overview](product-page.md) |
 | Who can do what, and how a call is billed | [Product behavior](product.md). The sections near the top, and any section marked shipped, are the current behavior. The historical scope note in that file is not a second spec. |
 | Install an image | [Self-hosted install](self-hosted-install.md), then [upgrade and restore](self-hosted-upgrade.md) |
+| Measure gateway capacity and correctness | [Gateway baseline](benchmarks/gateway-baseline.md) and its [adopted specification](benchmarks/gateway-baseline-v1.md) |
 | Run a checkout | The repository [README](../README.md) ("process is up", then "become the owner") and [development](development.md) |
 | Check a bill | [Verify your bill](verify-your-bill.md), then the boundary in [proofs](proofs.md) |
 | Billing workflow delivery and external pilots | [Implementation evidence](billing-workflow-program.md) and [two-operator pilot protocol](roadmap/operator-launch/billing-workflow-pilots.md) |
