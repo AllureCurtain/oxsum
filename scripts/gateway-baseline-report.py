@@ -5,12 +5,58 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+import re
 import statistics
 import sys
 
 
 def read(path):
     return json.loads(path.read_text())
+
+
+def milliseconds(value):
+    return "—" if value is None else f"{value/1000:.2f}"
+
+
+def resource_summary(path):
+    """Summarize observed samples without treating snapshots as hard peaks."""
+    clock = read(path / "clock.json")
+    result = {"sampling": "five-second process/database snapshots; Docker CLI interval",
+              "cpu_percent_semantics": "100% is one logical CPU, not the whole host",
+              "processes": {}, "database_bytes_first": None, "database_bytes_last": None,
+              "database_bytes_max": 0, "database_cpu_percent_max": None,
+              "database_memory_mib_max": None, "competing_samples": 0}
+    for row in map(json.loads, (path / "resources/samples.ndjson").read_text().splitlines()):
+        size = row.get("bytes")
+        if size is not None:
+            if result["database_bytes_first"] is None:
+                result["database_bytes_first"] = size
+            result["database_bytes_last"] = size
+            result["database_bytes_max"] = max(result["database_bytes_max"], size)
+        result["competing_samples"] += bool(row.get("competing_builds_or_tests"))
+        for line in row.get("processes", "").splitlines():
+            pid, cpu, rss, *_ = line.split()
+            role = "gateway" if int(pid) == clock["server_pid"] else "generator_and_mock"
+            item = result["processes"].setdefault(role, {"cpu_percent_max": 0, "rss_mib_max": 0, "samples": 0})
+            item["cpu_percent_max"] = max(item["cpu_percent_max"], float(cpu))
+            item["rss_mib_max"] = max(item["rss_mib_max"], int(rss)/1024)
+            item["samples"] += 1
+    docker = path / "resources/docker-stats.ndjson"
+    if docker.exists():
+        raw = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", docker.read_text())
+        for line in raw.splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            cpu = float(row["CPUPerc"].rstrip("%"))
+            result["database_cpu_percent_max"] = max(result["database_cpu_percent_max"] or 0, cpu)
+            memory = re.fullmatch(r"([0-9.]+)([KMGT]?i?B)", row["MemUsage"].split(" / ")[0])
+            if memory:
+                scale = {"B": 1/2**20, "KiB": 1/1024, "MiB": 1, "GiB": 1024,
+                         "TiB": 1024**2, "kB": 1000/2**20, "MB": 1e6/2**20, "GB": 1e9/2**20}
+                value = float(memory[1])*scale[memory[2]]
+                result["database_memory_mib_max"] = max(result["database_memory_mib_max"] or 0, value)
+    return result
 
 
 def main():
@@ -84,8 +130,11 @@ def main():
     if not proofs:
         gaps.append("C1 representative proof exports missing")
     status = "local baseline ready" if not gaps else "local baseline incomplete"
+    resources = {path.name: resource_summary(path) for path, _, _ in runs}
+    (output / "resources.json").write_text(json.dumps(resources, indent=2)+"\n")
     rows = ["# Gateway baseline v1 — local rehearsal", "", f"Status: **{status}**.", "",
             "This is macOS/local Docker evidence. Reference 4-vCPU/8-GiB Linux certification and S0 endurance were not executed.", "",
+            f"Measured points: {len(runs)} / 38. All supplied points, including constrained and failed results, are retained below.", "",
             "## Primary repetitions", "", "| Profile | Lane | Runs | Completion p95 median (ms) | p95 range (ms) | Completed / offered |", "| --- | --- | ---: | ---: | ---: | ---: |"]
     for profile in ("legacy", "reported"):
         for lane in ("P0", "P1"):
@@ -96,24 +145,54 @@ def main():
             completed = sum(s["client"]["outcomes"].get("completed", 0) for s in group)
             offered = sum(s["client"]["offered"] for s in group)
             rows.append(f"| {profile} | {lane} | {len(group)} | {median} | {span} | {completed} / {offered} |")
+    rows += ["", "## Calibration and every primary repetition", "",
+             "| Point | Completed / offered | First content p95 / p99 (ms) | Completion p95 / p99 (ms) | Goodput/s | Load limited |",
+             "| --- | ---: | ---: | ---: | ---: | --- |"]
+    for path, cfg, summary in runs:
+        if cfg["lane"] not in ("C0-whole", "C0-sse", "P0", "P1"):
+            continue
+        client = summary["client"]
+        content = client["first_content_us"]
+        completion = client["completion_us"]
+        goodput = "n/a" if cfg["direct"] else f"{summary['goodput']['per_second']:.2f}"
+        rows.append(f"| {path.name} | {client['outcomes'].get('completed', 0)} / {client['offered']} | {milliseconds(content['p95'])} / {milliseconds(content['p99'])} | {milliseconds(completion['p95'])} / {milliseconds(completion['p99'])} | {goodput} | {summary['load_system_limited']} |")
+    rows += ["", "Goodput requires correct durable settlement, first content <=300 ms and completion <=5,100 ms. C0 bypasses billing and has no financial goodput."]
     rows += ["", "## Capacity and fairness", "", "| Profile | Lane | Offered/s | Distribution | Completed | Completion p95 (ms) | Quiet p95 (ms) | Load system limited |", "| --- | --- | ---: | --- | ---: | ---: | ---: | --- |"]
     for _, cfg, summary in runs:
         if cfg["lane"] not in ("P2", "P3"):
             continue
-        def ms(v):
-            return "—" if v is None else f"{v/1000:.2f}"
-        rows.append(f"| {cfg['profile']} | {cfg['lane']} | {cfg['rate']} | {'80% hot' if cfg['hot'] else 'uniform'} | {summary['client']['outcomes'].get('completed', 0)} | {ms(summary['client']['completion_us']['p95'])} | {ms(summary['quiet_cohort']['completion_us']['p95'])} | {summary.get('load_system_limited')} |")
+        rows.append(f"| {cfg['profile']} | {cfg['lane']} | {cfg['rate']} | {'80% hot' if cfg['hot'] else 'uniform'} | {summary['client']['outcomes'].get('completed', 0)} | {milliseconds(summary['client']['completion_us']['p95'])} | {milliseconds(summary['quiet_cohort']['completion_us']['p95'])} | {summary.get('load_system_limited')} |")
+    rows += ["", "## Counters, outcomes and drain", "",
+             "| Point | Submitted / received / admitted / dispatched / settled | Outcomes | Client drain (s) | Additional settlement drain (s) | Recovery repairs |",
+             "| --- | --- | --- | ---: | ---: | ---: |"]
+    for path, cfg, summary in runs:
+        client = summary["client"]
+        counters = " / ".join(str(n) for n in [client["submitted"], summary["received"], summary["admitted"], summary["dispatched"], summary["settled"]])
+        rows.append(f"| {path.name} | {counters} | {json.dumps(client['outcomes'], sort_keys=True)} | {summary['timing']['drain_seconds']:.3f} | {summary['settlement_drain']['measured_seconds_after_client_drain']:.3f} | {summary['background_recovery_observations']} |")
+    rows += ["", "C0 has zero gateway counters. Latency percentiles describe completed requests; the outcome denominator includes errors, timeouts and unsent arrivals.",
+             "", "## Observed resources", "", "| Point | Gateway CPU / RSS (MiB) | Generator/mock CPU / RSS (MiB) | PostgreSQL CPU / memory (MiB) | Database size (MiB) | Competing samples |",
+             "| --- | ---: | ---: | ---: | ---: | ---: |"]
+    for name, resource in resources.items():
+        def process(role):
+            value = resource["processes"].get(role, {})
+            return f"{value.get('cpu_percent_max', 0):.1f}% / {value.get('rss_mib_max', 0):.1f}"
+        rows.append(f"| {name} | {process('gateway')} | {process('generator_and_mock')} | {resource['database_cpu_percent_max']}% / {resource['database_memory_mib_max']} | {resource['database_bytes_max']/2**20:.1f} | {resource['competing_samples']} |")
+    rows += ["", "These are sampled maxima across warm-up, measurement and audit, not continuous peaks. CPU 100% represents one logical CPU. PostgreSQL container memory excludes Docker VM overhead; processes must not be added as if they were simultaneous peaks. Raw traces retain database waits, transaction counters/ages, WAL position and job timing."]
     rows += ["", "## Historical target", "", f"H0 target results: `{json.dumps(h0.get('targets', {}))}`.", "",
              "H0 retains its historical submitted/scheduling-time counter, debug profile, skip ticks and disabled workers. An unmet target remains unmet.", "",
              "## Correctness and proof scope", "", f"C1 exported {sum(proofs.values())} independently checked proofs across {len(proofs)} classes.", "",
              "| Outcome | Arithmetic status | Proofs |", "| --- | --- | ---: |"]
     rows += [f"| {kind} | {arithmetic} | {count} |" for (kind, arithmetic), count in sorted(proofs.items())]
+    rows += ["", "## Process-loss outcomes", "", "| SIGKILL boundary | Expected charge (minor) | Recovery (s) | Provider receipts / after replay | Passed |", "| --- | ---: | ---: | ---: | --- |"]
+    for case in faults.get("cases", []):
+        rows.append(f"| {case['stage']} | {case['expected_charge_minor']} | {case['crash']['recovery_seconds']:.3f} | {case['provider_receipts']} / {case['receipts_after_replay']} | {case['passed']} |")
     rows += ["", "Inclusion/content, arithmetic and signed-price checks are distinct. No provider-truth or external witness certification is implied.", "",
              "## Reproduction", "", "Build the recorded commit with Cargo.lock, the recorded Rust toolchain, frontend assets and verifier WASM. Use `scripts/gateway-baseline.py` with fresh output directories. Read each manifest/workload file before reproduction; preserve resource placement, limits, transport, warm-up and observability. All repetitions and failed points remain in the evidence inventory.", "",
              "## Gaps and limitations", ""]
     rows += [f"- {gap}" for gap in gaps] or ["- No local readiness coverage gap identified by the bundle audit."]
     rows += [f"- {limitation}" for limitation in limitations]
     rows += ["- Whole-stack resources share a local host/VM; these results do not establish Linux release capacity.",
+             "- Legacy has no public switch disabling its bounded 429 retry; the success-only fixture and one-attempt oracle constrain the observed path.",
              "- Phase/event instrumentation and SQLx pool timing add overhead and must be matched by later candidates.",
              "- Cross-process settlement lag uses wall-clock alignment; per-process intervals are monotonic.",
              "- Sparse customer samples establish quiet-cohort distributions, not each account's p99.", ""]
