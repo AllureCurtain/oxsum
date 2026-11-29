@@ -5,6 +5,8 @@
 )]
 #[path = "cala_integration/boundary.rs"]
 mod boundary;
+#[path = "cala_integration/concurrent.rs"]
+mod concurrent;
 #[path = "cala_integration/dataset.rs"]
 mod dataset;
 #[path = "cala_integration/faults.rs"]
@@ -50,6 +52,7 @@ async fn main() -> Result<()> {
     match args[1].as_str() {
         "seed" => dataset::seed(&cfg).await,
         "processes" => processes::run(cfg).await,
+        "maintenance" => concurrent::worker(&cfg).await,
         "payments" => payments::run(cfg).await,
         name if name.starts_with("payment-") => payments::worker(&cfg, name).await,
         "hold-a" | "hold-b" | "hold-independent" => processes::wallet_worker(&cfg, &args[1]).await,

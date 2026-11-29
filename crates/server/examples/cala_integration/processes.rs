@@ -1,7 +1,7 @@
 //! Independent process races using production Wallet and two HTTP servers.
 
 use super::support::{self, Result, Settings};
-use super::{dataset, load, oracle, provider};
+use super::{concurrent, dataset, load, oracle, provider};
 use axum::{Router, routing};
 use oxsum_core::{Db, Tenants};
 use serde_json::{Value, json};
@@ -235,13 +235,14 @@ pub async fn run(cfg: Settings) -> Result<()> {
         && statuses.contains(&200)
         && other.available().await? == support::FUNDING - 192
         && other.reserved().await? == 0;
+    let maintenance = concurrent::run(&db, &cfg, &second, &accounts).await?;
     support::write_json(
         &cfg.output.join("summary.json"),
         &json!({"passed":passed,
         "wallet_race":{"funds":100,"each_reserve":80,"accepted":accepted,"settled_charge":30,"final_available":70},
         "independent_customer":{"passed":true,"seconds_while_foreign_guard_held":independent_seconds,"result":independent_result},
         "server_pids":[one.id(),two.id()],"statuses":statuses,"provider_receipts":receipt_count,
-        "operations":operations,"gateway_charge":192}),
+        "operations":operations,"gateway_charge":192,"concurrent_maintenance":maintenance}),
     )?;
     one.stop()?;
     two.stop()?;
