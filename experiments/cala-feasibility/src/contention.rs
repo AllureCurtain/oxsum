@@ -36,6 +36,7 @@ pub(crate) async fn run(ledger: &CalaLedger) -> Result<()> {
             .await?;
     }
     probe(ledger, "synchronous_aggregate", false, true).await?;
+    outbox_probe(ledger).await?;
     Ok(())
 }
 async fn probe(ledger: &CalaLedger, label: &str, shared: bool, expected_block: bool) -> Result<()> {
@@ -91,6 +92,91 @@ async fn probe(ledger: &CalaLedger, label: &str, shared: bool, expected_block: b
     println!(
         "{}",
         json!({"gate":"contention_probe","mapping":label,"blocked_300ms":blocked,"elapsed_ms":start.elapsed().as_secs_f64()*1000.0,"waits":waits,"status":"passed"})
+    );
+    Ok(())
+}
+
+struct PauseAfterOutbox {
+    ready: std::sync::Arc<tokio::sync::Notify>,
+    release: std::sync::Arc<tokio::sync::Notify>,
+}
+impl cala_ledger::es_entity::hooks::CommitHook for PauseAfterOutbox {
+    async fn pre_commit(
+        self,
+        op: cala_ledger::es_entity::hooks::HookOperation<'_>,
+    ) -> Result<cala_ledger::es_entity::hooks::PreCommitRet<'_, Self>, sqlx::Error> {
+        self.ready.notify_one();
+        self.release.notified().await;
+        cala_ledger::es_entity::hooks::PreCommitRet::ok(self, op)
+    }
+}
+async fn outbox_probe(ledger: &CalaLedger) -> Result<()> {
+    use cala_ledger::es_entity::AtomicOperation;
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+    for n in [82, 83] {
+        engine::provision(ledger, engine::customer(n), 100 * engine::SCALE).await?;
+    }
+    let ready = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let mut op = ledger.begin_operation().await?;
+    engine::post(
+        ledger,
+        &mut op,
+        engine::customer(82),
+        engine::id("outbox-held"),
+        "reserve-v1",
+        1,
+        0,
+    )
+    .await?;
+    ensure!(
+        op.add_commit_hook(PauseAfterOutbox {
+            ready: ready.clone(),
+            release: release.clone()
+        })
+        .is_ok(),
+        "hooks unavailable"
+    );
+    let first = tokio::spawn(async move { op.commit().await });
+    tokio::time::timeout(Duration::from_secs(3), ready.notified()).await?;
+    let start = Instant::now();
+    let second = async {
+        let mut op = ledger.begin_operation().await?;
+        engine::post(
+            ledger,
+            &mut op,
+            engine::customer(83),
+            engine::id("outbox-independent"),
+            "reserve-v1",
+            1,
+            0,
+        )
+        .await?;
+        op.commit().await?;
+        Ok::<_, anyhow::Error>(())
+    };
+    let result = tokio::time::timeout(Duration::from_secs(2), second).await;
+    release.notify_one();
+    first.await??;
+    result??;
+    for n in [82, 83] {
+        let mut op = ledger.begin_operation().await?;
+        engine::post(
+            ledger,
+            &mut op,
+            engine::customer(n),
+            engine::id(&format!("outbox-release-{n}")),
+            "close-v1",
+            1,
+            0,
+        )
+        .await?;
+        op.commit().await?;
+    }
+    println!(
+        "{}",
+        json!({"gate":"outbox_insertion_independence","first_paused_after_precommit":true,"second_committed_before_release":true,"elapsed_ms":start.elapsed().as_secs_f64()*1000.0,"status":"passed"})
     );
     Ok(())
 }
