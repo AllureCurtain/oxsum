@@ -6,7 +6,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use uuid::Uuid;
 
 /// Customer-visible current choice; optional precondition for a new order.
@@ -86,12 +86,12 @@ pub struct CheckoutRouteMutation {
 }
 
 pub(crate) async fn route_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     rail: MerchantRail,
 ) -> Result<CheckoutRoute, WalletError> {
     let selected = sqlx::query("SELECT revision,merchant_id FROM oxsum.merchant_checkout_routes WHERE business_id=$1 AND rail=$2")
-        .bind(business).bind(rail.as_str()).fetch_optional(&mut **tx).await?;
+        .bind(business).bind(rail.as_str()).fetch_optional(tx.connection()).await?;
     let (revision, merchant, mut source) = if let Some(row) = selected {
         (
             row.try_get("revision")?,
@@ -100,14 +100,14 @@ pub(crate) async fn route_in(
         )
     } else {
         let merchant: Option<Uuid> = sqlx::query_scalar("SELECT e.merchant_id FROM oxsum.merchant_environment_bootstrap e JOIN oxsum.merchant_accounts m USING(merchant_id) WHERE m.business_id=$1 AND e.rail=$2")
-            .bind(business).bind(rail.as_str()).fetch_optional(&mut **tx).await?;
+            .bind(business).bind(rail.as_str()).fetch_optional(tx.connection()).await?;
         (0, merchant, "environment")
     };
     if merchant.is_none() && revision == 0 {
         source = "unconfigured";
     }
     let row = sqlx::query("SELECT current_version_id,name,mode,enabled FROM oxsum.merchant_accounts WHERE merchant_id=$1 AND business_id=$2 AND rail=$3")
-        .bind(merchant).bind(business).bind(rail.as_str()).fetch_optional(&mut **tx).await?;
+        .bind(merchant).bind(business).bind(rail.as_str()).fetch_optional(tx.connection()).await?;
     let mut result = CheckoutRoute {
         rail,
         revision,
@@ -128,7 +128,7 @@ pub(crate) async fn route_in(
 }
 
 async fn routes_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
 ) -> Result<Vec<CheckoutRoute>, WalletError> {
     let mut routes = Vec::new();
@@ -144,7 +144,7 @@ async fn routes_in(
 
 /// Recheck after idempotent-order recovery, under the order's business lock.
 pub(crate) async fn guard_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     rail: MerchantRail,
     choice: &CheckoutChoice,
@@ -163,7 +163,7 @@ impl Db {
         &self,
         token: &str,
     ) -> Result<Vec<CheckoutRoute>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -182,7 +182,7 @@ impl Db {
                 "invalid checkout route revision".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -207,7 +207,7 @@ impl Db {
                 "SELECT route FROM oxsum.merchant_checkout_route_results WHERE mutation_id=$1",
             )
             .bind(id)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
             return Ok(CheckoutRouteMutation {
                 id,
@@ -222,13 +222,13 @@ impl Db {
         }
         if let Some(merchant) = request.merchant_id {
             let allowed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.merchant_accounts WHERE merchant_id=$1 AND business_id=$2 AND rail=$3 AND enabled)")
-                .bind(merchant).bind(business).bind(request.rail.as_str()).fetch_one(&mut *tx).await?;
+                .bind(merchant).bind(business).bind(request.rail.as_str()).fetch_one(tx.connection()).await?;
             if !allowed {
                 return Err(unavailable());
             }
         }
         sqlx::query("INSERT INTO oxsum.merchant_checkout_routes(business_id,rail,revision,merchant_id) VALUES($1,$2,$3,$4) ON CONFLICT(business_id,rail) DO UPDATE SET revision=EXCLUDED.revision,merchant_id=EXCLUDED.merchant_id,updated_at=now()")
-            .bind(business).bind(request.rail.as_str()).bind(current.revision+1).bind(request.merchant_id).execute(&mut *tx).await?;
+            .bind(business).bind(request.rail.as_str()).bind(current.revision+1).bind(request.merchant_id).execute(tx.connection()).await?;
         let receipt = authority::record(
             &mut tx,
             business,
@@ -244,7 +244,7 @@ impl Db {
         )
         .bind(receipt.id)
         .bind(json!(route))
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(CheckoutRouteMutation {
@@ -258,10 +258,10 @@ impl Db {
         &self,
         organization: Uuid,
     ) -> Result<Vec<CheckoutRoute>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let owned: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.customer_profiles WHERE business_id=$1 AND organization_id=$2)")
-            .bind(business).bind(organization).fetch_one(&mut *tx).await?;
+            .bind(business).bind(organization).fetch_one(tx.connection()).await?;
         if !owned {
             return Err(WalletError::NotFound("unknown customer".into()));
         }

@@ -12,7 +12,6 @@ use crate::{
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use sqlx::{Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -38,7 +37,7 @@ fn model_name(model: &str) -> Result<(), WalletError> {
     Ok(())
 }
 async fn read_authority(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     token: &str,
 ) -> Result<BusinessPrincipal, WalletError> {

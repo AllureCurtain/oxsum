@@ -1335,7 +1335,7 @@ impl Plan {
             Replay,
         }
         let outcome: Result<Outcome, WalletError> = async {
-            let mut tx = self.db.pool().begin().await?;
+            let mut tx = oxsum_core::FinancialOp::begin(self.db.pool()).await?;
             // Admission locks this key before subscription and ledger. The
             // forecast below updates its row, so settlement follows that order.
             self.wallet
@@ -1425,7 +1425,7 @@ impl Plan {
             // The post-settle balance feeds `balance.low`, read on the
             // transaction's own connection so it already counts the
             // uncommitted settlement.
-            let available = self.wallet.available_in(&mut tx).await.ok();
+            let available = self.wallet.available_in(tx.connection()).await.ok();
             self.db
                 .record_usage_in(&mut tx, &usage_row, available)
                 .await?;

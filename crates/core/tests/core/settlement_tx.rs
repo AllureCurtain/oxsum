@@ -214,7 +214,9 @@ async fn a_settle_and_the_operation_close_commit_together() {
         100,
         ONE / 2,
     );
-    let mut tx = world.pool.begin().await.expect("begins");
+    let mut tx = oxsum_core::FinancialOp::begin(&world.pool)
+        .await
+        .expect("begins");
     wallet
         .settle_in(&mut tx, &hold_key, &description, 100, D)
         .await
@@ -348,7 +350,9 @@ async fn a_fault_mid_settle_leaves_nothing_behind() {
         ONE / 4,
     );
 
-    let mut tx = world.pool.begin().await.expect("begins");
+    let mut tx = oxsum_core::FinancialOp::begin(&world.pool)
+        .await
+        .expect("begins");
     world
         .db
         .settle_subscription_draw_in(&mut tx, &hold_key, 50)
@@ -387,7 +391,12 @@ async fn a_fault_mid_settle_leaves_nothing_behind() {
         .expect("closes the operation");
     // The injected fault: a statement that cannot succeed, so every write in
     // the transaction — entry, nodes, draw, usage, close — aborts with it.
-    assert!(sqlx::query("SELECT 1/0").execute(&mut *tx).await.is_err());
+    assert!(
+        sqlx::query("SELECT 1/0")
+            .execute(tx.connection())
+            .await
+            .is_err()
+    );
     tx.rollback().await.expect("rolls back");
 
     // Nothing landed: the log did not grow (no entry, no proof leaf, no MMR
@@ -564,7 +573,9 @@ async fn a_zero_cost_turn_settles_atomically() {
 
     let description =
         settle_description(&format!("req-{request_id}"), SettlementKind::Usage, 0, ONE);
-    let mut tx = world.pool.begin().await.expect("begins");
+    let mut tx = oxsum_core::FinancialOp::begin(&world.pool)
+        .await
+        .expect("begins");
     world
         .db
         .settle_subscription_draw_in(&mut tx, &hold_key, 0)

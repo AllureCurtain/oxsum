@@ -6,7 +6,7 @@ use super::{
 };
 use crate::error::{WalletError, invalid};
 use doubleentry::{Draft, Entry, Layer, LedgerStore, Period, PeriodId, PeriodState, Seal};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -201,7 +201,7 @@ impl Wallet {
         limit_minor: i64,
         on: Date,
     ) -> Result<Option<Receipt>, WalletError> {
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.store.pool()).await?;
         let result = self
             .set_credit_limit_in(&mut tx, key, limit_minor, on)
             .await?;
@@ -212,7 +212,7 @@ impl Wallet {
     /// can commit with the ledger effect. The caller owns commit and rollback.
     pub(crate) async fn set_credit_limit_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         key: &str,
         limit_minor: i64,
         on: Date,
@@ -230,13 +230,13 @@ impl Wallet {
         let entry_id = entry_id_for(key);
         sqlx::query("SELECT pg_advisory_xact_lock($1)")
             .bind(credit_lock_key(&self.tenant_id))
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         // A same-key call may have committed while this one waited on the
         // lock: a matching change replays its receipt, anything else is the
         // key-reuse conflict — rather than reporting a no-op for a change
         // that did write.
-        if let Some(stored) = self.entry_in(tx, entry_id).await? {
+        if let Some(stored) = self.entry_in(tx.connection(), entry_id).await? {
             if stored.entry.description().as_str() == description.as_str() {
                 return Ok(Some(stored_receipt(&stored)));
             }
@@ -244,7 +244,7 @@ impl Wallet {
                 "idempotency key {key:?} is already taken"
             )));
         }
-        let committed = self.committed_limit_in(tx).await?;
+        let committed = self.committed_limit_in(tx.connection()).await?;
         let delta = limit_minor.checked_sub(committed).ok_or_else(|| {
             WalletError::InvalidInput("credit limit delta exceeds integer range".into())
         })?;
@@ -278,7 +278,7 @@ impl Wallet {
                      WHERE scope = 'organization' AND scope_id = $1",
                 )
                 .bind(Uuid::parse_str(&self.tenant_id).unwrap_or_default())
-                .execute(&mut **tx)
+                .execute(tx.connection())
                 .await?;
                 Ok(Some(receipt))
             }

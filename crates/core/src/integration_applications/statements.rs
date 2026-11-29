@@ -3,16 +3,15 @@ use crate::{
     ActingService, Db, IntegrationScope, PlanStatementDetail, PlanStatementPage, WalletError,
     integration_credentials, plan_statements,
 };
-use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 async fn authorize(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     actor: &ActingService,
     organization: Uuid,
 ) -> Result<(), WalletError> {
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
     integration_credentials::require_integration(
         tx,
@@ -39,7 +38,7 @@ impl Db {
         if !(1..=50).contains(&limit) {
             return Err(WalletError::InvalidInput("limit must be 1 to 50".into()));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         authorize(&mut tx, actor, organization).await?;
         plan_statements::application_page_in(&mut tx, organization, after, limit).await
     }
@@ -51,7 +50,7 @@ impl Db {
         organization: Uuid,
         statement: Uuid,
     ) -> Result<PlanStatementDetail, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         authorize(&mut tx, actor, organization).await?;
         plan_statements::application_detail_in(&mut tx, organization, statement).await
     }

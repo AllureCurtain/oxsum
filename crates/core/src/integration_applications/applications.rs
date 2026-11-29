@@ -1,7 +1,7 @@
 //! Immutable owner-created application namespaces and lifetime account capacity.
 
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -64,7 +64,7 @@ fn from_row(row: &sqlx::postgres::PgRow) -> Result<IntegrationApplication, Walle
 }
 
 pub(crate) async fn application_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     id: Uuid,
 ) -> Result<IntegrationApplication, WalletError> {
@@ -73,7 +73,7 @@ pub(crate) async fn application_in(
     )
     .bind(business)
     .bind(id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?
     .ok_or_else(|| WalletError::NotFound("application is not known".into()))?;
     from_row(&row)
@@ -105,7 +105,7 @@ impl Db {
                 "invalid application key, name or customer limit".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -138,7 +138,7 @@ impl Db {
         )
         .await?;
         sqlx::query("INSERT INTO oxsum.integration_applications(application_id,business_id,application_key,name,customer_limit) VALUES($1,$2,$3,$4,$5)")
-            .bind(receipt.id).bind(business).bind(&request.key).bind(name).bind(request.customer_limit).execute(&mut *tx).await.map_err(|error|crate::keys::conflict_or_storage(error,"integration_applications_business_id_application_key_key","application key is already assigned"))?;
+            .bind(receipt.id).bind(business).bind(&request.key).bind(name).bind(request.customer_limit).execute(tx.connection()).await.map_err(|error|crate::keys::conflict_or_storage(error,"integration_applications_business_id_application_key_key","application key is already assigned"))?;
         let result = application_in(&mut tx, business, receipt.id).await?;
         tx.commit().await?;
         Ok(result)
@@ -154,7 +154,7 @@ impl Db {
         if !(1..=100).contains(&limit) {
             return Err(WalletError::InvalidInput("limit must be 1 to 100".into()));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(
             &mut tx,
@@ -164,7 +164,7 @@ impl Db {
         )
         .await?;
         let rows=sqlx::query("SELECT * FROM oxsum.integration_applications WHERE business_id=$1 AND ($2::uuid IS NULL OR application_id>$2) ORDER BY application_id LIMIT $3")
-            .bind(business).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
+            .bind(business).bind(after).bind(limit+1).fetch_all(tx.connection()).await?;
         let mut applications = rows.iter().map(from_row).collect::<Result<Vec<_>, _>>()?;
         let next_cursor = if applications.len() > limit as usize {
             applications.truncate(limit as usize);

@@ -29,7 +29,7 @@ use std::collections::BTreeSet;
 
 use doubleentry::Hash;
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::{Date, Duration, Month, OffsetDateTime};
 use uuid::Uuid;
 
@@ -356,7 +356,7 @@ impl Db {
     /// lines; the caller decides whether an empty statement is worth issuing.
     async fn draft_of_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         tenant_id: &str,
         wallet: &Wallet,
         period: &StatementPeriod,
@@ -387,7 +387,7 @@ impl Db {
             .bind(period.first)
             .bind(period.last)
             .bind(tenant_id)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
         let lines = source
             .try_get::<sqlx::types::Json<Vec<StatementLine>>, _>("lines")?
@@ -396,7 +396,7 @@ impl Db {
         let total_minor: i64 = source.try_get("total_minor")?;
         // The append lock keeps these ledger-only reads stable until commit.
         let credit_drawn_minor = wallet
-            .credit_flow_in(tx, "D", Some(period.first), Some(period.last))
+            .credit_flow_in(tx.connection(), "D", Some(period.first), Some(period.last))
             .await?;
         let log_from_index = source.try_get("log_from")?;
         let log_to_index = source.try_get("log_to")?;
@@ -469,7 +469,7 @@ impl Db {
         wallet: &Wallet,
         period: &StatementPeriod,
     ) -> Result<Option<Statement>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let result = self
             .generate_statement_in(&mut tx, organization.id, wallet, period)
             .await?;
@@ -480,7 +480,7 @@ impl Db {
     /// Generate draft lines and totals in the caller's audited transaction.
     pub(crate) async fn generate_statement_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         organization_id: Uuid,
         wallet: &Wallet,
         period: &StatementPeriod,
@@ -526,7 +526,7 @@ impl Db {
         .bind(draft.credit_drawn_minor)
         .bind(terms)
         .bind(draft.entry_count)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             return self
@@ -537,7 +537,7 @@ impl Db {
         // The lines are the draft's working copy: rebuilt whole each generation.
         sqlx::query("DELETE FROM oxsum.statement_lines WHERE statement_id = $1")
             .bind(statement_id)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         for (line_no, line) in draft.lines.iter().enumerate() {
             sqlx::query(
@@ -556,7 +556,7 @@ impl Db {
             .bind(line.cached_tokens)
             .bind(line.reasoning_tokens)
             .bind(line.amount_minor)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         }
         self.statement_at_in(tx, organization_id, &period.label())
@@ -565,7 +565,7 @@ impl Db {
 
     pub(crate) async fn lock_monthly_statement_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         organization: Uuid,
         wallet: &Wallet,
     ) -> Result<i32, WalletError> {
@@ -579,20 +579,20 @@ impl Db {
     /// Lock the organization before credit and append locks, in the shared order.
     pub(crate) async fn lock_monthly_organization_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         organization: Uuid,
         wallet: &Wallet,
     ) -> Result<i32, WalletError> {
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1 || $2,0))")
             .bind(ORG_ADMISSION_LOCK)
             .bind(organization.to_string())
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         let row = sqlx::query(
             "SELECT tenant_id,payment_terms_days FROM oxsum.organizations WHERE organization_id=$1 FOR SHARE",
         )
         .bind(organization)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or_else(|| WalletError::NotFound("organization not found".into()))?;
         if row.try_get::<String, _>("tenant_id")? != wallet.tenant_id() {
@@ -605,7 +605,7 @@ impl Db {
 
     async fn statement_at_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         organization: Uuid,
         period: &str,
     ) -> Result<Option<Statement>, WalletError> {
@@ -614,7 +614,7 @@ impl Db {
         )))
         .bind(organization)
         .bind(period)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         row.as_ref().map(statement_from_row).transpose()
     }
@@ -781,7 +781,7 @@ impl Db {
         wallet: &Wallet,
         on: Date,
     ) -> Result<Statement, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let result = self
             .finalize_statement_in(&mut tx, statement_id, wallet, on)
             .await?;
@@ -792,7 +792,7 @@ impl Db {
     /// Issue a monthly statement, its anchor and event in the caller's transaction.
     pub(crate) async fn finalize_statement_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         statement_id: Uuid,
         wallet: &Wallet,
         on: Date,
@@ -801,7 +801,7 @@ impl Db {
             "SELECT organization_id FROM oxsum.statements WHERE statement_id=$1",
         )
         .bind(statement_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or_else(|| WalletError::NotFound("the statement is not known".into()))?;
         let terms = self
@@ -811,7 +811,7 @@ impl Db {
             "SELECT {STATEMENT_COLS} FROM oxsum.statements WHERE statement_id=$1 FOR UPDATE"
         )))
         .bind(statement_id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         let existing = statement_from_row(&row)?;
         if existing.status == StatementStatus::Finalized {
@@ -826,9 +826,11 @@ impl Db {
         let due_date = on + Duration::days(i64::from(terms));
         // The line may already have been repaid while the statement stood in draft:
         // the same derivation reconcile runs, evaluated at issue.
-        let repaid = wallet.credit_flow_in(tx, "C", None, None).await?;
+        let repaid = wallet
+            .credit_flow_in(tx.connection(), "C", None, None)
+            .await?;
         let prior_draws = wallet
-            .credit_flow_in(tx, "D", None, Some(period.last))
+            .credit_flow_in(tx.connection(), "D", None, Some(period.last))
             .await?
             - draft.credit_drawn_minor;
         let paid_minor = (repaid - prior_draws).clamp(0, draft.credit_drawn_minor);
@@ -877,12 +879,12 @@ impl Db {
         .bind(anchor_log_index as i64)
         .bind(draft.window_hash.to_hex())
         .bind(draft.rollup_hash.to_hex())
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         if updated.is_some() {
             sqlx::query("DELETE FROM oxsum.statement_lines WHERE statement_id = $1")
                 .bind(statement_id)
-                .execute(&mut **tx)
+                .execute(tx.connection())
                 .await?;
             for (line_no, line) in draft.lines.iter().enumerate() {
                 sqlx::query(
@@ -901,7 +903,7 @@ impl Db {
                 .bind(line.cached_tokens)
                 .bind(line.reasoning_tokens)
                 .bind(line.amount_minor)
-                .execute(&mut **tx)
+                .execute(tx.connection())
                 .await?;
             }
             // The statement issued: subscribers hear `statement.finalized` in the
@@ -959,14 +961,14 @@ impl Db {
                 "a draft statement is not issued and cannot be suspended".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let moved = sqlx::query(
             "UPDATE oxsum.statements SET payment_status = 'suspended', \
                  suspended_at = now(), updated_at = now() \
              WHERE statement_id = $1 AND payment_status IN ('pending', 'overdue')",
         )
         .bind(statement_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         if moved > 0 {
@@ -1015,7 +1017,7 @@ impl Db {
         wallet: &Wallet,
         today: Date,
     ) -> Result<(), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         self.reconcile_statements_in(&mut tx, organization_id, wallet, today)
             .await?;
         tx.commit().await?;
@@ -1025,7 +1027,7 @@ impl Db {
     /// Refresh FIFO standings and events under the caller's append lock.
     pub(crate) async fn reconcile_statements_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         organization_id: Uuid,
         wallet: &Wallet,
         today: Date,
@@ -1039,16 +1041,20 @@ impl Db {
              ORDER BY period FOR UPDATE"
         )))
         .bind(organization_id)
-        .fetch_all(&mut **tx)
+        .fetch_all(tx.connection())
         .await?;
         if open.is_empty() {
             return Ok(());
         }
-        let repaid = wallet.credit_flow_in(tx, "C", None, None).await?;
+        let repaid = wallet
+            .credit_flow_in(tx.connection(), "C", None, None)
+            .await?;
         for row in &open {
             let statement = statement_from_row(row)?;
             let last = period_bounds(&statement.period)?.last;
-            let prior_draws = wallet.credit_flow_in(tx, "D", None, Some(last)).await?
+            let prior_draws = wallet
+                .credit_flow_in(tx.connection(), "D", None, Some(last))
+                .await?
                 - statement.credit_drawn_minor;
             let paid = (repaid - prior_draws).clamp(0, statement.credit_drawn_minor);
             // Standing after the new figure: paid once covered, suspended holds,
@@ -1077,7 +1083,7 @@ impl Db {
             .bind(statement.id)
             .bind(paid)
             .bind(status)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             let standing_changed = status != statement.payment_status.as_str();
             if standing_changed {
@@ -1263,11 +1269,11 @@ impl Db {
             // advisory lock `set_suspended` takes; `dunning_suspended_at` guarded by the
             // predicate makes the second statement of a lapsed pair a no-op on
             // the flag while its own row still moves to `suspended`.
-            let mut tx = self.pool().begin().await?;
+            let mut tx = crate::FinancialOp::begin(self.pool()).await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1 || $2::text, 0))")
                 .bind(ORG_ADMISSION_LOCK)
                 .bind(organization_id.to_string())
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
             let flagged = sqlx::query(
                 "UPDATE oxsum.organizations SET dunning_suspended_at = now() \
@@ -1279,7 +1285,7 @@ impl Db {
             )
             .bind(organization_id)
             .bind(today)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(tx.connection())
             .await?
             .is_some();
             if flagged {
@@ -1301,7 +1307,7 @@ impl Db {
                  WHERE statement_id = $1 AND payment_status IN ('pending', 'overdue')",
             )
             .bind(statement_id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?
             .rows_affected();
             if moved > 0 {
@@ -1348,11 +1354,11 @@ impl Db {
         for row in &reinstating {
             use sqlx::Row;
             let organization_id: Uuid = row.try_get("organization_id")?;
-            let mut tx = self.pool().begin().await?;
+            let mut tx = crate::FinancialOp::begin(self.pool()).await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1 || $2::text, 0))")
                 .bind(ORG_ADMISSION_LOCK)
                 .bind(organization_id.to_string())
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
             let lifted = sqlx::query(
                 "UPDATE oxsum.organizations SET dunning_suspended_at = NULL \
@@ -1365,7 +1371,7 @@ impl Db {
             )
             .bind(organization_id)
             .bind(today)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(tx.connection())
             .await?
             .is_some();
             tx.commit().await?;

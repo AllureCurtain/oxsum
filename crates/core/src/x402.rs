@@ -394,7 +394,7 @@ impl crate::Db {
         // `facilitator_tx_hash` filled rather than settling a second time
         // on-chain. The claim itself is already durable, so a settle refusal
         // rolls back only the hash write, not the deposit.
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let (status, settled_hash): (String, Option<String>) = sqlx::query_as(
             "SELECT status, facilitator_tx_hash FROM oxsum.deposits \
              WHERE rail = $1 AND organization_id = $2 AND payment_ref = $3 \
@@ -403,7 +403,7 @@ impl crate::Db {
         .bind(RAIL_X402)
         .bind(organization_id)
         .bind(&payment.payment_ref)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if settled_hash.is_none() && status != "credited" {
             // The verify/settle split is the rail's business: the facilitator
@@ -432,7 +432,7 @@ impl crate::Db {
                     .bind(RAIL_X402)
                     .bind(organization_id)
                     .bind(&payment.payment_ref)
-                    .execute(&mut *tx)
+                    .execute(tx.connection())
                     .await?;
                     tx.commit().await?;
                     return Err(WalletError::Forbidden(
@@ -449,7 +449,7 @@ impl crate::Db {
             .bind(RAIL_X402)
             .bind(organization_id)
             .bind(&payment.payment_ref)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         }
         tx.commit().await?;
@@ -494,7 +494,7 @@ impl crate::Db {
         // replay `deposit_id` is this call's fresh id, so look the row up by
         // the nonce anchor instead. The event and latch-clear fire only on the
         // actual flip.
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let flipped = sqlx::query(
             "UPDATE oxsum.deposits \
              SET status = 'credited', entry_id = $1, updated_at = now() \
@@ -505,7 +505,7 @@ impl crate::Db {
         .bind(RAIL_X402)
         .bind(organization_id)
         .bind(&payment.payment_ref)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         if flipped > 0 {
@@ -577,7 +577,7 @@ impl crate::Db {
             // Claim the row for the whole attempt so a racing request or
             // second worker's pass serializes on it rather than crediting in
             // parallel.
-            let mut tx = self.pool().begin().await?;
+            let mut tx = crate::FinancialOp::begin(self.pool()).await?;
             let claimed: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM oxsum.deposits \
                  WHERE rail = $1 AND organization_id = $2 AND payment_ref = $3 \
@@ -586,7 +586,7 @@ impl crate::Db {
             .bind(RAIL_X402)
             .bind(organization_id)
             .bind(&payment_ref)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
             if !claimed {
                 tx.rollback().await?;
@@ -610,7 +610,7 @@ impl crate::Db {
                     .bind(RAIL_X402)
                     .bind(organization_id)
                     .bind(&payment_ref)
-                    .execute(&mut *tx)
+                    .execute(tx.connection())
                     .await?
                     .rows_affected();
                     if flipped > 0 {
@@ -651,7 +651,7 @@ impl crate::Db {
                         .bind(RAIL_X402)
                         .bind(organization_id)
                         .bind(&payment_ref)
-                        .execute(&mut *tx)
+                        .execute(tx.connection())
                         .await?;
                         report.exhausted += 1;
                     } else {
@@ -668,7 +668,7 @@ impl crate::Db {
                         .bind(RAIL_X402)
                         .bind(organization_id)
                         .bind(&payment_ref)
-                        .execute(&mut *tx)
+                        .execute(tx.connection())
                         .await?;
                         report.still_failing += 1;
                     }

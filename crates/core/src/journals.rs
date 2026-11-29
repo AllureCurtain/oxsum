@@ -30,8 +30,8 @@
 //! step), and a staff void appends reversing lines and the mirroring entry.
 //! The line table refuses UPDATE/DELETE outright.
 
+use sqlx::Row;
 use sqlx::postgres::PgRow;
-use sqlx::{Postgres, Row, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -406,7 +406,7 @@ impl Db {
         {
             return Err(invalid("invalid journal state filter"));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(
             &mut tx,
@@ -431,7 +431,7 @@ impl Db {
         .bind(customer_plan_id)
         .bind(period_index)
         .bind(limit + 1)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         let mut journals = rows
             .iter()
@@ -461,7 +461,7 @@ impl Db {
         token: &str,
         journal_id: Uuid,
     ) -> Result<Option<InvoiceJournalDetail>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(
             &mut tx,
@@ -515,7 +515,7 @@ impl Db {
         on: time::Date,
     ) -> Result<InvoiceJournalDetail, WalletError> {
         authority::validate(idempotency_key, Some(reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -531,7 +531,7 @@ impl Db {
         )
         .bind(journal_id)
         .bind(business)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or_else(|| WalletError::NotFound("unknown journal".into()))?;
         if coordinates.try_get::<String, _>("tenant_id")? != wallet.tenant_id() {
@@ -549,7 +549,7 @@ impl Db {
             .await?
             .ok_or_else(|| WalletError::NotFound("unknown journal".into()))?;
         if let Some(prior) = sqlx::query("SELECT target,detail FROM oxsum.finance_audit WHERE business_id=$1 AND action='journal.void' AND idempotency_key=$2")
-            .bind(business).bind(idempotency_key).fetch_optional(&mut *tx).await? {
+            .bind(business).bind(idempotency_key).fetch_optional(tx.connection()).await? {
             let detail:serde_json::Value=prior.try_get("detail")?;
             if prior.try_get::<String,_>("target")?!=journal_id.to_string() || detail["reason"]!=reason {
                 return Err(WalletError::Conflict("journal void key names different request terms".into()));
@@ -582,7 +582,7 @@ impl Db {
             "reason": reason,
         }))
         .bind(idempotency_key)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .map_err(|e| {
             if let sqlx::Error::Database(db) = &e
@@ -611,7 +611,7 @@ impl Db {
     /// then this locked journal; append lock precedes statement validation.
     pub(crate) async fn void_journal_financial_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         wallet: &crate::Wallet,
         journal: &InvoiceJournal,
         reason: &str,
@@ -705,7 +705,7 @@ impl Db {
         };
 
         sqlx::query("UPDATE oxsum.invoice_journals SET state='void',voided_at=now(),void_reason=$2,updated_at=now() WHERE journal_id=$1")
-            .bind(journal_id).bind(reason).execute(&mut **tx).await?;
+            .bind(journal_id).bind(reason).execute(tx.connection()).await?;
         crate::statement_payments::voiding::allocate_in(tx, wallet, journal, entry).await?;
         if let Some(documents) = documents {
             crate::statement_payments::voiding::correct_in(
@@ -724,26 +724,26 @@ impl Db {
 /// The journal row inside the caller's transaction — `FOR UPDATE` so the
 /// settlement and correction writers serialize on it.
 pub(crate) async fn journal_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     journal_id: Uuid,
 ) -> Result<Option<InvoiceJournal>, WalletError> {
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals WHERE journal_id=$1 FOR UPDATE"
     )))
     .bind(journal_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     row.as_ref().map(journal_from_row).transpose()
 }
 
 /// Read one customer invoice and its lines within the caller's snapshot.
 pub(crate) async fn journal_snapshot_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
     journal: Uuid,
 ) -> Result<Option<InvoiceJournalDetail>, WalletError> {
     let row=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals WHERE journal_id=$1 AND organization_id=$2 AND state<>'draft'")))
-        .bind(journal).bind(organization).fetch_optional(&mut **tx).await?;
+        .bind(journal).bind(organization).fetch_optional(tx.connection()).await?;
     let Some(row) = row else { return Ok(None) };
     Ok(Some(InvoiceJournalDetail {
         journal: journal_from_row(&row)?,
@@ -753,7 +753,7 @@ pub(crate) async fn journal_snapshot_in(
 }
 
 async fn lines_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     journal_id: Uuid,
 ) -> Result<Vec<InvoiceJournalLine>, WalletError> {
     journal_lines_in(tx, journal_id).await
@@ -763,14 +763,14 @@ async fn lines_in(
 /// `lines_in` runs, named for the consumer so the statement module need not
 /// reach inside the journal's own helpers.
 pub(crate) async fn lines_for_statement_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     journal_id: Uuid,
 ) -> Result<Vec<InvoiceJournalLine>, WalletError> {
     journal_lines_in(tx, journal_id).await
 }
 
 async fn journal_lines_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     journal_id: Uuid,
 ) -> Result<Vec<InvoiceJournalLine>, WalletError> {
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -778,14 +778,14 @@ async fn journal_lines_in(
          WHERE journal_id=$1 ORDER BY created_at, line_id"
     )))
     .bind(journal_id)
-    .fetch_all(&mut **tx)
+    .fetch_all(tx.connection())
     .await?;
     rows.iter().map(line_from_row).collect()
 }
 
 /// Inserts one journal line — the only write the lines table accepts.
 async fn insert_line_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     journal_id: Uuid,
     kind: JournalLineKind,
     amount_minor: i64,
@@ -804,7 +804,7 @@ async fn insert_line_in(
     .bind(amount_minor)
     .bind(description)
     .bind(source_ref)
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     Ok(line_id)
 }
@@ -849,14 +849,14 @@ impl Db {
     /// Activation already owns the plan and posted the original prepayment.
     pub(crate) async fn invoice_daily_plan_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         wallet: &crate::Wallet,
         plan: Uuid,
         sold: &SoldPlan,
         now: OffsetDateTime,
     ) -> Result<(), WalletError> {
         let row=sqlx::query("SELECT p.*,c.organization_id FROM oxsum.plan_periods p JOIN oxsum.customer_plans c USING(customer_plan_id) WHERE p.customer_plan_id=$1 AND p.state='active' ORDER BY p.period_index DESC LIMIT 1")
-            .bind(plan).fetch_one(&mut **tx).await?;
+            .bind(plan).fetch_one(tx.connection()).await?;
         let period: Uuid = row.try_get("plan_period_id")?;
         let kind: String = row.try_get("authorization_kind")?;
         let order: Uuid = row.try_get("authorization_ref")?;
@@ -864,7 +864,7 @@ impl Db {
             "SELECT journal_id FROM oxsum.invoice_journals WHERE plan_period_id=$1",
         )
         .bind(period)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         if existing.is_some() {
             return Err(WalletError::Conflict(
@@ -889,7 +889,7 @@ impl Db {
         }
         let journal = Uuid::new_v4();
         sqlx::query("INSERT INTO oxsum.invoice_journals(journal_id,customer_plan_id,organization_id,business_id,plan_period_id,period_index,state,total_minor,settled_minor,currency,accounting_policy_version) VALUES($1,$2,$3,$4,$5,$6,'draft',$7,0,$8,2)")
-            .bind(journal).bind(plan).bind(row.try_get::<Uuid,_>("organization_id")?).bind(sold.business_id).bind(period).bind(row.try_get::<i32,_>("period_index")?).bind(sold.price_minor).bind(&sold.currency).execute(&mut **tx).await?;
+            .bind(journal).bind(plan).bind(row.try_get::<Uuid,_>("organization_id")?).bind(sold.business_id).bind(period).bind(row.try_get::<i32,_>("period_index")?).bind(sold.price_minor).bind(&sold.currency).execute(tx.connection()).await?;
         insert_line_in(
             tx,
             journal,
@@ -899,8 +899,8 @@ impl Db {
             Some(period),
         )
         .await?;
-        sqlx::query("UPDATE oxsum.invoice_journals SET state='posted',settled_minor=$2,posted_at=now() WHERE journal_id=$1").bind(journal).bind(sold.price_minor).execute(&mut **tx).await?;
-        sqlx::query("UPDATE oxsum.invoice_journals SET state='paid',paid_order_id=$2,paid_at=now() WHERE journal_id=$1").bind(journal).bind((kind=="payment_order").then_some(order)).execute(&mut **tx).await?;
+        sqlx::query("UPDATE oxsum.invoice_journals SET state='posted',settled_minor=$2,posted_at=now() WHERE journal_id=$1").bind(journal).bind(sold.price_minor).execute(tx.connection()).await?;
+        sqlx::query("UPDATE oxsum.invoice_journals SET state='paid',paid_order_id=$2,paid_at=now() WHERE journal_id=$1").bind(journal).bind((kind=="payment_order").then_some(order)).execute(tx.connection()).await?;
         let journal = journal_in(tx, journal)
             .await?
             .ok_or_else(|| invalid("daily journal did not land"))?;
@@ -951,7 +951,7 @@ impl Db {
     /// cannot carry surfaces [`WalletError::InsufficientFunds`].
     pub(crate) async fn journal_closing_period_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         wallet: &crate::Wallet,
         plan_row: &PgRow,
         period: &ClosingPeriod,
@@ -966,14 +966,14 @@ impl Db {
             "SELECT journal_id FROM oxsum.plan_accounting_periods WHERE plan_period_id=$1",
         )
         .bind(period.plan_period_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         if let Some(journal) = accounted {
             let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-                .fetch_one(&mut **tx)
+                .fetch_one(tx.connection())
                 .await?;
             let live: Option<Uuid> = sqlx::query_scalar("SELECT g.journal_id FROM oxsum.plan_recognition_generations g JOIN oxsum.invoice_journals j USING(journal_id) WHERE g.plan_period_id=$1 AND j.state<>'void'")
-                .bind(period.plan_period_id).fetch_optional(&mut **tx).await?;
+                .bind(period.plan_period_id).fetch_optional(tx.connection()).await?;
             self.recognize_plan_period_in(tx, wallet, live.unwrap_or(journal), now, on)
                 .await?;
             return Ok(None);
@@ -981,7 +981,7 @@ impl Db {
         // A correction retains the original fee authorization even when every
         // successor has subsequently been voided. Closing cannot bill it again.
         let corrected: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.invoice_accounting_generations WHERE plan_period_id=$1)")
-            .bind(period.plan_period_id).fetch_one(&mut **tx).await?;
+            .bind(period.plan_period_id).fetch_one(tx.connection()).await?;
         if corrected {
             return Ok(None);
         }
@@ -991,7 +991,7 @@ impl Db {
         )
         .bind(customer_plan_id)
         .bind(period.period_index)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         if existing.is_some() {
             return Ok(None);
@@ -1024,7 +1024,7 @@ impl Db {
         // is the source of the closing credit; note state alone is not cash.
         if period.authorization_kind == "payment_order" {
             let unknown: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.credit_notes n JOIN oxsum.refunds r ON r.refund_id=n.refund_id WHERE n.order_id=$1 AND (n.state='applied' OR r.state='succeeded') AND NOT EXISTS(SELECT 1 FROM oxsum.plan_refund_effects e WHERE e.refund_id=r.refund_id))")
-                .bind(period.authorization_ref).fetch_one(&mut **tx).await?;
+                .bind(period.authorization_ref).fetch_one(tx.connection()).await?;
             if unknown {
                 return Err(WalletError::Conflict(
                     "recover the original plan refund before closing its period".into(),
@@ -1037,7 +1037,7 @@ impl Db {
             )
             .bind(period.authorization_ref)
             .bind(period.plan_period_id)
-            .fetch_all(&mut **tx)
+            .fetch_all(tx.connection())
             .await?;
             for note in &notes {
                 let note_id: Uuid = note.try_get("credit_note_id")?;
@@ -1069,11 +1069,11 @@ impl Db {
                 "SELECT promo_minor FROM oxsum.payment_orders WHERE order_id=$1",
             )
             .bind(period.authorization_ref)
-            .fetch_optional(&mut **tx)
+            .fetch_optional(tx.connection())
             .await?
             .unwrap_or(0);
             if order_promo > 0 && charge_total > 0 {
-                let promo_balance = wallet.promo_settled_in(&mut *tx.as_mut()).await?;
+                let promo_balance = wallet.promo_settled_in(tx.connection().as_mut()).await?;
                 promo_cover = charge_total.min(order_promo).min(promo_balance.max(0));
             }
         }
@@ -1106,7 +1106,7 @@ impl Db {
         let business: Uuid =
             sqlx::query_scalar("SELECT business_id FROM oxsum.sold_plans WHERE plan_version_id=$1")
                 .bind(sold.plan_version_id)
-                .fetch_one(&mut **tx)
+                .fetch_one(tx.connection())
                 .await?;
         sqlx::query(
             "INSERT INTO oxsum.invoice_journals \
@@ -1122,7 +1122,7 @@ impl Db {
         .bind(period.period_index)
         .bind(total)
         .bind(&sold.currency)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         for line in &lines {
             insert_line_in(
@@ -1142,7 +1142,7 @@ impl Db {
                  WHERE order_id=$1 AND state IN ('opened','evidence_due')",
             )
             .bind(period.authorization_ref)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
             if disputed > 0 {
                 sqlx::query(
@@ -1150,7 +1150,7 @@ impl Db {
                 )
                 .bind(journal_id)
                 .bind(disputed)
-                .execute(&mut **tx)
+                .execute(tx.connection())
                 .await?;
             }
         }
@@ -1182,7 +1182,7 @@ impl Db {
                 "SELECT amount_minor, status FROM oxsum.payment_orders WHERE order_id=$1",
             )
             .bind(period.authorization_ref)
-            .fetch_optional(&mut **tx)
+            .fetch_optional(tx.connection())
             .await?;
             if let Some(order) = order {
                 let amount: i64 = order.try_get("amount_minor")?;
@@ -1202,7 +1202,7 @@ impl Db {
                         ));
                     }
                     let refunded:i64=sqlx::query_scalar("SELECT COALESCE(SUM(cash_minor),0)::bigint FROM oxsum.plan_refund_effects WHERE order_id=$1")
-                        .bind(period.authorization_ref).fetch_one(&mut **tx).await?;
+                        .bind(period.authorization_ref).fetch_one(tx.connection()).await?;
                     let apply = total.min(amount.saturating_sub(refunded).max(0));
                     if apply > 0 {
                         wallet
@@ -1226,7 +1226,7 @@ impl Db {
         )
         .bind(journal_id)
         .bind(settled)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         if settled >= total {
             sqlx::query(
@@ -1236,7 +1236,7 @@ impl Db {
             )
             .bind(journal_id)
             .bind(paid_order)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         }
         // The statement the customer reads (issue #612, T21): issued inside
@@ -1273,7 +1273,7 @@ impl Db {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn correct_refunded_journal_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         journal_id: Uuid,
         credit_note_id: Uuid,
         credit: i64,
@@ -1306,7 +1306,7 @@ impl Db {
             ));
         }
         sqlx::query("UPDATE oxsum.invoice_journals SET total_minor=$2,settled_minor=$3,updated_at=now() WHERE journal_id=$1")
-            .bind(journal_id).bind(total).bind(settled).execute(&mut **tx).await?;
+            .bind(journal_id).bind(total).bind(settled).execute(tx.connection()).await?;
         self.refund_statement_for_journal_in(tx, &journal, credit_note_id, credit, reason)
             .await?;
         Ok(())
@@ -1321,7 +1321,7 @@ impl Db {
     /// Storage failures surface as [`WalletError`].
     pub(crate) async fn track_journal_dispute_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         order_id: Uuid,
         amount_minor: i64,
     ) -> Result<(), WalletError> {
@@ -1331,7 +1331,7 @@ impl Db {
         )
         .bind(order_id)
         .bind(amount_minor)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         Ok(())
     }
@@ -1341,7 +1341,7 @@ impl Db {
     /// Excess is retained reconciliation suspense; replay reads its actual entry.
     pub(crate) async fn recharge_journal_dispute_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         wallet: &crate::Wallet,
         order_id: Uuid,
         dispute_id: Uuid,
@@ -1352,7 +1352,7 @@ impl Db {
             return Err(invalid("chargeback cash must be positive"));
         }
         let organization:Option<Uuid>=sqlx::query_scalar("SELECT organization_id FROM oxsum.payment_orders WHERE order_id=$1 AND purpose='plan_period' AND status IN ('paid','fulfilled')")
-            .bind(order_id).fetch_optional(&mut **tx).await?;
+            .bind(order_id).fetch_optional(tx.connection()).await?;
         let Some(organization) = organization else {
             return Ok(None);
         };
@@ -1360,7 +1360,7 @@ impl Db {
             "SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1",
         )
         .bind(organization)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         if tenant != wallet.tenant_id() {
             return Err(invalid("chargeback wallet does not own the order"));
@@ -1369,12 +1369,12 @@ impl Db {
             "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text,0))",
         )
         .bind(organization.to_string())
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         sqlx::query("SELECT subscription_id FROM oxsum.org_subscriptions WHERE organization_id=$1 AND state='active' FOR UPDATE")
-            .bind(organization).fetch_optional(&mut **tx).await?;
+            .bind(organization).fetch_optional(tx.connection()).await?;
         sqlx::query("SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=(SELECT purpose_ref FROM oxsum.payment_orders WHERE order_id=$1) FOR UPDATE")
-            .bind(order_id).fetch_optional(&mut **tx).await?;
+            .bind(order_id).fetch_optional(tx.connection()).await?;
         let corrected =
             crate::plan_usage_corrections::corrected_order_journals_in(tx, order_id).await?;
         if let Some(original_journal) = corrected.first() {
@@ -1382,7 +1382,7 @@ impl Db {
             // Keep the full observed cash loss without guessing which payable
             // it extinguished. The immutable map and audit retain every source.
             sqlx::query("SELECT journal_id FROM oxsum.invoice_journals WHERE journal_id=ANY($1) ORDER BY journal_id FOR UPDATE")
-                .bind(&corrected).fetch_all(&mut **tx).await?;
+                .bind(&corrected).fetch_all(tx.connection()).await?;
             let key = format!("dispute-recharge/{dispute_id}");
             let cash = wallet
                 .plan_source_credit_in(tx, &key, "Assets:Cash")
@@ -1408,7 +1408,7 @@ impl Db {
             return Ok(Some(*original_journal));
         }
         let row=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals j WHERE EXISTS(SELECT 1 FROM oxsum.plan_periods p WHERE p.plan_period_id=j.plan_period_id AND p.authorization_kind='payment_order' AND p.authorization_ref=$1) AND j.state IN ('posted','paid','void') ORDER BY j.created_at DESC LIMIT 1 FOR UPDATE OF j")))
-            .bind(order_id).fetch_optional(&mut **tx).await?;
+            .bind(order_id).fetch_optional(tx.connection()).await?;
         let Some(journal) = row.as_ref().map(journal_from_row).transpose()? else {
             return Ok(None);
         };
@@ -1430,9 +1430,9 @@ impl Db {
         let original_amount: i64 =
             sqlx::query_scalar("SELECT amount_minor FROM oxsum.payment_orders WHERE order_id=$1")
                 .bind(order_id)
-                .fetch_one(&mut **tx)
+                .fetch_one(tx.connection())
                 .await?;
-        let refunded_cash:i64=sqlx::query_scalar("SELECT COALESCE(SUM(cash_minor),0)::bigint FROM oxsum.plan_refund_effects WHERE order_id=$1").bind(order_id).fetch_one(&mut **tx).await?;
+        let refunded_cash:i64=sqlx::query_scalar("SELECT COALESCE(SUM(cash_minor),0)::bigint FROM oxsum.plan_refund_effects WHERE order_id=$1").bind(order_id).fetch_one(tx.connection()).await?;
         let prior_loss = wallet.plan_order_chargebacks_in(tx, order_id).await?;
         let retained_original = original_amount
             .saturating_sub(refunded_cash)
@@ -1487,7 +1487,7 @@ impl Db {
         }
         if receivable > 0 {
             sqlx::query("UPDATE oxsum.invoice_journals SET state='posted',settled_minor=settled_minor-$2,paid_at=NULL,disputed_minor=disputed_minor+$2,updated_at=now() WHERE journal_id=$1")
-                .bind(journal.journal_id).bind(receivable).execute(&mut **tx).await?;
+                .bind(journal.journal_id).bind(receivable).execute(tx.connection()).await?;
             self.chargeback_statement_in(tx, &journal, dispute_id, receivable)
                 .await?;
         }
@@ -1511,9 +1511,9 @@ impl Db {
         _reason: &str,
         on: time::Date,
     ) -> Result<Option<Uuid>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let matches:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.refunds r JOIN oxsum.credit_notes n ON n.refund_id=r.refund_id WHERE r.refund_id=$1 AND r.order_id=$2 AND n.credit_note_id=$3 AND r.amount_minor=$4)")
-            .bind(refund_id).bind(order_id).bind(credit_note_id).bind(amount_minor).fetch_one(&mut *tx).await?;
+            .bind(refund_id).bind(order_id).bind(credit_note_id).bind(amount_minor).fetch_one(tx.connection()).await?;
         if !matches {
             return Err(invalid("refund source terms differ"));
         }
@@ -1539,7 +1539,7 @@ impl Db {
         amount_minor: i64,
         on: time::Date,
     ) -> Result<Option<Uuid>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let restored = self
             .recharge_journal_dispute_in(&mut tx, wallet, order_id, dispute_id, amount_minor, on)
             .await?;
@@ -1551,7 +1551,7 @@ impl Db {
 /// The row a `plan_periods` UPDATE closed, re-read for the journal — bounds,
 /// quota and authorization as the period stood, whatever the close wrote.
 pub(crate) async fn closing_period_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     customer_plan_id: Uuid,
 ) -> Result<Option<ClosingPeriod>, WalletError> {
     let row = sqlx::query(
@@ -1562,7 +1562,7 @@ pub(crate) async fn closing_period_in(
          ORDER BY period_index DESC LIMIT 1",
     )
     .bind(customer_plan_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     let Some(row) = row else {
         return Ok(None);
@@ -1579,13 +1579,13 @@ pub(crate) async fn closing_period_in(
 
 /// Read only the immediate committed correction link inside the caller's scope.
 async fn successor_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     journal: Uuid,
 ) -> Result<Option<Uuid>, WalletError> {
     Ok(sqlx::query_scalar(
         "SELECT journal_id FROM oxsum.invoice_corrections WHERE predecessor_journal_id=$1",
     )
     .bind(journal)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?)
 }

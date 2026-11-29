@@ -249,7 +249,7 @@ impl Db {
 
         let user_id = Uuid::new_v4();
         let organization_id = Uuid::new_v4();
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         crate::business_staff::require_open_registration(&mut tx).await?;
         sqlx::query(
             "INSERT INTO oxsum.users \
@@ -260,7 +260,7 @@ impl Db {
         .bind(&email)
         .bind(&email_normalized)
         .bind(&password_hash)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .map_err(|e| {
             keys::conflict_or_storage(e, "users_email_normalized_key", "email already registered")
@@ -284,7 +284,7 @@ impl Db {
         .bind(&identity.provider_user_id)
         .bind(user_id)
         .bind(&email)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(user_id)

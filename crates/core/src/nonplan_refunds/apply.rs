@@ -1,7 +1,7 @@
 //! Transaction-owned Cash, source allocation, note and automatic evidence.
 
 use serde_json::json;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -11,12 +11,12 @@ use crate::{Db, Wallet, WalletError, error, nonplan_returns};
 
 /// Revalidate a retained immutable effect against actual unreversed entry bytes.
 pub(crate) async fn effect_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     refund: Uuid,
 ) -> Result<Option<NonplanRefundEffect>, WalletError> {
     let row = sqlx::query("SELECT e.*,o.tenant_id FROM oxsum.nonplan_refund_effects e JOIN oxsum.organizations o USING(organization_id) WHERE refund_id=$1")
-        .bind(refund).fetch_optional(&mut **tx).await?;
+        .bind(refund).fetch_optional(tx.connection()).await?;
     let Some(row) = row else {
         return Ok(None);
     };
@@ -85,25 +85,26 @@ pub(crate) async fn effect_in(
 }
 
 async fn verify_restitution_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     effect: &NonplanRefundEffect,
 ) -> Result<(), WalletError> {
     let key = format!("nonplan-refund-restitution/{}", effect.refund_id);
     let id = *crate::entry_id_for(&key).as_uuid();
     if effect.correction_entry_id != Some(id)
-        || wallet.verified_source_hash_in(tx, id).await? != effect.correction_entry_hash
+        || wallet.verified_source_hash_in(tx.connection(), id).await?
+            != effect.correction_entry_hash
     {
         return Err(evidence::review("restitution identity or hash differs"));
     }
     let tenant = wallet.tenant_id();
     let valid: bool=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries e WHERE entry_id=$1 AND idempotency_key=$2 AND reverses IS NULL AND log_index IS NOT NULL AND NOT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1))")))
-        .bind(id).bind(key.as_bytes()).fetch_one(&mut **tx).await?;
+        .bind(id).bind(key.as_bytes()).fetch_one(tx.connection()).await?;
     if !valid {
         return Err(evidence::review("restitution is missing or reversed"));
     }
     let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1")))
-        .bind(id).fetch_all(&mut **tx).await?;
+        .bind(id).fetch_all(tx.connection()).await?;
     if rows.len() != 2 {
         return Err(evidence::review("restitution posting shape differs"));
     }
@@ -151,7 +152,7 @@ pub(super) struct Inspection {
 }
 
 pub(super) async fn inspect_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     refund: Uuid,
     receipt: Uuid,
@@ -254,7 +255,7 @@ pub(super) async fn inspect_in(
 
 pub(super) async fn commit_in(
     db: &Db,
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     inspection: &mut Inspection,
     receipt: Uuid,
@@ -292,7 +293,7 @@ pub(super) async fn commit_in(
     };
     if source.purpose == "bundle" {
         let lot:Option<Uuid>=sqlx::query_scalar("SELECT lot_id FROM oxsum.promo_lots WHERE organization_id=$1 AND source='bundle_promo' AND source_ref=$2")
-            .bind(source.organization_id).bind(source.order_id.to_string()).fetch_optional(&mut **tx).await?;
+            .bind(source.organization_id).bind(source.order_id.to_string()).fetch_optional(tx.connection()).await?;
         if let Some(lot) = lot {
             db.cancel_promo_lot_in(tx, wallet, lot, on).await?;
         }
@@ -301,11 +302,11 @@ pub(super) async fn commit_in(
     // turn into staff consent, but its effect prevents any later payout attempt.
     if source.state == "provider_pending" {
         sqlx::query("UPDATE oxsum.refunds SET state='succeeded',provider_refund_id=COALESCE(provider_refund_id,$2),next_retry_at=NULL,updated_at=now() WHERE refund_id=$1")
-            .bind(source.refund_id).bind(report.source["event"]["normalized"]["refundId"].as_str()).execute(&mut **tx).await?;
+            .bind(source.refund_id).bind(report.source["event"]["normalized"]["refundId"].as_str()).execute(tx.connection()).await?;
     }
     if source.note_state.as_deref() == Some("issued") {
         sqlx::query("UPDATE oxsum.credit_notes SET state='applied',entry_id=$2,updated_at=now() WHERE credit_note_id=$1")
-            .bind(source.note_id).bind(cash_id).execute(&mut **tx).await?;
+            .bind(source.note_id).bind(cash_id).execute(tx.connection()).await?;
     }
     let original = &report.source["original"];
     let reasons: Vec<String> =
@@ -339,17 +340,17 @@ pub(super) async fn commit_in(
         .bind(effect.cash_minor).bind(effect.wallet_minor).bind(effect.suspense_minor).bind(effect.wallet_restored_minor)
         .bind(cash_id).bind(cash_hash).bind(cash_date).bind(effect.correction_entry_id).bind(&effect.correction_entry_hash)
         .bind(recovery).bind(&report.source_revision).bind(&report.source).bind(serde_json::to_value(&effect).map_err(error::invalid)?).bind(effect.booked_at)
-        .execute(&mut **tx).await?;
+        .execute(tx.connection()).await?;
     if source.approved
         && let Some(actor) = source.resolved_by
     {
         sqlx::query("INSERT INTO oxsum.finance_audit(audit_id,business_id,actor_user_id,action,target,detail,note_id,idempotency_key) VALUES($1,$2,$3,'refund.approve',$4,$5,$6,$7)")
             .bind(Uuid::new_v4()).bind(source.business_id).bind(actor).bind(source.refund_id.to_string())
             .bind(json!({"automaticCashFact":true,"effect":effect,"previousState":source.state,"sourceRevision":report.source_revision}))
-            .bind(source.note_id).bind(format!("nonplan-refund-cash:{}",source.refund_id)).execute(&mut **tx).await?;
+            .bind(source.note_id).bind(format!("nonplan-refund-cash:{}",source.refund_id)).execute(tx.connection()).await?;
     }
     sqlx::query("UPDATE oxsum.merchant_event_inbox SET state='applied',updated_at=now() WHERE receipt_id=$1 AND state='accepted'")
-        .bind(receipt).execute(&mut **tx).await?;
+        .bind(receipt).execute(tx.connection()).await?;
     inspection.report.status = "applied".into();
     inspection.report.effect = Some(effect.clone());
     Ok(effect)
@@ -363,7 +364,7 @@ impl Db {
         receipt: Uuid,
         on: Date,
     ) -> Result<(), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let order = evidence::parents_in(&mut tx, refund).await?;
         nonplan_returns::lock_source_in(&mut tx, order).await?;
         let source = evidence::source_in(&mut tx, wallet, refund).await?;

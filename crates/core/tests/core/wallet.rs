@@ -512,14 +512,14 @@ async fn a_cold_wallet_reopen_does_not_interrupt_an_atomic_settlement() {
     wallet.top_up("fund", 100, D).await.unwrap();
     wallet.hold("held", "", 60, D).await.unwrap();
 
-    let mut settlement = first_pool.begin().await.unwrap();
+    let mut settlement = oxsum_core::FinancialOp::begin(&first_pool).await.unwrap();
     // These are the relation locks an outstanding-hold read retains before
     // appending. Keep them controlled until the independent reopen returns.
     let entries: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(DISTINCT e.entry_id) FROM ledger_{name}.entries e \
          JOIN ledger_{name}.postings p USING (entry_id)"
     )))
-    .fetch_one(&mut *settlement)
+    .fetch_one(settlement.connection())
     .await
     .unwrap();
     assert!(entries >= 2);
@@ -559,7 +559,7 @@ async fn a_cold_wallet_reopen_does_not_interrupt_an_atomic_settlement() {
     );
     settlement.rollback().await.unwrap();
     assert_eq!(reopened.reserved().await.unwrap(), 60);
-    let mut settlement = first_pool.begin().await.unwrap();
+    let mut settlement = oxsum_core::FinancialOp::begin(&first_pool).await.unwrap();
     let retried = wallet
         .settle_in(&mut settlement, "held", "charged forty", 40, D)
         .await

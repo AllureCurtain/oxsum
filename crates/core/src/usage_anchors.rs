@@ -170,7 +170,7 @@ impl Db {
         day: time::Date,
         day_end: time::OffsetDateTime,
     ) -> Result<AnchorOutcome, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         // A concurrent pass that already committed this organization's anchor
         // is replayed rather than duplicated — the check repeats inside the
         // transaction so a row landing between the caller's probe and this
@@ -181,7 +181,7 @@ impl Db {
         )
         .bind(organization_id)
         .bind(day)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if anchored {
             tx.rollback().await?;
@@ -199,7 +199,7 @@ impl Db {
         )
         .bind(organization_id)
         .bind(day_end)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if open > 0 {
             tx.rollback().await?;
@@ -216,7 +216,7 @@ impl Db {
         )
         .bind(tenant_id)
         .bind(day.to_string())
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         // Every customer with a leaf on the anchored day — the lock set the
         // leaf rewrite serializes on. `record_usage_day` takes this same lock
@@ -232,7 +232,7 @@ impl Db {
         )
         .bind(tenant_id)
         .bind(day)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         if customers.is_empty() {
             tx.rollback().await?;
@@ -249,7 +249,7 @@ impl Db {
         )
         .bind(tenant_id)
         .bind(day)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         let mut by_customer: BTreeMap<String, Vec<Vec<u8>>> = BTreeMap::new();
         for (end_user, leaf) in rows {
@@ -299,7 +299,7 @@ impl Db {
             .bind(tenant_id)
             .bind(customer)
             .bind(day.to_string())
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         }
         sqlx::query(
@@ -313,7 +313,7 @@ impl Db {
         .bind(entry_id.as_uuid())
         .bind(map_root.as_bytes().to_vec())
         .bind(pairs.len() as i64)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(AnchorOutcome::Anchored)

@@ -2,7 +2,7 @@
 use rand::Rng;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use uuid::Uuid;
 
 use super::{ApplicationLinkInvitation, ApplicationLinkRequest, customers};
@@ -12,11 +12,11 @@ use crate::{
 };
 
 async fn metadata(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     id: Uuid,
 ) -> Result<ApplicationLinkInvitation, WalletError> {
     let row=sqlx::query("SELECT i.*,a.name AS application_name,o.name AS customer_name,CASE WHEN r.kind='accepted' THEN r.resolved_at END AS accepted_at,CASE WHEN r.kind='revoked' THEN r.resolved_at END AS revoked_at FROM oxsum.application_link_invitations i JOIN oxsum.integration_applications a USING(application_id) JOIN oxsum.organizations o USING(organization_id) LEFT JOIN oxsum.application_link_resolutions r USING(invitation_id) WHERE i.invitation_id=$1")
-        .bind(id).fetch_optional(&mut **tx).await?.ok_or_else(||WalletError::NotFound("invitation is not known".into()))?;
+        .bind(id).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("invitation is not known".into()))?;
     Ok(ApplicationLinkInvitation {
         invitation_id: id,
         application_id: row.try_get("application_id")?,
@@ -30,10 +30,10 @@ async fn metadata(
         token: None,
     })
 }
-async fn unclaimed(tx: &mut Transaction<'_, Postgres>, org: Uuid) -> Result<(), WalletError> {
+async fn unclaimed(tx: &mut crate::FinancialOp, org: Uuid) -> Result<(), WalletError> {
     orgs::lock_organization(tx, org).await?;
     let eligible:bool=sqlx::query_scalar("SELECT c.state='active' AND NOT EXISTS(SELECT 1 FROM oxsum.memberships m WHERE m.organization_id=c.organization_id) AND NOT EXISTS(SELECT 1 FROM oxsum.application_link_invitations i JOIN oxsum.application_link_resolutions r USING(invitation_id) WHERE i.organization_id=c.organization_id AND r.kind='accepted') FROM oxsum.customer_profiles c WHERE c.organization_id=$1")
-        .bind(org).fetch_one(&mut **tx).await?;
+        .bind(org).fetch_one(tx.connection()).await?;
     if !eligible {
         return Err(WalletError::Conflict(
             "account is archived or already claimed".into(),
@@ -42,7 +42,7 @@ async fn unclaimed(tx: &mut Transaction<'_, Postgres>, org: Uuid) -> Result<(), 
     Ok(())
 }
 async fn application_scope(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     service: &ActingService,
     org: Uuid,
 ) -> Result<Uuid, WalletError> {
@@ -72,7 +72,7 @@ impl Db {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
         let email = users::validate_email(&request.intended_email)?.to_lowercase();
         let terms = json!({"organizationId":org,"intendedEmail":email,"reason":request.reason});
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         authority::lock_business(&mut tx).await?;
         let app = application_scope(&mut tx, service, org).await?;
         if let Some(result) = customers::replay_in(
@@ -87,7 +87,7 @@ impl Db {
             return metadata(&mut tx, receipt_id(&result)?).await;
         }
         unclaimed(&mut tx, org).await?;
-        let pending:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.application_link_invitations i WHERE organization_id=$1 AND expires_at>clock_timestamp() AND NOT EXISTS(SELECT 1 FROM oxsum.application_link_resolutions r WHERE r.invitation_id=i.invitation_id))").bind(org).fetch_one(&mut *tx).await?;
+        let pending:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.application_link_invitations i WHERE organization_id=$1 AND expires_at>clock_timestamp() AND NOT EXISTS(SELECT 1 FROM oxsum.application_link_resolutions r WHERE r.invitation_id=i.invitation_id))").bind(org).fetch_one(tx.connection()).await?;
         if pending {
             return Err(WalletError::Conflict(
                 "revoke the pending invitation before replacing it".into(),
@@ -104,7 +104,7 @@ impl Db {
         );
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO oxsum.application_link_invitations(invitation_id,business_id,application_id,organization_id,credential_id,token_hash,intended_email) VALUES($1,$2,$3,$4,$5,$6,$7)")
-            .bind(id).bind(service.business_id).bind(app).bind(org).bind(service.credential_id).bind(Sha256::digest(secret.as_bytes()).to_vec()).bind(email).execute(&mut *tx).await?;
+            .bind(id).bind(service.business_id).bind(app).bind(org).bind(service.credential_id).bind(Sha256::digest(secret.as_bytes()).to_vec()).bind(email).execute(tx.connection()).await?;
         customers::record_in(
             &mut tx,
             service,
@@ -131,7 +131,7 @@ impl Db {
     ) -> Result<ApplicationLinkInvitation, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
         let terms = json!({"organizationId":org,"invitationId":id,"reason":request.reason});
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         authority::lock_business(&mut tx).await?;
         let app = application_scope(&mut tx, service, org).await?;
         let result = metadata(&mut tx, id).await?;
@@ -154,7 +154,7 @@ impl Db {
             return Err(WalletError::Conflict("consent is already recorded".into()));
         }
         if result.revoked_at.is_none() {
-            sqlx::query("INSERT INTO oxsum.application_link_resolutions(invitation_id,kind) VALUES($1,'revoked')").bind(id).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO oxsum.application_link_resolutions(invitation_id,kind) VALUES($1,'revoked')").bind(id).execute(tx.connection()).await?;
         }
         customers::record_in(
             &mut tx,
@@ -199,12 +199,12 @@ impl Db {
         {
             return Err(WalletError::NotFound("invitation is not known".into()));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         authority::lock_business(&mut tx).await?;
         let actor = authority::personal_identity(&mut tx, session).await?;
-        let user=sqlx::query("SELECT email_normalized,email_verified_at IS NOT NULL AS verified FROM oxsum.users WHERE user_id=$1 FOR SHARE").bind(actor.user.id).fetch_one(&mut *tx).await?;
+        let user=sqlx::query("SELECT email_normalized,email_verified_at IS NOT NULL AS verified FROM oxsum.users WHERE user_id=$1 FOR SHARE").bind(actor.user.id).fetch_one(tx.connection()).await?;
         let row=sqlx::query("SELECT i.invitation_id,i.business_id,i.credential_id,i.expires_at>clock_timestamp() AS live,r.user_id AS accepted_user FROM oxsum.application_link_invitations i LEFT JOIN oxsum.application_link_resolutions r USING(invitation_id) WHERE token_hash=$1")
-            .bind(Sha256::digest(token.as_bytes()).to_vec()).fetch_optional(&mut *tx).await?.ok_or_else(||WalletError::NotFound("invitation is not known".into()))?;
+            .bind(Sha256::digest(token.as_bytes()).to_vec()).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("invitation is not known".into()))?;
         let id = row.try_get("invitation_id")?;
         let result = metadata(&mut tx, id).await?;
         if !user.try_get::<bool, _>("verified")?
@@ -238,7 +238,7 @@ impl Db {
         application_scope(&mut tx, &creator, result.organization_id).await?;
         // Membership contention must not carry a once-live offer past its deadline.
         let live: bool = sqlx::query_scalar("SELECT expires_at>clock_timestamp() FROM oxsum.application_link_invitations WHERE invitation_id=$1")
-            .bind(id).fetch_one(&mut *tx).await?;
+            .bind(id).fetch_one(tx.connection()).await?;
         if !live {
             return Err(WalletError::Conflict("invitation is expired".into()));
         }
@@ -246,7 +246,7 @@ impl Db {
             return Ok(result);
         }
         orgs::add_member(&mut tx, result.organization_id, actor.user.id, Role::Owner).await?;
-        sqlx::query("INSERT INTO oxsum.application_link_resolutions(invitation_id,kind,user_id) VALUES($1,'accepted',$2)").bind(id).bind(actor.user.id).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO oxsum.application_link_resolutions(invitation_id,kind,user_id) VALUES($1,'accepted',$2)").bind(id).bind(actor.user.id).execute(tx.connection()).await?;
         authority::record(&mut tx,result.organization_id,actor.user.id,&format!("application-link:{id}"),"customer.application.link.accept",&json!({"invitationId":id,"applicationId":result.application_id,"organizationId":result.organization_id,"intendedEmail":result.intended_email,"retainedApplicationAccess":true})).await?;
         let result = metadata(&mut tx, id).await?;
         tx.commit().await?;

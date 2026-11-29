@@ -1,7 +1,7 @@
 //! Transaction ownership, immutable attempts and authority for independent reconciliation.
 
+use sqlx::Row;
 use sqlx::postgres::PgRow;
-use sqlx::{Postgres, Row, Transaction};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -33,7 +33,7 @@ fn validate(kind: &str, start: Date, end: Date) -> Result<(), WalletError> {
 }
 
 async fn claim_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     kind: &str,
     scope: Scope,
 ) -> Result<(), WalletError> {
@@ -46,7 +46,7 @@ async fn claim_in(
     let claimed: bool =
         sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))")
             .bind(identity)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
     if claimed {
         Ok(())
@@ -56,26 +56,26 @@ async fn claim_in(
 }
 
 async fn run_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     kind: &str,
     scope: Scope,
     actor: Option<Uuid>,
 ) -> Result<ReconciliationRun, WalletError> {
     validate(kind, scope.start, scope.end)?;
     sqlx::query("SET LOCAL TIME ZONE 'UTC'")
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
     let captured: OffsetDateTime = sqlx::query_scalar("SELECT transaction_timestamp()")
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
     let organizations:Vec<(Uuid,String)>=sqlx::query_as("SELECT organization_id,tenant_id FROM oxsum.organizations ORDER BY organization_id LIMIT $1")
-        .bind((types::ORGANIZATION_LIMIT+1) as i64).fetch_all(&mut **tx).await?;
+        .bind((types::ORGANIZATION_LIMIT+1) as i64).fetch_all(tx.connection()).await?;
     if organizations.len() > types::ORGANIZATION_LIMIT {
         return Err(error::invalid("reconciliation organization limit exceeded"));
     }
     let mut result = Comparison::new(scope.basis);
     for (organization, tenant) in organizations {
-        compare::customer(tx, organization, &tenant, scope, &mut result).await?;
+        compare::customer(tx.connection(), organization, &tenant, scope, &mut result).await?;
         if serde_json::to_vec(&result.evidence)
             .map_err(error::invalid)?
             .len()
@@ -86,7 +86,7 @@ async fn run_in(
             ));
         }
         let missing:Vec<String>=sqlx::query_scalar("SELECT request_id FROM oxsum.usage_records WHERE tenant_id=$1 AND status='settled' AND upstream_cost_minor IS NULL AND cost_basis IS DISTINCT FROM 'cache_reuse' AND (settled_at AT TIME ZONE 'UTC')::date BETWEEN $2 AND $3 ORDER BY request_id LIMIT $4")
-            .bind(&tenant).bind(scope.start).bind(scope.end).bind((types::SOURCE_LIMIT+1) as i64).fetch_all(&mut **tx).await?;
+            .bind(&tenant).bind(scope.start).bind(scope.end).bind((types::SOURCE_LIMIT+1) as i64).fetch_all(tx.connection()).await?;
         if missing.len() > types::SOURCE_LIMIT {
             return Err(error::invalid(
                 "reconciliation missing-cost source limit exceeded",
@@ -117,16 +117,16 @@ async fn run_in(
         "exceptions"
     };
     let run:Uuid=sqlx::query_scalar("INSERT INTO oxsum.reconciliation_runs(run_id,kind,period_start,period_end,time_basis,state,requested_by,started_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(kind,period_start,period_end,time_basis) DO UPDATE SET state=EXCLUDED.state,requested_by=EXCLUDED.requested_by,started_at=EXCLUDED.started_at,last_error=NULL RETURNING run_id")
-        .bind(Uuid::new_v4()).bind(kind).bind(scope.start).bind(scope.end).bind(basis_name(scope.basis)).bind(state).bind(actor).bind(captured).fetch_one(&mut **tx).await?;
+        .bind(Uuid::new_v4()).bind(kind).bind(scope.start).bind(scope.end).bind(basis_name(scope.basis)).bind(state).bind(actor).bind(captured).fetch_one(tx.connection()).await?;
     let snapshot = Uuid::new_v4();
     sqlx::query("INSERT INTO oxsum.reconciliation_snapshots(snapshot_id,run_id,state,expected_totals,actual_totals,coverage,exception_count,evidence,captured_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")
-        .bind(snapshot).bind(run).bind(state).bind(&expected).bind(&actual).bind(&coverage).bind(count).bind(&evidence).bind(captured).execute(&mut **tx).await?;
+        .bind(snapshot).bind(run).bind(state).bind(&expected).bind(&actual).bind(&coverage).bind(count).bind(&evidence).bind(captured).execute(tx.connection()).await?;
     for difference in &result.differences {
         sqlx::query("INSERT INTO oxsum.reconciliation_exceptions(exception_id,run_id,organization_id,kind,source_table,source_ref,fact,expected_minor,actual_minor,detail) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(organization_id,kind,source_table,source_ref,fact) WHERE state='open' AND source_ref IS NOT NULL DO UPDATE SET run_id=EXCLUDED.run_id,expected_minor=EXCLUDED.expected_minor,actual_minor=EXCLUDED.actual_minor,detail=EXCLUDED.detail")
-            .bind(Uuid::new_v4()).bind(run).bind(difference.organization_id).bind(&difference.kind).bind(&difference.source_table).bind(&difference.source_ref).bind(&difference.fact).bind(difference.expected).bind(difference.actual).bind(&difference.detail).execute(&mut **tx).await?;
+            .bind(Uuid::new_v4()).bind(run).bind(difference.organization_id).bind(&difference.kind).bind(&difference.source_table).bind(&difference.source_ref).bind(&difference.fact).bind(difference.expected).bind(difference.actual).bind(&difference.detail).execute(tx.connection()).await?;
     }
     let row=sqlx::query("UPDATE oxsum.reconciliation_runs SET expected_totals=$2,actual_totals=$3,coverage=$4,exception_count=$5,latest_snapshot_id=$6,finished_at=clock_timestamp() WHERE run_id=$1 RETURNING *")
-        .bind(run).bind(expected).bind(actual).bind(coverage).bind(count).bind(snapshot).fetch_one(&mut **tx).await?;
+        .bind(run).bind(expected).bind(actual).bind(coverage).bind(count).bind(snapshot).fetch_one(tx.connection()).await?;
     crate::financial_facts::run_from_row(&row)
 }
 
@@ -143,9 +143,9 @@ impl Db {
         actor: Option<Uuid>,
     ) -> Result<ReconciliationReport, WalletError> {
         validate(kind, start, end)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         if let Err(error) = claim_in(&mut tx, kind, Scope { start, end, basis }).await {
             tx.rollback().await?;
@@ -178,9 +178,9 @@ impl Db {
     ) -> Result<ReconciliationRun, WalletError> {
         validate("manual", start, end)?;
         authority::validate(key, None)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         if let Err(error) = claim_in(&mut tx, "manual", Scope { start, end, basis }).await {
             tx.rollback().await?;
@@ -189,13 +189,13 @@ impl Db {
         let business: Uuid = sqlx::query_scalar(
             "SELECT business_id FROM oxsum.businesses WHERE singleton FOR UPDATE SKIP LOCKED",
         )
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or(WalletError::PoolBusy)?;
         let actor =
             authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)
                 .await?;
-        if let Some(row)=sqlx::query("SELECT period_start,period_end,time_basis,result FROM oxsum.reconciliation_requests WHERE business_id=$1 AND idempotency_key=$2").bind(business).bind(key).fetch_optional(&mut *tx).await? {
+        if let Some(row)=sqlx::query("SELECT period_start,period_end,time_basis,result FROM oxsum.reconciliation_requests WHERE business_id=$1 AND idempotency_key=$2").bind(business).bind(key).fetch_optional(tx.connection()).await? {
             if row.try_get::<Date,_>("period_start")?!=start || row.try_get::<Date,_>("period_end")?!=end || row.try_get::<String,_>("time_basis")?!=basis_name(basis) {return Err(WalletError::Conflict("reconciliation request key already binds different terms".into()));}
             let result=serde_json::from_value(row.try_get("result")?).map_err(error::invalid)?;
             tx.commit().await?;
@@ -217,9 +217,9 @@ impl Db {
         };
         let audit = Uuid::new_v4();
         sqlx::query("INSERT INTO oxsum.finance_audit(audit_id,business_id,actor_user_id,action,target,detail,idempotency_key) VALUES($1,$2,$3,'reconciliation.repair',$4,$5,$6)")
-            .bind(audit).bind(business).bind(actor.user_id).bind(result.run_id.to_string()).bind(serde_json::json!({"kind":"manual","periodStart":start.to_string(),"periodEnd":end.to_string(),"timeBasis":basis_name(basis),"snapshotId":result.latest_snapshot_id})).bind(format!("reconciliation-run/{key}")).execute(&mut *tx).await?;
+            .bind(audit).bind(business).bind(actor.user_id).bind(result.run_id.to_string()).bind(serde_json::json!({"kind":"manual","periodStart":start.to_string(),"periodEnd":end.to_string(),"timeBasis":basis_name(basis),"snapshotId":result.latest_snapshot_id})).bind(format!("reconciliation-run/{key}")).execute(tx.connection()).await?;
         sqlx::query("INSERT INTO oxsum.reconciliation_requests(business_id,idempotency_key,period_start,period_end,time_basis,run_id,snapshot_id,audit_ref,result) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")
-            .bind(business).bind(key).bind(start).bind(end).bind(basis_name(basis)).bind(result.run_id).bind(result.latest_snapshot_id).bind(audit).bind(serde_json::to_value(&result).map_err(error::invalid)?).execute(&mut *tx).await?;
+            .bind(business).bind(key).bind(start).bind(end).bind(basis_name(basis)).bind(result.run_id).bind(result.latest_snapshot_id).bind(audit).bind(serde_json::to_value(&result).map_err(error::invalid)?).execute(tx.connection()).await?;
         tx.commit().await?;
         Ok(result)
     }
@@ -232,12 +232,12 @@ impl Db {
         after: Option<Uuid>,
         limit: i64,
     ) -> Result<Vec<ReconciliationSnapshot>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
         let rows=sqlx::query("SELECT snapshot_id,run_id,state,expected_totals,actual_totals,coverage,exception_count,captured_at,NULL::jsonb AS evidence FROM oxsum.reconciliation_snapshots WHERE run_id=$1 AND ($2::uuid IS NULL OR (captured_at,snapshot_id)<(SELECT captured_at,snapshot_id FROM oxsum.reconciliation_snapshots WHERE run_id=$1 AND snapshot_id=$2)) ORDER BY captured_at DESC,snapshot_id DESC LIMIT $3")
-            .bind(run).bind(after).bind(limit.clamp(1,200)).fetch_all(&mut *tx).await?;
+            .bind(run).bind(after).bind(limit.clamp(1,200)).fetch_all(tx.connection()).await?;
         let snapshots = rows
             .iter()
             .map(snapshot_from_row)
@@ -253,7 +253,7 @@ impl Db {
         run: Uuid,
         snapshot: Uuid,
     ) -> Result<Option<ReconciliationSnapshot>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -262,7 +262,7 @@ impl Db {
         )
         .bind(run)
         .bind(snapshot)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let snapshot = row.as_ref().map(snapshot_from_row).transpose()?;
         tx.commit().await?;

@@ -136,7 +136,7 @@ impl Wallet {
         // row updates run before the entry; the burn posts after it, because
         // the release's pending credits are what let the burn's settled debit
         // keep the pool's `FundedReservations` invariant.
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.store.pool()).await?;
         // `consume_promo_draws_in` locks promo_draws and promo_lots rows; the
         // append lock goes first so the settlement cannot invert against a
         // hold pinning those rows under the same lock (issue #723). A hold
@@ -194,14 +194,14 @@ impl Wallet {
     /// or roll back.
     pub async fn settle_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         hold_key: &str,
         description: &str,
         actual_minor: i64,
         on: Date,
     ) -> Result<Receipt, WalletError> {
         idem(hold_key)?;
-        if self.day_is_anchored_in(tx, on).await? {
+        if self.day_is_anchored_in(tx.connection(), on).await? {
             return Err(WalletError::DaySealed);
         }
         if actual_minor < 0 {
@@ -216,7 +216,7 @@ impl Wallet {
             credit_held,
             outstanding_actor,
             outstanding_correlation,
-        ) = self.outstanding_hold_in(tx, hold_key).await?;
+        ) = self.outstanding_hold_in(tx.connection(), hold_key).await?;
         if actual_minor > promo_held + bonus_held + wallet_held + credit_held {
             return Err(WalletError::InvalidInput(
                 "actual must be within 0..=held".into(),
@@ -397,14 +397,14 @@ impl Wallet {
     /// As [`usage_receipt`](Self::usage_receipt).
     pub async fn usage_receipt_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         hold_key: &str,
         description: &str,
         actor: Option<&str>,
         correlation: Option<&str>,
         on: Date,
     ) -> Result<Receipt, WalletError> {
-        if self.day_is_anchored_in(tx, on).await? {
+        if self.day_is_anchored_in(tx.connection(), on).await? {
             return Err(WalletError::DaySealed);
         }
         let draft = self.usage_receipt_draft(hold_key, description, actor, correlation, on)?;

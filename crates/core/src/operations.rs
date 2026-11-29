@@ -367,7 +367,7 @@ impl Db {
         &self,
         operation: &NewOperation,
     ) -> Result<(RequestOperation, bool), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let result = self.insert_operation_in(&mut tx, operation).await?;
         tx.commit().await?;
         Ok(result)
@@ -376,7 +376,7 @@ impl Db {
     /// Insert the operation in the same transaction as admission's reservation.
     pub(crate) async fn insert_operation_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         operation: &NewOperation,
     ) -> Result<(RequestOperation, bool), WalletError> {
         let inserted = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -397,7 +397,7 @@ impl Db {
         .bind(&operation.channel)
         .bind(operation.customer_id)
         .bind(operation.terms_version)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         if let Some(row) = inserted {
             return Ok((operation_from_row(&row)?, true));
@@ -411,7 +411,7 @@ impl Db {
         )))
         .bind(operation.organization_id)
         .bind(&operation.fingerprint)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         Ok((operation_from_row(&row)?, false))
     }
@@ -469,7 +469,7 @@ impl Db {
     /// Read an operation's actual fields before committing its admission.
     pub(crate) async fn operation_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         organization_id: Uuid,
         operation_id: Uuid,
     ) -> Result<Option<RequestOperation>, WalletError> {
@@ -479,7 +479,7 @@ impl Db {
         )))
         .bind(operation_id)
         .bind(organization_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         row.map(|row| operation_from_row(&row)).transpose()
     }
@@ -571,7 +571,7 @@ impl Db {
         hold_key: &str,
         lease_owner: &str,
     ) -> Result<bool, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let bound = self
             .bind_hold_in(&mut tx, operation_id, hold_key, lease_owner)
             .await?;
@@ -582,7 +582,7 @@ impl Db {
     /// Bind the operation inside the reservation's transaction.
     pub(crate) async fn bind_hold_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         operation_id: Uuid,
         hold_key: &str,
         lease_owner: &str,
@@ -598,7 +598,7 @@ impl Db {
         .bind(hold_key)
         .bind(lease_owner)
         .bind(LEASE_SECS)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         Ok(bound.is_some())
     }
@@ -727,7 +727,7 @@ impl Db {
     /// Storage failures surface as [`WalletError`].
     pub async fn complete_attempt_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         attempt_id: Uuid,
         status: AttemptStatus,
         usage_json: Option<&serde_json::Value>,
@@ -742,7 +742,7 @@ impl Db {
         .bind(status.as_str())
         .bind(usage_json)
         .bind(error)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         Ok(())
     }
@@ -861,7 +861,7 @@ impl Db {
     /// Storage failures surface as [`WalletError`].
     pub async fn settle_operation_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         operation_id: Uuid,
         lease_owner: &str,
         outcome_state: OperationState,
@@ -883,7 +883,7 @@ impl Db {
         .bind(outcome_state.as_str())
         .bind(charged_minor)
         .bind(outcome_kind)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         if touched.is_some() {
             return Ok(OperationSettle::Settled);
@@ -892,7 +892,7 @@ impl Db {
             "SELECT state FROM oxsum.request_operations WHERE operation_id = $1",
         )
         .bind(operation_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         match state.as_deref().map(OperationState::parse) {
             Some(Ok(state)) if state.is_terminal() => Ok(OperationSettle::AlreadySettled),

@@ -7,14 +7,27 @@
 // P1 foundation is exercised directly; P2/P3 connect every production caller.
 #![allow(dead_code, unused_imports)]
 
+mod balances;
+mod business_facts;
 mod chart;
+mod corrections;
+mod effects;
+mod integrity;
 mod operation;
+mod reads;
+mod reservations;
+mod runtime;
 mod scope;
+mod templates;
 mod unit;
 
-pub(crate) use operation::FinancialOp;
+pub use operation::FinancialOp;
+pub(crate) use runtime::Accounting;
 pub(crate) use scope::AccountingScope;
 pub(crate) use unit::{UNIT, from_decimal, to_decimal};
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod adapter_tests;

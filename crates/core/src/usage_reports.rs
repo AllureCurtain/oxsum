@@ -230,7 +230,7 @@ impl crate::Db {
 
         // Persist the descriptor and the frozen subset in the one transaction,
         // so the bundle a later read serves is the bundle the ledger committed.
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query(
             "INSERT INTO oxsum.usage_reports \
              (report_id, organization_id, tenant_id, end_user, from_date, to_date, \
@@ -248,7 +248,7 @@ impl crate::Db {
         .bind(charged_total_minor)
         .bind(subset_hash.to_hex())
         .bind(log_index as i64)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         for (seq, row) in rows.iter().enumerate() {
             sqlx::query(
@@ -261,7 +261,7 @@ impl crate::Db {
             .bind(row.entry_id)
             .bind(&row.content_hash)
             .bind(row.log_index)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         }
         tx.commit().await?;

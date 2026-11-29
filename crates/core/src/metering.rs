@@ -141,7 +141,7 @@ async fn authorize_start(
 ) -> Result<Admission, WalletError> {
     let hold_key = hold_key_for(service, customer, key)?;
     let request = json!({"operation":if once {"settlements"} else {"holds"},"event":event});
-    let mut tx = db.pool().begin().await?;
+    let mut tx = crate::FinancialOp::begin(db.pool()).await?;
     require_integration(
         &mut tx,
         service,
@@ -151,12 +151,12 @@ async fn authorize_start(
     .await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,638))")
         .bind(&hold_key)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
     if let Some(row) =
         sqlx::query("SELECT request,admission FROM oxsum.metering_authorizations WHERE hold_key=$1")
             .bind(&hold_key)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(tx.connection())
             .await?
     {
         if row.try_get::<Value, _>("request")? != request {
@@ -169,7 +169,7 @@ async fn authorize_start(
     }
     check_event(event)?;
     let price = crate::channels::event_price(
-        &mut tx,
+        tx.connection(),
         service.business_id,
         &event.channel,
         &event.billable_code,
@@ -181,7 +181,7 @@ async fn authorize_start(
     })?;
     check_usage(&event.usage, &price.price, &event.billable_code)?;
     let discount:Option<i32>=sqlx::query_scalar("SELECT max(percent) FROM oxsum.pricing_discounts WHERE (organization_id IS NULL OR organization_id=$1) AND (model IS NULL OR model=$2) AND valid_from<=now() AND (valid_until IS NULL OR valid_until>now())")
-        .bind(customer).bind(&event.billable_code).fetch_one(&mut *tx).await?;
+        .bind(customer).bind(&event.billable_code).fetch_one(tx.connection()).await?;
     let discount = discount.map(i64::from);
     let itemized = price.price.itemize(&event.usage, true)?;
     let freeze = if once {
@@ -208,7 +208,7 @@ async fn authorize_start(
         discount,
     };
     sqlx::query("INSERT INTO oxsum.metering_authorizations (hold_key,business_id,credential_id,organization_id,idempotency_key,request,admission) VALUES ($1,$2,$3,$4,$5,$6,$7)")
-        .bind(&admission.hold_key).bind(service.business_id).bind(service.credential_id).bind(customer).bind(key).bind(request).bind(json!(admission)).execute(&mut *tx).await?;
+        .bind(&admission.hold_key).bind(service.business_id).bind(service.credential_id).bind(customer).bind(key).bind(request).bind(json!(admission)).execute(tx.connection()).await?;
     tx.commit().await?;
     Ok(admission)
 }
@@ -221,7 +221,7 @@ async fn authorize_finish(
     hold_key: &str,
     request: Value,
 ) -> Result<Admission, WalletError> {
-    let mut tx = db.pool().begin().await?;
+    let mut tx = crate::FinancialOp::begin(db.pool()).await?;
     require_integration(
         &mut tx,
         service,
@@ -230,7 +230,7 @@ async fn authorize_finish(
     )
     .await?;
     let row=sqlx::query("SELECT request,admission,finalization FROM oxsum.metering_authorizations WHERE hold_key=$1 AND business_id=$2 AND organization_id=$4 AND (($5::uuid IS NULL AND credential_id=$3) OR ($5::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM oxsum.integration_credentials c WHERE c.credential_id=metering_authorizations.credential_id AND c.business_id=$2 AND c.application_id=$5))) FOR UPDATE")
-        .bind(hold_key).bind(service.business_id).bind(service.credential_id).bind(customer).bind(service.application_id).fetch_optional(&mut *tx).await?.ok_or_else(||WalletError::NotFound("the hold is not known".into()))?;
+        .bind(hold_key).bind(service.business_id).bind(service.credential_id).bind(customer).bind(service.application_id).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("the hold is not known".into()))?;
     let original: Value = row.try_get("request")?;
     if original["operation"] == "settlements" && request["operation"] != "settlements" {
         return Err(WalletError::Conflict(
@@ -265,7 +265,7 @@ async fn authorize_finish(
         sqlx::query("UPDATE oxsum.metering_authorizations SET finalization=$2 WHERE hold_key=$1")
             .bind(hold_key)
             .bind(request)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
     }
     tx.commit().await?;

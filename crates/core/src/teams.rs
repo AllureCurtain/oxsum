@@ -95,7 +95,7 @@ impl Db {
         acting.authorized()?;
         let name = validate_name(name)?;
         validate_budget(budget_limit_minor)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         // The name unique is the idempotency anchor: a replayed create reads
         // the standing row back, never minting a second team of the name.
         let row = sqlx::query(
@@ -107,7 +107,7 @@ impl Db {
         .bind(organization_id)
         .bind(&name)
         .bind(budget_limit_minor)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         let team = team_from_row(&row)?;
         tx.commit().await?;
@@ -141,14 +141,14 @@ impl Db {
         if let Some(budget) = budget_limit_minor {
             validate_budget(budget)?;
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let mut target = sqlx::query(
             "SELECT team_id, name, budget_limit_minor, created_at, 0::bigint AS members \
              FROM oxsum.teams WHERE organization_id = $1 AND team_id = $2 FOR UPDATE",
         )
         .bind(organization_id)
         .bind(team_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .map(|row| team_from_row(&row))
         .transpose()?
@@ -163,7 +163,7 @@ impl Db {
             .bind(organization_id)
             .bind(team_id)
             .bind(&name)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
             target.name = name;
         }
@@ -177,7 +177,7 @@ impl Db {
             .bind(organization_id)
             .bind(team_id)
             .bind(budget)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
             target.budget_limit_minor = budget;
         }
@@ -200,7 +200,7 @@ impl Db {
         team_id: Uuid,
     ) -> Result<Team, WalletError> {
         acting.authorized()?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         // Admission takes the organization's FK share before member/team
         // budget rows; roster writers already take this exclusive parent.
         // Own it before DELETE's team lock and ON DELETE SET NULL member writes.
@@ -211,7 +211,7 @@ impl Db {
         )
         .bind(organization_id)
         .bind(team_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .map(|row| team_from_row(&row))
         .transpose()?

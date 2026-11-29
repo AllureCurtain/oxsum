@@ -161,9 +161,9 @@ impl Db {
         customer_id: Uuid,
         key_id: Option<Uuid>,
     ) -> Result<ServingAccess, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         self.serving_access_in(&mut tx, customer_id, key_id).await
     }
@@ -171,7 +171,7 @@ impl Db {
     /// Re-read the route authority on admission's own connection after its key guard.
     pub(crate) async fn serving_access_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         customer_id: Uuid,
         key_id: Option<Uuid>,
     ) -> Result<ServingAccess, WalletError> {
@@ -183,7 +183,7 @@ impl Db {
              WHERE cp.organization_id=$1",
         )
         .bind(customer_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or(WalletError::Unauthenticated)?;
         let business_id: Uuid = customer.try_get("business_id")?;
@@ -196,7 +196,7 @@ impl Db {
                 )
                 .bind(key)
                 .bind(customer_id)
-                .fetch_optional(&mut **tx)
+                .fetch_optional(tx.connection())
                 .await?
                 .ok_or(WalletError::Unauthenticated)?;
                 (
@@ -217,7 +217,7 @@ impl Db {
         .bind(business_id)
         .bind(group)
         .bind(customer_id)
-        .fetch_all(&mut **tx)
+        .fetch_all(tx.connection())
         .await?;
         Ok(ServingAccess {
             customer_id,

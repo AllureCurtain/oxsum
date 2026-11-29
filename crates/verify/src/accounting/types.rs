@@ -29,6 +29,9 @@ pub enum EventKind {
     /// `periodSeal` (canonical tag 6).
     #[serde(rename = "periodSeal")]
     PeriodSeal = 6,
+    /// `zeroAdmission` (canonical tag 7).
+    #[serde(rename = "zeroAdmission")]
+    ZeroAdmission = 7,
 }
 
 /// Fixed version-1 Purpose tags, numbered from zero in declaration order.

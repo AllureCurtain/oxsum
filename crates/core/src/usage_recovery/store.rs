@@ -3,7 +3,7 @@ use super::{
     ObservedTextUsage, RecoveryClaim, RecoveryDispatch, RecoveryLookup, UsageRecoveryReceipt,
 };
 use crate::{Db, GatewayBillingTerms, SecretKey, WalletError};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -16,7 +16,7 @@ pub(super) fn observation(row: &sqlx::postgres::PgRow) -> Result<ObservedTextUsa
 impl Db {
     pub(crate) async fn reserve_usage_recovery_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         terms: &GatewayBillingTerms,
         owner: &str,
         mandate: Option<&crate::PresentedMandate>,
@@ -30,7 +30,7 @@ impl Db {
             .as_ref()
             .ok_or_else(conflict)?
             .evidence_window_secs;
-        sqlx::query("INSERT INTO oxsum.usage_recovery(operation_id,organization_id,hold_key,execution_owner,window_secs,mandate_hash) VALUES($1,$2,$3,$4,$5,$6)").bind(terms.operation_id).bind(terms.organization_id).bind(&terms.hold_key).bind(owner).bind(window).bind(mandate.map(|m|&m.verified.hash)).execute(&mut **tx).await?;
+        sqlx::query("INSERT INTO oxsum.usage_recovery(operation_id,organization_id,hold_key,execution_owner,window_secs,mandate_hash) VALUES($1,$2,$3,$4,$5,$6)").bind(terms.operation_id).bind(terms.organization_id).bind(&terms.hold_key).bind(owner).bind(window).bind(mandate.map(|m|&m.verified.hash)).execute(tx.connection()).await?;
         Ok(())
     }
     /// Persist exactly one attempted dispatch, before any paid POST can leave.
@@ -41,11 +41,11 @@ impl Db {
         dispatch: &RecoveryDispatch<'_>,
         secret: &SecretKey,
     ) -> Result<Uuid, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let row =
             sqlx::query("SELECT * FROM oxsum.usage_recovery WHERE operation_id=$1 FOR UPDATE")
                 .bind(operation)
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
         if row.try_get::<String, _>("execution_owner")? != owner
             || row.try_get::<Option<Uuid>, _>("attempt_id")?.is_some()
@@ -69,44 +69,44 @@ impl Db {
         {
             return Err(conflict());
         }
-        crate::channels::lock_configuration(&mut tx).await?;
+        crate::channels::lock_configuration(tx.connection()).await?;
         let current: Option<(String, OffsetDateTime)> =
             sqlx::query_as("SELECT base_url,updated_at FROM oxsum.channels WHERE channel_id=$1")
                 .bind(route.channel_id)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?;
         if current
             != Some((
                 dispatch.serving.base_url.clone(),
                 dispatch.serving.configuration_updated_at,
             ))
-            || Self::pool_fingerprint(&mut tx, route.channel_id, secret).await?
+            || Self::pool_fingerprint(tx.connection(), route.channel_id, secret).await?
                 != dispatch.serving.credential_configuration
         {
             return Err(conflict());
         }
-        let live:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.channel_credentials WHERE channel_id=$1 AND credential_id=$2 AND status='active')").bind(route.channel_id).bind(dispatch.credential_id).fetch_one(&mut *tx).await?;
+        let live:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.channel_credentials WHERE channel_id=$1 AND credential_id=$2 AND status='active')").bind(route.channel_id).bind(dispatch.credential_id).fetch_one(tx.connection()).await?;
         if !live {
             return Err(conflict());
         }
         let policy = crate::ProviderDestinationPolicy::from_settings(&dispatch.serving.settings)?;
         policy.endpoint(&dispatch.serving.base_url)?;
-        let lease:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.request_operations WHERE operation_id=$1 AND lease_owner=$2 AND state IN ('leased','running') AND leased_until>clock_timestamp())").bind(operation).bind(owner).fetch_one(&mut *tx).await?;
+        let lease:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.request_operations WHERE operation_id=$1 AND lease_owner=$2 AND state IN ('leased','running') AND leased_until>clock_timestamp())").bind(operation).bind(owner).fetch_one(tx.connection()).await?;
         if !lease {
             return Err(conflict());
         }
         let attempt = Uuid::new_v4();
-        sqlx::query("INSERT INTO oxsum.request_attempts(attempt_id,operation_id,channel,credential_id) VALUES($1,$2,$3,$4)").bind(attempt).bind(operation).bind(&route.channel).bind(dispatch.credential_id).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO oxsum.request_attempts(attempt_id,operation_id,channel,credential_id) VALUES($1,$2,$3,$4)").bind(attempt).bind(operation).bind(&route.channel).bind(dispatch.credential_id).execute(tx.connection()).await?;
         let lookup = dispatch.stored
             && dispatch.serving.base_url.trim_end_matches('/') == "https://api.openai.com/v1";
-        sqlx::query("INSERT INTO oxsum.usage_recovery_attempts(attempt_id,operation_id,route_index,channel_id,credential_id,base_url,configuration_updated_at,credential_configuration,destination_policy,supplier_price,lookup_supported,experiment) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)").bind(attempt).bind(operation).bind(dispatch.route_index as i64).bind(route.channel_id).bind(dispatch.credential_id).bind(&dispatch.serving.base_url).bind(dispatch.serving.configuration_updated_at).bind(&dispatch.serving.credential_configuration).bind(serde_json::to_value(policy).map_err(crate::error::invalid)?).bind(serde_json::to_value(&dispatch.serving.price).map_err(crate::error::invalid)?).bind(lookup).bind(dispatch.experiment.map(serde_json::to_value).transpose().map_err(crate::error::invalid)?).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO oxsum.usage_recovery_attempts(attempt_id,operation_id,route_index,channel_id,credential_id,base_url,configuration_updated_at,credential_configuration,destination_policy,supplier_price,lookup_supported,experiment) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)").bind(attempt).bind(operation).bind(dispatch.route_index as i64).bind(route.channel_id).bind(dispatch.credential_id).bind(&dispatch.serving.base_url).bind(dispatch.serving.configuration_updated_at).bind(&dispatch.serving.credential_configuration).bind(serde_json::to_value(policy).map_err(crate::error::invalid)?).bind(serde_json::to_value(&dispatch.serving.price).map_err(crate::error::invalid)?).bind(lookup).bind(dispatch.experiment.map(serde_json::to_value).transpose().map_err(crate::error::invalid)?).execute(tx.connection()).await?;
         sqlx::query(
             "UPDATE oxsum.usage_recovery SET route_index=$2,attempt_id=$3 WHERE operation_id=$1",
         )
         .bind(operation)
         .bind(dispatch.route_index as i64)
         .bind(attempt)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(attempt)
@@ -119,11 +119,11 @@ impl Db {
         owner: &str,
         observed: &ObservedTextUsage,
     ) -> Result<(), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let row =
             sqlx::query("SELECT * FROM oxsum.usage_recovery WHERE operation_id=$1 FOR UPDATE")
                 .bind(operation)
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
         if row.try_get::<String, _>("execution_owner")? != owner
             || row
@@ -134,14 +134,14 @@ impl Db {
             return Err(conflict());
         }
         let live: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.request_operations WHERE operation_id=$1 AND lease_owner=$2 AND state IN ('leased','running') AND leased_until>clock_timestamp())")
-            .bind(operation).bind(owner).fetch_one(&mut *tx).await?;
+            .bind(operation).bind(owner).fetch_one(tx.connection()).await?;
         if !live {
             return Err(conflict());
         }
         sqlx::query("UPDATE oxsum.usage_recovery SET observed=$2 WHERE operation_id=$1")
             .bind(operation)
             .bind(serde_json::to_value(observed).map_err(crate::error::invalid)?)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         sqlx::query(
             "UPDATE oxsum.request_attempts SET external_id=$2,usage_json=$3 WHERE attempt_id=$1",
@@ -149,7 +149,7 @@ impl Db {
         .bind(row.try_get::<Option<Uuid>, _>("attempt_id")?)
         .bind(&observed.completion_id)
         .bind(serde_json::to_value(observed).map_err(crate::error::invalid)?)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(())
@@ -181,11 +181,11 @@ impl Db {
                 "invalid terminal observation".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let row =
             sqlx::query("SELECT * FROM oxsum.usage_recovery WHERE operation_id=$1 FOR UPDATE")
                 .bind(operation)
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
         if row
             .try_get::<Option<OffsetDateTime>, _>("terminal_at")?
@@ -198,15 +198,15 @@ impl Db {
         {
             return Err(conflict());
         }
-        let live:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.request_operations WHERE operation_id=$1 AND lease_owner=$2 AND state IN ('leased','running'))").bind(operation).bind(owner).fetch_one(&mut *tx).await?;
+        let live:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.request_operations WHERE operation_id=$1 AND lease_owner=$2 AND state IN ('leased','running'))").bind(operation).bind(owner).fetch_one(tx.connection()).await?;
         if !live {
             return Err(conflict());
         }
         let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
-        sqlx::query("UPDATE oxsum.usage_recovery SET terminal_at=$2,deadline=$2+window_secs*interval '1 second',terminal_observation=$3,observed=$4,next_lookup_at=$2,guardrails=$5 WHERE operation_id=$1").bind(operation).bind(now).bind(kind).bind(serde_json::to_value(observed).map_err(crate::error::invalid)?).bind(serde_json::to_value(guardrails.iter().map(|g|serde_json::json!({"policy":g.policy,"verdict":g.verdict,"reason":g.reason,"phase":g.phase,"streamed":g.streamed})).collect::<Vec<_>>()).map_err(crate::error::invalid)?).execute(&mut *tx).await?;
-        sqlx::query("UPDATE oxsum.request_attempts SET external_id=$2,usage_json=$3,completed_at=$4,status=CASE WHEN status='refused' THEN status ELSE $5 END WHERE attempt_id=$1").bind(row.try_get::<Option<Uuid>,_>("attempt_id")?).bind(&observed.completion_id).bind(serde_json::to_value(observed).map_err(crate::error::invalid)?).bind(now).bind(if observed.eligible {"answered"} else {"unreachable"}).execute(&mut *tx).await?;
+        sqlx::query("UPDATE oxsum.usage_recovery SET terminal_at=$2,deadline=$2+window_secs*interval '1 second',terminal_observation=$3,observed=$4,next_lookup_at=$2,guardrails=$5 WHERE operation_id=$1").bind(operation).bind(now).bind(kind).bind(serde_json::to_value(observed).map_err(crate::error::invalid)?).bind(serde_json::to_value(guardrails.iter().map(|g|serde_json::json!({"policy":g.policy,"verdict":g.verdict,"reason":g.reason,"phase":g.phase,"streamed":g.streamed})).collect::<Vec<_>>()).map_err(crate::error::invalid)?).execute(tx.connection()).await?;
+        sqlx::query("UPDATE oxsum.request_attempts SET external_id=$2,usage_json=$3,completed_at=$4,status=CASE WHEN status='refused' THEN status ELSE $5 END WHERE attempt_id=$1").bind(row.try_get::<Option<Uuid>,_>("attempt_id")?).bind(&observed.completion_id).bind(serde_json::to_value(observed).map_err(crate::error::invalid)?).bind(now).bind(if observed.eligible {"answered"} else {"unreachable"}).execute(tx.connection()).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -219,18 +219,18 @@ impl Db {
         &self,
         operation: Uuid,
     ) -> Result<Option<RecoveryClaim>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let row = sqlx::query(
             "SELECT * FROM oxsum.usage_recovery WHERE operation_id=$1 FOR UPDATE SKIP LOCKED",
         )
         .bind(operation)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             return Ok(None);
         };
         let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
         if row
             .try_get::<Option<OffsetDateTime>, _>("closed_at")?
@@ -243,21 +243,21 @@ impl Db {
         }
         let mut deadline: Option<OffsetDateTime> = row.try_get("deadline")?;
         if deadline.is_none() {
-            let expired:bool=sqlx::query_scalar("SELECT leased_until<clock_timestamp() AND state IN ('leased','running') FROM oxsum.request_operations WHERE operation_id=$1 FOR UPDATE").bind(operation).fetch_one(&mut *tx).await?;
+            let expired:bool=sqlx::query_scalar("SELECT leased_until<clock_timestamp() AND state IN ('leased','running') FROM oxsum.request_operations WHERE operation_id=$1 FOR UPDATE").bind(operation).fetch_one(tx.connection()).await?;
             if !expired {
                 return Ok(None);
             }
             let end = now + time::Duration::seconds(row.try_get("window_secs")?);
-            sqlx::query("UPDATE oxsum.usage_recovery SET terminal_at=$2,deadline=$3,terminal_observation='worker_lost' WHERE operation_id=$1").bind(operation).bind(now).bind(end).execute(&mut *tx).await?;
+            sqlx::query("UPDATE oxsum.usage_recovery SET terminal_at=$2,deadline=$3,terminal_observation='worker_lost' WHERE operation_id=$1").bind(operation).bind(now).bind(end).execute(tx.connection()).await?;
             deadline = Some(end);
         }
         let deadline = deadline.ok_or_else(conflict)?;
         let token = Uuid::new_v4();
-        sqlx::query("UPDATE oxsum.usage_recovery SET claim_token=$2,claim_until=clock_timestamp()+interval '45 seconds' WHERE operation_id=$1").bind(operation).bind(token).execute(&mut *tx).await?;
+        sqlx::query("UPDATE oxsum.usage_recovery SET claim_token=$2,claim_until=clock_timestamp()+interval '45 seconds' WHERE operation_id=$1").bind(operation).bind(token).execute(tx.connection()).await?;
         // Keep the normal open state so usage-anchor watermarks retain pending finance.
-        sqlx::query("UPDATE oxsum.request_operations SET state='running',lease_owner=$2,leased_until=clock_timestamp()+interval '45 seconds' WHERE operation_id=$1 AND state IN ('leased','running')").bind(operation).bind(token.to_string()).execute(&mut *tx).await?;
+        sqlx::query("UPDATE oxsum.request_operations SET state='running',lease_owner=$2,leased_until=clock_timestamp()+interval '45 seconds' WHERE operation_id=$1 AND state IN ('leased','running')").bind(operation).bind(token.to_string()).execute(tx.connection()).await?;
         let observed = observation(&row)?;
-        let supported:bool=sqlx::query_scalar("SELECT COALESCE((SELECT lookup_supported FROM oxsum.usage_recovery_attempts WHERE operation_id=$1),false)").bind(operation).fetch_one(&mut *tx).await?;
+        let supported:bool=sqlx::query_scalar("SELECT COALESCE((SELECT lookup_supported FROM oxsum.usage_recovery_attempts WHERE operation_id=$1),false)").bind(operation).fetch_one(tx.connection()).await?;
         let result = RecoveryClaim {
             operation_id: operation,
             organization_id: row.try_get("organization_id")?,
@@ -291,11 +291,11 @@ impl Db {
         {
             return Ok(None);
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
-        let row=sqlx::query("SELECT a.*,c.base_url AS current_url,c.updated_at,c.settings,cr.api_key_sealed,cr.status FROM oxsum.usage_recovery_attempts a JOIN oxsum.channels c USING(channel_id) JOIN oxsum.channel_credentials cr ON cr.credential_id=a.credential_id AND cr.channel_id=a.channel_id WHERE a.operation_id=$1").bind(claim.operation_id).fetch_optional(&mut *tx).await?;
+        let row=sqlx::query("SELECT a.*,c.base_url AS current_url,c.updated_at,c.settings,cr.api_key_sealed,cr.status FROM oxsum.usage_recovery_attempts a JOIN oxsum.channels c USING(channel_id) JOIN oxsum.channel_credentials cr ON cr.credential_id=a.credential_id AND cr.channel_id=a.channel_id WHERE a.operation_id=$1").bind(claim.operation_id).fetch_optional(tx.connection()).await?;
         let Some(row) = row else {
             return Ok(None);
         };
@@ -305,7 +305,7 @@ impl Db {
             || row.try_get::<OffsetDateTime, _>("configuration_updated_at")?
                 != row.try_get::<OffsetDateTime, _>("updated_at")?
             || row.try_get::<String, _>("status")? != "active"
-            || Self::pool_fingerprint(&mut tx, row.try_get("channel_id")?, secret).await?
+            || Self::pool_fingerprint(tx.connection(), row.try_get("channel_id")?, secret).await?
                 != row.try_get::<String, _>("credential_configuration")?
         {
             return Ok(None);

@@ -124,6 +124,7 @@ mod wallet;
 mod webhooks;
 mod x402;
 
+pub use accounting::FinancialOp;
 pub use bundles::{
     BundleMutation, BundleOffer, BundlePublishRequest, BundleRetireRequest, BundleTerms,
 };

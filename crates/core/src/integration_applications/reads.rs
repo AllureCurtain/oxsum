@@ -1,6 +1,6 @@
 //! Coherent application entitlement and model/sale reads with no domain writes.
 
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -12,14 +12,14 @@ use crate::{
 };
 
 async fn authorize(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     service: &ActingService,
     organization: Uuid,
 ) -> Result<(Uuid, OffsetDateTime), WalletError> {
     // Authorization retains the existing revocation lock. PostgreSQL prohibits
     // FOR SHARE in READ ONLY transactions; this transaction issues no domain DML.
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
     integration_credentials::require_integration(
         tx,
@@ -32,13 +32,13 @@ async fn authorize(
         .application_id
         .ok_or_else(|| WalletError::Forbidden("application credential required".into()))?;
     let now = sqlx::query_scalar("SELECT now()")
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
     Ok((application, now))
 }
 
 async fn plan_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
 ) -> Result<(Option<ApplicationPlanStanding>, Option<Uuid>), WalletError> {
     let row = sqlx::query(
@@ -49,13 +49,13 @@ async fn plan_in(
          created_at DESC,customer_plan_id DESC LIMIT 1",
     )
     .bind(organization)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     let Some(row) = row else {
         return Ok((None, None));
     };
     let id = row.try_get("customer_plan_id")?;
-    let (outstanding_minor, next_due_at) = plan_debt::standing_in(tx, id).await?;
+    let (outstanding_minor, next_due_at) = plan_debt::standing_in(tx.connection(), id).await?;
     Ok((
         Some(ApplicationPlanStanding {
             customer_plan_id: id,
@@ -75,7 +75,7 @@ async fn plan_in(
 }
 
 async fn quota_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
     retained_subscription: Option<Uuid>,
     at: OffsetDateTime,
@@ -94,7 +94,7 @@ async fn quota_in(
     )
     .bind(organization)
     .bind(retained_subscription)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     let Some(row) = row else { return Ok(None) };
     let period_start = row.try_get("current_period_start")?;
@@ -128,7 +128,7 @@ impl Db {
         service: &ActingService,
         organization: Uuid,
     ) -> Result<ApplicationCustomerEntitlement, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let (application_id, as_of) = authorize(&mut tx, service, organization).await?;
         let customer = sqlx::query(
             "SELECT c.state,o.suspended_at IS NOT NULL AS manually_suspended,\
@@ -138,7 +138,7 @@ impl Db {
         )
         .bind(organization)
         .bind(service.business_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         let (plan, retained_subscription) = plan_in(&mut tx, organization).await?;
         let quota = quota_in(&mut tx, organization, retained_subscription, as_of).await?;
@@ -149,10 +149,13 @@ impl Db {
             customer_state: customer.try_get("state")?,
             manually_suspended: customer.try_get("manually_suspended")?,
             organization_dunning_suspended: customer.try_get("dunning_suspended")?,
-            plan_overage_suspended: plan_debt::admission_suspended_in(&mut tx, organization)
-                .await?,
+            plan_overage_suspended: plan_debt::admission_suspended_in(
+                tx.connection(),
+                organization,
+            )
+            .await?,
             outstanding_plan_debt_minor: plan_debt::organization_outstanding_in(
-                &mut tx,
+                tx.connection(),
                 organization,
             )
             .await?,
@@ -183,7 +186,7 @@ impl Db {
                 "after must be a normalized model name".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let (application_id, as_of) = authorize(&mut tx, service, organization).await?;
         if let Some(key) = key {
             let owned: bool = sqlx::query_scalar(
@@ -197,7 +200,7 @@ impl Db {
             .bind(application_id)
             .bind(organization)
             .bind(key)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
             if !owned {
                 return Err(WalletError::NotFound(
@@ -206,7 +209,9 @@ impl Db {
             }
         }
         let access = self.serving_access_in(&mut tx, organization, key).await?;
-        let names = access.public_models_in(&mut tx, after, limit + 1).await?;
+        let names = access
+            .public_models_in(tx.connection(), after, limit + 1)
+            .await?;
         let more = names.len() > limit as usize;
         let mut models = Vec::with_capacity(limit as usize);
         for model in names.into_iter().take(limit as usize) {

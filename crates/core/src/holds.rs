@@ -90,7 +90,7 @@ impl Db {
     /// Storage failures surface as [`WalletError`]; the gateway refuses the request rather
     /// than taking a hold nobody watches.
     pub async fn note_open_hold(&self, hold: &OpenHold) -> Result<(), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         self.note_open_hold_in(&mut tx, hold).await?;
         tx.commit().await?;
         Ok(())
@@ -100,7 +100,7 @@ impl Db {
     /// Returns false when another writer already owns this hold's watch.
     pub(crate) async fn note_open_hold_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         hold: &OpenHold,
     ) -> Result<bool, WalletError> {
         let inserted = sqlx::query(
@@ -124,7 +124,7 @@ impl Db {
         .bind(&hold.end_user)
         .bind(&hold.service_tier)
         .bind(serde_json::to_value(&hold.tags).unwrap_or_default())
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         Ok(inserted.rows_affected() == 1)
     }
@@ -165,12 +165,12 @@ impl Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn open_hold(&self, hold_key: &str) -> Result<Option<OpenHold>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         self.open_hold_in(&mut tx, hold_key).await
     }
     pub(crate) async fn open_hold_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         hold_key: &str,
     ) -> Result<Option<OpenHold>, WalletError> {
         let row = sqlx::query(
@@ -180,7 +180,7 @@ impl Db {
              FROM oxsum.open_holds WHERE hold_key = $1",
         )
         .bind(hold_key)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         row.as_ref().map(open_hold_from_row).transpose()
     }
@@ -209,12 +209,12 @@ impl Db {
     /// Storage failures surface as [`WalletError`].
     pub async fn clear_open_hold_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         hold_key: &str,
     ) -> Result<(), WalletError> {
         sqlx::query("DELETE FROM oxsum.open_holds WHERE hold_key = $1")
             .bind(hold_key)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         Ok(())
     }
@@ -690,12 +690,12 @@ async fn sweep_admitted_hold(
     let key = hold.key_id.ok_or_else(|| {
         WalletError::InvalidInput("an admitted gateway reservation has no key".into())
     })?;
-    let mut tx = db.pool().begin().await?;
+    let mut tx = crate::FinancialOp::begin(db.pool()).await?;
     wallet.lock_key_settlement_in(&mut tx, key).await?;
     let protected: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.usage_recovery WHERE hold_key=$1)")
             .bind(&hold.hold_key)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
     if protected {
         return Ok(());
@@ -703,7 +703,7 @@ async fn sweep_admitted_hold(
     let wallet_minor: Option<i64> =
         sqlx::query_scalar("SELECT wallet_minor FROM oxsum.open_holds WHERE hold_key=$1")
             .bind(&hold.hold_key)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(tx.connection())
             .await?
             .flatten();
     let Some(wallet_minor) = wallet_minor else {
@@ -716,7 +716,7 @@ async fn sweep_admitted_hold(
         "SELECT subscription_id,period_id,drawn_minor FROM oxsum.subscription_draws WHERE hold_key=$1",
     )
     .bind(&hold.hold_key)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(tx.connection())
     .await?;
     let subscription = draw
         .as_ref()
@@ -807,7 +807,7 @@ async fn sweep_admitted_hold(
     )
     .bind(&hold.hold_key)
     .bind(key)
-    .fetch_one(&mut *tx)
+    .fetch_one(tx.connection())
     .await?;
     if db
         .settle_operation_in(
@@ -827,7 +827,7 @@ async fn sweep_admitted_hold(
     }
     let mut row = swept_usage(hold);
     row.status = SettlementKind::Swept.status().to_owned();
-    let available = wallet.available_in(&mut tx).await?;
+    let available = wallet.available_in(tx.connection()).await?;
     db.record_usage_in(&mut tx, &row, Some(available)).await?;
     db.clear_open_hold_in(&mut tx, &hold.hold_key).await?;
     tx.commit().await?;

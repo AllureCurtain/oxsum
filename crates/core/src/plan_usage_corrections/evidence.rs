@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::Serialize;
 use serde_json::json;
+use sqlx::Row;
 use sqlx::postgres::PgRow;
-use sqlx::{Postgres, Row, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -89,7 +89,7 @@ fn add(a: i64, b: i64) -> Result<i64, WalletError> {
 }
 
 pub(super) async fn inspect(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     journal: &PgRow,
 ) -> Result<PlanUsageCorrection, WalletError> {
@@ -152,7 +152,7 @@ pub(super) async fn inspect(
         );
     }
     let sibling: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.invoice_journals WHERE plan_period_id=$1 AND journal_id<>$2)")
-        .bind(period).bind(id).fetch_one(&mut **tx).await?;
+        .bind(period).bind(id).fetch_one(tx.connection()).await?;
     if sibling {
         return refuse(
             report,
@@ -168,7 +168,7 @@ pub(super) async fn inspect(
         );
     };
     let lines = sqlx::query("SELECT line_id,kind,amount_minor,source_ref FROM oxsum.invoice_journal_lines WHERE journal_id=$1 ORDER BY created_at,line_id")
-        .bind(id).fetch_all(&mut **tx).await?;
+        .bind(id).fetch_all(tx.connection()).await?;
     let mut fee = 0;
     let mut duplicated = 0;
     let mut source_lines = Vec::new();
@@ -225,7 +225,7 @@ pub(super) async fn inspect(
     report.evidence["periodStart"] = json!(start.unix_timestamp_nanos().to_string());
     report.evidence["periodEnd"] = json!(end.unix_timestamp_nanos().to_string());
     let usage = sqlx::query("SELECT request_id,entry_id,charged_minor FROM oxsum.usage_records WHERE tenant_id=$1 AND settled_at >= $2 AND settled_at < $3 ORDER BY request_id")
-        .bind(wallet.tenant_id()).bind(start).bind(end).fetch_all(&mut **tx).await?;
+        .bind(wallet.tenant_id()).bind(start).bind(end).fetch_all(tx.connection()).await?;
     let mut usage_total = 0;
     let mut usage_ids = HashSet::new();
     let mut usage_evidence = Vec::new();
@@ -311,7 +311,7 @@ pub(super) async fn inspect(
     let payment_ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
         .bind(suffix.len() as i32)
         .bind(&suffix)
-        .fetch_all(&mut **tx)
+        .fetch_all(tx.connection())
         .await?;
     for payment_id in payment_ids {
         let fact = entry(tx, wallet, payment_id)
@@ -390,7 +390,7 @@ pub(super) async fn inspect(
     }
     report.evidence["orderCashSources"] = json!(cash_sources);
     let corrected:bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.refunds WHERE order_id=ANY($1)) OR EXISTS(SELECT 1 FROM oxsum.disputes WHERE order_id=ANY($1)) OR EXISTS(SELECT 1 FROM oxsum.credit_notes WHERE order_id=ANY($1))")
-        .bind(&orders).fetch_one(&mut **tx).await?;
+        .bind(&orders).fetch_one(tx.connection()).await?;
     if corrected {
         return refuse(
             report,
@@ -398,7 +398,7 @@ pub(super) async fn inspect(
         );
     }
     let reversed:bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT EXISTS(SELECT 1 FROM ledger_{}.entries WHERE reverses=ANY($1) AND log_index IS NOT NULL)",wallet.tenant_id())))
-        .bind(&source_ids).fetch_one(&mut **tx).await?;
+        .bind(&source_ids).fetch_one(tx.connection()).await?;
     if reversed {
         return refuse(
             report,
@@ -409,7 +409,7 @@ pub(super) async fn inspect(
         "SELECT * FROM oxsum.plan_statements WHERE journal_id=$1 ORDER BY created_at FOR UPDATE",
     )
     .bind(id)
-    .fetch_all(&mut **tx)
+    .fetch_all(tx.connection())
     .await?;
     if statements.len() != 1 {
         return refuse(
@@ -444,7 +444,7 @@ pub(super) async fn inspect(
         );
     }
     let statement_lines = sqlx::query("SELECT line_id,kind,amount_minor,source_ref FROM oxsum.plan_statement_lines WHERE statement_id=$1 ORDER BY created_at,line_id")
-        .bind(statement_id).fetch_all(&mut **tx).await?;
+        .bind(statement_id).fetch_all(tx.connection()).await?;
     let mut statement_fee = 0;
     let mut statement_usage = 0;
     let mut statement_payments = BTreeMap::<Uuid, i64>::new();
@@ -498,25 +498,25 @@ pub(super) async fn inspect(
 }
 
 async fn order(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     id: Uuid,
     organization: Uuid,
     plan: Uuid,
     business: Uuid,
 ) -> Result<Option<i64>, WalletError> {
     Ok(sqlx::query_scalar("SELECT o.amount_minor FROM oxsum.payment_orders o JOIN oxsum.merchant_accounts m USING(merchant_id) WHERE o.order_id=$1 AND o.organization_id=$2 AND o.purpose='plan_period' AND o.purpose_ref=$3 AND m.business_id=$4 AND o.status IN ('paid','fulfilled') AND o.paid_at IS NOT NULL AND o.promo_minor=0 AND o.currency='USD'")
-        .bind(id).bind(organization).bind(plan).bind(business).fetch_optional(&mut **tx).await?)
+        .bind(id).bind(organization).bind(plan).bind(business).fetch_optional(tx.connection()).await?)
 }
 
 async fn order_cash_sources(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     order: Uuid,
     maximum: i64,
 ) -> Result<Option<Vec<Entry>>, WalletError> {
     let prefix = format!("payment-order/{order}/");
     let ids:Vec<Uuid>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT entry_id FROM ledger_{}.entries WHERE substring(idempotency_key FROM 1 FOR $1)=convert_to($2,'UTF8') AND log_index IS NOT NULL ORDER BY entry_id",wallet.tenant_id())))
-        .bind(prefix.len() as i32).bind(&prefix).fetch_all(&mut **tx).await?;
+        .bind(prefix.len() as i32).bind(&prefix).fetch_all(tx.connection()).await?;
     let mut facts = Vec::new();
     let mut cash = 0;
     for id in ids {
@@ -549,18 +549,18 @@ async fn order_cash_sources(
 }
 
 async fn entry(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     id: Uuid,
 ) -> Result<Option<Entry>, WalletError> {
     let tenant = wallet.tenant_id();
     let row=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT entry_id,encode(content_hash,'hex') AS content_hash,description,idempotency_key,reverses FROM ledger_{tenant}.entries WHERE entry_id=$1 AND log_index IS NOT NULL")))
-        .bind(id).fetch_optional(&mut **tx).await?;
+        .bind(id).fetch_optional(tx.connection()).await?;
     let Some(row) = row else {
         return Ok(None);
     };
     let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1 ORDER BY posting_index")))
-        .bind(id).fetch_all(&mut **tx).await?;
+        .bind(id).fetch_all(tx.connection()).await?;
     let postings = rows
         .iter()
         .map(|p| {

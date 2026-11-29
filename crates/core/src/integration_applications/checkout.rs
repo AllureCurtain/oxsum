@@ -8,7 +8,7 @@ use crate::{
     integration_credentials,
 };
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use url::{Host, Url};
 use uuid::Uuid;
 
@@ -19,7 +19,7 @@ fn invalid(message: &str) -> WalletError {
 }
 
 pub(crate) async fn authorize_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     service: &ActingService,
     org: Uuid,
     active: bool,
@@ -41,7 +41,7 @@ pub(crate) async fn authorize_in(
         )
         .bind(org)
         .bind(service.business_id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         if state != "active" {
             return Err(WalletError::Conflict(
@@ -104,7 +104,7 @@ fn operation_key(app: Uuid, key: &str) -> String {
 }
 
 pub(crate) async fn quote_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     service: &ActingService,
     org: Uuid,
     selection: &ApplicationCheckoutSelection,
@@ -253,7 +253,7 @@ pub(crate) async fn quote_in(
 
 /// Called before payment-order replay; exact request and ownership cannot drift.
 pub(crate) async fn guard_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     service: &ActingService,
     org: Uuid,
     request: &ApplicationCheckoutRequest,
@@ -276,7 +276,7 @@ pub(crate) async fn guard_in(
     )
     .bind(org)
     .bind(&new.idempotency_key)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     if let Some(prior) = prior {
         if prior.try_get::<Option<Uuid>, _>("application_id")? != Some(app)
@@ -296,7 +296,7 @@ pub(crate) async fn guard_in(
 }
 
 pub(crate) async fn record_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     service: &ActingService,
     order: &PaymentOrder,
     request: &ApplicationCheckoutRequest,
@@ -329,7 +329,7 @@ pub(crate) async fn record_in(
     .bind(order.organization_id)
     .bind(service.credential_id)
     .bind(serde_json::json!(request))
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     Ok(())
 }
@@ -342,9 +342,9 @@ impl Db {
         org: Uuid,
         selection: &ApplicationCheckoutSelection,
     ) -> Result<ApplicationCheckoutTerms, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         if selection.purpose == PaymentOrderPurpose::PlanPeriod {
             // Match the existing order/plan quote lock order before quote_in's
@@ -369,7 +369,7 @@ impl Db {
             .ok_or_else(|| WalletError::Forbidden("application credential required".into()))?;
         // A preflight avoids disclosing route/history to an unauthorized caller;
         // guard_in repeats authority under the actual order transaction lock.
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         authorize_in(&mut tx, service, org, true).await?;
         tx.commit().await?;
         let q = &request.quote;
@@ -415,7 +415,7 @@ impl Db {
         order: Uuid,
         resume: bool,
     ) -> Result<(PaymentOrder, ApplicationCheckoutRequest), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let app = authorize_in(&mut tx, service, org, resume).await?;
         let row = sqlx::query(
             "SELECT p.*,a.request AS application_request \
@@ -426,7 +426,7 @@ impl Db {
         .bind(app)
         .bind(org)
         .bind(order)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or_else(|| WalletError::NotFound("application checkout not found".into()))?;
         let order = crate::payment_orders::order(&row)?;
@@ -469,7 +469,7 @@ impl Db {
         if !(1..=50).contains(&limit) {
             return Err(invalid("limit must be 1 to 50"));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let app = authorize_in(&mut tx, service, org, false).await?;
         let rows = sqlx::query(
             "SELECT p.* FROM oxsum.application_checkout_orders a \
@@ -481,7 +481,7 @@ impl Db {
         .bind(org)
         .bind(after)
         .bind(limit + 1)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         let mut orders = rows
             .iter()

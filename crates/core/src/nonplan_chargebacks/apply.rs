@@ -1,7 +1,7 @@
 //! Verified retained corrections and atomic append-only compensation.
 
 use serde_json::json;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -12,12 +12,12 @@ use crate::{Wallet, WalletError, error, nonplan_returns};
 /// Verify immutable effect metadata, exact terminal/audit/receipt and both entries.
 /// This does not rerun allocation against later activity, which cannot rewrite it.
 pub(crate) async fn effect_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     dispute: Uuid,
 ) -> Result<Option<NonplanChargebackCorrection>, WalletError> {
     let row=sqlx::query("SELECT e.*,o.tenant_id FROM oxsum.nonplan_chargeback_corrections e JOIN oxsum.organizations o USING(organization_id) WHERE dispute_id=$1")
-        .bind(dispute).fetch_optional(&mut **tx).await?;
+        .bind(dispute).fetch_optional(tx.connection()).await?;
     let Some(row) = row else { return Ok(None) };
     let effect: NonplanChargebackCorrection =
         serde_json::from_value(row.try_get("effect")?).map_err(error::invalid)?;
@@ -78,7 +78,7 @@ pub(crate) async fn effect_in(
     let funding = *crate::entry_id_for(&format!("payment-order:{}", effect.order_id)).as_uuid();
     if retained["originalFunding"]["entryId"] != json!(funding)
         || wallet
-            .verified_source_hash_in(tx, funding)
+            .verified_source_hash_in(tx.connection(), funding)
             .await?
             .as_deref()
             != retained["originalFunding"]["contentHash"].as_str()
@@ -86,7 +86,7 @@ pub(crate) async fn effect_in(
         return Err(evidence::review("retained original funding hash differs"));
     }
     let funding_valid:bool=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT EXISTS(SELECT 1 FROM ledger_{}.entries e WHERE entry_id=$1 AND idempotency_key=$2 AND reverses IS NULL AND log_index IS NOT NULL AND log_index<$3 AND NOT EXISTS(SELECT 1 FROM ledger_{}.entries r WHERE r.reverses=e.entry_id))",wallet.tenant_id(),wallet.tenant_id())))
-        .bind(funding).bind(format!("payment-order:{}",effect.order_id).as_bytes()).bind(source.original.position).fetch_one(&mut **tx).await?;
+        .bind(funding).bind(format!("payment-order:{}",effect.order_id).as_bytes()).bind(source.original.position).fetch_one(tx.connection()).await?;
     if !funding_valid {
         return Err(evidence::review(
             "retained original funding is reversed or unsequenced",
@@ -118,7 +118,7 @@ pub(super) struct Inspection {
 }
 
 pub(super) async fn inspect_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     dispute: Uuid,
     receipt: Uuid,
@@ -158,7 +158,7 @@ pub(super) async fn inspect_in(
         wallet.tenant_id()
     )))
     .bind(allocation.entry_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?
     .flatten();
     if funding_position.is_none_or(|position| position >= source.original.position) {
@@ -206,7 +206,7 @@ pub(super) async fn inspect_in(
 }
 
 pub(super) async fn commit_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     inspected: &mut Inspection,
     receipt: Uuid,
@@ -230,7 +230,7 @@ pub(super) async fn commit_in(
         return Err(evidence::review("appended correction identity differs"));
     }
     let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
     let effect = NonplanChargebackCorrection {
         policy: "nonplan-chargeback-recovery-v1".into(),
@@ -258,7 +258,7 @@ pub(super) async fn commit_in(
         .bind(source.dispute_id).bind(source.order_id).bind(source.organization_id).bind(source.business_id).bind(receipt).bind(source.original_audit_id)
         .bind(effect.false_receipt_minor).bind(effect.actual_loss_minor).bind(effect.cash_correction_minor).bind(effect.wallet_minor).bind(effect.suspense_minor)
         .bind(effect.original_entry_id).bind(&effect.original_entry_hash).bind(effect.correction_entry_id).bind(&effect.correction_entry_hash).bind(correction.date)
-        .bind(&report.source_revision).bind(&report.source).bind(serde_json::to_value(&effect).map_err(error::invalid)?).bind(now).execute(&mut **tx).await?;
+        .bind(&report.source_revision).bind(&report.source).bind(serde_json::to_value(&effect).map_err(error::invalid)?).bind(now).execute(tx.connection()).await?;
     report.status = "applied".into();
     report.effect = Some(effect);
     Ok(())

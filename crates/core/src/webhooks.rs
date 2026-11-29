@@ -689,7 +689,7 @@ impl Db {
     /// A synthetic tenant id — the margin suite seeds usage rows for tenants with
     /// no organization row — parses to no UUID and enqueues nothing.
     pub(super) async fn enqueue_request_settled(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         tenant_id: &str,
         data: Value,
     ) -> Result<(), WalletError> {
@@ -703,7 +703,7 @@ impl Db {
     /// organization, on the caller's transaction — the event and the change it
     /// announces commit or roll back together.
     pub(crate) async fn enqueue_event(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         organization: Uuid,
         event_type: &str,
         data: Value,
@@ -714,7 +714,7 @@ impl Db {
         )
         .bind(organization)
         .bind(event_type)
-        .fetch_all(&mut **tx)
+        .fetch_all(tx.connection())
         .await?;
         for endpoint in endpoints {
             use sqlx::Row;
@@ -731,7 +731,7 @@ impl Db {
             .bind(organization)
             .bind(event_type)
             .bind(payload)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         }
         Ok(())
@@ -843,7 +843,7 @@ impl Db {
     /// `available` may be negative (a credit line takes it below zero); the
     /// comparison is `<`, so a threshold of 0 still fires on debt.
     pub(crate) async fn enqueue_balance_low(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         organization: Uuid,
         available: i64,
     ) -> Result<(), WalletError> {
@@ -862,7 +862,7 @@ impl Db {
         )
         .bind(organization)
         .bind(available)
-        .fetch_all(&mut **tx)
+        .fetch_all(tx.connection())
         .await?;
         for endpoint in endpoints {
             use sqlx::Row;
@@ -888,7 +888,7 @@ impl Db {
             .bind(organization)
             .bind(BALANCE_LOW)
             .bind(payload)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             // The latch is set with the delivery inside the same transaction:
             // commit and they land together, roll back and neither does.
@@ -897,7 +897,7 @@ impl Db {
                  WHERE endpoint_id = $1",
             )
             .bind(endpoint_id)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         }
         Ok(())
@@ -914,7 +914,7 @@ impl Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn clear_balance_low(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         organization: Uuid,
         available: i64,
     ) -> Result<(), WalletError> {
@@ -925,7 +925,7 @@ impl Db {
         )
         .bind(organization)
         .bind(available)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         Ok(())
     }
@@ -942,7 +942,7 @@ impl Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub(crate) async fn enqueue_budget_forecast(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         tenant_id: &str,
         forecast: &BudgetForecast,
     ) -> Result<(), WalletError> {
@@ -970,7 +970,7 @@ impl Db {
         )
         .bind(forecast.key_id)
         .bind(forecast.window_start)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         Ok(())
     }
@@ -1020,7 +1020,7 @@ impl Db {
     /// zero-charge refusal kind (`upstream_error`, `upstream_unreachable`)
     /// enqueues nothing.
     pub(crate) async fn enqueue_anomaly(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         tenant_id: &str,
         kind: SettlementKind,
         data: Value,

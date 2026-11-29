@@ -6,7 +6,7 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use std::fmt::Write as _;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -200,24 +200,24 @@ fn from_row(row: &sqlx::postgres::PgRow) -> Result<IntegrationCredential, Wallet
     })
 }
 async fn credential(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     id: Uuid,
 ) -> Result<IntegrationCredential, WalletError> {
     let row = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM oxsum.integration_credentials c WHERE c.business_id=$1 AND c.credential_id=$2")))
-        .bind(business).bind(id).fetch_optional(&mut **tx).await?.ok_or_else(|| WalletError::NotFound("credential is not known".into()))?;
+        .bind(business).bind(id).fetch_optional(tx.connection()).await?.ok_or_else(|| WalletError::NotFound("credential is not known".into()))?;
     from_row(&row)
 }
 /// Holds a shared credential lock until the caller commits its authorization.
 /// Revocation cannot commit before this request's authorization is decided.
 pub(crate) async fn require_integration(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     service: &ActingService,
     scope: IntegrationScope,
     customer: Option<Uuid>,
 ) -> Result<(), WalletError> {
     let row = sqlx::query("SELECT scopes,application_id FROM oxsum.integration_credentials WHERE credential_id=$1 AND business_id=$2 AND revoked_at IS NULL AND expires_at>clock_timestamp() FOR SHARE")
-        .bind(service.credential_id).bind(service.business_id).fetch_optional(&mut **tx).await?.ok_or(WalletError::InvalidCredentials)?;
+        .bind(service.credential_id).bind(service.business_id).fetch_optional(tx.connection()).await?.ok_or(WalletError::InvalidCredentials)?;
     if row.try_get::<Option<Uuid>, _>("application_id")? != service.application_id {
         return Err(WalletError::InvalidCredentials);
     }
@@ -230,7 +230,7 @@ pub(crate) async fn require_integration(
     if let Some(customer) = customer {
         let application: Option<Uuid> = row.try_get("application_id")?;
         let allowed: bool = sqlx::query_scalar("SELECT CASE WHEN $4::uuid IS NULL THEN EXISTS(SELECT 1 FROM oxsum.integration_credential_customers a JOIN oxsum.customer_profiles c USING (business_id,organization_id) WHERE a.business_id=$1 AND a.credential_id=$2 AND a.organization_id=$3) ELSE EXISTS(SELECT 1 FROM oxsum.application_customers a WHERE a.business_id=$1 AND a.application_id=$4 AND a.organization_id=$3) END")
-            .bind(service.business_id).bind(service.credential_id).bind(customer).bind(application).fetch_one(&mut **tx).await?;
+            .bind(service.business_id).bind(service.credential_id).bind(customer).bind(application).fetch_one(tx.connection()).await?;
         if !allowed {
             return Err(WalletError::NotFound("customer is not known".into()));
         }
@@ -246,7 +246,7 @@ impl Db {
         request: &IntegrationCredentialRequest,
     ) -> Result<CreatedIntegrationCredential, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -322,7 +322,7 @@ impl Db {
                 "expiresAt must be in the next 365 days".into(),
             ));
         }
-        let count:i64=sqlx::query_scalar("SELECT count(*) FROM oxsum.customer_profiles WHERE business_id=$1 AND organization_id=ANY($2)").bind(business).bind(&customers).fetch_one(&mut *tx).await?;
+        let count:i64=sqlx::query_scalar("SELECT count(*) FROM oxsum.customer_profiles WHERE business_id=$1 AND organization_id=ANY($2)").bind(business).bind(&customers).fetch_one(tx.connection()).await?;
         if count != customers.len() as i64 {
             return Err(WalletError::NotFound("customer is not known".into()));
         }
@@ -343,9 +343,9 @@ impl Db {
         }
         let prefix: String = secret.chars().take(16).collect();
         sqlx::query("INSERT INTO oxsum.integration_credentials (credential_id,business_id,name,prefix,secret_hash,scopes,expires_at,application_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)")
-            .bind(receipt.id).bind(business).bind(name).bind(prefix).bind(Sha256::digest(secret.as_bytes()).to_vec()).bind(scopes).bind(request.expires_at).bind(request.application_id).execute(&mut *tx).await?;
+            .bind(receipt.id).bind(business).bind(name).bind(prefix).bind(Sha256::digest(secret.as_bytes()).to_vec()).bind(scopes).bind(request.expires_at).bind(request.application_id).execute(tx.connection()).await?;
         sqlx::query("INSERT INTO oxsum.integration_credential_customers (business_id,credential_id,organization_id) SELECT $1,$2,unnest($3::uuid[])")
-            .bind(business).bind(receipt.id).bind(customers).execute(&mut *tx).await?;
+            .bind(business).bind(receipt.id).bind(customers).execute(tx.connection()).await?;
         let credential = credential(&mut tx, business, receipt.id).await?;
         tx.commit().await?;
         Ok(CreatedIntegrationCredential {
@@ -366,7 +366,7 @@ impl Db {
                 "limit must be between 1 and 100".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(
             &mut tx,
@@ -376,7 +376,7 @@ impl Db {
         )
         .await?;
         let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM oxsum.integration_credentials c WHERE c.business_id=$1 AND ($2::uuid IS NULL OR c.credential_id>$2) ORDER BY c.credential_id LIMIT $3")))
-            .bind(business).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
+            .bind(business).bind(after).bind(limit+1).fetch_all(tx.connection()).await?;
         let mut credentials = rows.iter().map(from_row).collect::<Result<Vec<_>, _>>()?;
         let next_cursor = if credentials.len() > limit as usize {
             credentials.truncate(limit as usize);
@@ -398,7 +398,7 @@ impl Db {
         request: &IntegrationCredentialRevokeRequest,
     ) -> Result<BusinessMutationResult, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -422,7 +422,7 @@ impl Db {
             return Ok(BusinessMutationResult { id });
         }
         credential(&mut tx, business, id).await?;
-        sqlx::query("UPDATE oxsum.integration_credentials SET revoked_at=COALESCE(revoked_at,now()) WHERE business_id=$1 AND credential_id=$2").bind(business).bind(id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE oxsum.integration_credentials SET revoked_at=COALESCE(revoked_at,now()) WHERE business_id=$1 AND credential_id=$2").bind(business).bind(id).execute(tx.connection()).await?;
         let result = authority::record(
             &mut tx,
             business,
@@ -490,7 +490,7 @@ impl Db {
         service: &ActingService,
         customer: Uuid,
     ) -> Result<String, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         require_integration(
             &mut tx,
             service,
@@ -502,7 +502,7 @@ impl Db {
             "SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1",
         )
         .bind(customer)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or_else(|| WalletError::NotFound("customer is not known".into()))?;
         tx.commit().await?;

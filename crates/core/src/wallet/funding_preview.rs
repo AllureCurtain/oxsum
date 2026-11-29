@@ -1,7 +1,7 @@
 //! Read-only funding previews share admission constraints without taking a reservation.
 
 use serde::Serialize;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -40,9 +40,9 @@ impl Wallet {
         model: &str,
         bound_minor: i64,
     ) -> Result<GatewayFundingPreview, WalletError> {
-        let mut tx = db.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(db.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let result = self
             .preview_gateway_funding_in(db, &mut tx, principal, key_id, model, bound_minor)
@@ -55,7 +55,7 @@ impl Wallet {
     pub(crate) async fn preview_gateway_funding_in(
         &self,
         db: &Db,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         principal: &Principal,
         key_id: Uuid,
         model: &str,
@@ -80,7 +80,7 @@ impl Wallet {
              FROM oxsum.api_keys WHERE key_id=$1 AND organization_id=$2 \
              AND ($3::uuid IS NULL OR created_by=$3) AND revoked_at IS NULL \
              AND (expires_at IS NULL OR expires_at>now())",
-        ).bind(key_id).bind(organization.id).bind(owner).fetch_optional(&mut **tx).await?
+        ).bind(key_id).bind(organization.id).bind(owner).fetch_optional(tx.connection()).await?
             .ok_or_else(|| WalletError::NotFound("live customer key not found".into()))?;
         let key = ActingKey {
             key_id,
@@ -96,7 +96,7 @@ impl Wallet {
         let alias =
             sqlx::query("SELECT channel_id,upstream_model FROM oxsum.model_aliases WHERE alias=$1")
                 .bind(model)
-                .fetch_optional(&mut **tx)
+                .fetch_optional(tx.connection())
                 .await?;
         let upstream = alias
             .as_ref()
@@ -131,13 +131,13 @@ impl Wallet {
             .bind(alias.as_ref().map(|row| row.get::<Uuid,_>("channel_id")))
             .bind([Some(model),upstream.as_deref()].into_iter().flatten().collect::<Vec<_>>())
             .bind(model)
-            .fetch_one(&mut **tx).await?;
+            .fetch_one(tx.connection()).await?;
         if !route {
             result.reason = Some("modelUnavailable");
             return Ok(result);
         }
         let now: OffsetDateTime = sqlx::query_scalar("SELECT now()")
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
         if bound_minor > 0 {
             let quota = quota_in(tx, organization.id, bound_minor, now).await?;
@@ -185,8 +185,12 @@ impl Wallet {
             return Ok(result);
         }
         if result.wallet_minor > 0 {
-            let split = self.pool_split(tx, result.wallet_minor).await?;
-            let credit = self.pool_available_in(tx, self.credit_line).await?;
+            let split = self
+                .pool_split(tx.connection(), result.wallet_minor)
+                .await?;
+            let credit = self
+                .pool_available_in(tx.connection(), self.credit_line)
+                .await?;
             if split.credit > credit {
                 result.reason = Some("insufficientFunds");
                 return Ok(result);
@@ -196,7 +200,7 @@ impl Wallet {
                     "SELECT COALESCE(SUM(remaining_minor) FILTER(WHERE expires_at IS NULL OR expires_at>$2),0)::bigint, \
                      COALESCE(SUM(remaining_minor) FILTER(WHERE expires_at<=$2),0)::bigint FROM oxsum.promo_lots \
                      WHERE organization_id=$1 AND closed_at IS NULL AND remaining_minor>0",
-                ).bind(organization.id).bind(now).fetch_one(&mut **tx).await?;
+                ).bind(organization.id).bind(now).fetch_one(tx.connection()).await?;
                 // Admission pins due-but-unburned lots first. Never claim a
                 // stable ready balance while an expiry transition is pending.
                 if due > 0 {
@@ -221,7 +225,7 @@ struct QuotaPreview {
 }
 
 async fn quota_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
     bound: i64,
     now: OffsetDateTime,
@@ -231,7 +235,7 @@ async fn quota_in(
          cp.state AS plan_state,cp.cancel_at_period_end FROM oxsum.org_subscriptions s \
          JOIN oxsum.subscription_plans p USING(plan_id) LEFT JOIN oxsum.customer_plans cp USING(subscription_id) \
          WHERE s.organization_id=$1 AND s.state='active'",
-    ).bind(organization).fetch_optional(&mut **tx).await?;
+    ).bind(organization).fetch_optional(tx.connection()).await?;
     let Some(row) = row else {
         return Ok(QuotaPreview {
             drawn: 0,

@@ -4,7 +4,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -116,19 +116,19 @@ fn from_row(row: &sqlx::postgres::PgRow) -> Result<BusinessCustomer, WalletError
     })
 }
 pub(crate) async fn customer(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     id: Uuid,
 ) -> Result<BusinessCustomer, WalletError> {
     let row=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM oxsum.customer_profiles c JOIN oxsum.organizations o USING (organization_id) WHERE c.business_id=$1 AND c.organization_id=$2")))
-        .bind(business).bind(id).fetch_optional(&mut **tx).await?.ok_or_else(||WalletError::NotFound("customer is not known".into()))?;
+        .bind(business).bind(id).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("customer is not known".into()))?;
     from_row(&row)
 }
-async fn admission_lock(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<(), WalletError> {
+async fn admission_lock(tx: &mut crate::FinancialOp, id: Uuid) -> Result<(), WalletError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1 || $2::text,0))")
         .bind(ORG_ADMISSION_LOCK)
         .bind(id.to_string())
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
     Ok(())
 }
@@ -146,7 +146,7 @@ impl Db {
                 "limit must be between 1 and 100".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         crate::integration_credentials::require_integration(
             &mut tx,
             service,
@@ -155,7 +155,7 @@ impl Db {
         )
         .await?;
         let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM oxsum.customer_profiles c JOIN oxsum.organizations o USING (organization_id) JOIN oxsum.integration_credentials g ON g.business_id=c.business_id AND g.credential_id=$2 WHERE c.business_id=$1 AND ((g.application_id IS NULL AND EXISTS(SELECT 1 FROM oxsum.integration_credential_customers a WHERE a.credential_id=g.credential_id AND a.organization_id=c.organization_id)) OR (g.application_id IS NOT NULL AND EXISTS(SELECT 1 FROM oxsum.application_customers a WHERE a.application_id=g.application_id AND a.organization_id=c.organization_id))) AND ($3::uuid IS NULL OR c.organization_id>$3) ORDER BY c.organization_id LIMIT $4")))
-            .bind(service.business_id).bind(service.credential_id).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
+            .bind(service.business_id).bind(service.credential_id).bind(after).bind(limit+1).fetch_all(tx.connection()).await?;
         let mut customers = rows.iter().map(from_row).collect::<Result<Vec<_>, _>>()?;
         let next_cursor = if customers.len() > limit as usize {
             customers.truncate(limit as usize);
@@ -175,7 +175,7 @@ impl Db {
         service: &crate::ActingService,
         id: Uuid,
     ) -> Result<BusinessCustomer, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         crate::integration_credentials::require_integration(
             &mut tx,
             service,
@@ -197,12 +197,12 @@ impl Db {
                 "limit must be between 1 and 100".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::CustomersRead)
             .await?;
         let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM oxsum.customer_profiles c JOIN oxsum.organizations o USING (organization_id) WHERE c.business_id=$1 AND ($2::uuid IS NULL OR c.organization_id>$2) ORDER BY c.organization_id LIMIT $3")))
-            .bind(business).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
+            .bind(business).bind(after).bind(limit+1).fetch_all(tx.connection()).await?;
         let mut customers = rows.iter().map(from_row).collect::<Result<Vec<_>, _>>()?;
         let next_cursor = if customers.len() > limit as usize {
             customers.truncate(limit as usize);
@@ -221,7 +221,7 @@ impl Db {
         token: &str,
         id: Uuid,
     ) -> Result<BusinessCustomer, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::CustomersRead)
             .await?;
@@ -246,7 +246,7 @@ impl Db {
             .as_deref()
             .map(crate::users::validate_email)
             .transpose()?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -273,9 +273,9 @@ impl Db {
         sqlx::query("UPDATE oxsum.organizations SET name=$2 WHERE organization_id=$1")
             .bind(id)
             .bind(name)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
-        sqlx::query("UPDATE oxsum.customer_profiles SET contact_email=$2 WHERE business_id=$1 AND organization_id=$3").bind(business).bind(email).bind(id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE oxsum.customer_profiles SET contact_email=$2 WHERE business_id=$1 AND organization_id=$3").bind(business).bind(email).bind(id).execute(tx.connection()).await?;
         let result = authority::record(
             &mut tx,
             business,
@@ -297,7 +297,7 @@ impl Db {
         request: &BusinessCustomerLifecycle,
     ) -> Result<BusinessMutationResult, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -322,7 +322,7 @@ impl Db {
         {
             return Ok(BusinessMutationResult { id });
         }
-        sqlx::query("UPDATE oxsum.customer_profiles SET state=$3,archived_at=CASE WHEN $3='archived' THEN COALESCE(archived_at,now()) ELSE NULL END WHERE business_id=$1 AND organization_id=$2").bind(business).bind(id).bind(request.state.as_str()).execute(&mut *tx).await?;
+        sqlx::query("UPDATE oxsum.customer_profiles SET state=$3,archived_at=CASE WHEN $3='archived' THEN COALESCE(archived_at,now()) ELSE NULL END WHERE business_id=$1 AND organization_id=$2").bind(business).bind(id).bind(request.state.as_str()).execute(tx.connection()).await?;
         if !before.suspended && matches!(request.state, CustomerState::Archived) {
             Self::enqueue_event(
                 &mut tx,
@@ -353,7 +353,7 @@ impl Db {
         request: &BusinessCustomerSuspension,
     ) -> Result<BusinessMutationResult, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -378,7 +378,7 @@ impl Db {
         {
             return Ok(BusinessMutationResult { id });
         }
-        sqlx::query("UPDATE oxsum.organizations SET suspended_at=CASE WHEN $2 THEN COALESCE(suspended_at,now()) ELSE NULL END WHERE organization_id=$1").bind(id).bind(request.suspended).execute(&mut *tx).await?;
+        sqlx::query("UPDATE oxsum.organizations SET suspended_at=CASE WHEN $2 THEN COALESCE(suspended_at,now()) ELSE NULL END WHERE organization_id=$1").bind(id).bind(request.suspended).execute(tx.connection()).await?;
         if !before.suspended && request.suspended {
             Self::enqueue_event(
                 &mut tx,

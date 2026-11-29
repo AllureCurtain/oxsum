@@ -265,12 +265,12 @@ async fn correction_preview_includes_void_chargeback_cash_and_refuses_unverified
         assert_eq!(after.amounts.successor_receivable_minor, FEE);
         // A declared invoice without its official original entry must never be a
         // valid reissue source. Fault injection rolls back without altering history.
-        let mut tx = w.db.pool().begin().await.unwrap();
+        let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
         sqlx::query("SET LOCAL session_replication_role=replica")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await
             .unwrap();
-        sqlx::query("UPDATE oxsum.invoice_journal_lines SET amount_minor=amount_minor+1 WHERE journal_id=$1 AND amount_minor>0").bind(w.journal).execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE oxsum.invoice_journal_lines SET amount_minor=amount_minor+1 WHERE journal_id=$1 AND amount_minor>0").bind(w.journal).execute(tx.connection()).await.unwrap();
         let result = crate::financial_reconciliation::correction_sources::revision_in(
             &mut tx, w.org, &w.tenant, w.journal,
         )
@@ -587,12 +587,12 @@ async fn correction_apply_daily_successor_recognizes_only_remaining_service() {
         w.db.correct_invoice(&w.owner, w.journal, &request)
             .await
             .unwrap();
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     sqlx::query(
         "SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE",
     )
     .bind(w.plan)
-    .fetch_one(&mut *tx)
+    .fetch_one(tx.connection())
     .await
     .unwrap();
     let before =
@@ -671,12 +671,12 @@ async fn facts(w: &World) -> crate::FinancialFacts {
     .unwrap()
 }
 async fn recognize(w: &World, at: OffsetDateTime) -> usize {
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     sqlx::query(
         "SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE",
     )
     .bind(w.plan)
-    .fetch_one(&mut *tx)
+    .fetch_one(tx.connection())
     .await
     .unwrap();
     let n =
@@ -1060,12 +1060,12 @@ async fn failed_effect_insert_rolls_back_the_ledger_and_retries_cleanly() {
     let Some(w) = world(10, false).await else {
         return;
     };
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     sqlx::query(
         "SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE",
     )
     .bind(w.plan)
-    .fetch_one(&mut *tx)
+    .fetch_one(tx.connection())
     .await
     .unwrap();
     let n =
@@ -1080,7 +1080,7 @@ async fn failed_effect_insert_rolls_back_the_ledger_and_retries_cleanly() {
         .unwrap();
     assert!(n > 0);
     // A later transactional failure must leave neither daily effects nor entries.
-    assert!(sqlx::query("INSERT INTO oxsum.plan_accounting_effects SELECT * FROM oxsum.plan_accounting_effects WHERE plan_period_id=$1 LIMIT 1").bind(w.period.plan_period_id).execute(&mut *tx).await.is_err());
+    assert!(sqlx::query("INSERT INTO oxsum.plan_accounting_effects SELECT * FROM oxsum.plan_accounting_effects WHERE plan_period_id=$1 LIMIT 1").bind(w.period.plan_period_id).execute(tx.connection()).await.is_err());
     tx.rollback().await.unwrap();
     assert_books(&w, FEE, 0, FEE, 0).await;
     recognize(&w, OffsetDateTime::now_utc()).await;
@@ -1414,12 +1414,12 @@ async fn free_daily_version_has_zero_invoice_and_no_cash_or_income() {
             .await
             .unwrap()
             .remove(0);
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     sqlx::query(
         "SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE",
     )
     .bind(plan.customer_plan_id)
-    .fetch_one(&mut *tx)
+    .fetch_one(tx.connection())
     .await
     .unwrap();
     w.db.recognize_plan_period_in(
@@ -1506,12 +1506,12 @@ async fn a_locked_first_candidate_does_not_starve_an_independent_period() {
     } else {
         (&b, &a)
     };
-    let mut lock = first.db.pool().begin().await.unwrap();
+    let mut lock = crate::FinancialOp::begin(first.db.pool()).await.unwrap();
     sqlx::query(
         "SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE",
     )
     .bind(first.plan)
-    .fetch_one(&mut *lock)
+    .fetch_one(lock.connection())
     .await
     .unwrap();
     let count = tokio::time::timeout(
@@ -2008,8 +2008,8 @@ async fn tiny_month_end_fees_keep_exact_final_remainder_in_real_entries() {
         let wallet = Wallet::open_existing(w.db.pool().clone(), &user.organization.tenant_id)
             .await
             .unwrap();
-        let mut tx = w.db.pool().begin().await.unwrap();
-        sqlx::query("SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE").bind(plan.customer_plan_id).fetch_one(&mut *tx).await.unwrap();
+        let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
+        sqlx::query("SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE").bind(plan.customer_plan_id).fetch_one(tx.connection()).await.unwrap();
         w.db.recognize_plan_period_in(
             &mut tx,
             &wallet,
@@ -2190,15 +2190,15 @@ async fn legacy_plan_dispute_with_wrong_full_amount_refuses_resolution_without_r
             .fetch_one(w.db.pool())
             .await
             .unwrap();
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .unwrap();
     sqlx::query("UPDATE oxsum.disputes SET amount_minor=$2 WHERE dispute_id=$1")
         .bind(dispute)
         .bind(FEE)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .unwrap();
     tx.commit().await.unwrap();

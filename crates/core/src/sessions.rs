@@ -17,7 +17,7 @@ use std::time::Duration;
 use rand::Rng;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgPool, Row};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -239,19 +239,19 @@ impl Db {
         if password_auth::verify_password(password, &password_hash).is_err() {
             return Err(WalletError::InvalidCredentials);
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         crate::business_staff::lock_business(&mut tx).await?;
         let current: bool =
             sqlx::query_scalar("SELECT password_hash=$2 FROM oxsum.users WHERE user_id=$1")
                 .bind(user.id)
                 .bind(&password_hash)
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
         if !current {
             return Err(WalletError::InvalidCredentials);
         }
         let enabled: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.user_totp WHERE user_id=$1 AND confirmed_at IS NOT NULL)")
-            .bind(user.id).fetch_one(&mut *tx).await?;
+            .bind(user.id).fetch_one(tx.connection()).await?;
         let outcome = if enabled {
             let challenge_token = self
                 .mint_totp_challenge_in_transaction(&mut tx, user.id)
@@ -280,7 +280,7 @@ impl Db {
     /// Storage failures surface as `WalletError`. Customer authority still
     /// requires a live membership when the session is used.
     pub(crate) async fn session_for(&self, user_id: Uuid) -> Result<CreatedSession, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         crate::business_staff::lock_business(&mut tx).await?;
         let session = self.session_for_in_transaction(&mut tx, user_id).await?;
         tx.commit().await?;
@@ -289,7 +289,7 @@ impl Db {
 
     pub(crate) async fn session_for_in_transaction(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         user_id: Uuid,
     ) -> Result<CreatedSession, WalletError> {
         let row = sqlx::query(
@@ -297,7 +297,7 @@ impl Db {
              FROM oxsum.users WHERE user_id = $1 AND password_hash <> '!deleted'",
         )
         .bind(user_id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         let user = User {
             id: user_id,
@@ -311,7 +311,7 @@ impl Db {
              WHERE m.user_id = $1 ORDER BY m.created_at, m.organization_id LIMIT 1",
         )
         .bind(user.id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         let membership = row
             .map(|row| -> Result<_, WalletError> {
@@ -336,7 +336,7 @@ impl Db {
         .bind(membership.as_ref().map(|(organization, _)| organization.id))
         .bind(hash_token(&token).as_slice())
         .bind(expires_at)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         let session = Session {
             id: session_id,

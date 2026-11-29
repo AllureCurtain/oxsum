@@ -5,11 +5,15 @@
 //! Balance recomputation requires all covered records or a trusted checkpoint.
 
 mod encoding;
+mod event;
+mod facts;
 mod inclusion;
 mod record;
 mod types;
 mod validation;
 
+pub use event::EvidenceEvent;
+pub use facts::BusinessFacts;
 pub use inclusion::Inclusion;
 pub use record::verify_record;
 pub use types::{

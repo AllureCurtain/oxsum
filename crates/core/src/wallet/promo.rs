@@ -28,11 +28,11 @@ impl Wallet {
     /// could never over-draw.
     pub(super) async fn pin_promo_draws_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         hold_key: &str,
         promo_minor: i64,
     ) -> Result<(), WalletError> {
-        let Some(organization) = self.organization_id_hint_in(tx).await? else {
+        let Some(organization) = self.organization_id_hint_in(tx.connection()).await? else {
             // A bare ledger schema has no oxsum rows at all: the promo pool
             // stays empty there and `pool_split` would never take from it, so
             // reaching here means the model world asked for promo money it
@@ -56,7 +56,7 @@ impl Wallet {
              ORDER BY expires_at ASC NULLS LAST, lot_id FOR UPDATE",
         )
         .bind(organization)
-        .fetch_all(&mut **tx)
+        .fetch_all(tx.connection())
         .await?;
         for lot in &lots {
             if left <= 0 {
@@ -71,7 +71,7 @@ impl Wallet {
             )
             .bind(lot_id)
             .bind(take)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             sqlx::query(
                 "INSERT INTO oxsum.promo_draws (hold_key, tenant_id, lot_id, amount_minor) \
@@ -81,7 +81,7 @@ impl Wallet {
             .bind(&self.tenant_id)
             .bind(lot_id)
             .bind(take)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             left -= take;
         }
@@ -112,7 +112,7 @@ impl Wallet {
     /// #609).
     pub(super) async fn consume_promo_draws_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         hold_key: &str,
         promo_held: i64,
         actual_minor: i64,
@@ -130,7 +130,7 @@ impl Wallet {
              FOR UPDATE OF d, l",
         )
         .bind(hold_key)
-        .fetch_all(&mut **tx)
+        .fetch_all(tx.connection())
         .await?;
         let mut burn = 0i64;
         for draw in &draws {
@@ -147,7 +147,7 @@ impl Wallet {
             .bind(charged)
             .bind(released)
             .bind(lot_id)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             if released > 0 {
                 let closed: Option<OffsetDateTime> = draw.try_get("closed_at")?;
@@ -160,7 +160,7 @@ impl Wallet {
                     )
                     .bind(lot_id)
                     .bind(released)
-                    .execute(&mut **tx)
+                    .execute(tx.connection())
                     .await?;
                 } else {
                     // Expired or cancelled: the released share can never be
@@ -184,7 +184,7 @@ impl Wallet {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn grant_promo_lot_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         organization: Uuid,
         source: &str,
         source_ref: &str,
@@ -207,11 +207,14 @@ impl Wallet {
         .bind(organization)
         .bind(source)
         .bind(source_ref)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?
         {
             let lot_id: Uuid = row.try_get("lot_id")?;
-            let receipt = match self.entry_in(tx, entry_id_for(ledger_key)).await? {
+            let receipt = match self
+                .entry_in(tx.connection(), entry_id_for(ledger_key))
+                .await?
+            {
                 Some(stored) => stored_receipt(&stored),
                 None => {
                     return Err(WalletError::InvalidInput(
@@ -233,7 +236,7 @@ impl Wallet {
         .bind(source_ref)
         .bind(amt.to_minor())
         .bind(expires_at)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         let receipt = self
             .append_in(
@@ -255,7 +258,7 @@ impl Wallet {
     /// roll back together.
     pub(crate) async fn burn_promo_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         burn_key: &str,
         minor: i64,
         on: Date,
@@ -416,7 +419,7 @@ impl Wallet {
             return Ok(false);
         }
         let on = OffsetDateTime::now_utc().date();
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.store.pool()).await?;
         // The lot row and the ledger move are one transaction: the grant
         // cannot exist without the projection that names it. The append lock
         // precedes the lot insert like every other promo writer (issue #723).
@@ -429,10 +432,10 @@ impl Wallet {
              ON CONFLICT (organization_id, source, source_ref) DO NOTHING",
         )
         .bind(lot_id)
-        .bind(self.organization_id_hint_in(&mut tx).await?)
+        .bind(self.organization_id_hint_in(tx.connection()).await?)
         .bind(&self.tenant_id)
         .bind(amount)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         let amt = Credits::from_minor(amount);
         let appended = self

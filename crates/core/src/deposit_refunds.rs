@@ -1,7 +1,7 @@
 //! Durable recovery of external refunds for locally reversed legacy deposits.
 use crate::{Db, MerchantEventKind, MerchantEventReceipt, VerifiedMerchantEvent, WalletError};
+use sqlx::Row;
 use sqlx::postgres::PgRow;
-use sqlx::{Postgres, Row, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -60,7 +60,7 @@ impl Db {
     /// reversals can gain a fenced record but never a fresh external identity.
     pub(crate) async fn queue_deposit_refund_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         deposit: Uuid,
         reason: &str,
         new: bool,
@@ -77,7 +77,7 @@ impl Db {
             FROM oxsum.deposits d LEFT JOIN oxsum.merchant_payment_bindings b ON b.payment_id=d.deposit_id AND b.purpose='legacyDeposit' \
             LEFT JOIN oxsum.merchant_payment_refs r ON r.payment_id=d.deposit_id \
             WHERE d.deposit_id=$1 AND d.rail IN ('hyperswitch','airwallex','stripe') AND d.status='reversed' ON CONFLICT(deposit_id) DO NOTHING")
-            .bind(deposit).bind(Uuid::new_v4()).bind(reason).bind(new).execute(&mut **tx).await?;
+            .bind(deposit).bind(Uuid::new_v4()).bind(reason).bind(new).execute(tx.connection()).await?;
         Ok(())
     }
     /// Loads the standing operation without exposing credentials.
@@ -170,11 +170,11 @@ impl Db {
         let Some(deposit) = receipt.payment_id else {
             return Ok(());
         };
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let Some(row) =
             sqlx::query("SELECT * FROM oxsum.deposit_refunds WHERE deposit_id=$1 FOR UPDATE")
                 .bind(deposit)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?
         else {
             return Err(WalletError::Conflict(
@@ -202,7 +202,7 @@ impl Db {
              WHERE d.deposit_id = $1",
         )
         .bind(deposit)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .flatten();
         if expected.as_deref() != Some(id)
@@ -224,7 +224,7 @@ impl Db {
             _ => return Ok(()),
         };
         sqlx::query("UPDATE oxsum.deposit_refunds SET provider_refund_id=$2,state=$3,next_attempt_at=NULL,updated_at=now() WHERE deposit_id=$1 AND state<>'succeeded'")
-            .bind(deposit).bind(id).bind(state).execute(&mut *tx).await?;
+            .bind(deposit).bind(id).bind(state).execute(tx.connection()).await?;
         tx.commit().await?;
         Ok(())
     }

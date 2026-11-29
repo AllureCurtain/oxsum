@@ -497,7 +497,7 @@ impl Db {
         row: &UsageRow,
         available: Option<i64>,
     ) -> Result<(), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let wrote = self.record_usage_in(&mut tx, row, available).await?;
         if wrote {
             tx.commit().await?;
@@ -520,7 +520,7 @@ impl Db {
     /// Storage failures surface as [`WalletError`].
     pub async fn record_usage_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         row: &UsageRow,
         available: Option<i64>,
     ) -> Result<bool, WalletError> {
@@ -592,7 +592,7 @@ impl Db {
         .bind(&row.status)
         .bind(&row.failure_reason)
         .bind(row.cost_basis.as_str())
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         if inserted == 0 {
@@ -608,7 +608,7 @@ impl Db {
         let ledger = format!("ledger_{}", row.tenant_id.replace('"', "\"\""));
         let has_ledger = sqlx::query_scalar::<_, Option<String>>("SELECT to_regclass($1)::text")
             .bind(format!("\"{ledger}\".entries"))
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?
             .is_some();
         if has_ledger {
@@ -637,7 +637,7 @@ impl Db {
             .bind(row.usage.reasoning_tokens)
             .bind(row.charged_minor)
             .bind(row.entry_id)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         }
         // The per-customer day leaf (issue #337): a settled turn carrying an
@@ -668,7 +668,7 @@ impl Db {
                 )
                 .bind(key_id)
                 .bind(tokens)
-                .execute(&mut **tx)
+                .execute(tx.connection())
                 .await?;
                 // Tag-scoped buckets (issue #209): the turn accrues into each
                 // bucket its tags select, in the same transaction, so a scoped
@@ -683,7 +683,7 @@ impl Db {
                     "SELECT tokens_per_minute_scopes FROM oxsum.api_keys WHERE key_id = $1",
                 )
                 .bind(key_id)
-                .fetch_optional(&mut **tx)
+                .fetch_optional(tx.connection())
                 .await?
                 .flatten();
                 let scopes: Option<TpmScopes> = scopes.and_then(|v| serde_json::from_value(v).ok());
@@ -701,7 +701,7 @@ impl Db {
                             .bind(key_id)
                             .bind(name)
                             .bind(tokens)
-                            .execute(&mut **tx)
+                            .execute(tx.connection())
                             .await?;
                         }
                     }
@@ -712,7 +712,7 @@ impl Db {
                        AND window_start <= now() - interval '60 seconds'",
                 )
                 .bind(key_id)
-                .execute(&mut **tx)
+                .execute(tx.connection())
                 .await?;
             }
         }
@@ -736,7 +736,7 @@ impl Db {
         )
         .bind(&row.request_id)
         .bind(&receipt)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         // Webhook subscribers hear about the turn in the same transaction, so a
         // landed settlement and its notification can never diverge — and the
@@ -813,7 +813,7 @@ impl Db {
     /// a synthetic tenant with no ledger all skip quietly — there is no window
     /// to project, or no books to read it from.
     async fn forecast_key_budget(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         tenant_id: &str,
         key_id: Option<Uuid>,
     ) -> Result<(), WalletError> {
@@ -826,7 +826,7 @@ impl Db {
              FROM oxsum.api_keys WHERE key_id = $1 FOR UPDATE",
         )
         .bind(key_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(key) = key else { return Ok(()) };
         let limit: Option<i64> = key.try_get("spend_limit_minor")?;
@@ -849,7 +849,7 @@ impl Db {
         let ledger = format!("ledger_{}", tenant_id.replace('"', "\"\""));
         let has_ledger = sqlx::query_scalar::<_, Option<String>>("SELECT to_regclass($1)::text")
             .bind(format!("\"{ledger}\".accounts"))
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?
             .is_some();
         if !has_ledger {
@@ -864,7 +864,7 @@ impl Db {
             BONUS.to_owned(),
             CREDIT_LINE.to_owned(),
         ])
-        .fetch_all(&mut **tx)
+        .fetch_all(tx.connection())
         .await?;
         if pools.is_empty() {
             return Ok(());
@@ -883,7 +883,7 @@ impl Db {
         .bind(&pools)
         .bind(key_id.as_simple().to_string())
         .bind(window_start)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         let Some(mut forecast) =
             crate::webhooks::forecast_exhaustion(duration, window_start, today, committed, limit)
@@ -915,7 +915,7 @@ impl Db {
     /// latched rows only. A constraint PATCH deletes the scope's rows, so a
     /// re-set limit announces again.
     async fn budget_thresholds(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         organization: Uuid,
         tenant_id: &str,
         key_id: Option<Uuid>,
@@ -928,7 +928,7 @@ impl Db {
                AND cardinality(budget_thresholds) > 0)",
         )
         .bind(organization)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         if !armed {
             return Ok(());
@@ -936,7 +936,7 @@ impl Db {
         let ledger = format!("ledger_{}", tenant_id.replace('"', "\"\""));
         let has_ledger = sqlx::query_scalar::<_, Option<String>>("SELECT to_regclass($1)::text")
             .bind(format!("\"{ledger}\".accounts"))
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?
             .is_some();
         if !has_ledger {
@@ -952,7 +952,7 @@ impl Db {
             CREDIT_LINE.to_owned(),
             FACILITY.to_owned(),
         ])
-        .fetch_all(&mut **tx)
+        .fetch_all(tx.connection())
         .await?;
         let pools: Vec<i32> = accounts
             .iter()
@@ -984,7 +984,7 @@ impl Db {
                  FROM oxsum.api_keys WHERE key_id = $1",
             )
             .bind(key_id)
-            .fetch_optional(&mut **tx)
+            .fetch_optional(tx.connection())
             .await?;
             if let Some(key) = key {
                 let limit: Option<i64> = key.try_get("spend_limit_minor")?;
@@ -1020,7 +1020,7 @@ impl Db {
                     )
                     .bind(organization)
                     .bind(member)
-                    .fetch_one(&mut **tx)
+                    .fetch_one(tx.connection())
                     .await?;
                     if let Some(limit) = limit {
                         let actors: Vec<String> = sqlx::query_scalar(
@@ -1029,7 +1029,7 @@ impl Db {
                         )
                         .bind(organization)
                         .bind(member)
-                        .fetch_all(&mut **tx)
+                        .fetch_all(tx.connection())
                         .await?;
                         let committed =
                             Self::committed_for(tx, &ledger, &pools, &actors, None).await?;
@@ -1049,7 +1049,7 @@ impl Db {
                  WHERE p.account_index = $1 AND p.layer = 'settled' AND e.log_index IS NOT NULL"
             )))
             .bind(facility)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
             let headroom: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT COALESCE(SUM(CASE \
@@ -1063,7 +1063,7 @@ impl Db {
                  WHERE p.account_index = $1 AND e.log_index IS NOT NULL"
             )))
             .bind(credit_pool)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
             if limit > 0 {
                 scopes.push((
@@ -1100,7 +1100,7 @@ impl Db {
             .bind(scope_id)
             .bind(window_start)
             .bind(consumed_percent)
-            .fetch_all(&mut **tx)
+            .fetch_all(tx.connection())
             .await?;
             let scope_key = match scope {
                 "key" => "keyId",
@@ -1135,7 +1135,7 @@ impl Db {
                 .bind(organization)
                 .bind(BUDGET_THRESHOLD_CROSSED)
                 .bind(payload)
-                .execute(&mut **tx)
+                .execute(tx.connection())
                 .await?;
             }
         }
@@ -1147,7 +1147,7 @@ impl Db {
     /// or after `since` when the scope's `budgetDuration` gives one (pending
     /// always counts in full, like `key_committed_in`).
     async fn committed_for(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         ledger: &str,
         pools: &[i32],
         actors: &[String],
@@ -1164,7 +1164,7 @@ impl Db {
         .bind(pools)
         .bind(actors)
         .bind(since)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?)
     }
 
@@ -1466,12 +1466,12 @@ pub struct Margin {
 /// a synthetic tenant whose `usage_anchors` table an old schema lacks from
 /// failing the write.
 async fn day_is_anchored_for_tenant(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut crate::FinancialOp,
     tenant_id: &str,
     day: time::Date,
 ) -> Result<bool, WalletError> {
     let exists: bool = sqlx::query_scalar("SELECT to_regclass('oxsum.usage_anchors') IS NOT NULL")
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
     if !exists {
         return Ok(false);
@@ -1482,7 +1482,7 @@ async fn day_is_anchored_for_tenant(
     )
     .bind(tenant_id)
     .bind(day)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?)
 }
 
@@ -1497,7 +1497,7 @@ async fn day_is_anchored_for_tenant(
 /// the day's settled-row count per settle; a day is bounded by one customer's
 /// turns, and a later stage can keep the accumulator state if that ever shows.
 async fn record_usage_day(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut crate::FinancialOp,
     ledger: &str,
     tenant_id: &str,
     end_user: &str,
@@ -1507,7 +1507,7 @@ async fn record_usage_day(
         "SELECT booking_date FROM \"{ledger}\".entries WHERE entry_id = $1"
     )))
     .bind(entry_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?
     else {
         return Ok(());
@@ -1523,7 +1523,7 @@ async fn record_usage_day(
     )
     .bind(tenant_id)
     .bind(day.to_string())
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     // Two settles for the same customer and day can run concurrently, and each
     // recomputes the day's rows inside its own transaction: without
@@ -1536,7 +1536,7 @@ async fn record_usage_day(
         .bind(tenant_id)
         .bind(end_user)
         .bind(day.to_string())
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
     // The seal re-check the anchor's commit waits on (issue #1088): a writer
     // the anchor blocked — on either lock — sees the anchored row here and is
@@ -1557,7 +1557,7 @@ async fn record_usage_day(
     .bind(tenant_id)
     .bind(end_user)
     .bind(day)
-    .fetch_all(&mut **tx)
+    .fetch_all(tx.connection())
     .await?;
     if hashes.is_empty() {
         return Ok(());
@@ -1593,7 +1593,7 @@ async fn record_usage_day(
     .bind(count)
     .bind(rows_root.as_bytes().to_vec())
     .bind(leaf.as_bytes().to_vec())
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     Ok(())
 }

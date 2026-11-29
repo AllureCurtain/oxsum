@@ -140,18 +140,18 @@ impl Wallet {
         // unattributed hold has no per-key serialization to preserve anyway, and
         // holding a connection through it would starve the pool the append draws on.
         if let Ok(organization) = Uuid::parse_str(&self.tenant_id) {
-            let mut tx = self.store.pool().begin().await?;
+            let mut tx = crate::FinancialOp::begin(self.store.pool()).await?;
             sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1 || $2, 0))")
                 .bind(ORG_ADMISSION_LOCK)
                 .bind(organization.to_string())
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
             let mut suspended: bool = sqlx::query_scalar(
                 "SELECT (suspended_at IS NOT NULL OR dunning_suspended_at IS NOT NULL OR EXISTS (SELECT 1 FROM oxsum.customer_profiles c WHERE c.organization_id=oxsum.organizations.organization_id AND c.state='archived')) FROM oxsum.organizations \
                  WHERE organization_id = $1",
             )
             .bind(organization)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
             if !suspended {
                 // A past-due plan statement past its grace also suspends
@@ -164,11 +164,12 @@ impl Wallet {
                 // reference: no `customer_plans` means no plan suspension.
                 let has_plans: bool =
                     sqlx::query_scalar("SELECT to_regclass('oxsum.customer_plans') IS NOT NULL")
-                        .fetch_one(&mut *tx)
+                        .fetch_one(tx.connection())
                         .await?;
                 if has_plans {
                     suspended =
-                        crate::plan_debt::admission_suspended_in(&mut tx, organization).await?;
+                        crate::plan_debt::admission_suspended_in(tx.connection(), organization)
+                            .await?;
                 }
             }
             drop(tx);
@@ -196,7 +197,7 @@ impl Wallet {
             // #609). Holding the transaction's connection through the append
             // costs nothing the split's borrowed read did not already — the
             // append is the same connection the draw-pinning rides.
-            let mut tx = self.store.pool().begin().await?;
+            let mut tx = crate::FinancialOp::begin(self.store.pool()).await?;
             // Claim the ledger's append lock up front, without waiting on the
             // connection: the engine takes it re-entrantly inside `append_in`
             // (`pg_advisory_xact_lock` counts per session), so a held lock
@@ -206,7 +207,7 @@ impl Wallet {
             // happened yet, so there is nothing a racing append invalidated.
             let claimed: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
                 .bind(self.store.append_lock())
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
             if !claimed {
                 tx.rollback().await?;
@@ -217,7 +218,7 @@ impl Wallet {
                 tokio::time::sleep(LOCK_WAIT_BACKOFF).await;
                 continue;
             }
-            let split = self.pool_split(&mut tx, minor).await?;
+            let split = self.pool_split(tx.connection(), minor).await?;
             if split.promo > 0 {
                 self.pin_promo_draws_in(&mut tx, key, split.promo).await?;
             }
@@ -450,12 +451,12 @@ impl Wallet {
         let _queue = self.key_queue_wait(&key.key_id).await?;
         let mut last_err = None;
         for _ in 0..POOL_SPLIT_ATTEMPTS {
-            let mut tx = self.store.pool().begin().await?;
+            let mut tx = crate::FinancialOp::begin(self.store.pool()).await?;
             self.lock_key_admission_in(&mut tx, key.key_id).await?;
             self.lock_append_in(&mut tx).await?;
             self.authorize_key_in(&mut tx, key, model, minor, on, mandate)
                 .await?;
-            let split = self.pool_split(&mut tx, minor).await?;
+            let split = self.pool_split(tx.connection(), minor).await?;
             let draft = self.hold_entry(idem_key, &description, split, Some(actor.clone()), on)?;
             // The promo part of the split pins its lots here, inside the hold's
             // transaction, just before the entry appends into the same one:

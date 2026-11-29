@@ -12,15 +12,16 @@ use super::AccountingScope;
 /// Engine helpers borrow `engine_op`; domain helpers borrow `connection`.
 /// Neither interface transfers commit ownership. Never use a raw SQL savepoint
 /// or `DbOp::begin`, which would separate buffered hooks from this coordinator.
-pub(crate) struct FinancialOp {
+pub struct FinancialOp {
     inner: DbOp<'static>,
     scope: Option<AccountingScope>,
+    failed: bool,
 }
 
 impl FinancialOp {
     /// Begin before acquiring authority guards and source rows. Pool admission
     /// queues are acquired by the domain before this connection is checked out.
-    pub(crate) async fn begin(pool: &PgPool) -> Result<Self, sqlx::Error> {
+    pub async fn begin(pool: &PgPool) -> Result<Self, sqlx::Error> {
         let mut inner = DbOp::init(pool).await?;
         // Fixed trusted schema, bounded acquisition. Every application table is
         // qualified; Cala/job/obix use the one engine schema (public).
@@ -30,15 +31,32 @@ impl FinancialOp {
         sqlx::query("SET LOCAL lock_timeout = '2s'")
             .execute(inner.as_executor())
             .await?;
-        Ok(Self { inner, scope: None })
+        Ok(Self {
+            inner,
+            scope: None,
+            failed: false,
+        })
     }
 
-    pub(crate) fn connection(&mut self) -> &mut PgConnection {
+    /// Borrow the single operation connection for domain SQL.
+    pub fn connection(&mut self) -> &mut PgConnection {
         self.inner.connection()
+    }
+
+    /// Borrow the transaction for existing domain SQL helpers without transferring
+    /// final commit ownership. Engine calls must use the coordinator's hook buffer.
+    #[doc(hidden)]
+    pub fn domain_transaction(&mut self) -> &mut sqlx::Transaction<'static, sqlx::Postgres> {
+        self.inner.tx_mut()
     }
 
     pub(crate) fn engine_op(&mut self) -> &mut DbOp<'static> {
         &mut self.inner
+    }
+
+    /// A rejected post must not be committed by a caller that handles its error.
+    pub(crate) fn poison(&mut self) {
+        self.failed = true;
     }
 
     /// Rank 2, after existing authority guards and before every source row lock.
@@ -76,9 +94,21 @@ impl FinancialOp {
         self.inner.begin_savepoint().await
     }
 
+    /// Abandon the owned operation and its unexecuted hooks. SQLx rolls the
+    /// transaction back when the owner is dropped, before the connection is reused.
+    pub async fn rollback(self) -> Result<(), sqlx::Error> {
+        drop(self);
+        Ok(())
+    }
+
     /// An error may be an uncertain COMMIT. Confirm the original durable source
     /// on a new connection; never infer rollback or issue compensation here.
-    pub(crate) async fn commit(self) -> Result<(), sqlx::Error> {
+    pub async fn commit(self) -> Result<(), sqlx::Error> {
+        if self.failed {
+            return Err(sqlx::Error::Protocol(
+                "rejected financial operation cannot commit".into(),
+            ));
+        }
         self.inner.commit().await
     }
 }

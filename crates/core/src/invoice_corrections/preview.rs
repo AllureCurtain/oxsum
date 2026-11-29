@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -29,15 +29,15 @@ impl Db {
         journal: Uuid,
         request: &InvoiceCorrectionPreviewRequest,
     ) -> Result<InvoiceCorrectionPreview, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)
             .await?;
         let scope = sqlx::query("SELECT j.organization_id,o.tenant_id FROM oxsum.invoice_journals j JOIN oxsum.organizations o USING(organization_id) WHERE j.journal_id=$1 AND j.business_id=$2 AND j.state<>'draft'")
-            .bind(journal).bind(business).fetch_optional(&mut *tx).await?
+            .bind(journal).bind(business).fetch_optional(tx.connection()).await?
             .ok_or_else(|| WalletError::NotFound("unknown invoice correction source".into()))?;
         let organization: Uuid = scope.try_get("organization_id")?;
         let tenant: String = scope.try_get("tenant_id")?;
@@ -48,7 +48,7 @@ impl Db {
 }
 
 pub(super) async fn inspect_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
     tenant: &str,
     journal: Uuid,
@@ -63,7 +63,7 @@ pub(super) async fn inspect_in(
     let generation =
         sqlx::query("SELECT * FROM oxsum.invoice_accounting_generations WHERE journal_id=$1")
             .bind(journal)
-            .fetch_optional(&mut **tx)
+            .fetch_optional(tx.connection())
             .await?;
     if j.replaces_journal_id.is_some() != generation.is_some() {
         return Err(WalletError::Conflict(
@@ -74,7 +74,7 @@ pub(super) async fn inspect_in(
         "SELECT EXISTS(SELECT 1 FROM oxsum.invoice_journals WHERE replaces_journal_id=$1)",
     )
     .bind(journal)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     if has_successor {
         return Err(WalletError::Conflict(
@@ -88,10 +88,10 @@ pub(super) async fn inspect_in(
         .or(j.plan_period_id)
         .ok_or_else(|| WalletError::Conflict("original service period is missing".into()))?;
     let p = sqlx::query("SELECT * FROM oxsum.plan_periods WHERE plan_period_id=$1 AND customer_plan_id=$2 AND period_index=$3")
-        .bind(period).bind(j.customer_plan_id).bind(j.period_index).fetch_optional(&mut **tx).await?
+        .bind(period).bind(j.customer_plan_id).bind(j.period_index).fetch_optional(tx.connection()).await?
         .ok_or_else(|| WalletError::Conflict("invoice service period differs from its original source".into()))?;
     let statements = sqlx::query("SELECT * FROM oxsum.plan_statements WHERE journal_id=$1 AND period_index=$2 ORDER BY statement_id LIMIT 2")
-        .bind(journal).bind(j.period_index).fetch_all(&mut **tx).await?;
+        .bind(journal).bind(j.period_index).fetch_all(tx.connection()).await?;
     if statements.len() != 1 {
         return Err(WalletError::Conflict(
             "invoice original statement is not unambiguous".into(),
@@ -109,7 +109,7 @@ pub(super) async fn inspect_in(
     }
     crate::statement_payments::guard_journal_in(tx, journal).await?;
     let pending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.refunds r WHERE r.organization_id=$1 AND r.state IN ('requested','provider_pending')) OR EXISTS(SELECT 1 FROM oxsum.disputes d WHERE d.organization_id=$1 AND d.state IN ('opened','evidence_due'))")
-        .bind(organization).fetch_one(&mut **tx).await?;
+        .bind(organization).fetch_one(tx.connection()).await?;
     if pending {
         return Err(WalletError::Conflict(
             "resolve pending returns or disputes before invoice correction".into(),
@@ -150,7 +150,7 @@ pub(super) async fn inspect_in(
             "SELECT EXISTS(SELECT 1 FROM oxsum.plan_usage_corrections WHERE journal_id=$1)",
         )
         .bind(original)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         if !repaired || historical_usage != 0 {
             return Err(WalletError::Conflict(
@@ -176,7 +176,7 @@ pub(super) async fn inspect_in(
         )
         .bind(period)
         .bind(journal)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         if i128::from(a.try_get::<i64, _>("fee_minor")?) != base
             || a.try_get::<OffsetDateTime, _>("service_start")? != start
@@ -194,7 +194,7 @@ pub(super) async fn inspect_in(
             ));
         }
         let raw: Option<serde_json::Value> = sqlx::query_scalar("SELECT plan_payment FROM oxsum.payment_orders WHERE order_id=$1 AND organization_id=$2")
-            .bind(p.try_get::<Uuid, _>("authorization_ref")?).bind(organization).fetch_one(&mut **tx).await?;
+            .bind(p.try_get::<Uuid, _>("authorization_ref")?).bind(organization).fetch_one(tx.connection()).await?;
         let terms: PlanPaymentTerms = serde_json::from_value(raw.ok_or_else(|| {
             WalletError::Conflict("legacy payment has no immutable sold-version terms".into())
         })?)
@@ -210,7 +210,7 @@ pub(super) async fn inspect_in(
         terms.plan_version_id
     };
     let sold = sqlx::query("SELECT price_minor,currency,accounting_policy_version FROM oxsum.sold_plans WHERE plan_version_id=$1 AND business_id=$2")
-        .bind(version).bind(j.business_id).fetch_one(&mut **tx).await?;
+        .bind(version).bind(j.business_id).fetch_one(tx.connection()).await?;
     if (generation.is_none() && i128::from(sold.try_get::<i64, _>("price_minor")?) != base)
         || sold.try_get::<String, _>("currency")? != j.currency
         || sold.try_get::<i16, _>("accounting_policy_version")? != j.accounting_policy_version
@@ -222,7 +222,7 @@ pub(super) async fn inspect_in(
     let payable = retained_payable.unwrap_or(j.settled_minor);
     let lines = amounts::lines(&originals, request)?;
     let now = sqlx::query_scalar("SELECT transaction_timestamp()")
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
     let (amounts, boundary) = amounts::calculate(
         &lines,

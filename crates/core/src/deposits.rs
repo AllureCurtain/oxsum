@@ -94,7 +94,7 @@ impl Db {
         entry_id: Uuid,
         available: Option<i64>,
     ) -> Result<(), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let inserted = sqlx::query(
             "INSERT INTO oxsum.deposits \
                  (deposit_id, organization_id, rail, payment_ref, amount_minor, \
@@ -108,7 +108,7 @@ impl Db {
         .bind(idempotency_key)
         .bind(amount_minor)
         .bind(entry_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         if inserted > 0 {
@@ -315,7 +315,7 @@ impl Db {
         received_minor: Option<i64>,
         on: time::Date,
     ) -> Result<Option<(Receipt, Uuid)>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let row = sqlx::query(
             "SELECT organization_id, amount_minor, status, payment_ref \
              FROM oxsum.deposits \
@@ -324,7 +324,7 @@ impl Db {
         )
         .bind(deposit_id)
         .bind(RAIL_STRIPE)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             return Ok(None);
@@ -352,7 +352,7 @@ impl Db {
             "SELECT merchant_id FROM oxsum.merchant_payment_bindings WHERE payment_id=$1 AND NOT legacy_unscoped_key",
         )
         .bind(deposit_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let credit_key = match merchant {
             Some(id) => format!("stripe:merchant:{id}:payment:{session_id}"),
@@ -369,7 +369,7 @@ impl Db {
         .bind(*receipt.entry_id.as_uuid())
         .bind(received_minor)
         .bind(deposit_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         if flipped > 0 {
@@ -589,7 +589,7 @@ impl Db {
         received_minor: Option<i64>,
         on: time::Date,
     ) -> Result<Option<(Receipt, Uuid)>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let row = sqlx::query(
             "SELECT organization_id, amount_minor, status, payment_ref \
              FROM oxsum.deposits \
@@ -598,7 +598,7 @@ impl Db {
         )
         .bind(deposit_id)
         .bind(RAIL_AIRWALLEX)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             return Ok(None);
@@ -626,7 +626,7 @@ impl Db {
             "SELECT merchant_id FROM oxsum.merchant_payment_bindings WHERE payment_id=$1 AND NOT legacy_unscoped_key",
         )
         .bind(deposit_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let credit_key = match merchant {
             Some(id) => format!("airwallex:merchant:{id}:payment:{intent_id}"),
@@ -643,7 +643,7 @@ impl Db {
         .bind(*receipt.entry_id.as_uuid())
         .bind(received_minor)
         .bind(deposit_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         if flipped > 0 {
@@ -848,7 +848,7 @@ impl Db {
         received_minor: Option<i64>,
         on: time::Date,
     ) -> Result<Option<(Receipt, Uuid)>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let row = sqlx::query(
             "SELECT organization_id, amount_minor, status, payment_ref \
              FROM oxsum.deposits \
@@ -857,7 +857,7 @@ impl Db {
         )
         .bind(deposit_id)
         .bind(RAIL_HYPERSWITCH)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             return Ok(None);
@@ -879,7 +879,7 @@ impl Db {
             "SELECT merchant_id FROM oxsum.merchant_payment_bindings WHERE payment_id=$1 AND NOT legacy_unscoped_key",
         )
         .bind(deposit_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let credit_key = match merchant {
             Some(id) => format!("hyperswitch:merchant:{id}:payment:{payment_id}"),
@@ -895,7 +895,7 @@ impl Db {
         .bind(*receipt.entry_id.as_uuid())
         .bind(received_minor)
         .bind(deposit_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         if flipped > 0 {
@@ -995,7 +995,7 @@ impl Db {
         }
         let batch_id = Uuid::new_v4();
         let mut codes = Vec::with_capacity(count as usize);
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         for _ in 0..count {
             let code = generate_code();
             sqlx::query(
@@ -1008,7 +1008,7 @@ impl Db {
             .bind(batch_id)
             .bind(amount_minor)
             .bind(expires_at)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
             codes.push(code);
         }
@@ -1055,7 +1055,7 @@ impl Db {
         }
         // The claim transaction: lock the row, spend it, and record the deposit —
         // all or nothing, so the ledger credit that follows is always replayable.
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let row = sqlx::query(
             "SELECT code_id, batch_id, amount_minor, redeemed_by, deposit_id \
              FROM oxsum.redemption_codes \
@@ -1063,7 +1063,7 @@ impl Db {
              FOR UPDATE",
         )
         .bind(hash_code(code).as_slice())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             return Err(invalid());
@@ -1093,7 +1093,7 @@ impl Db {
                 .bind(code_id.to_string())
                 .bind(amount_minor)
                 .bind(serde_json::json!({ "batchId": row.try_get::<Uuid, _>("batch_id")? }))
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 sqlx::query(
                     "UPDATE oxsum.redemption_codes \
@@ -1103,7 +1103,7 @@ impl Db {
                 .bind(organization_id)
                 .bind(id)
                 .bind(code_id)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 id
             }
@@ -1121,7 +1121,7 @@ impl Db {
         // `balance.low` latch-clear share the transaction (issue #200): a retried
         // redeem whose deposit is already credited flips no row and enqueues
         // nothing.
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let flipped = sqlx::query(
             "UPDATE oxsum.deposits \
              SET status = 'credited', entry_id = $1, updated_at = now() \
@@ -1129,7 +1129,7 @@ impl Db {
         )
         .bind(*receipt.entry_id.as_uuid())
         .bind(deposit_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         if flipped > 0 {
@@ -1326,7 +1326,7 @@ impl Db {
                 "a deposit reversal needs a reason".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let row = sqlx::query(
             "SELECT organization_id, amount_minor, status, payment_ref \
              FROM oxsum.deposits \
@@ -1334,7 +1334,7 @@ impl Db {
              FOR UPDATE",
         )
         .bind(deposit_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             return Err(WalletError::NotFound("the deposit is not known".into()));
@@ -1375,7 +1375,7 @@ impl Db {
         )
         .bind(*receipt.entry_id.as_uuid())
         .bind(deposit_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         if flipped > 0 {
@@ -1501,7 +1501,7 @@ impl Db {
         organization_id: Uuid,
         dispute: &serde_json::Value,
     ) -> Result<bool, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let flipped = sqlx::query(
             "UPDATE oxsum.deposits \
              SET meta = meta || jsonb_build_object('disputedAt', now()::text, \
@@ -1512,7 +1512,7 @@ impl Db {
         .bind(deposit_id)
         .bind(dispute)
         .bind(RAIL_HYPERSWITCH)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         if flipped > 0 {

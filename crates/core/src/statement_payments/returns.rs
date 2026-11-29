@@ -1,6 +1,6 @@
 //! Return confirmed cash once against retained repayment allocations, never wallet.
 
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::Date;
 use uuid::Uuid;
 
@@ -10,7 +10,7 @@ use crate::{Db, MerchantEventReceipt, Wallet, WalletError, error};
 /// The caller owns subscription/plans and dispute decision; this never commits.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn reverse_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     order_id: Uuid,
     kind: &str,
@@ -29,7 +29,7 @@ pub(crate) async fn reverse_in(
     let tenant: String =
         sqlx::query_scalar("SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1")
             .bind(order.organization_id)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
     if tenant != wallet.tenant_id() {
         return Err(WalletError::Forbidden(
@@ -94,7 +94,7 @@ pub(crate) async fn reverse_in(
             "SELECT state FROM oxsum.plan_statements WHERE statement_id=$1 FOR UPDATE",
         )
         .bind(terms.statement_id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         let receivable = if journal.state != crate::JournalState::Void && document_state != "void" {
             take.min((original.receivable - returned_receivable).max(0))
@@ -111,11 +111,14 @@ pub(crate) async fn reverse_in(
             )
             .bind(original.id)
             .bind(journal_id)
-            .fetch_optional(&mut **tx)
+            .fetch_optional(tx.connection())
             .await?;
             if let Some(row) = allocation {
                 let entry: Uuid = row.try_get("entry_id")?;
-                if wallet.verified_source_hash_in(tx, entry).await?.as_deref()
+                if wallet
+                    .verified_source_hash_in(tx.connection(), entry)
+                    .await?
+                    .as_deref()
                     != Some(row.try_get::<String, _>("entry_hash")?.as_str())
                 {
                     return Err(error::invalid("void payable source is unverified"));
@@ -153,7 +156,7 @@ pub(crate) async fn reverse_in(
         .await?;
         if receivable > 0 {
             sqlx::query("UPDATE oxsum.invoice_journals SET settled_minor=settled_minor-$2,state='posted',paid_at=NULL,updated_at=now() WHERE journal_id=$1")
-                .bind(journal_id).bind(receivable).execute(&mut **tx).await?;
+                .bind(journal_id).bind(receivable).execute(tx.connection()).await?;
             apply::line_in(tx, terms.statement_id, receivable, effect.id).await?;
             restored = restored
                 .checked_add(receivable)
@@ -173,7 +176,7 @@ pub(crate) async fn reverse_in(
     }
     if restored > 0 {
         sqlx::query("UPDATE oxsum.plan_statements SET paid_minor=paid_minor-$2,state=CASE WHEN state='paid' THEN 'issued' ELSE state END,paid_at=NULL,updated_at=now() WHERE statement_id=$1 AND state<>'void'")
-            .bind(terms.statement_id).bind(restored).execute(&mut **tx).await?;
+            .bind(terms.statement_id).bind(restored).execute(tx.connection()).await?;
         for s in &terms.allocations {
             crate::plan_debt::refresh_in(tx, s.customer_plan_id).await?;
         }
@@ -188,20 +191,20 @@ pub(crate) async fn refund(
     receipt: &MerchantEventReceipt,
     on: Date,
 ) -> Result<(), WalletError> {
-    let mut tx = db.pool().begin().await?;
+    let mut tx = crate::FinancialOp::begin(db.pool()).await?;
     let event = crate::merchant_events::data_in(&mut tx, receipt.id)
         .await?
         .ok_or_else(|| error::invalid("refund event is missing"))?;
     let scope =
         sqlx::query("SELECT organization_id,order_id FROM oxsum.refunds WHERE refund_id=$1")
             .bind(refund_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
     lock_owner_in(&mut tx, scope.try_get("organization_id")?, db.pool()).await?;
     let order_id = scope.try_get("order_id")?;
     crate::nonplan_returns::lock_source_in(&mut tx, order_id).await?;
     let row=sqlx::query("SELECT r.*,n.credit_note_id,n.state AS note_state FROM oxsum.refunds r LEFT JOIN oxsum.credit_notes n USING(refund_id) WHERE r.refund_id=$1 FOR UPDATE OF r")
-        .bind(refund_id).fetch_one(&mut *tx).await?;
+        .bind(refund_id).fetch_one(tx.connection()).await?;
     if event.organization_id != Some(row.try_get("organization_id")?)
         || event.payment_id != Some(order_id)
         || event.amount_minor != Some(row.try_get("display_amount_minor")?)
@@ -212,7 +215,7 @@ pub(crate) async fn refund(
             "statement refund event differs from reservation",
         ));
     }
-    let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.merchant_event_inbox e JOIN oxsum.payment_orders p ON p.order_id=$2 WHERE e.receipt_id=$1 AND e.merchant_id=p.merchant_id AND e.version_id=p.merchant_version_id AND e.state IN ('accepted','applied'))").bind(receipt.id).bind(order_id).fetch_one(&mut *tx).await?;
+    let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.merchant_event_inbox e JOIN oxsum.payment_orders p ON p.order_id=$2 WHERE e.receipt_id=$1 AND e.merchant_id=p.merchant_id AND e.version_id=p.merchant_version_id AND e.state IN ('accepted','applied'))").bind(receipt.id).bind(order_id).fetch_one(tx.connection()).await?;
     let reference: Option<String> = row.try_get("provider_refund_id")?;
     let body_id: bool = row.try_get("hyperswitch_body_id")?;
     if !valid
@@ -234,7 +237,7 @@ pub(crate) async fn refund(
         // and let `apply_refund_event` mark the event applied; the refund row
         // stays `provider_pending` for an operator to resolve.
         sqlx::query("UPDATE oxsum.merchant_event_inbox SET reason='unauthorizedStatementRefund',updated_at=now() WHERE receipt_id=$1 AND state='accepted'")
-            .bind(receipt.id).execute(&mut *tx).await?;
+            .bind(receipt.id).execute(tx.connection()).await?;
         tx.commit().await?;
         return Ok(());
     }
@@ -251,12 +254,12 @@ pub(crate) async fn refund(
     .await?;
     let state: String = row.try_get("state")?;
     if state == "provider_pending" {
-        sqlx::query("UPDATE oxsum.refunds SET state='succeeded',provider_refund_id=COALESCE(provider_refund_id,$2),next_retry_at=NULL,updated_at=now() WHERE refund_id=$1").bind(refund_id).bind(event.refund_id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE oxsum.refunds SET state='succeeded',provider_refund_id=COALESCE(provider_refund_id,$2),next_retry_at=NULL,updated_at=now() WHERE refund_id=$1").bind(refund_id).bind(event.refund_id).execute(tx.connection()).await?;
     }
     // Reversed notes remain historical; immutable effects retain late cash.
-    sqlx::query("UPDATE oxsum.credit_notes SET state='applied',entry_id=$2 WHERE credit_note_id=$1 AND state='issued'").bind(note).bind(effects.first().map(|e|e.entry)).execute(&mut *tx).await?;
+    sqlx::query("UPDATE oxsum.credit_notes SET state='applied',entry_id=$2 WHERE credit_note_id=$1 AND state='issued'").bind(note).bind(effects.first().map(|e|e.entry)).execute(tx.connection()).await?;
     sqlx::query("INSERT INTO oxsum.finance_audit(audit_id,business_id,actor_user_id,action,target,detail,idempotency_key) VALUES($1,$2,$3,'statement.refund',$4,$5,$6) ON CONFLICT DO NOTHING")
-        .bind(Uuid::new_v4()).bind(row.try_get::<Uuid,_>("business_id")?).bind(row.try_get::<Option<Uuid>,_>("resolved_by")?.ok_or_else(||error::invalid("refund authorization actor is missing"))?).bind(refund_id.to_string()).bind(serde_json::json!({"orderId":order_id,"allocations":effects,"previousState":state})).bind(format!("statement-refund/{refund_id}")).execute(&mut *tx).await?;
+        .bind(Uuid::new_v4()).bind(row.try_get::<Uuid,_>("business_id")?).bind(row.try_get::<Option<Uuid>,_>("resolved_by")?.ok_or_else(||error::invalid("refund authorization actor is missing"))?).bind(refund_id.to_string()).bind(serde_json::json!({"orderId":order_id,"allocations":effects,"previousState":state})).bind(format!("statement-refund/{refund_id}")).execute(tx.connection()).await?;
     tx.commit().await?;
     Ok(())
 }

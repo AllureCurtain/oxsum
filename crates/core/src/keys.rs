@@ -12,7 +12,6 @@ use std::str::FromStr;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -495,7 +494,7 @@ impl Db {
         // `update_key_constraints` for the rule.
         self.require_guardrail_policies(constraints.required_policies.as_deref())
             .await?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         if let Some(principal) = principal {
             require_key_management(&mut tx, principal, constraints.group_id.is_some()).await?;
         }
@@ -513,7 +512,7 @@ impl Db {
         sqlx::query("UPDATE oxsum.api_keys SET group_id = $2 WHERE key_id = $1")
             .bind(created.key.id)
             .bind(group_id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         created.key.group_id = group_id;
         tx.commit().await?;
@@ -637,7 +636,7 @@ impl Db {
         // write refuses before it lands rather than store a dangling name.
         self.require_guardrail_policies(constraints.required_policies.as_deref())
             .await?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         if let Some(principal) = principal {
             require_key_management(&mut tx, principal, constraints.group_id.is_some()).await?;
         }
@@ -678,7 +677,7 @@ impl Db {
                 .bind(constraints.required_policies.clone())
                 .bind(constraints.group_id.is_some())
                 .bind(constraints.group_id.flatten())
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?
             }
             KeyScope::Organization | KeyScope::All => {
@@ -705,7 +704,7 @@ impl Db {
                 .bind(constraints.required_policies.clone())
                 .bind(constraints.group_id.is_some())
                 .bind(constraints.group_id.flatten())
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?
             }
         };
@@ -717,7 +716,7 @@ impl Db {
                  WHERE scope = 'key' AND scope_id = $1",
             )
             .bind(key_id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         }
         let key = row.as_ref().map(key_from_row).transpose()?;
@@ -957,7 +956,7 @@ impl Db {
         scope: KeyScope,
         principal: Option<&Principal>,
     ) -> Result<Option<ApiKey>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         if let Some(principal) = principal {
             require_key_management(&mut tx, principal, false).await?;
         }
@@ -979,7 +978,7 @@ impl Db {
                 .bind(organization_id)
                 .bind(key_id)
                 .bind(user_id)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?
             }
             KeyScope::Organization | KeyScope::All => {
@@ -990,7 +989,7 @@ impl Db {
                 )))
                 .bind(organization_id)
                 .bind(key_id)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?
             }
         };
@@ -1003,7 +1002,7 @@ impl Db {
 /// Inserts a key on the caller's transaction, so signup can mint the first one inside the
 /// same transaction that creates its organization.
 pub(crate) async fn insert(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization_id: Uuid,
     name: Option<String>,
     expires_at: Option<OffsetDateTime>,
@@ -1040,7 +1039,7 @@ pub(crate) async fn insert(
     .bind(constraints.tokens_per_minute)
     .bind(scopes)
     .bind(constraints.required_policies.clone())
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await
     .map_err(|e| conflict_or_storage(e, "api_keys_secret_hash_key", "key collision"))?;
     Ok(CreatedApiKey {
@@ -1165,7 +1164,7 @@ pub(crate) fn conflict_or_storage(
 
 /// Current personal membership and session are required for key mutations.
 pub(crate) async fn require_key_management(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     principal: &Principal,
     changing_group: bool,
 ) -> Result<(), WalletError> {
@@ -1189,7 +1188,7 @@ pub(crate) async fn require_key_management(
     .bind(session.session.id)
     .bind(session.user.id)
     .bind(session.organization.id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     if live != Some(true) {
         return Err(WalletError::Forbidden(
@@ -1202,7 +1201,7 @@ pub(crate) async fn require_key_management(
     )
     .bind(session.user.id)
     .bind(session.organization.id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     let role = role.ok_or(WalletError::InvalidCredentials)?;
     if (changing_group || matches!(session.role, crate::Role::Owner | crate::Role::Admin))
@@ -1216,7 +1215,7 @@ pub(crate) async fn require_key_management(
 }
 
 async fn validate_group(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization_id: Uuid,
     group_id: Option<Uuid>,
 ) -> Result<(), WalletError> {
@@ -1226,7 +1225,7 @@ async fn validate_group(
         )
         .bind(organization_id)
         .bind(id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         if found.is_none() {
             return Err(WalletError::InvalidInput(

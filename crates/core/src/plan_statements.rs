@@ -32,8 +32,8 @@
 mod application_reads;
 pub(crate) use application_reads::{application_detail_in, application_page_in};
 
+use sqlx::Row;
 use sqlx::postgres::PgRow;
-use sqlx::{Postgres, Row, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -324,7 +324,7 @@ impl Db {
     /// Storage failures surface as [`WalletError`].
     pub(crate) async fn issue_statement_for_journal_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         journal: &InvoiceJournal,
         period_start: Option<OffsetDateTime>,
         period_end: Option<OffsetDateTime>,
@@ -336,7 +336,7 @@ impl Db {
         )
         .bind(journal.customer_plan_id)
         .bind(journal.period_index)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         if existing.is_some() {
             return Ok(None);
@@ -345,7 +345,7 @@ impl Db {
             "SELECT net_terms_days FROM oxsum.customer_plans WHERE customer_plan_id=$1",
         )
         .bind(journal.customer_plan_id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         let lines = crate::journals::lines_for_statement_in(tx, journal.journal_id).await?;
         let total: i64 = lines.iter().map(|l| l.amount_minor).sum();
@@ -370,7 +370,7 @@ impl Db {
         .bind(journal.journal_id)
         .bind(total)
         .bind(&journal.currency)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         for line in &lines {
             insert_line_in(
@@ -391,11 +391,11 @@ impl Db {
         )
         .bind(statement_id)
         .bind(net_terms.to_string())
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         if total <= 0 {
             sqlx::query("UPDATE oxsum.plan_statements SET state='paid',paid_at=now(),updated_at=now() WHERE statement_id=$1")
-                .bind(statement_id).execute(&mut **tx).await?;
+                .bind(statement_id).execute(tx.connection()).await?;
         }
         Ok(Some(statement_id))
     }
@@ -416,7 +416,7 @@ impl Db {
     /// Storage failures surface as [`WalletError`].
     pub(crate) async fn reconcile_statement_for_journal_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         journal: &InvoiceJournal,
         order_id: Uuid,
         paid_minor: i64,
@@ -426,7 +426,7 @@ impl Db {
              WHERE journal_id=$1 AND state <> 'void' LIMIT 1 FOR UPDATE"
         )))
         .bind(journal.journal_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?
         .map(|r| statement_from_row(&r))
         .transpose()?
@@ -463,7 +463,7 @@ impl Db {
             )
             .bind(statement.statement_id)
             .bind(order_id)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             // Other past-grace debt, including a retained document-only void,
             // keeps its restriction. Payment does not authorize another period.
@@ -475,7 +475,7 @@ impl Db {
             )
             .bind(statement.statement_id)
             .bind(new_paid)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         }
         Ok(())
@@ -485,14 +485,14 @@ impl Db {
     /// and applied payments fall together; unrelated outstanding debt remains.
     pub(crate) async fn refund_statement_for_journal_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         journal: &InvoiceJournal,
         note_id: Uuid,
         credit: i64,
         reason: &str,
     ) -> Result<(), WalletError> {
         let row=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE journal_id=$1 AND period_index=$2 AND state<>'void' ORDER BY created_at LIMIT 1 FOR UPDATE")))
-            .bind(journal.journal_id).bind(journal.period_index).fetch_optional(&mut **tx).await?;
+            .bind(journal.journal_id).bind(journal.period_index).fetch_optional(tx.connection()).await?;
         let Some(row) = row else {
             return Err(WalletError::Conflict(
                 "refund original statement is missing; finance review required".into(),
@@ -500,9 +500,9 @@ impl Db {
         };
         let statement = statement_from_row(&row)?;
         let old_credit:i64=sqlx::query_scalar("SELECT -COALESCE(SUM(amount_minor),0)::bigint FROM oxsum.plan_statement_lines WHERE statement_id=$1 AND source_ref=$2 AND kind IN ('discount','refund_credit')")
-            .bind(statement.statement_id).bind(note_id).fetch_one(&mut **tx).await?;
+            .bind(statement.statement_id).bind(note_id).fetch_one(tx.connection()).await?;
         let old_reversal:i64=sqlx::query_scalar("SELECT COALESCE(SUM(amount_minor),0)::bigint FROM oxsum.plan_statement_lines WHERE statement_id=$1 AND source_ref=$2 AND kind='payment_applied'")
-            .bind(statement.statement_id).bind(note_id).fetch_one(&mut **tx).await?;
+            .bind(statement.statement_id).bind(note_id).fetch_one(tx.connection()).await?;
         let reduction = credit - old_credit;
         let reversal = credit - old_reversal;
         let total = statement
@@ -541,7 +541,7 @@ impl Db {
             .await?;
         }
         sqlx::query("UPDATE oxsum.plan_statements SET total_minor=$2,paid_minor=$3,updated_at=now() WHERE statement_id=$1")
-            .bind(statement.statement_id).bind(total).bind(paid).execute(&mut **tx).await?;
+            .bind(statement.statement_id).bind(total).bind(paid).execute(tx.connection()).await?;
         Ok(())
     }
 
@@ -550,7 +550,7 @@ impl Db {
     /// its historical charge/payment lines must still reconstruct the journal.
     pub(crate) async fn validate_journal_void_statements_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         journal: &InvoiceJournal,
     ) -> Result<(), WalletError> {
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -558,7 +558,7 @@ impl Db {
              WHERE journal_id=$1 ORDER BY created_at,statement_id FOR UPDATE"
         )))
         .bind(journal.journal_id)
-        .fetch_all(&mut **tx)
+        .fetch_all(tx.connection())
         .await?;
         if rows.len() > 1 {
             return Err(WalletError::Conflict(
@@ -668,7 +668,7 @@ impl Db {
     /// Storage failures surface as [`WalletError`].
     pub(crate) async fn void_statement_for_journal_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         journal_id: Uuid,
         reason: &str,
     ) -> Result<(), WalletError> {
@@ -677,7 +677,7 @@ impl Db {
              WHERE journal_id=$1 AND state <> 'void' LIMIT 1 FOR UPDATE"
         )))
         .bind(journal_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?
         .map(|r| statement_from_row(&r))
         .transpose()?;
@@ -691,7 +691,7 @@ impl Db {
     /// Reverse one proven source-exclusive document beside its financial void.
     pub(crate) async fn void_plan_document_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         statement_id: Uuid,
         reason: &str,
     ) -> Result<(), WalletError> {
@@ -703,7 +703,7 @@ impl Db {
         }
         // Reversing lines append so the statement nets to zero — the void's
         // record is the second set of lines, history rewritten nowhere.
-        let lines = lines_in(&mut *tx, statement.statement_id).await?;
+        let lines = lines_in(tx, statement.statement_id).await?;
         for line in &lines {
             insert_line_in(
                 tx,
@@ -723,7 +723,7 @@ impl Db {
         )
         .bind(statement.statement_id)
         .bind(reason)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         Ok(())
     }
@@ -743,7 +743,7 @@ impl Db {
     /// Storage failures surface as [`WalletError`].
     pub(crate) async fn chargeback_statement_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         journal: &InvoiceJournal,
         dispute_id: Uuid,
         amount_minor: i64,
@@ -763,7 +763,7 @@ impl Db {
              ORDER BY COALESCE(due_at, created_at) LIMIT 1 FOR UPDATE"
         )))
         .bind(journal.customer_plan_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         let statement = if let Some(row) = open {
             statement_from_row(&row)?
@@ -779,7 +779,7 @@ impl Db {
                   WHERE customer_plan_id=$1), 14)",
             )
             .bind(journal.customer_plan_id)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
             let statement_id = Uuid::new_v4();
             sqlx::query(
@@ -794,7 +794,7 @@ impl Db {
             .bind(journal.business_id)
             .bind(journal.journal_id)
             .bind(&journal.currency)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             sqlx::query(
                 "UPDATE oxsum.plan_statements \
@@ -804,14 +804,14 @@ impl Db {
             )
             .bind(statement_id)
             .bind(net_terms.to_string())
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             let row = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "SELECT {STATEMENT_COLS} FROM oxsum.plan_statements \
                  WHERE statement_id=$1 FOR UPDATE"
             )))
             .bind(statement_id)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
             statement_from_row(&row)?
         };
@@ -830,7 +830,7 @@ impl Db {
         )
         .bind(statement.statement_id)
         .bind(amount_minor)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         Ok(())
     }
@@ -935,7 +935,7 @@ impl Db {
                     .ok_or_else(|| invalid("invalid statement state filter"))
             })
             .transpose()?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(
             &mut tx,
@@ -958,7 +958,7 @@ impl Db {
         .bind(state)
         .bind(organization_id)
         .bind(limit + 1)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         let mut statements = rows
             .iter()
@@ -989,7 +989,7 @@ impl Db {
         token: &str,
         statement_id: Uuid,
     ) -> Result<Option<PlanStatementDetail>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(
             &mut tx,
@@ -1048,7 +1048,7 @@ impl Db {
             "void" => "void",
             other => return Err(invalid(&format!("unknown release action {other:?}"))),
         };
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -1058,7 +1058,7 @@ impl Db {
         )
         .await?;
         if let Some(prior)=sqlx::query("SELECT target,detail FROM oxsum.finance_audit WHERE business_id=$1 AND action='statement.release' AND idempotency_key=$2")
-            .bind(business).bind(idempotency_key).fetch_optional(&mut *tx).await? {
+            .bind(business).bind(idempotency_key).fetch_optional(tx.connection()).await? {
             let detail:serde_json::Value=prior.try_get("detail")?;
             if prior.try_get::<String,_>("target")?!=statement_id.to_string() || detail["releaseAction"]!=action || detail["reason"]!=reason {
                 return Err(WalletError::Conflict("statement release key names different request terms".into()));
@@ -1072,7 +1072,7 @@ impl Db {
         // Resolve immutable identity, then take owner, journal, ledger and
         // statement in that order. Extend-grace needs only owner/statement.
         let coordinates=sqlx::query("SELECT s.customer_plan_id,s.organization_id,s.journal_id,o.tenant_id FROM oxsum.plan_statements s JOIN oxsum.organizations o USING(organization_id) WHERE s.statement_id=$1 AND s.business_id=$2 AND s.state<>'open'")
-            .bind(statement_id).bind(business).fetch_optional(&mut *tx).await?
+            .bind(statement_id).bind(business).fetch_optional(tx.connection()).await?
             .ok_or_else(||WalletError::NotFound("unknown statement".into()))?;
         let plan: Option<Uuid> = coordinates.try_get("customer_plan_id")?;
         if action == "void" {
@@ -1084,7 +1084,7 @@ impl Db {
             .await?;
         } else if let Some(plan) = plan {
             sqlx::query("SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE")
-                .bind(plan).fetch_one(&mut *tx).await?;
+                .bind(plan).fetch_one(tx.connection()).await?;
         }
         let mut wallet = None;
         let mut journal = None;
@@ -1132,7 +1132,7 @@ impl Db {
                       WHERE customer_plan_id=$1), 14)",
                 )
                 .bind(statement.customer_plan_id)
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
                 sqlx::query(
                     "UPDATE oxsum.plan_statements \
@@ -1142,7 +1142,7 @@ impl Db {
                 )
                 .bind(statement_id)
                 .bind(net_terms.to_string())
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 if let Some(plan) = plan {
                     crate::plan_debt::refresh_in(&mut tx, plan).await?;
@@ -1202,7 +1202,7 @@ impl Db {
             "reversalEntryId": reversal_entry,
         }))
         .bind(idempotency_key)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .map_err(|e| {
             if let sqlx::Error::Database(db) = &e
@@ -1276,26 +1276,26 @@ pub struct PlanCreditStanding {
 /// The statement row inside the caller's transaction — `FOR UPDATE` so the
 /// reconcile, the sweep and the release serialize on it.
 pub(crate) async fn statement_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     statement_id: Uuid,
 ) -> Result<Option<PlanStatement>, WalletError> {
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE statement_id=$1 FOR UPDATE"
     )))
     .bind(statement_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     row.as_ref().map(statement_from_row).transpose()
 }
 
 /// Read one customer statement and its lines within the caller's snapshot.
 pub(crate) async fn statement_snapshot_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
     statement: Uuid,
 ) -> Result<Option<PlanStatementDetail>, WalletError> {
     let row=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE statement_id=$1 AND organization_id=$2 AND state<>'open'")))
-        .bind(statement).bind(organization).fetch_optional(&mut **tx).await?;
+        .bind(statement).bind(organization).fetch_optional(tx.connection()).await?;
     let Some(row) = row else { return Ok(None) };
     Ok(Some(PlanStatementDetail {
         statement: statement_from_row(&row)?,
@@ -1305,7 +1305,7 @@ pub(crate) async fn statement_snapshot_in(
 }
 
 async fn lines_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     statement_id: Uuid,
 ) -> Result<Vec<PlanStatementLine>, WalletError> {
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -1313,14 +1313,14 @@ async fn lines_in(
          WHERE statement_id=$1 ORDER BY created_at, line_id"
     )))
     .bind(statement_id)
-    .fetch_all(&mut **tx)
+    .fetch_all(tx.connection())
     .await?;
     rows.iter().map(line_from_row).collect()
 }
 
 /// Inserts one statement line — the only write the lines table accepts.
 async fn insert_line_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     statement_id: Uuid,
     kind: StatementLineKind,
     amount_minor: i64,
@@ -1339,7 +1339,7 @@ async fn insert_line_in(
     .bind(amount_minor)
     .bind(description)
     .bind(source_ref)
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     Ok(line_id)
 }
@@ -1439,7 +1439,7 @@ impl Db {
                 let plan_id: Option<Uuid> = candidate.try_get("customer_plan_id")?;
                 cursor_due = Some(candidate.try_get("due_at")?);
                 cursor_id = Some(statement_id);
-                let mut tx = self.pool().begin().await?;
+                let mut tx = crate::FinancialOp::begin(self.pool()).await?;
                 let plan = if let Some(plan_id) = plan_id {
                     let row = sqlx::query(
                         "SELECT grace_days,state,dunning_suspended_at \
@@ -1447,7 +1447,7 @@ impl Db {
                          FOR UPDATE SKIP LOCKED",
                     )
                     .bind(plan_id)
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(tx.connection())
                     .await?;
                     let Some(row) = row else {
                         tx.rollback().await?;
@@ -1467,7 +1467,7 @@ impl Db {
                      FOR UPDATE SKIP LOCKED",
                 )
                 .bind(statement_id)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?;
                 let Some(current) = current else {
                     tx.rollback().await?;
@@ -1481,7 +1481,7 @@ impl Db {
                          WHERE statement_id=$1",
                     )
                     .bind(statement_id)
-                    .execute(&mut *tx)
+                    .execute(tx.connection())
                     .await?;
                     report.flipped += 1;
                     changed = true;
@@ -1492,7 +1492,7 @@ impl Db {
                         sqlx::query_scalar("SELECT $1::timestamptz+($2*interval '1 day')<=now()")
                             .bind(current.try_get::<OffsetDateTime, _>("due_at")?)
                             .bind(grace)
-                            .fetch_one(&mut *tx)
+                            .fetch_one(tx.connection())
                             .await?;
                     if past_grace
                         && plan.try_get::<String, _>("state")? == "past_due"
@@ -1506,7 +1506,7 @@ impl Db {
                              WHERE customer_plan_id=$1",
                         )
                         .bind(plan_id)
-                        .execute(&mut *tx)
+                        .execute(tx.connection())
                         .await?;
                         report.suspended += 1;
                         changed = true;
@@ -1533,13 +1533,13 @@ pub struct PastDueReport {
 
 /// Read only the immediate committed correction link inside the caller's scope.
 async fn successor_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     statement: Uuid,
 ) -> Result<Option<Uuid>, WalletError> {
     Ok(sqlx::query_scalar(
         "SELECT statement_id FROM oxsum.invoice_corrections WHERE predecessor_statement_id=$1",
     )
     .bind(statement)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?)
 }

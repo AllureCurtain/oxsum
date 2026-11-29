@@ -518,13 +518,13 @@ impl Db {
         from: time::Date,
         to: time::Date,
     ) -> Result<(), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         if collector.bounded {
             let sizes:Vec<i64>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT octet_length(to_jsonb(u)::text)::bigint FROM oxsum.usage_records u JOIN ledger_{tenant_id}.entries e ON e.entry_id=u.entry_id WHERE u.tenant_id=$1 AND e.booking_date >= $2 AND e.booking_date <= $3 AND u.status='settled' ORDER BY e.log_index LIMIT 1001")))
-                .bind(tenant_id).bind(from).bind(to).fetch_all(&mut *tx).await?;
+                .bind(tenant_id).bind(from).bind(to).fetch_all(tx.connection()).await?;
             application_publication::check_sizes(&sizes)?;
         }
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -542,7 +542,7 @@ impl Db {
         .bind(from)
         .bind(to)
         .bind(collector.row_limit())
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         tx.commit().await?;
         collector.check_rows(rows.len())?;
@@ -639,9 +639,9 @@ impl Db {
     ) -> Result<(), WalletError> {
         // Header, itemization and immutable effects share one database snapshot.
         // Later financial changes cannot mix into this captured statement.
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         if collector.bounded {
             application_publication::check_statement(
@@ -685,16 +685,16 @@ impl Db {
                 "SELECT to_jsonb(a) FROM oxsum.plan_accounting_periods a JOIN oxsum.plan_recognition_generations g USING(plan_period_id) WHERE g.journal_id=$1",
             )
             .bind(journal.journal.journal_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
-            let effects:Vec<serde_json::Value>=sqlx::query_scalar("SELECT to_jsonb(e) FROM oxsum.plan_accounting_effects e JOIN oxsum.plan_recognition_generations a ON e.plan_period_id=a.plan_period_id AND e.journal_id IS NOT DISTINCT FROM a.effect_journal_id WHERE a.journal_id=$1 ORDER BY e.created_at,e.effect_id").bind(journal.journal.journal_id).fetch_all(&mut *tx).await?;
+            let effects:Vec<serde_json::Value>=sqlx::query_scalar("SELECT to_jsonb(e) FROM oxsum.plan_accounting_effects e JOIN oxsum.plan_recognition_generations a ON e.plan_period_id=a.plan_period_id AND e.journal_id IS NOT DISTINCT FROM a.effect_journal_id WHERE a.journal_id=$1 ORDER BY e.created_at,e.effect_id").bind(journal.journal.journal_id).fetch_all(tx.connection()).await?;
             for effect in &effects {
                 if let Some(entry) = effect["entry_id"].as_str() {
                     entry_ids.push(Uuid::parse_str(entry).map_err(|e| invalid(&e.to_string()))?);
                 }
             }
             let captured_at: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
             let captured_at = captured_at
                 .format(&time::format_description::well_known::Rfc3339)
@@ -704,7 +704,7 @@ impl Db {
             );
         }
         let source_voids: Vec<serde_json::Value> = sqlx::query_scalar("SELECT to_jsonb(v) FROM oxsum.statement_source_voids v WHERE statement_id=$1 ORDER BY original_line_id")
-            .bind(detail.statement.statement_id).fetch_all(&mut *tx).await?;
+            .bind(detail.statement.statement_id).fetch_all(tx.connection()).await?;
         for source in &source_voids {
             let id = source["entry_id"]
                 .as_str()
@@ -797,12 +797,12 @@ impl Db {
         }
         // Orderless adjustments: disputes join through their order, so the
         // orderless set is the org-scoped credit notes that name no order.
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         if collector.bounded {
-            let sizes:Vec<i64>=sqlx::query_scalar("SELECT octet_length(to_jsonb(r)::text)::bigint FROM oxsum.credit_notes r WHERE organization_id=$1 ORDER BY created_at,credit_note_id LIMIT 1001").bind(organization_id).fetch_all(&mut *tx).await?;
+            let sizes:Vec<i64>=sqlx::query_scalar("SELECT octet_length(to_jsonb(r)::text)::bigint FROM oxsum.credit_notes r WHERE organization_id=$1 ORDER BY created_at,credit_note_id LIMIT 1001").bind(organization_id).fetch_all(tx.connection()).await?;
             application_publication::check_sizes(&sizes)?;
         }
         let notes: Vec<sqlx::postgres::PgRow> = sqlx::query(
@@ -813,23 +813,23 @@ impl Db {
         )
         .bind(organization_id)
         .bind(collector.row_limit())
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         tx.commit().await?;
         collector.check_rows(notes.len())?;
         for row in &notes {
             self.collect_credit_note_row(collector, row)?;
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         if collector.bounded {
-            let sizes: Vec<i64> = sqlx::query_scalar("SELECT octet_length(to_jsonb(r)::text)::bigint FROM oxsum.request_corrections r WHERE organization_id=$1 AND booked_on BETWEEN $2 AND $3 ORDER BY created_at,correction_id LIMIT 1001").bind(organization_id).bind(from).bind(to).fetch_all(&mut *tx).await?;
+            let sizes: Vec<i64> = sqlx::query_scalar("SELECT octet_length(to_jsonb(r)::text)::bigint FROM oxsum.request_corrections r WHERE organization_id=$1 AND booked_on BETWEEN $2 AND $3 ORDER BY created_at,correction_id LIMIT 1001").bind(organization_id).bind(from).bind(to).fetch_all(tx.connection()).await?;
             application_publication::check_sizes(&sizes)?;
         }
         let rows = sqlx::query("SELECT * FROM oxsum.request_corrections WHERE organization_id=$1 AND booked_on BETWEEN $2 AND $3 ORDER BY created_at,correction_id LIMIT $4")
-            .bind(organization_id).bind(from).bind(to).bind(collector.row_limit()).fetch_all(&mut *tx).await?;
+            .bind(organization_id).bind(from).bind(to).bind(collector.row_limit()).fetch_all(tx.connection()).await?;
         tx.commit().await?;
         collector.check_rows(rows.len())?;
         for row in rows {
@@ -896,12 +896,12 @@ impl Db {
         for refund in &refunds {
             self.collect_refund(collector, refund).await?;
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         if collector.bounded {
-            let sizes:Vec<i64>=sqlx::query_scalar("SELECT octet_length(to_jsonb(r)::text)::bigint FROM oxsum.disputes r WHERE order_id=$1 AND organization_id=$2 ORDER BY created_at,dispute_id LIMIT 1001").bind(order_id).bind(collector.organization_id).fetch_all(&mut *tx).await?;
+            let sizes:Vec<i64>=sqlx::query_scalar("SELECT octet_length(to_jsonb(r)::text)::bigint FROM oxsum.disputes r WHERE order_id=$1 AND organization_id=$2 ORDER BY created_at,dispute_id LIMIT 1001").bind(order_id).bind(collector.organization_id).fetch_all(tx.connection()).await?;
             application_publication::check_sizes(&sizes)?;
         }
         let disputes: Vec<sqlx::postgres::PgRow> = sqlx::query(
@@ -913,7 +913,7 @@ impl Db {
         .bind(order_id)
         .bind(collector.organization_id)
         .bind(collector.row_limit())
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         tx.commit().await?;
         collector.check_rows(disputes.len())?;
@@ -1055,12 +1055,12 @@ impl Db {
         let map_root = Hash::from_bytes(map_root.as_slice().try_into().map_err(|_| {
             WalletError::InvalidInput("the anchor's map root is not 32 bytes".into())
         })?);
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         if collector.bounded {
-            let sizes:Vec<i64>=sqlx::query_scalar("SELECT octet_length(to_jsonb(r)::text)::bigint FROM oxsum.usage_day_log r WHERE tenant_id=$1 AND day >= $2 AND day <= $3 ORDER BY end_user,day LIMIT 1001").bind(tenant_id).bind(from).bind(to).fetch_all(&mut *tx).await?;
+            let sizes:Vec<i64>=sqlx::query_scalar("SELECT octet_length(to_jsonb(r)::text)::bigint FROM oxsum.usage_day_log r WHERE tenant_id=$1 AND day >= $2 AND day <= $3 ORDER BY end_user,day LIMIT 1001").bind(tenant_id).bind(from).bind(to).fetch_all(tx.connection()).await?;
             application_publication::check_sizes(&sizes)?;
         }
         let leaves: Vec<(String, time::Date, Vec<u8>)> = sqlx::query_as(
@@ -1071,7 +1071,7 @@ impl Db {
         .bind(from)
         .bind(to)
         .bind(collector.row_limit())
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         tx.commit().await?;
         collector.check_rows(leaves.len())?;

@@ -5,7 +5,7 @@ use crate::{
     WalletError, business_staff, integration_credentials,
 };
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -64,7 +64,7 @@ fn dates(request: &ApplicationEvidencePublishRequest) -> Result<Option<(Date, Da
     }
 }
 async fn authority(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     service: &ActingService,
     org: Uuid,
     active: bool,
@@ -79,7 +79,7 @@ async fn authority(
     let app = service
         .application_id
         .ok_or_else(|| WalletError::Forbidden("application credential required".into()))?;
-    let row=sqlx::query("SELECT o.tenant_id,c.state FROM oxsum.organizations o JOIN oxsum.customer_profiles c USING(organization_id) WHERE o.organization_id=$1 AND c.business_id=$2 FOR SHARE OF c").bind(org).bind(service.business_id).fetch_one(&mut **tx).await?;
+    let row=sqlx::query("SELECT o.tenant_id,c.state FROM oxsum.organizations o JOIN oxsum.customer_profiles c USING(organization_id) WHERE o.organization_id=$1 AND c.business_id=$2 FOR SHARE OF c").bind(org).bind(service.business_id).fetch_one(tx.connection()).await?;
     if active && row.try_get::<String, _>("state")? != "active" {
         return Err(WalletError::Conflict(
             "archived account cannot publish evidence".into(),
@@ -98,18 +98,18 @@ impl Db {
         key: Option<&HeadSigningKey>,
     ) -> Result<ApplicationEvidencePublication, WalletError> {
         let span = dates(request)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         business_staff::lock_business(&mut tx).await?;
         let (app, tenant) = authority(&mut tx, service, org, true).await?;
         if let Some(statement) = request.statement_id {
-            let owned:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.plan_statements WHERE organization_id=$1 AND statement_id=$2 AND state<>'open')").bind(org).bind(statement).fetch_one(&mut *tx).await?;
+            let owned:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.plan_statements WHERE organization_id=$1 AND statement_id=$2 AND state<>'open')").bind(org).bind(statement).fetch_one(tx.connection()).await?;
             if !owned {
                 return Err(WalletError::NotFound(
                     "issued customer statement not found".into(),
                 ));
             }
         }
-        let prior=sqlx::query("SELECT request_id,organization_id,request FROM oxsum.application_evidence_publications WHERE application_id=$1 AND idempotency_key=$2").bind(app).bind(&request.idempotency_key).fetch_optional(&mut *tx).await?;
+        let prior=sqlx::query("SELECT request_id,organization_id,request FROM oxsum.application_evidence_publications WHERE application_id=$1 AND idempotency_key=$2").bind(app).bind(&request.idempotency_key).fetch_optional(tx.connection()).await?;
         let request_id = if let Some(row) = prior {
             if row.try_get::<Uuid, _>("organization_id")? != org
                 || row.try_get::<serde_json::Value, _>("request")? != serde_json::json!(request)
@@ -121,7 +121,7 @@ impl Db {
             row.try_get("request_id")?
         } else {
             let id = Uuid::new_v4();
-            sqlx::query("INSERT INTO oxsum.application_evidence_publications(request_id,application_id,organization_id,credential_id,idempotency_key,request) VALUES($1,$2,$3,$4,$5,$6)").bind(id).bind(app).bind(org).bind(service.credential_id).bind(&request.idempotency_key).bind(serde_json::json!(request)).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO oxsum.application_evidence_publications(request_id,application_id,organization_id,credential_id,idempotency_key,request) VALUES($1,$2,$3,$4,$5,$6)").bind(id).bind(app).bind(org).bind(service.credential_id).bind(&request.idempotency_key).bind(serde_json::json!(request)).execute(tx.connection()).await?;
             id
         };
         tx.commit().await?;
@@ -131,7 +131,7 @@ impl Db {
         let bundle = self
             .mint_bounded_application_evidence(&wallet, org, span, request.statement_id, key)
             .await?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         authority(&mut tx, service, org, false).await?;
         let bytes = evidence::safe_bytes_in(&mut tx, org, bundle.bundle_id).await?;
         // Integrity and disclosure checks complete before a published response.

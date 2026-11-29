@@ -1,7 +1,7 @@
 //! Authoritative business collection conversion, independent of display preferences.
 use crate::{BusinessCapability, Db, Display, WalletError, business_staff as authority};
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -83,19 +83,19 @@ pub struct CollectionTermsMutation {
 }
 
 async fn historical_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
 ) -> Result<Vec<String>, WalletError> {
     Ok(sqlx::query_scalar("SELECT currency FROM (SELECT display_currency AS currency FROM oxsum.payment_orders WHERE business_id=$1 UNION SELECT b.currency FROM oxsum.merchant_payment_bindings b JOIN oxsum.merchant_accounts m USING(merchant_id) WHERE m.business_id=$1 UNION SELECT 'USD' FROM oxsum.deposits d JOIN oxsum.customer_profiles c USING(organization_id) WHERE c.business_id=$1 AND d.rail IN ('stripe','hyperswitch','airwallex') AND NOT EXISTS(SELECT 1 FROM oxsum.merchant_payment_bindings b WHERE b.payment_id=d.deposit_id)) currencies ORDER BY currency")
-        .bind(business).fetch_all(&mut **tx).await?)
+        .bind(business).fetch_all(tx.connection()).await?)
 }
 pub(crate) async fn terms_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
 ) -> Result<CollectionTerms, WalletError> {
     let row = sqlx::query("SELECT * FROM oxsum.collection_terms WHERE business_id=$1")
         .bind(business)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
     let history = historical_in(tx, business).await?;
     let Some(row) = row else {
@@ -127,7 +127,7 @@ pub(crate) async fn terms_in(
 
 /// Call under the business lock before committing a new payment intent.
 pub(crate) async fn rate_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     code: &str,
     expected: Option<i64>,
@@ -158,7 +158,7 @@ pub(crate) async fn rate_in(
 /// Legacy/generic bindings retain their units but cannot contradict an adopted
 /// collection policy. Their caller holds the business lock through insertion.
 pub(crate) async fn guard_currency_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     code: &str,
 ) -> Result<(), WalletError> {
@@ -176,7 +176,7 @@ pub(crate) async fn guard_currency_in(
 impl Db {
     /// Read effective collection terms; no credential material is included.
     pub async fn collection_terms(&self) -> Result<CollectionTerms, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         terms_in(&mut tx, business).await
     }
@@ -185,7 +185,7 @@ impl Db {
         &self,
         token: &str,
     ) -> Result<CollectionTerms, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::OverviewRead)
             .await?;
@@ -198,14 +198,14 @@ impl Db {
         currency: &CollectionCurrency,
     ) -> Result<(), WalletError> {
         currency.display()?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let changed=sqlx::query("INSERT INTO oxsum.collection_terms(business_id,revision,currency,rate_per_credit,source) VALUES($1,1,$2,$3,'environment') ON CONFLICT DO NOTHING")
-            .bind(business).bind(&currency.code).bind(&currency.rate_per_credit).execute(&mut *tx).await?.rows_affected();
+            .bind(business).bind(&currency.code).bind(&currency.rate_per_credit).execute(tx.connection()).await?.rows_affected();
         if changed == 1 {
             let terms = terms_in(&mut tx, business).await?;
             sqlx::query("INSERT INTO oxsum.collection_term_revisions(business_id,revision,result) VALUES($1,1,$2)")
-                .bind(business).bind(serde_json::json!(terms)).execute(&mut *tx).await?;
+                .bind(business).bind(serde_json::json!(terms)).execute(tx.connection()).await?;
         }
         tx.commit().await?;
         Ok(())
@@ -223,7 +223,7 @@ impl Db {
                 "expectedRevision is outside the supported range".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -248,7 +248,7 @@ impl Db {
                 "SELECT result FROM oxsum.collection_term_revisions WHERE mutation_id=$1",
             )
             .bind(id)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
             return serde_json::from_value(result).map_err(|_| {
                 WalletError::Misconfigured("invalid collection mutation receipt".into())
@@ -270,7 +270,7 @@ impl Db {
             ));
         }
         sqlx::query("INSERT INTO oxsum.collection_terms(business_id,revision,currency,rate_per_credit,source) VALUES($1,1,$2,$3,'owner') ON CONFLICT(business_id) DO UPDATE SET revision=oxsum.collection_terms.revision+1,currency=EXCLUDED.currency,rate_per_credit=EXCLUDED.rate_per_credit,source='owner',updated_at=now()")
-            .bind(business).bind(&request.currency.code).bind(&request.currency.rate_per_credit).execute(&mut *tx).await?;
+            .bind(business).bind(&request.currency.code).bind(&request.currency.rate_per_credit).execute(tx.connection()).await?;
         let receipt = authority::record(
             &mut tx,
             business,
@@ -285,7 +285,7 @@ impl Db {
             terms: terms_in(&mut tx, business).await?,
         };
         sqlx::query("INSERT INTO oxsum.collection_term_revisions(business_id,revision,mutation_id,result) VALUES($1,$2,$3,$4)")
-            .bind(business).bind(result.terms.revision).bind(result.id).bind(serde_json::json!(result)).execute(&mut *tx).await?;
+            .bind(business).bind(result.terms.revision).bind(result.id).bind(serde_json::json!(result)).execute(tx.connection()).await?;
         tx.commit().await?;
         Ok(result)
     }

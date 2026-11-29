@@ -1,7 +1,7 @@
 //! Live Finance/Owner preview, source revision pin and atomic audited application.
 
 use serde_json::json;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::Date;
 use uuid::Uuid;
 
@@ -35,25 +35,25 @@ impl Db {
                 "apply requires a 64-character lowercase source revision",
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor =
             authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)
                 .await?;
         let scope=sqlx::query("SELECT d.order_id,d.organization_id,o.tenant_id FROM oxsum.disputes d JOIN oxsum.payment_orders p USING(order_id) JOIN oxsum.organizations o ON o.organization_id=d.organization_id WHERE d.dispute_id=$1 AND p.business_id=$2")
-            .bind(request.dispute_id).bind(business).fetch_optional(&mut *tx).await?.ok_or_else(||WalletError::NotFound("unknown dispute".into()))?;
+            .bind(request.dispute_id).bind(business).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("unknown dispute".into()))?;
         if scope.try_get::<String, _>("tenant_id")? != wallet.tenant_id() {
             return Err(evidence::review("wallet does not own selected dispute"));
         }
         sqlx::query("SELECT organization_id FROM oxsum.organizations WHERE organization_id=$1 FOR KEY SHARE")
-            .bind(scope.try_get::<Uuid,_>("organization_id")?).fetch_one(&mut *tx).await?;
+            .bind(scope.try_get::<Uuid,_>("organization_id")?).fetch_one(tx.connection()).await?;
         let terms = json!({"disputeId":request.dispute_id,"eventReceiptId":request.event_receipt_id,"idempotencyKey":request.idempotency_key,"reason":request.reason.trim(),"expectedRevision":request.expected_revision});
         let previous=sqlx::query("SELECT actor_user_id,detail FROM oxsum.finance_audit WHERE business_id=$1 AND action='nonplan_chargeback.recover' AND idempotency_key=$2")
-            .bind(business).bind(&request.idempotency_key).fetch_optional(&mut *tx).await?;
+            .bind(business).bind(&request.idempotency_key).fetch_optional(tx.connection()).await?;
         nonplan_returns::lock_source_in(&mut tx, scope.try_get("order_id")?).await?;
         sqlx::query("SELECT dispute_id FROM oxsum.disputes WHERE dispute_id=$1 FOR UPDATE")
             .bind(request.dispute_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
         wallet.lock_append_in(&mut tx).await?;
         if let Some(row) = previous {
@@ -89,7 +89,7 @@ impl Db {
                 "SELECT source FROM oxsum.nonplan_chargeback_corrections WHERE dispute_id=$1",
             )
             .bind(request.dispute_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
             let report = NonplanChargebackRecovery {
                 dispute_id: request.dispute_id,
@@ -206,7 +206,7 @@ fn require_revision(
 }
 
 async fn audit_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     actor: Uuid,
     request: &serde_json::Value,
@@ -214,6 +214,6 @@ async fn audit_in(
     report: &NonplanChargebackRecovery,
 ) -> Result<(), WalletError> {
     sqlx::query("INSERT INTO oxsum.finance_audit(audit_id,business_id,actor_user_id,action,target,detail,idempotency_key) VALUES($1,$2,$3,'nonplan_chargeback.recover',$4,$5,$6)")
-        .bind(Uuid::new_v4()).bind(business).bind(actor).bind(report.dispute_id.to_string()).bind(json!({"request":request,"report":report})).bind(key).execute(&mut **tx).await?;
+        .bind(Uuid::new_v4()).bind(business).bind(actor).bind(report.dispute_id.to_string()).bind(json!({"request":request,"report":report})).bind(key).execute(tx.connection()).await?;
     Ok(())
 }

@@ -47,14 +47,16 @@ impl Wallet {
     /// Storage and ledger failures surface as [`WalletError`].
     pub(crate) async fn anchor_statement_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         statement_id: Uuid,
         description_json: &str,
         window_hash: Hash,
     ) -> Result<(EntryId, u64), WalletError> {
         self.lock_append_in(tx).await?;
         let key = format!("statement-anchor/{statement_id}");
-        let receipt = if let Some(stored) = self.entry_in(tx, entry_id_for(&key)).await? {
+        let receipt = if let Some(stored) =
+            self.entry_in(tx.connection(), entry_id_for(&key)).await?
+        {
             let postings = stored.entry.postings();
             let marker = postings.len() == 2
                 && postings.iter().all(|p| {
@@ -202,7 +204,7 @@ impl Wallet {
     /// commit or roll back.
     pub(crate) async fn anchor_usage_day_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         day: time::Date,
         description_json: &str,
         map_root: Hash,
@@ -215,7 +217,7 @@ impl Wallet {
                 // A raced pass lands on the same idempotency key; the standing
                 // entry is the same anchor either way, so read it back on the
                 // caller's transaction rather than committing a second root.
-                let Some(stored) = self.entry_in(tx, entry_id_for(&key)).await? else {
+                let Some(stored) = self.entry_in(tx.connection(), entry_id_for(&key)).await? else {
                     return Err(error);
                 };
                 stored_receipt(&stored)
