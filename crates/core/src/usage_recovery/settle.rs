@@ -24,8 +24,9 @@ impl Db {
             .ok_or_else(conflict)?;
         let org = self.organization_by_id(claim.organization_id).await?;
         let wallet = tenants.get(&org.tenant_id).await?;
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         wallet.lock_key_settlement_in(&mut tx, terms.key_id).await?;
+        wallet.lock_append_in(&mut tx).await?;
         let row =
             sqlx::query("SELECT * FROM oxsum.usage_recovery WHERE operation_id=$1 FOR UPDATE")
                 .bind(claim.operation_id)
@@ -302,7 +303,9 @@ impl Db {
             channel: route.channel.clone(),
             price_version: route.price_version,
             kind,
-            entry_id: *wallet::entry_id_for(&wallet::settlement_key_for(&terms.hold_key)).as_uuid(),
+            entry_id: *wallet
+                .event_id_for(&wallet::settlement_key_for(&terms.hold_key))
+                .as_uuid(),
             status: kind.status().into(),
             failure_reason: Some(reason),
             usage,

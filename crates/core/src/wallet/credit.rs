@@ -1,11 +1,11 @@
 //! Credit line: limit, draws, repayment against the oldest open statement.
 
-use crate::error::WalletError;
-use doubleentry::{Direction, Draft, Entry, Layer, StoredEntry};
+use crate::accounting::{Action, Intent, StoredEvent};
 
-use super::{
-    Receipt, SCALE, Wallet, credit_lock_key, currency, entry_id_for, idem, positive, stored_receipt,
-};
+use crate::error::WalletError;
+use doubleentry::{Direction, Layer};
+
+use super::{Receipt, Wallet, currency, idem, positive, stored_receipt};
 use time::Date;
 
 impl Wallet {
@@ -42,7 +42,8 @@ impl Wallet {
         minor: i64,
         on: Date,
     ) -> Result<Receipt, WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.store.pool()).await?;
+        let mut tx =
+            crate::FinancialOp::for_customer(self.store.pool(), self.store.scope.customer).await?;
         let receipt = self.repay_credit_in(&mut tx, key, minor, on).await?;
         tx.commit().await?;
         Ok(receipt)
@@ -52,10 +53,6 @@ impl Wallet {
         &self,
         tx: &mut crate::FinancialOp,
     ) -> Result<(), WalletError> {
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(credit_lock_key(&self.tenant_id))
-            .execute(tx.connection())
-            .await?;
         self.lock_append_in(tx).await
     }
     /// Verify the original repayment and raw key on the caller's connection.
@@ -65,7 +62,7 @@ impl Wallet {
         key: &str,
         minor: i64,
     ) -> Result<Option<Receipt>, WalletError> {
-        self.entry_in(connection, entry_id_for(key))
+        self.entry_in(connection, self.event_id_for(key))
             .await?
             .as_ref()
             .map(|stored| self.repay_replay(stored, minor, key))
@@ -93,7 +90,8 @@ impl Wallet {
                 "a repayment cannot exceed the outstanding credit debt".into(),
             ));
         }
-        let draft = Entry::<Draft, SCALE>::new(entry_id_for(key), identity, on)
+        let draft = Intent::new(self.event_id_for(key), identity, on)
+            .for_action(Action::CreditRepay)
             .debit(self.cash, amt, currency())
             .credit(self.credit_line, amt, currency());
         self.append_in(tx, draft).await
@@ -105,7 +103,7 @@ impl Wallet {
     /// else, including a top-up that split part of the same amount to wallet.
     fn repay_replay(
         &self,
-        stored: &StoredEntry<SCALE>,
+        stored: &StoredEvent,
         minor: i64,
         key: &str,
     ) -> Result<Receipt, WalletError> {

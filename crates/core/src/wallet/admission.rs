@@ -23,6 +23,110 @@ pub struct GatewayAdmission {
 }
 
 impl Wallet {
+    /// Atomically reserve a task's monetary bound, operation and recovery watch.
+    /// Task admission retains its existing monetary policy; subscription quota
+    /// is allocated only by the gateway admission workflow that supports it.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn admit_task(
+        &self,
+        db: &Db,
+        key: &ActingKey,
+        watch: &OpenHold,
+        operation: &NewOperation,
+        access: &ServingAccess,
+        description: &str,
+        lease_owner: &str,
+        idempotency_key: Option<&str>,
+        request_fingerprint: &str,
+        on: Date,
+    ) -> Result<RequestOperation, WalletError> {
+        if watch.freeze_minor <= 0
+            || watch.tenant_id != self.tenant_id
+            || watch.key_id != Some(key.key_id)
+            || operation.key_id != Some(key.key_id)
+            || operation.bound_minor != watch.freeze_minor
+            || operation.model != watch.model
+            || operation.operation_id.to_string() != watch.request_id
+            || watch.hold_key != format!("req-{}:hold", operation.operation_id)
+            || access.customer_id != operation.organization_id
+        {
+            return Err(WalletError::InvalidInput(
+                "inconsistent task reservation".into(),
+            ));
+        }
+        self.require_customer(operation.organization_id)?;
+        let _queue = self.key_queue_wait(&key.key_id).await?;
+        let mut tx = self.begin_financial().await?;
+        self.lock_key_admission_in(&mut tx, key.key_id).await?;
+        self.lock_append_in(&mut tx).await?;
+        self.authorize_key_in(
+            &mut tx,
+            key,
+            Some(&watch.model),
+            watch.freeze_minor,
+            on,
+            None,
+        )
+        .await?;
+        if &db
+            .serving_access_in(&mut tx, operation.organization_id, Some(key.key_id))
+            .await?
+            != access
+        {
+            return Err(WalletError::Forbidden(
+                "serving permissions changed during task admission".into(),
+            ));
+        }
+        let (parent, fresh) = db.insert_operation_in(&mut tx, operation).await?;
+        if !fresh {
+            return Err(WalletError::Conflict(
+                "task operation already exists".into(),
+            ));
+        }
+        let discount: Option<i32> = sqlx::query_scalar(
+            "SELECT percent FROM oxsum.pricing_discounts WHERE (organization_id IS NULL OR organization_id=$1) AND (model IS NULL OR model=$2) AND valid_from<=now() AND (valid_until IS NULL OR valid_until>now()) ORDER BY percent DESC LIMIT 1",
+        ).bind(operation.organization_id).bind(&watch.model).fetch_optional(tx.connection()).await?;
+        sqlx::query("INSERT INTO oxsum.task_submissions (operation_id,organization_id,key_id,idempotency_key,request_fingerprint,discount_percent) VALUES ($1,$2,$3,$4,$5,$6)")
+            .bind(parent.operation_id).bind(operation.organization_id).bind(key.key_id)
+            .bind(idempotency_key).bind(request_fingerprint).bind(discount).execute(tx.connection()).await?;
+        let split = self.pool_split(tx.connection(), watch.freeze_minor).await?;
+        if split.promo > 0 {
+            self.pin_promo_draws_in(&mut tx, &watch.hold_key, split.promo)
+                .await?;
+        }
+        let actor = Provenance::none()
+            .with_actor(&key.key_id.simple().to_string())
+            .map_err(super::invalid)?;
+        let intent = self.hold_entry(
+            &watch.hold_key,
+            &super::description_of(description)?,
+            split,
+            Some(actor),
+            on,
+        )?;
+        self.append_in(&mut tx, intent).await?;
+        if !db.note_open_hold_in(&mut tx, watch).await?
+            || !db
+                .bind_hold_in(&mut tx, parent.operation_id, &watch.hold_key, lease_owner)
+                .await?
+        {
+            return Err(WalletError::Conflict(
+                "task reservation source already exists".into(),
+            ));
+        }
+        sqlx::query("UPDATE oxsum.open_holds SET wallet_minor=$2 WHERE hold_key=$1")
+            .bind(&watch.hold_key)
+            .bind(watch.freeze_minor)
+            .execute(tx.connection())
+            .await?;
+        let parent = db
+            .operation_in(&mut tx, operation.organization_id, parent.operation_id)
+            .await?
+            .ok_or_else(|| WalletError::Conflict("task reservation disappeared".into()))?;
+        tx.commit().await?;
+        Ok(parent)
+    }
+
     pub(super) async fn lock_key_admission_in(
         &self,
         tx: &mut crate::FinancialOp,
@@ -37,6 +141,19 @@ impl Wallet {
         sqlx::query("SELECT o.organization_id FROM oxsum.organizations o JOIN oxsum.api_keys k USING(organization_id) WHERE k.key_id=$1 FOR KEY SHARE OF o")
             .bind(key).fetch_optional(tx.connection()).await?;
         Ok(())
+    }
+
+    /// Begin a gateway closure after bounded customer queue admission, then
+    /// acquire its key and customer guards before any subscription/source row.
+    /// The caller owns the sole commit for money, usage, outbox and terminal state.
+    ///
+    /// # Errors
+    /// Queue saturation, lock timeout or storage failure leaves no effects.
+    pub async fn begin_key_settlement(&self, key: Uuid) -> Result<crate::FinancialOp, WalletError> {
+        let mut tx = self.begin_financial().await?;
+        self.lock_key_settlement_in(&mut tx, key).await?;
+        self.lock_append_in(&mut tx).await?;
+        Ok(tx)
     }
 
     /// Serialize a gateway settlement with this key's admission before taking
@@ -117,7 +234,7 @@ impl Wallet {
             ));
         }
         let _queue = self.key_queue_wait(&key.key_id).await?;
-        let mut tx = crate::FinancialOp::begin(db.pool()).await?;
+        let mut tx = crate::FinancialOp::for_customer(db.pool(), self.store.scope.customer).await?;
         // All acquisition precedes row locks. Subscription lifecycle may own a
         // plan/journal/ledger, so it runs before the shared key guard's rows.
         self.lock_key_admission_in(&mut tx, key.key_id).await?;
@@ -127,6 +244,7 @@ impl Wallet {
         if !belongs {
             return Err(WalletError::Unauthenticated);
         }
+        self.lock_append_in(&mut tx).await?;
         let subscription = db
             .admit_subscription_draw_in(
                 &mut tx,
@@ -184,7 +302,7 @@ impl Wallet {
                 "the reservation is already watched".into(),
             ));
         }
-        if wallet_minor > 0 {
+        {
             // Pool balances and promo reservations share the append lock;
             // concurrent other-key holds cannot invalidate this split.
             let split = self.pool_split(tx.connection(), wallet_minor).await?;

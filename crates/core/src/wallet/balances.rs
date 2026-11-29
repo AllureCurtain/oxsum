@@ -1,11 +1,10 @@
 //! Balance reads and the credit line: available, reserved, drawn, the month close.
 
-use super::{
-    Credits, LEGACY_PROMO_KEY, RECLASS_KEY, Receipt, SCALE, Wallet, credit_lock_key, currency,
-    description_of, entry_id_for, idem, stored_receipt,
-};
+use crate::accounting::{Action, Intent};
+
+use super::{Credits, Receipt, Wallet, currency, description_of, idem, stored_receipt};
 use crate::error::{WalletError, invalid};
-use doubleentry::{Draft, Entry, Layer, LedgerStore, Period, PeriodId, PeriodState, Seal};
+use doubleentry::Layer;
 use sqlx::Row;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
@@ -13,7 +12,8 @@ use uuid::Uuid;
 impl Wallet {
     /// Available balance in minor units = settled balance - unsettled holds.
     pub async fn available(&self) -> Result<i64, WalletError> {
-        Ok(self.settled().await? - self.reserved().await?)
+        let mut tx = self.read_snapshot().await?;
+        self.available_in(tx.connection()).await
     }
     /// Credits that have settled across the pools: what top-ups and grants put there,
     /// less what settlements and deductions have charged.
@@ -43,7 +43,9 @@ impl Wallet {
     pub async fn available_in(&self, conn: &mut sqlx::PgConnection) -> Result<i64, WalletError> {
         let mut total = 0i64;
         for account in [self.promo, self.bonus, self.wallet, self.credit_line] {
-            total += self.pool_available_in(conn, account).await?;
+            total = total
+                .checked_add(self.pool_available_in(conn, account).await?)
+                .ok_or_else(|| invalid("available total overflows"))?;
         }
         Ok(total)
     }
@@ -57,27 +59,20 @@ impl Wallet {
     /// minus what the line still carries, so it counts settled draws and the
     /// credit reservations in flight alike. 0 for a wallet with no line at all.
     pub async fn credit_used(&self) -> Result<i64, WalletError> {
-        let mut conn = self.store.pool().acquire().await?;
-        let committed = self.committed_limit_in(&mut conn).await?;
-        let headroom = self.pool_available_in(&mut conn, self.credit_line).await?;
-        Ok((committed - headroom).max(0))
+        let mut tx = self.read_snapshot().await?;
+        Ok(self.credit_state_in(tx.connection()).await?.1)
     }
-    /// What the organization owes on its line right now, in minor units: limit
-    /// minus the line's settled balance — settled draws only, not the holds
-    /// still reserving it. 0 when nothing is drawn.
-    pub(super) async fn credit_drawn(&self) -> Result<i64, WalletError> {
-        let mut conn = self.store.pool().acquire().await?;
-        self.credit_drawn_in(&mut conn).await
-    }
-    /// The [`credit_drawn`](Self::credit_drawn) read on the caller's connection:
-    /// `top_up` runs it inside the transaction that holds the credit lock.
+    /// Drawn credit on the caller's connection, under the customer guard.
     pub(super) async fn credit_drawn_in(
         &self,
         conn: &mut sqlx::PgConnection,
     ) -> Result<i64, WalletError> {
         let committed = self.committed_limit_in(conn).await?;
         let line = self.settled_net_in(conn, self.credit_line).await?;
-        Ok((committed - line).max(0))
+        Ok(committed
+            .checked_sub(line)
+            .ok_or_else(|| invalid("drawn credit overflows"))?
+            .max(0))
     }
     /// The facility committed, on the caller's connection: the account is
     /// debit-normal, so its settled net — credits minus debits — reads negated.
@@ -128,24 +123,25 @@ impl Wallet {
         from: Option<Date>,
         to: Option<Date>,
     ) -> Result<i64, WalletError> {
-        let sql = format!(
-            "SELECT COALESCE(SUM(p.amount_minor), 0)::bigint AS flow \
-             FROM ledger_{schema}.postings p \
-             JOIN ledger_{schema}.entries e ON e.entry_id = p.entry_id \
+        let sql = "SELECT COALESCE(SUM(p.amount_minor), 0)::bigint AS flow \
+             FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$6 AND customer_id=$7) p \
+             JOIN (SELECT * FROM oxsum.financial_event_rows WHERE business_id=$6 AND customer_id=$7) e ON e.entry_id = p.entry_id \
              WHERE p.account_index = $1 AND p.direction = $2 AND p.layer = 'settled' \
                AND e.log_index IS NOT NULL \
                AND ($3::date IS NULL OR e.booking_date >= $3) \
                AND ($4::date IS NULL OR e.booking_date <= $4) \
-               AND NOT EXISTS (SELECT 1 FROM ledger_{schema}.postings f \
-                               WHERE f.entry_id = p.entry_id AND f.account_index = $5)",
-            schema = self.tenant_id,
-        );
-        let flow: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
+               AND NOT EXISTS (SELECT 1 FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$6 AND customer_id=$7) f \
+                               WHERE f.entry_id = p.entry_id AND f.account_index = $5)";
+        // Scoped shared-table query; all actual values are bound.
+
+        let flow: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
             .bind(self.credit_line.index() as i32)
             .bind(direction)
             .bind(from)
             .bind(to)
             .bind(self.facility.index() as i32)
+            .bind(self.store.scope.business)
+            .bind(self.store.scope.customer)
             .fetch_one(&mut *conn)
             .await?;
         Ok(flow)
@@ -163,14 +159,15 @@ impl Wallet {
         }
 
         let mut conn = self.store.pool().acquire().await?;
-        let sql = format!(
-            "SELECT min(log_index)::bigint, max(log_index)::bigint \
-             FROM ledger_{schema}.entries \
-             WHERE entry_id = ANY($1) AND log_index IS NOT NULL",
-            schema = self.tenant_id,
-        );
-        let row = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+        let sql = "SELECT min(log_index)::bigint, max(log_index)::bigint \
+             FROM (SELECT * FROM oxsum.financial_event_rows WHERE business_id=$2 AND customer_id=$3) \
+             WHERE entry_id = ANY($1) AND log_index IS NOT NULL";
+        // Scoped shared-table query; all actual values are bound.
+
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(entry_ids)
+            .bind(self.store.scope.business)
+            .bind(self.store.scope.customer)
             .fetch_one(&mut *conn)
             .await?;
         Ok((row.try_get(0)?, row.try_get(1)?))
@@ -201,7 +198,8 @@ impl Wallet {
         limit_minor: i64,
         on: Date,
     ) -> Result<Option<Receipt>, WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.store.pool()).await?;
+        let mut tx =
+            crate::FinancialOp::for_customer(self.store.pool(), self.store.scope.customer).await?;
         let result = self
             .set_credit_limit_in(&mut tx, key, limit_minor, on)
             .await?;
@@ -227,11 +225,8 @@ impl Wallet {
         // not just what it moved, and the replay check can tell the same request
         // — same key, same limit — from a different one under a reused key.
         let description = description_of(&format!("credit limit set to {limit_minor} minor"))?;
-        let entry_id = entry_id_for(key);
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(credit_lock_key(&self.tenant_id))
-            .execute(tx.connection())
-            .await?;
+        let entry_id = self.event_id_for(key);
+        self.lock_append_in(tx).await?;
         // A same-key call may have committed while this one waited on the
         // lock: a matching change replays its receipt, anything else is the
         // key-reuse conflict — rather than reporting a no-op for a change
@@ -253,12 +248,14 @@ impl Wallet {
         }
         let amt = Credits::from_minor(delta.abs());
         let draft = if delta > 0 {
-            Entry::<Draft, SCALE>::new(entry_id, idem(key)?, on)
+            Intent::new(entry_id, idem(key)?, on)
+                .for_action(Action::CreditGrant)
                 .with_description(description)
                 .debit(self.facility, amt, currency())
                 .credit(self.credit_line, amt, currency())
         } else {
-            Entry::<Draft, SCALE>::new(entry_id, idem(key)?, on)
+            Intent::new(entry_id, idem(key)?, on)
+                .for_action(Action::CreditShrink)
                 .with_description(description)
                 .debit(self.credit_line, amt, currency())
                 .credit(self.facility, amt, currency())
@@ -292,7 +289,13 @@ impl Wallet {
     ) -> Result<(i64, i64), WalletError> {
         let committed = self.committed_limit_in(conn).await?;
         let headroom = self.pool_available_in(conn, self.credit_line).await?;
-        Ok((committed, (committed - headroom).max(0)))
+        Ok((
+            committed,
+            committed
+                .checked_sub(headroom)
+                .ok_or_else(|| invalid("credit used overflows"))?
+                .max(0),
+        ))
     }
     /// Credits the pools have been charged on or after `from`, in minor units: the
     /// settled-layer debits on the pool accounts, which is what a settlement or a
@@ -308,18 +311,16 @@ impl Wallet {
     /// which nothing settled is an empty sum: zero, not an error.
     pub async fn settled_spend_since(&self, from: Date) -> Result<i64, WalletError> {
         let mut conn = self.store.pool().acquire().await?;
-        let sql = format!(
-            "SELECT COALESCE(SUM(p.amount_minor), 0)::bigint AS spend \
-             FROM ledger_{schema}.postings p \
-             JOIN ledger_{schema}.entries e ON e.entry_id = p.entry_id \
+        let sql = "SELECT COALESCE(SUM(p.amount_minor), 0)::bigint AS spend \
+             FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$4 AND customer_id=$5) p \
+             JOIN (SELECT * FROM oxsum.financial_event_rows WHERE business_id=$4 AND customer_id=$5) e ON e.entry_id = p.entry_id \
              WHERE p.account_index = ANY($1) AND p.direction = 'D' AND p.layer = 'settled' \
                AND e.log_index IS NOT NULL AND e.booking_date >= $2 \
-               AND e.idempotency_key <> ALL($3) \
-               AND NOT EXISTS (SELECT 1 FROM ledger_{schema}.postings f \
-                               WHERE f.entry_id = p.entry_id AND f.account_index = $4)",
-            schema = self.tenant_id,
-        );
-        let spend: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
+               AND NOT EXISTS (SELECT 1 FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$4 AND customer_id=$5) f \
+                               WHERE f.entry_id = p.entry_id AND f.account_index = $3)";
+        // Scoped shared-table query; all actual values are bound.
+
+        let spend: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
             .bind(vec![
                 self.wallet.index() as i32,
                 self.bonus.index() as i32,
@@ -327,11 +328,9 @@ impl Wallet {
                 self.credit_line.index() as i32,
             ])
             .bind(from)
-            .bind(vec![
-                RECLASS_KEY.as_bytes().to_vec(),
-                LEGACY_PROMO_KEY.as_bytes().to_vec(),
-            ])
             .bind(self.facility.index() as i32)
+            .bind(self.store.scope.business)
+            .bind(self.store.scope.customer)
             .fetch_one(&mut *conn)
             .await?;
         Ok(spend)
@@ -374,59 +373,14 @@ impl Wallet {
     /// [`WalletError::InvalidInput`] for a `first` that is not a month's first day
     /// or a month that has not ended; storage failures surface as
     /// [`WalletError::Storage`].
-    pub async fn close_month(&self, first: Date) -> Result<Seal, WalletError> {
-        if first.day() != 1 {
-            return Err(invalid("the month's first day"));
-        }
-        let last = first
-            .replace_day(first.month().length(first.year()))
-            .map_err(invalid)?;
-        if last >= OffsetDateTime::now_utc().date() {
-            return Err(invalid("only a month that has fully ended can be closed"));
-        }
-        let period = PeriodId::new(format!(
-            "{:04}-{:02}",
-            first.year(),
-            u8::from(first.month())
-        ))
-        .map_err(invalid)?;
-
-        match self.store.calendar().await?.get(&period).map(|p| p.state) {
-            // Already closed: answer the record rather than a conflict — a repeat
-            // click and a retry must say the same thing.
-            Some(PeriodState::Sealed) => {
-                return self
-                    .store
-                    .seals()
-                    .await?
-                    .into_iter()
-                    .find(|seal| seal.period == period)
-                    .ok_or_else(|| invalid("a sealed period with no seal"));
-            }
-            Some(PeriodState::Closing) => {}
-            Some(PeriodState::Open) => {
-                self.store
-                    .transition_period(&period, PeriodState::Closing)
-                    .await?;
-            }
-            None => {
-                self.store
-                    .define_period(&Period::new(period.clone(), first, last).map_err(invalid)?)
-                    .await?;
-                self.store
-                    .transition_period(&period, PeriodState::Closing)
-                    .await?;
-            }
-        }
-        self.store.seal_period(&period).await.map_err(Into::into)
+    pub async fn close_month(
+        &self,
+        first: Date,
+    ) -> Result<oxsum_verify::accounting::PeriodSeal, WalletError> {
+        self.store.close_month(first).await
     }
-    /// The seals this ledger holds, in chain order — the closing records the admin's
-    /// closing page lists.
-    ///
-    /// # Errors
-    ///
-    /// Storage failures surface as [`WalletError::Storage`].
-    pub async fn seals(&self) -> Result<Vec<Seal>, WalletError> {
-        self.store.seals().await.map_err(Into::into)
+    /// Complete immutable seals, ordered by the customer period boundary.
+    pub async fn seals(&self) -> Result<Vec<oxsum_verify::accounting::PeriodSeal>, WalletError> {
+        self.store.seals().await
     }
 }

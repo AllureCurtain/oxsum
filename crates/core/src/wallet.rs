@@ -23,6 +23,7 @@ mod balances;
 mod charge_receipt;
 #[path = "wallet/credit.rs"]
 mod credit;
+mod export;
 #[path = "wallet/funding.rs"]
 mod funding;
 #[path = "wallet/funding_preview.rs"]
@@ -57,12 +58,10 @@ pub use reads::{
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use crate::accounting::{Accounting, AccountingScope, CustomerStore, FinancialOp, StoredEvent};
+use crate::error::StorageError;
 use doubleentry::account::AccountRegistry;
-use doubleentry::storage::postgres::{PostgresError, PostgresStore};
-use doubleentry::{
-    AccountId, Amount, BalanceLimit, Currency, Description, EntryId, Hash, IdempotencyKey,
-    LedgerId, LedgerPolicy, LedgerStore, StoredEntry,
-};
+use doubleentry::{AccountId, Amount, Description, EntryId, Hash, IdempotencyKey};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use time::Date;
@@ -141,52 +140,11 @@ pub(crate) const UNEARNED_PLAN_FEES: &str = "Liabilities:UnearnedPlanFees";
 /// settlement here until the refund rail carries it out.
 pub(crate) const REFUND_PAYABLE: &str = "Liabilities:RefundPayable";
 
-/// The idempotency key under which the one-time pool migration posts its
-/// `debit Wallet, credit Bonus` entry. Deterministic, so a second
-/// reclassification run sees the entry and does nothing, and the key doubles as
-/// the marker spend reads exclude: the move is a rebalancing between pools, not
-/// a charge, so it must not count as settled wallet spend.
-const RECLASS_KEY: &str = "pool-reclassification";
-
-/// The idempotency key under which the promo-lots migration (issue #609) posts
-/// its `debit Bonus, credit Promo` entry — the aggregate legacy bonus moving
-/// into a `legacy_migration` lot. Fixed like `RECLASS_KEY`: a re-open finds
-/// the entry and does nothing, and spend reads exclude the rebalancing the
-/// same way.
-const LEGACY_PROMO_KEY: &str = "legacy-promo-migration";
-
 /// How many times a pool-splitting write recomputes its split before giving up.
 /// Each retry re-reads pool balances, so a loser only loops while racing appends
 /// keep moving the pools under it; a write the combined balance genuinely cannot
 /// cover fails every attempt anyway and surfaces the same refusal as before.
 const POOL_SPLIT_ATTEMPTS: usize = 3;
-
-/// How many times `open` re-reads the account table after a racing opener
-/// committed it mid-bootstrap. The winner's write is one statement batch, so a
-/// loser only loops while racers keep landing in between.
-const OPEN_RACE_ATTEMPTS: usize = 3;
-
-/// What the wallet account may do: be drawn on only up to what it holds, and never
-/// release a reservation it did not take.
-///
-/// `NoDebitBalance` alone is not enough, and the difference is the whole point: a
-/// settlement *credits* the pending layer, and a pending credit neither consumes
-/// nor grants room under that rule, so settling an amount that was never held
-/// raised the available balance by exactly that amount. `FundedReservations` adds
-/// the missing half — the pending layer may not carry a credit of its own — so a
-/// release can only give back room a hold first took. It is enforced inside the
-/// append, against the balance the entry would leave behind, which is why it holds
-/// under concurrency: two settlements cannot both release a reservation only one
-/// of them can cover.
-///
-/// oxsum change (not upstream) on the engine side too: the variant exists for this
-/// account. See docs/decisions.md.
-const WALLET_LIMIT: BalanceLimit = BalanceLimit::FundedReservations;
-
-/// What the credit-facility account may do: carry a debit balance — the committed
-/// limit — and never a credit one, so a shrink entry cannot reduce the facility
-/// past zero or take back a grant the line already drew.
-const FACILITY_LIMIT: BalanceLimit = BalanceLimit::NoCreditBalance;
 
 /// One tenant's wallet ledger.
 ///
@@ -213,7 +171,8 @@ const FACILITY_LIMIT: BalanceLimit = BalanceLimit::NoCreditBalance;
 /// - adjustments: operator grants and deductions — the signup bonus and platform-admin
 ///   adjustments — booked against the bonus pool with a reason.
 pub struct Wallet {
-    store: PostgresStore<SCALE>,
+    runtime: Option<Arc<crate::accounting::ProcessAccounting>>,
+    store: CustomerStore,
     registry: AccountRegistry,
     wallet: AccountId,
     bonus: AccountId,
@@ -234,9 +193,8 @@ pub struct Wallet {
     discounts: AccountId,
     unearned_plan_fees: AccountId,
     refund_payable: AccountId,
-    policy: LedgerPolicy,
     /// The validated tenant id this ledger belongs to: the identity its signed tree heads
-    /// are published under (`oxsum/ledgers/<tenant_id>`).
+    /// resolve to the scoped deployment/Business/customer evidence origin.
     tenant_id: String,
     /// The in-process queue one key's holds wait in *before* a pooled connection is
     /// checked out (issue #486): a hold waiting on the per-key advisory lock while
@@ -288,97 +246,93 @@ impl<T, C> ListPage<T, C> {
 }
 
 impl Wallet {
-    /// Opens a tenant's ledger on the shared pool, creating the ledger on first use.
-    ///
-    /// The pool is the process's one pool, shared by every tenant: a wallet is a facade
-    /// over a schema, not an owner of connections. Which schema each statement resolves
-    /// is pinned per transaction inside `PostgresStore`, so the same connection can serve
-    /// one tenant and then the next without carrying anything over — see
-    /// docs/decisions.md, "all tenants share one connection pool".
-    ///
-    /// The schema name is derived server-side from the validated tenant id and is never taken from external input.
+    /// Open an authorized customer's shared accounting rows. Deployment schema
+    /// and templates must already have been initialized by the migration role.
     pub async fn open(pool: PgPool, tenant_id: &str) -> Result<Self, WalletError> {
-        validate_tenant_id(tenant_id)?;
-        let ledger = LedgerId::new(format!("tenant-{tenant_id}")).map_err(invalid)?;
-        let schema = format!("ledger_{tenant_id}");
-        let store = PostgresStore::<SCALE>::new(pool.clone(), ledger).in_schema(&schema);
-        // Two opens of one fresh tenant race `migrate`'s `CREATE SCHEMA IF NOT
-        // EXISTS` — Postgres' IF NOT EXISTS is not atomic: both pass the existence
-        // check and the loser fails pg_namespace's unique index (23505 — plain
-        // CREATE SCHEMA reports 42P06 only when the row is already committed, so
-        // the in-flight race surfaces as a unique violation), and `Tenants::get`
-        // only serializes opens inside one process. Create the schema here and
-        // treat either "already exists" answer as the other opener having won; the
-        // rest of `migrate` already runs under the store's own locks, and its
-        // IF NOT EXISTS sees the committed schema. Holding an advisory lock across
-        // migrate would pin a pooled connection while migrate waits for more of
-        // the same pool — a starvation deadlock on a small pool.
-        match sqlx::query(sqlx::AssertSqlSafe(format!(
-            "CREATE SCHEMA \"{}\"",
-            schema.replace('"', "\"\"")
-        )))
-        .execute(&pool)
-        .await
-        {
-            Err(sqlx::Error::Database(e))
-                if e.code().as_deref() == Some("42P06")
-                    || (e.code().as_deref() == Some("23505")
-                        && e.constraint() == Some("pg_namespace_nspname_index")) => {}
-            r => r.map(|_| ())?,
-        }
-        // Every bootstrap stage remains idempotent, so an opener aborted with
-        // `40P01` may restart. Current engine revisions skip DDL entirely: an
-        // opener-only retry cannot rescue an active settlement chosen as the
-        // other deadlock victim. A real revision upgrade still requires drained
-        // writers; the account upserts and marker-keyed lazy migrations remain.
-        let mut open_attempts = OPEN_RACE_ATTEMPTS;
-        let registry = loop {
-            match Self::bootstrap(&store, tenant_id).await {
-                Err(e) if open_attempts > 0 && is_deadlock(&e) => {
-                    open_attempts -= 1;
-                }
-                r => break r?,
-            }
-        };
+        let runtime = crate::accounting::ProcessAccounting::shared(&pool).await?;
+        Self::open_runtime(runtime, tenant_id, true).await
+    }
 
-        let wallet = Self {
-            wallet: find_account(&registry, WALLET)?,
-            bonus: find_account(&registry, BONUS)?,
-            promo: find_account(&registry, PROMO)?,
-            promo_expiry: find_account(&registry, PROMO_EXPIRY)?,
-            credit_line: find_account(&registry, CREDIT_LINE)?,
-            facility: find_account(&registry, FACILITY)?,
-            cash: find_account(&registry, CASH)?,
-            revenue: find_account(&registry, REVENUE)?,
-            adjustments: find_account(&registry, ADJUSTMENTS)?,
-            receivables: find_account(&registry, RECEIVABLES)?,
-            plan_fees: find_account(&registry, PLAN_FEES)?,
-            discounts: find_account(&registry, DISCOUNTS)?,
-            unearned_plan_fees: find_account(&registry, UNEARNED_PLAN_FEES)?,
-            refund_payable: find_account(&registry, REFUND_PAYABLE)?,
-            store,
-            registry,
+    /// Open existing customer rows without provisioning or migrating.
+    pub async fn open_existing(pool: PgPool, tenant_id: &str) -> Result<Self, WalletError> {
+        let runtime = crate::accounting::ProcessAccounting::shared(&pool).await?;
+        Self::open_runtime(runtime, tenant_id, false).await
+    }
 
-            policy: LedgerPolicy::default(),
-            tenant_id: tenant_id.to_owned(),
-            key_queue: Arc::default(),
-        };
+    pub(crate) async fn open_runtime(
+        runtime: Arc<crate::accounting::ProcessAccounting>,
+        tenant_id: &str,
+        provision: bool,
+    ) -> Result<Self, WalletError> {
+        let mut wallet = Self::open_with(runtime.accounting.clone(), tenant_id, provision).await?;
+        wallet.runtime = Some(runtime);
         Ok(wallet)
     }
 
-    /// Opens an already initialized ledger without migrations or bootstrap
-    /// writes. Operational previews must not run lazy reclassification merely
-    /// by reading historical source entries.
-    ///
-    /// # Errors
-    /// Missing schemas/accounts and storage failures require normal operator
-    /// initialization; this reader never creates a replacement ledger.
-    pub async fn open_existing(pool: PgPool, tenant_id: &str) -> Result<Self, WalletError> {
+    pub(crate) async fn open_with(
+        accounting: Accounting,
+        tenant_id: &str,
+        provision: bool,
+    ) -> Result<Self, WalletError> {
         validate_tenant_id(tenant_id)?;
-        let ledger = LedgerId::new(format!("tenant-{tenant_id}")).map_err(invalid)?;
-        let store =
-            PostgresStore::<SCALE>::new(pool, ledger).in_schema(&format!("ledger_{tenant_id}"));
-        let registry = AccountRegistry::from_records(store.accounts().await?).map_err(invalid)?;
+        let scope = {
+            let mut connection = accounting.pool.acquire().await?;
+            AccountingScope::for_tenant_in(&mut connection, tenant_id).await?
+        };
+        if !provision {
+            return Self::from_scope(accounting, scope, tenant_id);
+        }
+        let mut op = FinancialOp::for_customer(&accounting.pool, scope.customer).await?;
+        if AccountingScope::for_tenant_in(op.connection(), tenant_id).await? != scope {
+            return Err(WalletError::Conflict(
+                "customer accounting identity changed".into(),
+            ));
+        }
+        if provision {
+            accounting.provision_in(&mut op, scope).await?;
+        }
+        op.commit().await?;
+        Self::from_scope(accounting, scope, tenant_id)
+    }
+
+    /// Build the facade on the caller's connection; never check out another one.
+    pub(crate) async fn open_in(
+        runtime: Arc<crate::accounting::ProcessAccounting>,
+        op: &mut FinancialOp,
+        tenant_id: &str,
+    ) -> Result<Self, WalletError> {
+        validate_tenant_id(tenant_id)?;
+        let scope = AccountingScope::for_tenant_in(op.connection(), tenant_id).await?;
+        runtime.accounting.provision_in(op, scope).await?;
+        let mut wallet = Self::from_scope(runtime.accounting.clone(), scope, tenant_id)?;
+        wallet.runtime = Some(runtime);
+        Ok(wallet)
+    }
+
+    fn from_scope(
+        accounting: Accounting,
+        scope: AccountingScope,
+        tenant_id: &str,
+    ) -> Result<Self, WalletError> {
+        let mut registry = AccountRegistry::new();
+        for path in [
+            WALLET,
+            BONUS,
+            PROMO,
+            PROMO_EXPIRY,
+            CREDIT_LINE,
+            FACILITY,
+            CASH,
+            REVENUE,
+            ADJUSTMENTS,
+            RECEIVABLES,
+            PLAN_FEES,
+            DISCOUNTS,
+            UNEARNED_PLAN_FEES,
+            REFUND_PAYABLE,
+        ] {
+            registry.register_path(path, OPENED).map_err(invalid)?;
+        }
         Ok(Self {
             wallet: find_account(&registry, WALLET)?,
             bonus: find_account(&registry, BONUS)?,
@@ -394,127 +348,34 @@ impl Wallet {
             discounts: find_account(&registry, DISCOUNTS)?,
             unearned_plan_fees: find_account(&registry, UNEARNED_PLAN_FEES)?,
             refund_payable: find_account(&registry, REFUND_PAYABLE)?,
-            store,
+            store: CustomerStore { accounting, scope },
             registry,
-            policy: LedgerPolicy::default(),
-            tenant_id: tenant_id.to_owned(),
+            runtime: None,
+            tenant_id: tenant_id.into(),
             key_queue: Arc::default(),
         })
     }
 
-    /// The restartable body of [`open`](Self::open): schema, account registry
-    /// and the lazy migrations, for the deadlock retry to re-run. Returns the
-    /// converged registry; the caller's `store` is the same one throughout.
-    async fn bootstrap(
-        store: &PostgresStore<SCALE>,
-        tenant_id: &str,
-    ) -> Result<AccountRegistry, WalletError> {
-        store.migrate().await?;
+    fn account_purpose(
+        &self,
+        account: AccountId,
+    ) -> Result<oxsum_verify::accounting::Purpose, WalletError> {
+        crate::accounting::purpose_at(account.index())
+            .ok_or_else(|| invalid("unknown account purpose"))
+    }
+    /// Proof origin for this deployment, Business, customer and generation.
+    pub fn evidence_origin(&self) -> Result<doubleentry::witness::Origin, WalletError> {
+        doubleentry::witness::Origin::new(self.store.scope.origin()).map_err(invalid)
+    }
 
-        // Account handles must be restored from storage on restart. Re-registering by
-        // path could mint different handle numbers and mispoint historical entries.
-        // The nine the wallet needs are registered wherever the store lacks them —
-        // a second opener can read while the first is still mid-bootstrap, and a read
-        // that finds some of them has to converge, not fail on the half it can see.
-        let mut attempts = OPEN_RACE_ATTEMPTS;
-        let registry = loop {
-            let stored = store.accounts().await?;
-            let mut registry = AccountRegistry::from_records(stored).map_err(invalid)?;
-            for path in [
-                WALLET,
-                BONUS,
-                PROMO,
-                PROMO_EXPIRY,
-                CREDIT_LINE,
-                FACILITY,
-                CASH,
-                REVENUE,
-                ADJUSTMENTS,
-                RECEIVABLES,
-                PLAN_FEES,
-                DISCOUNTS,
-                UNEARNED_PLAN_FEES,
-                REFUND_PAYABLE,
-            ] {
-                if find_account(&registry, path).is_err() {
-                    registry.register_path(path, OPENED).map_err(invalid)?;
-                }
-            }
+    /// Begin a bounded customer operation before taking any SQL connection.
+    pub(crate) async fn begin_financial(&self) -> Result<FinancialOp, WalletError> {
+        Ok(FinancialOp::for_customer(self.store.pool(), self.store.scope.customer).await?)
+    }
 
-            // The pools' limit is oxsum's rule about its own accounts, so it is applied on
-            // every open rather than only where a ledger is created. `register_account`
-            // upserts master data, which is what lets a ledger written under a weaker rule be
-            // tightened here instead of keeping that rule for the rest of its life.
-            let wallet = find_account(&registry, WALLET)?;
-            let bonus = find_account(&registry, BONUS)?;
-            let promo = find_account(&registry, PROMO)?;
-            let credit_line = find_account(&registry, CREDIT_LINE)?;
-            let facility = find_account(&registry, FACILITY)?;
-            let weakened = registry.records().iter().any(|r| {
-                ((r.id == wallet || r.id == bonus || r.id == promo || r.id == credit_line)
-                    && r.account.limit != WALLET_LIMIT)
-                    || (r.id == facility && r.account.limit != FACILITY_LIMIT)
-            });
-            if weakened {
-                for account in [wallet, bonus, promo, credit_line] {
-                    registry.set_limit(account, WALLET_LIMIT).map_err(invalid)?;
-                }
-                registry
-                    .set_limit(facility, FACILITY_LIMIT)
-                    .map_err(invalid)?;
-            }
-            // The full account set is persisted on every open. `register_account` upserts —
-            // a record the store already holds is a no-op — and two opens racing a fresh
-            // ledger mint the same handles for the same missing paths, so they write the
-            // same rows. The upsert's arbiter is the handle, though: a racer that commits
-            // between our read and our write leaves the loser's insert to violate the *path*
-            // unique constraint instead — read the winner's rows again and converge on them.
-            match persist_accounts(store, &registry).await {
-                Ok(()) => break registry,
-                Err(error) if attempts > 0 && is_unique_violation(&error) => {
-                    attempts -= 1;
-                }
-                Err(error) => return Err(error),
-            }
-        };
-
-        // Ledgers opened for the first time under the two-pool model move their
-        // unspent historical grants into Bonus here — once per ledger, marked by
-        // the entry's fixed idempotency key. Doing it at open keeps the migration
-        // lazy: a tenant pays for its own reclassification the first time it is
-        // used under the new code rather than every `Db::migrate` paying for all
-        // of them under the global lock. The promo-lots model (issue #609)
-        // migrates the aggregate bonus pool's unreserved balance into a
-        // `legacy_migration` lot the same lazy way — the money never leaves the
-        // pools, so net balances cannot move. Both run through a bootstrap
-        // `Wallet` built on the freshly-read registry: the handles are the
-        // store's own account ids, so the migrations' appends land exactly where
-        // the returned `Wallet` will read them.
-        let wallet = Self {
-            wallet: find_account(&registry, WALLET)?,
-            bonus: find_account(&registry, BONUS)?,
-            promo: find_account(&registry, PROMO)?,
-            promo_expiry: find_account(&registry, PROMO_EXPIRY)?,
-            credit_line: find_account(&registry, CREDIT_LINE)?,
-            facility: find_account(&registry, FACILITY)?,
-            cash: find_account(&registry, CASH)?,
-            revenue: find_account(&registry, REVENUE)?,
-            adjustments: find_account(&registry, ADJUSTMENTS)?,
-            receivables: find_account(&registry, RECEIVABLES)?,
-            plan_fees: find_account(&registry, PLAN_FEES)?,
-            discounts: find_account(&registry, DISCOUNTS)?,
-            unearned_plan_fees: find_account(&registry, UNEARNED_PLAN_FEES)?,
-            refund_payable: find_account(&registry, REFUND_PAYABLE)?,
-            store: store.clone(),
-            registry: registry.clone(),
-
-            policy: LedgerPolicy::default(),
-            tenant_id: tenant_id.to_owned(),
-            key_queue: Arc::default(),
-        };
-        wallet.reclassify_grants().await?;
-        wallet.migrate_legacy_bonus().await?;
-        Ok(registry)
+    /// Scoped evidence identity for a domain replay key. This is not a Cala entry ID.
+    pub fn event_id_for(&self, key: &str) -> EntryId {
+        EntryId::from_uuid(self.store.scope.event_id(key))
     }
 
     /// The tenant id this ledger belongs to: the identity its signed tree heads carry.
@@ -553,8 +414,8 @@ pub(super) fn validate_tenant_id(tenant_id: &str) -> Result<(), WalletError> {
     }
 }
 
-fn currency() -> Currency {
-    Currency::USD
+fn currency() -> &'static str {
+    oxsum_verify::accounting::UNIT
 }
 
 fn positive(minor: i64) -> Result<Credits, WalletError> {
@@ -575,35 +436,12 @@ fn description_of(text: &str) -> Result<Description, WalletError> {
 }
 
 /// The receipt of an entry already committed — what a replayed write answers.
-fn stored_receipt(stored: &StoredEntry<SCALE>) -> Receipt {
+fn stored_receipt(stored: &StoredEvent) -> Receipt {
     Receipt {
         entry_id: stored.entry.id(),
         log_index: stored.require_index().map(|index| index.get()).ok(),
         content_hash: stored.content_hash,
         is_new: false,
-    }
-}
-
-/// Persists every account record the registry knows — `register_account`
-/// upserts master data, so a record the store already holds is a no-op.
-async fn persist_accounts(
-    store: &PostgresStore<SCALE>,
-    registry: &AccountRegistry,
-) -> Result<(), WalletError> {
-    for record in registry.records() {
-        store.register_account(&record).await?;
-    }
-    Ok(())
-}
-
-/// Whether the storage error is a unique-violation — the losing write of a
-/// raced account bootstrap.
-fn is_unique_violation(error: &WalletError) -> bool {
-    match error {
-        WalletError::Storage(PostgresError::Database(sqlx::Error::Database(e))) => {
-            e.code().as_deref() == Some("23505")
-        }
-        _ => false,
     }
 }
 
@@ -613,19 +451,17 @@ fn is_unique_violation(error: &WalletError) -> bool {
 /// no-op where the winner's work already landed.
 fn is_deadlock(error: &WalletError) -> bool {
     match error {
-        WalletError::Storage(PostgresError::Database(sqlx::Error::Database(e))) => {
+        WalletError::Storage(StorageError::Database(sqlx::Error::Database(e))) => {
             e.code().as_deref() == Some("40P01")
         }
         _ => false,
     }
 }
 
-/// Derives the EntryId deterministically from the idempotency key, so a retry always lands on the
-/// same entry.
-///
-/// Public because the derivation is part of the interface: a gateway hold is taken under
-/// `req-<id>:hold`, and a caller holding a request id can name that entry without asking the
-/// server (docs/api.md).
+/// Retained legacy key digest used to derive stable settlement source keys.
+/// This is not the current accounting event identity. Resolve that identity
+/// through [`Wallet::event_id_for`], which binds deployment, Business, customer
+/// and generation before producing the UUID.
 #[must_use]
 pub fn entry_id_for(key: &str) -> EntryId {
     EntryId::from_uuid(uuid::Uuid::new_v5(
@@ -643,9 +479,9 @@ pub fn entry_id_for(key: &str) -> EntryId {
 /// already sit at the engine's 128-byte idempotency limit, where a readable suffix would
 /// overflow it.
 ///
-/// Public because the derivation is part of the interface: the settlement entry's id is
-/// [`entry_id_for`] of this key, so a caller holding a hold key can name the settlement entry
-/// without asking the server (docs/api.md).
+/// This stable source-key derivation is retained across retries. The current
+/// event ID is [`Wallet::event_id_for`] of the returned key; a bare key digest
+/// never grants customer scope or names a Cala transaction.
 #[must_use]
 pub fn settlement_key_for(hold_key: &str) -> String {
     format!("settle:{}", entry_id_for(hold_key).as_uuid().as_simple())
@@ -684,21 +520,6 @@ pub fn limit_lock_key(tenant_id: &str, key_id: &Uuid) -> i64 {
     hasher.update(tenant_id.as_bytes());
     hasher.update(b"\0");
     hasher.update(key_id.as_bytes());
-    let digest = hasher.finalize();
-    let mut bytes = [0u8; 8];
-    bytes.copy_from_slice(&digest[..8]);
-    i64::from_le_bytes(bytes)
-}
-
-/// The advisory-lock key serializing one tenant's credit-line writes: a limit
-/// change reads the committed figure, and a repaying top-up reads the drawn one,
-/// so both serialize on this lock — a stale read under it can under-count, never
-/// grant past what was committed. Draws and releases stay off the lock: they
-/// only ever move the line's balance down, the safe direction for both readers.
-fn credit_lock_key(tenant_id: &str) -> i64 {
-    let mut hasher = Sha256::new();
-    hasher.update(b"oxsum/credit-limit/v1\0");
-    hasher.update(tenant_id.as_bytes());
     let digest = hasher.finalize();
     let mut bytes = [0u8; 8];
     bytes.copy_from_slice(&digest[..8]);

@@ -40,7 +40,7 @@ impl Wallet {
         model: &str,
         bound_minor: i64,
     ) -> Result<GatewayFundingPreview, WalletError> {
-        let mut tx = crate::FinancialOp::begin(db.pool()).await?;
+        let mut tx = crate::FinancialOp::for_customer(db.pool(), self.store.scope.customer).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(tx.connection())
             .await?;

@@ -51,8 +51,7 @@ impl Accounting {
         let Some(event) = event else {
             return Ok(None);
         };
-        let stored = self
-            .event_in(op.connection(), scope, event)
+        let stored = Self::event_in(op.connection(), scope, event)
             .await?
             .ok_or_else(|| runtime::fault("source event disappeared"))?;
         if stored.record.source != *source {
@@ -68,7 +67,6 @@ impl Accounting {
 
     /// Read every persisted entry, using the posting connection and no pool checkout.
     pub(super) async fn actual_in(
-        &self,
         connection: &mut PgConnection,
         scope: AccountingScope,
         id: Uuid,
@@ -264,13 +262,25 @@ impl Accounting {
             }
             return Ok(receipt);
         }
-        action.validate(amounts)?;
+        if on < time::macros::date!(2026 - 01 - 01) {
+            return Err(WalletError::InvalidInput(
+                "booking date precedes account opening".into(),
+            ));
+        }
         let id = scope.effect_id(
             &source.kind,
             source.id,
             &source.action,
             i64::try_from(source.revision).map_err(runtime::fault)?,
         );
+        let event_id = scope.event_id(&facts.source_key);
+        let reused: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.financial_evidence_records WHERE business_id=$1 AND customer_id=$2 AND event_id=$3)")
+            .bind(scope.business).bind(scope.customer).bind(event_id).fetch_one(op.connection()).await?;
+        if reused {
+            return Err(WalletError::Conflict(
+                "evidence key is already bound to another source".into(),
+            ));
+        }
         let orphan:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM public.cala_transactions WHERE id=$1) OR EXISTS(SELECT 1 FROM oxsum.accounting_effects WHERE transaction_id=$1)").bind(id).fetch_one(op.connection()).await?;
         if orphan {
             return Err(runtime::fault(
@@ -310,16 +320,15 @@ impl Accounting {
                     Fail::Transient(_) => WalletError::PoolBusy,
                     other => runtime::fault(other),
                 })?;
-            let actual = self
-                .actual_in(
-                    op.connection(),
-                    scope,
-                    id,
-                    action.code(),
-                    action.digest(),
-                    on,
-                )
-                .await?;
+            let actual = Self::actual_in(
+                op.connection(),
+                scope,
+                id,
+                action.code(),
+                action.digest(),
+                on,
+            )
+            .await?;
             let expected = action
                 .legs()
                 .into_iter()
@@ -354,7 +363,7 @@ impl Accounting {
                 scope.business,
                 scope.customer,
                 scope.generation as u64,
-                id,
+                event_id,
                 head.size,
                 if transactions.is_empty() && action == Action::Reserve {
                     EventKind::ZeroAdmission

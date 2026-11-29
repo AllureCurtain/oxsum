@@ -3,11 +3,13 @@
 use cala_ledger::account::NewAccount;
 use cala_ledger::job::{JobSvcConfig, Jobs};
 use cala_ledger::journal::NewJournal;
+use cala_ledger::migrate::IncludeMigrations;
 use cala_ledger::tx_template::Params;
 use cala_ledger::velocity::{NewBalanceLimit, NewLimit, NewVelocityControl, NewVelocityLimit};
 use cala_ledger::{CalaLedger, CalaLedgerConfig, DebitOrCredit};
 use oxsum_verify::accounting::{Owner, Purpose};
 use sqlx::PgPool;
+use std::sync::Arc;
 use uuid::Uuid;
 
 use super::{AccountingScope, FinancialOp, chart, templates};
@@ -17,7 +19,18 @@ use crate::{WalletError, financial_evidence};
 #[derive(Clone)]
 pub(crate) struct Accounting {
     pub(super) ledger: CalaLedger,
-    pub(super) pool: PgPool,
+    pub(crate) pool: PgPool,
+    _lifetime: Arc<RuntimeLifetime>,
+}
+
+// Cala's joinable subscriber keeps Jobs, whose initializer keeps the outbox.
+// The last adapter owner explicitly breaks that process-local cycle. Cloning a
+// facade must not stop listeners still used by another customer.
+struct RuntimeLifetime(CalaLedger);
+impl Drop for RuntimeLifetime {
+    fn drop(&mut self) {
+        self.0.outbox().release_joinable_registrations();
+    }
 }
 
 pub(super) fn fault(error: impl std::fmt::Display) -> WalletError {
@@ -31,18 +44,13 @@ pub(super) fn limit_id() -> Uuid {
 }
 
 impl Accounting {
-    /// Migration-role initializer. It refuses legacy namespaces before engine DDL.
-    pub(crate) async fn initialize(pool: &PgPool) -> Result<(Self, Jobs), WalletError> {
-        let legacy: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE left(nspname,7)='ledger_')",
-        )
-        .fetch_one(pool)
-        .await?;
-        if legacy {
-            return Err(fault(
-                "legacy ledger layout requires a fresh candidate database",
-            ));
-        }
+    pub(crate) async fn migrate_engine(pool: &PgPool) -> Result<(), WalletError> {
+        let mut migrations = sqlx::migrate::Migrator::DEFAULT;
+        migrations.include_cala_migrations();
+        migrations.run(pool).await.map_err(fault)
+    }
+
+    async fn init_engine(pool: &PgPool) -> Result<(CalaLedger, Jobs), WalletError> {
         let mut jobs = Jobs::init(
             JobSvcConfig::builder()
                 .pool(pool.clone())
@@ -55,17 +63,39 @@ impl Accounting {
         let ledger = CalaLedger::init(
             CalaLedgerConfig::builder()
                 .pool(pool.clone())
-                .exec_migrations(true)
+                .exec_migrations(false)
                 .build()
                 .map_err(fault)?,
             &mut jobs,
         )
         .await
         .map_err(fault)?;
-        let adapter = Self {
+        Ok((ledger, jobs))
+    }
+
+    fn from_ledger(ledger: CalaLedger, pool: &PgPool) -> Self {
+        Self {
+            _lifetime: Arc::new(RuntimeLifetime(ledger.clone())),
             ledger,
             pool: pool.clone(),
-        };
+        }
+    }
+
+    /// Migration-role initializer. It refuses legacy namespaces before engine DDL.
+    pub(crate) async fn initialize(pool: &PgPool) -> Result<(Self, Jobs), WalletError> {
+        let legacy: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE left(nspname,7)='ledger_')",
+        )
+        .fetch_one(pool)
+        .await?;
+        if legacy {
+            return Err(fault(
+                "legacy ledger layout requires a fresh candidate database",
+            ));
+        }
+        Self::migrate_engine(pool).await?;
+        let (ledger, jobs) = Self::init_engine(pool).await?;
+        let adapter = Self::from_ledger(ledger, pool);
         let mut op = FinancialOp::begin(pool).await?;
         let business: Uuid = sqlx::query_scalar(
             "SELECT business_id FROM oxsum.businesses WHERE singleton FOR UPDATE",
@@ -143,13 +173,17 @@ impl Accounting {
             .await
             .map_err(fault)?;
         sqlx::query("UPDATE oxsum.accounting_runtime SET readiness='ready' WHERE business_id=$1 AND deployment_id=$2 AND generation=$3").bind(business).bind(deployment).bind(generation).execute(op.connection()).await?;
-        adapter.validate_runtime_in(op.connection()).await?;
+        Self::validate_runtime_in(op.connection()).await?;
         op.commit().await?;
         Ok((adapter, jobs))
     }
 
     /// Runtime-role connection. Migration and provisioning privileges are separate.
     pub(crate) async fn connect(pool: &PgPool, jobs: &mut Jobs) -> Result<Self, WalletError> {
+        {
+            let mut connection = pool.acquire().await?;
+            Self::validate_runtime_in(&mut connection).await?;
+        }
         let ledger = CalaLedger::init(
             CalaLedgerConfig::builder()
                 .pool(pool.clone())
@@ -160,68 +194,66 @@ impl Accounting {
         )
         .await
         .map_err(fault)?;
-        let adapter = Self {
-            ledger,
-            pool: pool.clone(),
-        };
-        let mut op = FinancialOp::begin(pool).await?;
-        adapter.validate_runtime_in(op.connection()).await?;
+        let adapter = Self::from_ledger(ledger, pool);
         Ok(adapter)
     }
 
     /// Bind the complete chart, installing controls before returning any account.
-    pub(crate) async fn provision_in(
-        &self,
-        op: &mut FinancialOp,
+    pub(crate) fn provision_in<'a>(
+        &'a self,
+        op: &'a mut FinancialOp,
         scope: AccountingScope,
-    ) -> Result<(), WalletError> {
-        op.lock_customer(scope).await?;
-        for definition in &chart::CHART {
-            let account = Self::account(scope, definition.purpose);
-            let stored:Option<Uuid>=sqlx::query_scalar("SELECT account_id FROM oxsum.accounting_accounts WHERE business_id=$1 AND customer_id=$2 AND purpose=$3 AND unit='OXSUM_CREDIT_MINOR'").bind(scope.business).bind(scope.customer).bind(definition.code).fetch_optional(op.connection()).await?;
-            if let Some(stored) = stored {
-                if stored != account {
-                    return Err(fault("immutable account binding mismatch"));
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), WalletError>> + Send + 'a>>
+    {
+        Box::pin(async move {
+            op.lock_customer(scope).await?;
+            for definition in &chart::CHART {
+                let account = Self::account(scope, definition.purpose);
+                let stored:Option<Uuid>=sqlx::query_scalar("SELECT account_id FROM oxsum.accounting_accounts WHERE business_id=$1 AND customer_id=$2 AND purpose=$3 AND unit='OXSUM_CREDIT_MINOR'").bind(scope.business).bind(scope.customer).bind(definition.code).fetch_optional(op.connection()).await?;
+                if let Some(stored) = stored {
+                    if stored != account {
+                        return Err(fault("immutable account binding mismatch"));
+                    }
+                    self.validate_account_in(op.connection(), scope, definition)
+                        .await?;
+                    continue;
                 }
-                self.validate_account_in(op.connection(), scope, definition)
-                    .await?;
-                continue;
-            }
-            self.ledger
-                .accounts()
-                .create_in_op(
-                    op.engine_op(),
-                    NewAccount::builder()
-                        .id(account)
-                        .code(format!(
-                            "{}/{}/{}",
-                            scope.business, scope.customer, definition.code
-                        ))
-                        .name(definition.code)
-                        .normal_balance_type(definition.normal)
-                        .build(),
-                )
-                .await
-                .map_err(fault)?;
-            if definition.spendable {
                 self.ledger
-                    .velocities()
-                    .attach_control_to_account_in_op(
+                    .accounts()
+                    .create_in_op(
                         op.engine_op(),
-                        control_id().into(),
-                        account.into(),
-                        Params::new(),
+                        NewAccount::builder()
+                            .id(account)
+                            .code(format!(
+                                "{}/{}/{}",
+                                scope.business, scope.customer, definition.code
+                            ))
+                            .name(definition.code)
+                            .normal_balance_type(definition.normal)
+                            .build(),
                     )
                     .await
                     .map_err(fault)?;
-            }
-            sqlx::query("INSERT INTO oxsum.accounting_accounts (business_id,customer_id,purpose,unit,account_id,journal_id,owner_kind,normal_balance) VALUES ($1,$2,$3,'OXSUM_CREDIT_MINOR',$4,$5,$6,$7)")
+                if definition.spendable {
+                    self.ledger
+                        .velocities()
+                        .attach_control_to_account_in_op(
+                            op.engine_op(),
+                            control_id().into(),
+                            account.into(),
+                            Params::new(),
+                        )
+                        .await
+                        .map_err(fault)?;
+                }
+                sqlx::query("INSERT INTO oxsum.accounting_accounts (business_id,customer_id,purpose,unit,account_id,journal_id,owner_kind,normal_balance) VALUES ($1,$2,$3,'OXSUM_CREDIT_MINOR',$4,$5,$6,$7)")
                 .bind(scope.business).bind(scope.customer).bind(definition.code).bind(account).bind(scope.journal)
                 .bind(if definition.purpose.owner()==Owner::Customer {"customer"} else {"business"})
                 .bind(if definition.normal==DebitOrCredit::Debit {"debit"} else {"credit"}).execute(op.connection()).await?;
-        }
-        financial_evidence::ensure_stream_in(op, scope).await?;
-        Ok(())
+            }
+            financial_evidence::ensure_stream_in(op, scope).await?;
+            Ok(())
+        })
     }
 
     pub(crate) fn account(scope: AccountingScope, purpose: Purpose) -> Uuid {

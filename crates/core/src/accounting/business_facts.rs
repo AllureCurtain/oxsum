@@ -55,11 +55,10 @@ impl Accounting {
         scope: AccountingScope,
         record: &Record,
     ) -> Result<BusinessFacts, WalletError> {
-        self.facts_on(op.connection(), scope, record).await
+        Self::facts_on(op.connection(), scope, record).await
     }
 
     pub(super) async fn facts_on(
-        &self,
         connection: &mut sqlx::PgConnection,
         scope: AccountingScope,
         record: &Record,

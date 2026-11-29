@@ -13,7 +13,6 @@ impl Accounting {
     /// missing entry links and any discrepancy with authoritative Cala entries.
     /// No pool checkout and no mutation can occur on this path.
     pub(crate) async fn event_in(
-        &self,
         connection: &mut PgConnection,
         scope: AccountingScope,
         event: Uuid,
@@ -43,13 +42,6 @@ impl Accounting {
                 .as_bytes()
                 .as_slice()
                 != digest
-            || event
-                != scope.effect_id(
-                    &record.source.kind,
-                    record.source.id,
-                    &record.source.action,
-                    i64::try_from(record.source.revision).map_err(runtime::fault)?,
-                )
         {
             return Err(runtime::fault(
                 "stored event scope, identity or canonical bytes differ",
@@ -74,6 +66,12 @@ impl Accounting {
         {
             return Err(runtime::fault("event effect membership differs"));
         }
+        let effect_id = scope.effect_id(
+            &record.source.kind,
+            record.source.id,
+            &record.source.action,
+            i64::try_from(record.source.revision).map_err(runtime::fault)?,
+        );
         let on = time::Date::from_julian_day(
             2_440_588i32
                 .checked_add(record.context.booking_day)
@@ -85,7 +83,8 @@ impl Accounting {
                 .into_iter()
                 .find(|action| action.code() == transaction.template_code)
                 .ok_or_else(|| runtime::fault("unknown event template"))?;
-            if transaction.template_digest != action.digest() || transaction.transaction_id != event
+            if transaction.template_digest != action.digest()
+                || transaction.transaction_id != effect_id
             {
                 return Err(runtime::fault(
                     "event template or transaction identity differs",
@@ -96,7 +95,7 @@ impl Accounting {
                  AND customer_id=$2 AND effect_id=$3 AND transaction_id=$3 AND journal_id=$4 \
                  AND source_kind=$5 AND source_id=$6 AND action=$7 AND revision=$8 \
                  AND fingerprint=$9 AND template_code=$10 AND template_digest=$11 AND booking_date=$12)",
-            ).bind(scope.business).bind(scope.customer).bind(event).bind(scope.journal)
+            ).bind(scope.business).bind(scope.customer).bind(effect_id).bind(scope.journal)
                 .bind(&record.source.kind).bind(record.source.id).bind(&record.source.action)
                 .bind(i64::try_from(record.source.revision).map_err(runtime::fault)?)
                 .bind(record.source.fingerprint.as_bytes().as_slice()).bind(action.code())
@@ -105,9 +104,15 @@ impl Accounting {
             if !matches {
                 return Err(runtime::fault("event source effect differs"));
             }
-            let actual = self
-                .actual_in(connection, scope, event, action.code(), action.digest(), on)
-                .await?;
+            let actual = Self::actual_in(
+                connection,
+                scope,
+                effect_id,
+                action.code(),
+                action.digest(),
+                on,
+            )
+            .await?;
             if actual != *transaction {
                 return Err(runtime::fault("event differs from actual Cala entries"));
             }
@@ -117,7 +122,7 @@ impl Accounting {
             )
             .bind(scope.business)
             .bind(scope.customer)
-            .bind(event)
+            .bind(effect_id)
             .fetch_all(&mut *connection)
             .await?;
             let expected = actual
@@ -140,14 +145,17 @@ impl Accounting {
                 "SELECT EXISTS(SELECT 1 FROM public.cala_transactions WHERE id=$1) \
                  OR EXISTS(SELECT 1 FROM oxsum.accounting_effects WHERE effect_id=$1)",
             )
-            .bind(event)
+            .bind(effect_id)
             .fetch_one(&mut *connection)
             .await?;
             if orphan {
                 return Err(runtime::fault("evidence-only event has an engine effect"));
             }
         }
-        let facts = self.facts_on(connection, scope, &record).await?;
+        let facts = Self::facts_on(connection, scope, &record).await?;
+        if event != scope.event_id(&facts.source_key) {
+            return Err(runtime::fault("event identity differs from its scoped key"));
+        }
         Ok(Some(
             EvidenceEvent::try_new(record, facts).map_err(runtime::fault)?,
         ))

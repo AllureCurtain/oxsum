@@ -1,6 +1,11 @@
 # Template and lock conversion contracts
 
-P1 inventory of the accepted current behavior. Each current source signature and its policy documentation below is normative input to the corresponding server-owned versioned template. Runtime conversion and new behavior evidence are tracked in `conversion-inventory.md`; pending rows are not passes.
+The current candidate installs the 30 immutable templates listed below. Exact
+parameter validation, ordered legs and digest encoding live in
+`crates/core/src/accounting/templates.rs`; startup rejects mismatches. The
+historical method-policy appendix preserves the baseline semantics but its old
+Rust signatures and engine terminology are not the current API. Current symbol
+replacement and behavior evidence are in `conversion-inventory.md`.
 
 ## Lock ranks
 
@@ -23,7 +28,50 @@ A worker claim commits before the financial operation starts; closure rechecks i
 | Returns/corrections | request_corrections, nonplan_returns, nonplan_chargebacks, invoice_corrections, statement_payments, refunds | Before refund/dispute/correction/source allocation rows |
 | Proof and period closure | usage_anchors, usage_reports, evidence, statements, financial reconciliation | Same guard before usage-day, period or publication snapshot rows |
 
-## Current method policies
+## Installed template manifest
+
+Every code uses the explicit OXSUM_CREDIT_MINOR unit; zero legs are omitted.
+All templates are customer-scoped, including Business counterpart accounts.
+
+| Action | Exact code | Wallet selectors |
+| --- | --- | --- |
+| `Fund` | `oxsum/fund/v1` | `funding/top_up_in` |
+| `BonusGrant` | `oxsum/bonus-grant/v1` | `funding/adjust_in` |
+| `Deduct` | `oxsum/deduct/v1` | `funding/adjust_in` |
+| `CreditNote` | `oxsum/credit-note/v1` | `funding/credit_note_in` |
+| `DepositReversal` | `oxsum/deposit-reversal/v1` | `funding/reverse_deposit_in` |
+| `CreditGrant` | `oxsum/credit-grant/v1` | `balances/set_credit_limit_in` |
+| `CreditShrink` | `oxsum/credit-shrink/v1` | `balances/set_credit_limit_in` |
+| `CreditRepay` | `oxsum/credit-repay/v1` | `credit/repay_credit_in` |
+| `PromoGrant` | `oxsum/promo-grant/v1` | `promo/grant_promo_lot_in` |
+| `PromoExpiry` | `oxsum/promo-expiry/v1` | `promo/burn_promo_in` |
+| `Reserve` | `oxsum/reserve/v1` | `holds/hold_entry, hold_inner, admission` |
+| `Settle` | `oxsum/settle/v1` | `settle/settle, settle_in, usage_receipt_in` |
+| `RequestCorrection` | `oxsum/request-correction/v1` | `request_correction/append_request_correction_in` |
+| `NonplanRefund` | `oxsum/nonplan-refund/v1` | `plan/nonplan_refund_in` |
+| `NonplanRestitution` | `oxsum/nonplan-restitution/v1` | `plan/nonplan_refund_restitution_in` |
+| `NonplanDispute` | `oxsum/nonplan-dispute/v1` | `plan/nonplan_dispute_in` |
+| `NonplanChargebackCorrection` | `oxsum/nonplan-chargeback-correction/v1` | `plan/nonplan_chargeback_correction_in` |
+| `PlanAccrual` | `oxsum/plan-accrual/v1` | `plan/plan_journal_accrual_in` |
+| `PlanPrepay` | `oxsum/plan-prepay/v1` | `plan/plan_prepay_in` |
+| `PlanPrepaySettle` | `oxsum/plan-prepay-settle/v1` | `plan/plan_prepay_settle_in` |
+| `PlanRecognition` | `oxsum/plan-recognition/v1` | `plan/plan_daily_recognition_in` |
+| `InvoiceCorrection` | `oxsum/invoice-correction/v1` | `plan/invoice_correction_accrual_in` |
+| `PlanDailyVoid` | `oxsum/plan-daily-void/v1` | `plan/plan_daily_void_in` |
+| `PlanUsageCorrection` | `oxsum/plan-usage-correction/v1` | `plan/plan_usage_correction_in` |
+| `PlanDispute` | `oxsum/plan-dispute/v1` | `plan/plan_journal_dispute_recharge_in` |
+| `StatementInflow` | `oxsum/statement-inflow/v1` | `plan/statement_cash_in` |
+| `StatementOutflow` | `oxsum/statement-outflow/v1` | `plan/statement_cash_in` |
+| `PlanVoidPaid` | `oxsum/plan-void-paid/v1` | `plan/plan_journal_void_in` |
+| `PlanVoidOpen` | `oxsum/plan-void-open/v1` | `plan/plan_journal_void_in` |
+| `PlanRefund` | `oxsum/plan-refund/v1` | `plan/plan_refund_cash_in` |
+
+`StatementMarker`, `ReportMarker`, `UsageAnchor`, `ManifestMarker`, refusal/zero
+closure and period seals are explicit evidence events. They have no invented
+monetary template or Cala transaction. Read/lock/allocation helpers likewise do
+not acquire a fictitious template simply because they appeared in the inventory.
+
+## Historical baseline method policies
 
 ### `wallet/funding.rs::top_up`
 

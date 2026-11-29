@@ -1,6 +1,21 @@
 //! Domain errors and the stable codes the HTTP layer maps them to.
 
-use doubleentry::storage::postgres::PostgresError;
+/// Storage failures owned by the application, independent of a ledger backend.
+#[derive(Debug, thiserror::Error)]
+pub enum StorageError {
+    /// Database failures; never disclose SQL or credentials to a caller.
+    #[error("{0}")]
+    Database(#[from] sqlx::Error),
+    /// Invalid persisted data or an unsupported stored value.
+    #[error("malformed stored data: {0}")]
+    Malformed(String),
+    /// A canonical record or its actual accounting source does not verify.
+    #[error("stored integrity failure: {0}")]
+    Integrity(String),
+    /// Calendar validation retained by pure period helpers.
+    #[error("{0}")]
+    Period(#[from] doubleentry::PeriodError),
+}
 
 /// Domain-layer errors. The HTTP layer maps these onto the codes defined in docs/api.md.
 #[derive(Debug, thiserror::Error)]
@@ -151,23 +166,13 @@ pub enum WalletError {
 
     /// A storage failure. Details go to the logs only, never to the caller.
     #[error("storage error: {0}")]
-    Storage(#[source] PostgresError),
+    Storage(#[source] StorageError),
 }
 
-impl From<PostgresError> for WalletError {
-    fn from(e: PostgresError) -> Self {
+impl From<StorageError> for WalletError {
+    fn from(e: StorageError) -> Self {
         match e {
-            PostgresError::LimitBreached { .. } => Self::InsufficientFunds,
-            // A key that is already held by an entry with different content is the caller's
-            // mistake, not a broken ledger: the request is a conflicting reuse of a key, and
-            // the caller can fix it by choosing another one. Mapping it to a storage failure
-            // would answer 500 for a 409, and log a caller error as an incident.
-            PostgresError::IdempotencyConflict { .. } => {
-                Self::Conflict("idempotency key already used for a different request".into())
-            }
-            // Ledger paths reach the pool through `PostgresStore`, so a
-            // saturated pool surfaces wrapped inside the engine's own error.
-            PostgresError::Database(sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed) => {
+            StorageError::Database(sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed) => {
                 Self::PoolBusy
             }
             other => Self::Storage(other),

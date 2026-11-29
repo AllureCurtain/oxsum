@@ -10,10 +10,7 @@ use crate::WalletError;
 
 impl Accounting {
     /// Runtime credentials validate existing definitions without repairing them.
-    pub(super) async fn validate_runtime_in(
-        &self,
-        conn: &mut PgConnection,
-    ) -> Result<(), WalletError> {
+    pub(super) async fn validate_runtime_in(conn: &mut PgConnection) -> Result<(), WalletError> {
         let valid: bool = sqlx::query_scalar(
             "SELECT count(*)=1 AND bool_and(engine_version='cala/0.37.0' AND \
              layout_version=1 AND binary_generation=1 AND unit='OXSUM_CREDIT_MINOR' \
