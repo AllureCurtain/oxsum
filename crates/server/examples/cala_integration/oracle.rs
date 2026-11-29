@@ -2,7 +2,7 @@
 use super::dataset::Account;
 use super::load::Sample;
 use super::support::{self, Lines, Result, Settings};
-use oxsum_core::{Db, Tenants};
+use oxsum_core::{Db, Wallet};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -21,10 +21,9 @@ pub async fn wait_drain(db: &Db) -> Result<()> {
     }
 }
 pub async fn balances(db: &Db, accounts: &[Account]) -> Result<Vec<Value>> {
-    let tenants = Tenants::for_database(db);
     let mut rows = Vec::new();
     for account in accounts {
-        let wallet = tenants.get(&account.tenant).await?;
+        let wallet = Wallet::open_existing(db.pool().clone(), &account.tenant).await?;
         rows.push(json!({"customer_id":account.id,"available":wallet.available().await?,"reserved":wallet.reserved().await?}));
     }
     Ok(rows)
@@ -108,7 +107,6 @@ pub async fn audit(
             .entry(v["request_id"].as_str().ok_or("mock id missing")?.into())
             .or_default() += 1;
     }
-    let tenants = Tenants::for_database(db);
     let mut checks = Vec::new();
     let mut errors = Vec::new();
     let mut inconclusive = Vec::new();
@@ -170,7 +168,9 @@ pub async fn audit(
                         && u["charged_minor"] == 192
                         && u["upstream_cost_minor"].is_null()
                 });
-                let wallet = tenants.get(&accounts[sample.customer].tenant).await?;
+                let wallet =
+                    Wallet::open_existing(db.pool().clone(), &accounts[sample.customer].tenant)
+                        .await?;
                 if let Some(hold) = op["hold_key"].as_str() {
                     let record = wallet.settled_record(hold).await?;
                     ledger_charge = record.as_ref().map(|r| r.charged);
@@ -243,7 +243,7 @@ pub async fn audit(
     let history_rows = Lines::new(&cfg.output.join("accounting-history.ndjson"))?;
     let mut customers = Vec::new();
     for (i, balance) in final_balances.iter().enumerate() {
-        let wallet = tenants.get(&accounts[i].tenant).await?;
+        let wallet = Wallet::open_existing(db.pool().clone(), &accounts[i].tenant).await?;
         let signed = wallet.signed_head(&signing).await?;
         let mut position = 0;
         let mut totals = BTreeMap::new();

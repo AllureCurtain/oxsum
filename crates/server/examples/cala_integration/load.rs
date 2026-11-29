@@ -515,7 +515,7 @@ pub fn summarize(
         .as_f64()
         .ok_or("drain timing missing")?;
     let ansi = regex::Regex::new(r"\x1b\[[0-9;]*m")?;
-    let acquisition = regex::Regex::new(r"aquired_after_secs=([0-9.eE+\-]+)")?;
+    let acquisition = regex::Regex::new(r"ac?quired_after_secs=([0-9.eE+\-]+)")?;
     let mut pool_waits = Vec::new();
     for line in BufReader::new(std::fs::File::open(cfg.output.join("server.log"))?).lines() {
         let line = line?;
