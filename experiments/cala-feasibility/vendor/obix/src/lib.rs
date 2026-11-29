@@ -1,0 +1,65 @@
+// oxsum experiment change (not upstream): Rust 1.99 release monomorphization
+// exceeds the default 128-level layout recursion in joinable subscription futures.
+#![recursion_limit = "256"]
+#![cfg_attr(feature = "fail-on-warnings", deny(warnings))]
+#![cfg_attr(feature = "fail-on-warnings", deny(clippy::all))]
+#![forbid(unsafe_code)]
+
+pub mod prelude {
+    pub use es_entity;
+    pub use serde;
+    pub use serde_json;
+    pub use sqlx;
+}
+
+mod config;
+mod error;
+mod handle;
+pub mod inbox;
+pub mod out;
+mod sequence;
+mod tables;
+
+#[cfg(feature = "test-utils")]
+pub mod test_utils;
+
+pub use config::{
+    CommitLane, DEFAULT_BACKFILL_PAGE_SIZE, DEFAULT_COMMIT_CHECKPOINT_EVERY,
+    DEFAULT_COMMIT_CHECKPOINT_INTERVAL, DEFAULT_GAP_FILL_GRACE, DEFAULT_IDLE_RESYNC_INTERVAL,
+    DEFAULT_NOTIFY_DEBOUNCE, DEFAULT_PARTITION_MAINTAINER_INTERVAL, DEFAULT_PARTITION_PREMAKE,
+    DEFAULT_PARTITION_WIDTH, DEFAULT_PERSIST_EVENTS_BATCH_SIZE, EventContextSource, MailboxConfig,
+};
+pub use error::ObixFault;
+
+pub use inbox::{
+    Inbox, InboxAttempt, InboxConfig, InboxEvent, InboxEventId, InboxEventStatus, InboxHandler,
+    InboxIdempotencyKey, InboxRejection, InboxResult,
+};
+pub use obix_macros::{EphemeralSelection, MailboxTables, OutboxEvent};
+pub use out::{
+    BirthAheadOfFrontier, CatchUp, CatchUpId, CatchUpJoinTimeout, CatchUps, CommitLaneDisabled,
+    CommitOrder, CouldNotDecodeStored, DecodeFailure, Delivery, EphemeralConfig, EphemeralEvent,
+    EphemeralEventType, EphemeralOutbox, EphemeralOutboxEvent, EphemeralOutboxListener,
+    EphemeralSelection, EphemeralSubscriber, EphemeralSubscriberConfig, EphemeralSubscription,
+    EventCtx, EventDelivery, FinishedAtFence, FlushError, FlushOp, FlushOutcome, Handled,
+    InsertOrder, IsolatedOp, JoinableEventCtx, JoinableHandle, JoinableSubscriber,
+    JoinableSubscriberConfig, KeyRetired, KeyedEventCtx, KeyedSubscriber, KeyedSubscriberConfig,
+    Lane, LaneMismatch, NoSuchSubscription, Ordering, Outbox, OutboxEventJobConfig,
+    PartitionMaintainerConfig, Partitions, PostPersistHook, RawPayload, ResumeAheadOfCheckpoint,
+    ResumeProbeFailed, Scope, SingletonSubscriber, StagedOp, StreamPosition, SubscribeRejection,
+    Subscription, SubscriptionDef, SubscriptionRejection, SubscriptionSnapshot,
+    SubscriptionStreamStatus, Subscriptions, Suspended, UndecodableDelivery, UndecodableEventError,
+    WakeKey, WakeKeys,
+};
+pub use sequence::{CommitGroupId, CommitSequence, EventSequence};
+#[doc(hidden)]
+pub use tables::CommitCheckpoint;
+#[doc(hidden)]
+pub use tables::GroupOrderRow;
+pub use tables::MailboxTables;
+pub use tables::{CatchUpRows, PersistentEventRows, SubscriptionRow};
+#[doc(hidden)]
+pub use tables::{
+    decode_persistent_event, record_ephemeral_event_type_undecodable,
+    record_ephemeral_payload_undecodable, record_tracing_context_undecodable,
+};

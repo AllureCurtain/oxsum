@@ -5366,3 +5366,10 @@ in this isolated domain. A production custom-credit unit is an unresolved
 adapter/upstream change, not an implicit fiat conversion. There are no real
 users: historic test migration and proof byte compatibility do not decide
 selection. Preserve all baseline/failure records.
+
+The release build exposed an obix dependency compilation issue: Rust 1.99.1
+exceeds default layout recursion in joinable subscription futures for both
+obix 0.21.1 and the Cala release-lock 0.21.0. The experiment vendors 0.21.1 with
+only `#![recursion_limit = "256"]` plus explanatory comments at `src/lib.rs`.
+Original file digests and both failures are retained. No accounting/SQL logic
+changes; each upstream/compiler upgrade must recheck/remove the workaround.

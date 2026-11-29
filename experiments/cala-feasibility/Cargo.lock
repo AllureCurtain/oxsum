@@ -1681,8 +1681,6 @@ dependencies = [
 [[package]]
 name = "obix"
 version = "0.21.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77541a881bf6139401fc709adb9da00c7589a2e8a3f478ee64462cdc06c4302a"
 dependencies = [
  "async-trait",
  "bon",

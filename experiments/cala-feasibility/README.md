@@ -5,7 +5,8 @@ Issue #1269. The production server is not switched. Read
 implemented claims, intentionally missing capabilities and frozen gates.
 Cala 0.37.0 is the only accounting engine in this executable. All candidate SQL
 uses SQLx 0.9.1 and a hook-capable DbOp; production oxsum uses SQLx 0.8.6.
-No upstream patch is applied. `Cargo.lock` pins every transitive version.
+The vendored obix 0.21.1 dependency has one recursion-limit build patch;
+see `vendor/README.md`. Cala accounting source is unchanged. `Cargo.lock` pins every transitive version.
 The known signing seed, API keys and XTS unit are local fixtures, not deployment
 credentials. XTS represents one integer credit minor in this isolated journal;
 it is not a fiat conversion or a production currency decision.

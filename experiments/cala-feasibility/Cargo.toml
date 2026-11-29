@@ -30,3 +30,6 @@ missing_docs = "warn"
 
 [lints.clippy]
 unwrap_used = "deny"
+
+[patch.crates-io]
+obix = { path = "vendor/obix" }

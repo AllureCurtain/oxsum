@@ -1,0 +1,14 @@
+ Downloading crates ...
+  Downloaded obix v0.21.0
+   Compiling obix v0.21.0
+error: queries overflow the depth limit!
+  |
+  = help: consider increasing the recursion limit by adding a `#![recursion_limit = "256"]` attribute to your crate (`obix`)
+  = note: query depth increased by 130 when computing layout of `{async fn body of out::subscription::joinable::<impl at /Users/yao/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/obix-0.21.0/src/out/subscription/joinable/mod.rs:378:1: 381:27>::load()}`
+
+error: queries overflow the depth limit!
+  |
+  = help: consider increasing the recursion limit by adding a `#![recursion_limit = "256"]` attribute to your crate (`obix`)
+  = note: query depth increased by 130 when computing layout of `{async fn body of out::subscription::joinable::<impl at /Users/yao/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/obix-0.21.0/src/out/subscription/joinable/mod.rs:589:1: 592:27>::load()}`
+
+error: could not compile `obix` (lib) due to 2 previous errors
