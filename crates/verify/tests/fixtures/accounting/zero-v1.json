@@ -1,0 +1,26 @@
+{
+  "protocol": "oxsum/accounting-evidence/v1",
+  "deploymentId": "00000000-0000-0000-0000-000000000001",
+  "businessId": "00000000-0000-0000-0000-000000000002",
+  "customerId": "00000000-0000-0000-0000-000000000003",
+  "generation": 1,
+  "eventId": "00000000-0000-0000-0000-000000000004",
+  "position": 0,
+  "eventKind": "zeroClosure",
+  "bookingDay": 0,
+  "recordedMicros": 1,
+  "source": {
+    "kind": "operation",
+    "id": "00000000-0000-0000-0000-000000000005",
+    "action": "close",
+    "revision": 0,
+    "fingerprint": "1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "payload": {
+    "schema": "settlement",
+    "version": 15,
+    "digest": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "transactions": [],
+  "references": []
+}
