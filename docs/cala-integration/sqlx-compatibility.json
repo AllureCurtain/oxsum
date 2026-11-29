@@ -1,0 +1,1907 @@
+[
+  {
+    "file": "crates/testkit/src/lib.rs",
+    "line": 275,
+    "sql": "&format!(r#\"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)\"#)"
+  },
+  {
+    "file": "crates/testkit/src/lib.rs",
+    "line": 295,
+    "sql": "&format!(r#\"CREATE DATABASE \"{name}\"\"#)"
+  },
+  {
+    "file": "crates/testkit/src/lib.rs",
+    "line": 308,
+    "sql": "&format!(r#\"DROP DATABASE IF EXISTS \"{name}\"\"#)"
+  },
+  {
+    "file": "crates/testkit/src/lib.rs",
+    "line": 421,
+    "sql": "&format!(r#\"DROP DATABASE IF EXISTS \"{stale}\"\"#)"
+  },
+  {
+    "file": "crates/testkit/src/lib.rs",
+    "line": 425,
+    "sql": "&format!(r#\"CREATE DATABASE \"{stale}\"\"#)"
+  },
+  {
+    "file": "crates/testkit/src/lib.rs",
+    "line": 446,
+    "sql": "&format!(r#\"DROP DATABASE IF EXISTS \"{fresh}\"\"#)"
+  },
+  {
+    "file": "crates/testkit/src/lib.rs",
+    "line": 450,
+    "sql": "&format!(r#\"CREATE DATABASE \"{fresh}\"\"#)"
+  },
+  {
+    "file": "crates/testkit/src/lib.rs",
+    "line": 464,
+    "sql": "&format!(r#\"DROP DATABASE \"{fresh}\"\"#)"
+  },
+  {
+    "file": "crates/server/tests/server/refunds.rs",
+    "line": 985,
+    "sql": "&format!(\"SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path='Assets:Cash' AND p.entry_id=$1\",wallet.tenant_id(),wallet.tenant_id())"
+  },
+  {
+    "file": "crates/server/tests/server/install_ops.rs",
+    "line": 1086,
+    "sql": "&format!(\"DROP DATABASE IF EXISTS {target} WITH (FORCE)\")"
+  },
+  {
+    "file": "crates/server/tests/server/statements.rs",
+    "line": 867,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/server/tests/server/operations.rs",
+    "line": 2496,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.fail_financial_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture persistence failure'; END $$; {statement}\")"
+  },
+  {
+    "file": "crates/server/tests/server/guardrails.rs",
+    "line": 1326,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.tenant_id=TG_ARGV[0] THEN RAISE EXCEPTION 'injected full reason write fault'; END IF; RETURN NEW; END $$; CREATE TRIGGER {trigger} BEFORE INSERT ON oxsum.usage_records FOR EACH ROW EXECUTE FUNCTION oxsum.{function}('{}');\",world.tenant_id)"
+  },
+  {
+    "file": "crates/server/tests/server/guardrails.rs",
+    "line": 1331,
+    "sql": "&format!(\n        \"DROP TRIGGER {trigger} ON oxsum.usage_records; DROP FUNCTION oxsum.{function}();\"\n    )"
+  },
+  {
+    "file": "crates/server/tests/server/admin.rs",
+    "line": 1677,
+    "sql": "&format!(\n        \"SELECT description FROM ledger_{tenant_id}.entries WHERE entry_id = $1\"\n    )"
+  },
+  {
+    "file": "crates/server/tests/server/application_customer_keys.rs",
+    "line": 212,
+    "sql": "&format!(\n        \"SELECT content_hash FROM ledger_{}.entries WHERE entry_id=$1\",\n        organization.tenant_id\n    )"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 658,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.request_id='{}' THEN RAISE EXCEPTION 'sweep rollback fixture'; END IF; RETURN NEW; END $$\", input.watch.request_id)"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 659,
+    "sql": "&format!(\"CREATE TRIGGER {function} BEFORE INSERT ON oxsum.usage_records FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()\")"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 682,
+    "sql": "&format!(\"DROP TRIGGER {function} ON oxsum.usage_records\")"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 686,
+    "sql": "&format!(\"DROP FUNCTION oxsum.{function}()\")"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 923,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.request_id='{}' THEN RAISE EXCEPTION 'admission rollback fixture'; END IF; RETURN NEW; END $$\", input.watch.request_id)"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 924,
+    "sql": "&format!(\"CREATE TRIGGER {function} BEFORE INSERT ON oxsum.open_holds FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()\" )"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 929,
+    "sql": "&format!(\"DROP TRIGGER {function} ON oxsum.open_holds\")"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 933,
+    "sql": "&format!(\"DROP FUNCTION oxsum.{function}()\")"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 965,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.request_id='{}' THEN PERFORM pg_advisory_xact_lock({gate}::bigint); END IF; RETURN NEW; END $$\", input.watch.request_id)"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 966,
+    "sql": "&format!(\"CREATE TRIGGER {function} BEFORE INSERT ON oxsum.open_holds FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()\" )"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 1008,
+    "sql": "&format!(\"DROP TRIGGER {function} ON oxsum.open_holds\")"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 1012,
+    "sql": "&format!(\"DROP FUNCTION oxsum.{function}()\")"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 1566,
+    "sql": "&format!(\n            \"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ \\\n             BEGIN IF NEW.customer_plan_id='{}' AND NEW.state='cancelled' THEN \\\n             PERFORM pg_advisory_xact_lock({gate}); END IF; RETURN NEW; END $$\",\n            plan.customer_plan_id,\n        )"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 1575,
+    "sql": "&format!(\n            \"CREATE TRIGGER {function} BEFORE UPDATE ON oxsum.customer_plans \\\n             FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()\"\n        )"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 1666,
+    "sql": "&format!(\"DROP TRIGGER {function} ON oxsum.customer_plans\")"
+  },
+  {
+    "file": "crates/server/tests/support/funded_admission.rs",
+    "line": 1670,
+    "sql": "&format!(\"DROP FUNCTION oxsum.{function}()\")"
+  },
+  {
+    "file": "crates/server/tests/support/team_deletion.rs",
+    "line": 166,
+    "sql": "&format!(\n            \"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ \\\n             BEGIN IF {condition} THEN PERFORM pg_advisory_xact_lock({lock}); END IF; \\\n             IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW; END $$\"\n        )"
+  },
+  {
+    "file": "crates/server/tests/support/team_deletion.rs",
+    "line": 174,
+    "sql": "&format!(\n            \"CREATE TRIGGER {function} BEFORE {event} ON oxsum.{table} \\\n             FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()\"\n        )"
+  },
+  {
+    "file": "crates/server/tests/support/team_deletion.rs",
+    "line": 201,
+    "sql": "&format!(\n            \"DROP TRIGGER {} ON oxsum.{}\",\n            self.function, self.table\n        )"
+  },
+  {
+    "file": "crates/server/tests/support/team_deletion.rs",
+    "line": 208,
+    "sql": "&format!(\"DROP FUNCTION oxsum.{}()\", self.function)"
+  },
+  {
+    "file": "crates/core/src/nonplan_returns.rs",
+    "line": 264,
+    "sql": "&format!(\"SELECT entry_id,idempotency_key,encode(content_hash,'hex') AS hash,reverses,log_index FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2\")"
+  },
+  {
+    "file": "crates/core/src/nonplan_returns.rs",
+    "line": 280,
+    "sql": "&format!(\n        \"SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)\"\n    )"
+  },
+  {
+    "file": "crates/core/src/nonplan_returns.rs",
+    "line": 289,
+    "sql": "&format!(\"SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1\")"
+  },
+  {
+    "file": "crates/core/src/nonplan_returns.rs",
+    "line": 341,
+    "sql": "&format!(\n            \"SELECT log_index FROM ledger_{tenant}.entries WHERE entry_id=$1\"\n        )"
+  },
+  {
+    "file": "crates/core/src/nonplan_returns.rs",
+    "line": 390,
+    "sql": "&format!(\n            \"SELECT log_index FROM ledger_{tenant}.entries WHERE entry_id=$1\"\n        )"
+  },
+  {
+    "file": "crates/core/src/nonplan_returns.rs",
+    "line": 442,
+    "sql": "&format!(\"SELECT MAX(log_index) FROM ledger_{tenant}.entries WHERE $1::bigint IS NULL OR log_index<$1\")"
+  },
+  {
+    "file": "crates/core/src/nonplan_returns.rs",
+    "line": 447,
+    "sql": "&format!(\"SELECT e.entry_id FROM ledger_{tenant}.entries e WHERE e.log_index IS NOT NULL AND ($1::bigint IS NULL OR e.log_index<$1) ORDER BY e.log_index LIMIT $2\")"
+  },
+  {
+    "file": "crates/core/src/nonplan_returns.rs",
+    "line": 565,
+    "sql": "&format!(\n            \"SELECT log_index FROM ledger_{}.entries WHERE entry_id=$1\",\n            wallet.tenant_id()\n        )"
+  },
+  {
+    "file": "crates/core/src/nonplan_returns.rs",
+    "line": 580,
+    "sql": "&format!(\"SELECT entry_id,idempotency_key,reverses,log_index FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2\")"
+  },
+  {
+    "file": "crates/core/src/nonplan_returns.rs",
+    "line": 599,
+    "sql": "&format!(\n        \"SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)\"\n    )"
+  },
+  {
+    "file": "crates/core/src/nonplan_returns.rs",
+    "line": 608,
+    "sql": "&format!(\"SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1\")"
+  },
+  {
+    "file": "crates/core/src/keys.rs",
+    "line": 657,
+    "sql": "&format!(\n                    \"UPDATE oxsum.api_keys \\\n                     SET spend_limit_minor = $4, budget_duration = $5, model_allowlist = $6, \\\n                         requests_per_minute = $7, max_concurrent_holds = $8, \\\n                         tokens_per_minute = $9, tokens_per_minute_scopes = $10, \\\n                         required_policies = $11, \\\n                         group_id = CASE WHEN $12 THEN $13 ELSE group_id END, \\\n                         budget_forecast_sent_for = NULL \\\n                     WHERE organization_id = $1 AND key_id = $2 AND created_by = $3 \\\n                     RETURNING {KEY_COLS}\"\n                )"
+  },
+  {
+    "file": "crates/core/src/keys.rs",
+    "line": 685,
+    "sql": "&format!(\n                    \"UPDATE oxsum.api_keys \\\n                     SET spend_limit_minor = $3, budget_duration = $4, model_allowlist = $5, \\\n                         requests_per_minute = $6, max_concurrent_holds = $7, \\\n                         tokens_per_minute = $8, tokens_per_minute_scopes = $9, \\\n                         required_policies = $10, \\\n                         group_id = CASE WHEN $11 THEN $12 ELSE group_id END, \\\n                         budget_forecast_sent_for = NULL \\\n                     WHERE organization_id = $1 AND key_id = $2 \\\n                     RETURNING {KEY_COLS}\"\n                )"
+  },
+  {
+    "file": "crates/core/src/keys.rs",
+    "line": 773,
+    "sql": "&format!(\n                    \"SELECT {KEY_COLS} FROM oxsum.api_keys WHERE organization_id=$1 AND key_id=$2\"\n                )"
+  },
+  {
+    "file": "crates/core/src/keys.rs",
+    "line": 781,
+    "sql": "&format!(\n                        \"SELECT {KEY_COLS} FROM oxsum.api_keys \\\n                 WHERE organization_id = $1 AND created_by = $2 \\\n                 ORDER BY created_at DESC, key_id\"\n                    )"
+  },
+  {
+    "file": "crates/core/src/keys.rs",
+    "line": 792,
+    "sql": "&format!(\n                        \"SELECT {KEY_COLS} FROM oxsum.api_keys \\\n                 WHERE organization_id = $1 \\\n                 ORDER BY created_at DESC, key_id\"\n                    )"
+  },
+  {
+    "file": "crates/core/src/keys.rs",
+    "line": 878,
+    "sql": "&format!(\n            \"SELECT account_index FROM \\\"{ledger}\\\".accounts WHERE path = ANY($1)\",\n        )"
+  },
+  {
+    "file": "crates/core/src/keys.rs",
+    "line": 896,
+    "sql": "&format!(\n                \"SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \\\n                                      ELSE -p.amount_minor END), 0)::bigint \\\n                 FROM \\\"{ledger}\\\".postings p \\\n                 JOIN \\\"{ledger}\\\".entries e ON e.entry_id = p.entry_id \\\n                 WHERE p.account_index = ANY($1) AND e.provenance_actor = $2 \\\n                   AND (p.layer = 'pending' OR e.booking_date >= $3)\",\n            )"
+  },
+  {
+    "file": "crates/core/src/keys.rs",
+    "line": 974,
+    "sql": "&format!(\n                    \"UPDATE oxsum.api_keys SET revoked_at = COALESCE(revoked_at, now()) \\\n                     WHERE organization_id = $1 AND key_id = $2 AND created_by = $3 \\\n                     RETURNING {KEY_COLS}\"\n                )"
+  },
+  {
+    "file": "crates/core/src/keys.rs",
+    "line": 986,
+    "sql": "&format!(\n                    \"UPDATE oxsum.api_keys SET revoked_at = COALESCE(revoked_at, now()) \\\n                     WHERE organization_id = $1 AND key_id = $2 \\\n                     RETURNING {KEY_COLS}\"\n                )"
+  },
+  {
+    "file": "crates/core/src/keys.rs",
+    "line": 1019,
+    "sql": "&format!(\n        \"INSERT INTO oxsum.api_keys \\\n             (key_id, organization_id, name, prefix, secret_hash, created_by, expires_at, \\\n              spend_limit_minor, budget_duration, model_allowlist, \\\n              requests_per_minute, max_concurrent_holds, tokens_per_minute, \\\n              tokens_per_minute_scopes, required_policies) \\\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) \\\n         RETURNING {KEY_COLS}\"\n    )"
+  },
+  {
+    "file": "crates/core/src/discounts.rs",
+    "line": 95,
+    "sql": "&format!(\n            \"SELECT {DISCOUNT_COLS} FROM oxsum.pricing_discounts d \\\n             LEFT JOIN oxsum.organizations o USING (organization_id) \\\n             ORDER BY d.created_at DESC, d.discount_id\"\n        )"
+  },
+  {
+    "file": "crates/core/src/discounts.rs",
+    "line": 193,
+    "sql": "&format!(\n            \"SELECT {DISCOUNT_COLS} FROM oxsum.pricing_discounts d \\\n             LEFT JOIN oxsum.organizations o USING (organization_id) \\\n             WHERE d.discount_id = $1\"\n        )"
+  },
+  {
+    "file": "crates/core/src/discounts.rs",
+    "line": 247,
+    "sql": "&format!(\n            \"SELECT {DISCOUNT_COLS} FROM oxsum.pricing_discounts d \\\n             LEFT JOIN oxsum.organizations o USING (organization_id) \\\n             WHERE d.discount_id = $1\"\n        )"
+  },
+  {
+    "file": "crates/core/src/discounts.rs",
+    "line": 263,
+    "sql": "&format!(\n            \"SELECT {DISCOUNT_COLS} FROM oxsum.pricing_discounts d \\\n             LEFT JOIN oxsum.organizations o USING (organization_id) \\\n             WHERE d.idempotency_key = $1\"\n        )"
+  },
+  {
+    "file": "crates/core/src/usage_reports.rs",
+    "line": 112,
+    "sql": "&format!(\n            \"SELECT u.entry_id, e.log_index, e.content_hash \\\n             FROM oxsum.usage_records u \\\n             JOIN ledger_{tenant_id}.entries e ON e.entry_id = u.entry_id \\\n             WHERE u.tenant_id = $1 AND u.end_user = $2 \\\n               AND e.booking_date >= $3 AND e.booking_date <= $4 \\\n               AND u.status = 'settled' \\\n             ORDER BY e.log_index\"\n        )"
+  },
+  {
+    "file": "crates/core/src/usage_reports.rs",
+    "line": 293,
+    "sql": "&format!(\n            \"SELECT COALESCE(SUM(u.charged_minor), 0)::bigint \\\n             FROM oxsum.usage_records u \\\n             JOIN ledger_{tenant_id}.entries e ON e.entry_id = u.entry_id \\\n             WHERE u.tenant_id = $1 AND u.end_user = $2 \\\n               AND e.booking_date >= $3 AND e.booking_date <= $4 \\\n               AND u.status = 'settled'\"\n        )"
+  },
+  {
+    "file": "crates/core/src/customer_statements.rs",
+    "line": 84,
+    "sql": "&format!(\"SELECT {} FROM oxsum.statements WHERE organization_id=$1 AND ($2::text IS NULL OR period=$2) AND ($3::uuid IS NULL OR statement_id>$3) ORDER BY statement_id LIMIT $4\",statements::STATEMENT_COLS)"
+  },
+  {
+    "file": "crates/core/src/customer_statements.rs",
+    "line": 119,
+    "sql": "&format!(\n            \"SELECT {} FROM oxsum.statements WHERE organization_id=$1 AND statement_id=$2\",\n            statements::STATEMENT_COLS\n        )"
+  },
+  {
+    "file": "crates/core/src/monthly_payments.rs",
+    "line": 23,
+    "sql": "&format!(\n            \"SELECT {} FROM oxsum.statements WHERE statement_id=$1\",\n            statements::STATEMENT_COLS\n        )"
+  },
+  {
+    "file": "crates/core/src/monthly_payments.rs",
+    "line": 35,
+    "sql": "&format!(\n            \"SELECT {} FROM oxsum.statements WHERE statement_id=$1 FOR UPDATE\",\n            statements::STATEMENT_COLS\n        )"
+  },
+  {
+    "file": "crates/core/src/monthly_payments.rs",
+    "line": 94,
+    "sql": "&format!(\n            \"SELECT {} FROM oxsum.statements WHERE statement_id=$1\",\n            statements::STATEMENT_COLS\n        )"
+  },
+  {
+    "file": "crates/core/src/monthly_payments.rs",
+    "line": 108,
+    "sql": "&format!(\n            \"SELECT {} FROM oxsum.statements WHERE statement_id=$1 FOR UPDATE\",\n            statements::STATEMENT_COLS\n        )"
+  },
+  {
+    "file": "crates/core/src/monthly_payments.rs",
+    "line": 149,
+    "sql": "&format!(\n            \"SELECT {} FROM oxsum.statements WHERE statement_id=$1\",\n            statements::STATEMENT_COLS\n        )"
+  },
+  {
+    "file": "crates/core/src/ledger_source.rs",
+    "line": 79,
+    "sql": "&format!(\n        \"SELECT * FROM {schema}.entries WHERE entry_id=ANY($1) ORDER BY entry_id\"\n    )"
+  },
+  {
+    "file": "crates/core/src/ledger_source.rs",
+    "line": 85,
+    "sql": "&format!(\n        \"SELECT * FROM {schema}.postings WHERE entry_id=ANY($1) \\\n         ORDER BY entry_id,posting_index LIMIT $2\"\n    )"
+  },
+  {
+    "file": "crates/core/src/ledger_source.rs",
+    "line": 96,
+    "sql": "&format!(\n        \"SELECT * FROM {schema}.posting_dimensions WHERE entry_id=ANY($1) \\\n         ORDER BY entry_id,posting_index,axis LIMIT $2\"\n    )"
+  },
+  {
+    "file": "crates/core/src/refunds.rs",
+    "line": 311,
+    "sql": "&format!(\n        \"SELECT {REFUND_ORDER_COLS} FROM oxsum.payment_orders WHERE order_id=$1 FOR UPDATE\"\n    )"
+  },
+  {
+    "file": "crates/core/src/refunds.rs",
+    "line": 324,
+    "sql": "&format!(\n        \"{REFUND_SELECT} WHERE r.refund_id=$1 FOR UPDATE OF r\"\n    )"
+  },
+  {
+    "file": "crates/core/src/refunds.rs",
+    "line": 452,
+    "sql": "&format!(\n            \"{REFUND_SELECT} WHERE r.organization_id=$1 AND r.request_key=$2\"\n        )"
+  },
+  {
+    "file": "crates/core/src/refunds.rs",
+    "line": 594,
+    "sql": "&format!(\n            \"{REFUND_SELECT} WHERE r.order_id=$1 AND r.organization_id=$2 ORDER BY r.created_at\"\n        )"
+  },
+  {
+    "file": "crates/core/src/refunds.rs",
+    "line": 1101,
+    "sql": "&format!(\n                \"{REFUND_SELECT} WHERE r.order_id=$1 AND (r.provider_refund_id=$2 OR \\\n                 (r.provider_refund_id IS NULL AND r.hyperswitch_body_id AND r.refund_id::text=$2)) FOR UPDATE OF r\"\n            )"
+  },
+  {
+    "file": "crates/core/src/refunds.rs",
+    "line": 1106,
+    "sql": "&format!(\n                \"{REFUND_SELECT} WHERE r.order_id=$1 AND (EXISTS(SELECT 1 FROM oxsum.nonplan_refund_effects e WHERE e.refund_id=r.refund_id AND e.event_receipt_id=$2) OR EXISTS(SELECT 1 FROM oxsum.statement_payment_effects e WHERE e.source_ref=r.refund_id AND e.kind='refund' AND e.event_receipt_id=$2)) FOR UPDATE OF r\"\n            )"
+  },
+  {
+    "file": "crates/core/src/refunds.rs",
+    "line": 1110,
+    "sql": "&format!(\n                    \"{REFUND_SELECT} WHERE r.order_id=$1 AND r.state='provider_pending' FOR UPDATE OF r\"\n                )"
+  },
+  {
+    "file": "crates/core/src/refunds.rs",
+    "line": 1281,
+    "sql": "&format!(\n            \"{REFUND_SELECT} WHERE r.state='provider_pending' AND r.next_retry_at <= now() AND e.refund_id IS NULL \\\n             AND EXISTS(SELECT 1 FROM oxsum.payment_orders p WHERE p.order_id=r.order_id AND p.source='provider' AND p.merchant_id IS NOT NULL AND p.merchant_version_id IS NOT NULL AND p.provider_payment_id IS NOT NULL) \\\n             ORDER BY r.next_retry_at LIMIT $1\"\n        )"
+  },
+  {
+    "file": "crates/core/src/refunds.rs",
+    "line": 1354,
+    "sql": "&format!(\"{REFUND_SELECT} WHERE r.refund_id=$1\")"
+  },
+  {
+    "file": "crates/core/src/refunds.rs",
+    "line": 1394,
+    "sql": "&format!(\n            \"{REFUND_SELECT} WHERE r.business_id=$1 AND ($2::uuid IS NULL OR r.refund_id>$2) \\\n             ORDER BY r.refund_id LIMIT $3\"\n        )"
+  },
+  {
+    "file": "crates/core/src/service_credentials.rs",
+    "line": 39,
+    "sql": "&format!(\n            \"SELECT {CREDENTIAL_COLS} FROM oxsum.service_credentials \\\n             ORDER BY created_at DESC, credential_id\"\n        )"
+  },
+  {
+    "file": "crates/core/src/service_credentials.rs",
+    "line": 55,
+    "sql": "&format!(\n            \"UPDATE oxsum.service_credentials SET revoked_at = now() \\\n             WHERE credential_id = $1 AND revoked_at IS NULL \\\n             RETURNING {CREDENTIAL_COLS}\"\n        )"
+  },
+  {
+    "file": "crates/core/src/tasks.rs",
+    "line": 350,
+    "sql": "&format!(\n            \"SELECT {TASK_COLS} {TASK_JOIN} \\\n             WHERE t.task_id = $1 AND t.organization_id = $2\"\n        )"
+  },
+  {
+    "file": "crates/core/src/tasks.rs",
+    "line": 368,
+    "sql": "&format!(\n            \"SELECT {TASK_COLS} {TASK_JOIN} \\\n             WHERE t.task_id = $1 AND t.organization_id = $2 AND t.key_id = $3\"\n        )"
+  },
+  {
+    "file": "crates/core/src/tasks.rs",
+    "line": 389,
+    "sql": "&format!(\n            \"SELECT {TASK_COLS}, t.provider_endpoint \\\n             {TASK_JOIN} \\\n             WHERE t.state IN ('submitted', 'running') \\\n             ORDER BY t.submitted_at LIMIT $1\"\n        )"
+  },
+  {
+    "file": "crates/core/src/plan_debt.rs",
+    "line": 35,
+    "sql": "&format!(\n        \"{DEBTS} SELECT COALESCE(SUM(outstanding),0)::bigint AS outstanding,\\\n         MIN(due_at) FILTER(WHERE outstanding>0) AS next_due \\\n         FROM plan_debts WHERE customer_plan_id=$1\"\n    )"
+  },
+  {
+    "file": "crates/core/src/plan_debt.rs",
+    "line": 50,
+    "sql": "&format!(\n        \"{DEBTS} SELECT COALESCE(SUM(outstanding),0)::bigint FROM plan_debts \\\n         WHERE organization_id=$1\"\n    )"
+  },
+  {
+    "file": "crates/core/src/plan_debt.rs",
+    "line": 65,
+    "sql": "&format!(\n        \"{DEBTS} UPDATE oxsum.customer_plans p SET dunning_suspended_at=\\\n         CASE WHEN EXISTS(SELECT 1 FROM plan_debts d WHERE d.customer_plan_id=p.customer_plan_id \\\n           AND d.outstanding>0 AND d.due_at+(p.grace_days*interval '1 day')<=now()) \\\n         THEN COALESCE(p.dunning_suspended_at,now()) ELSE NULL END,updated_at=now() \\\n         WHERE p.customer_plan_id=$1\"\n    )"
+  },
+  {
+    "file": "crates/core/src/plan_debt.rs",
+    "line": 82,
+    "sql": "&format!(\n        \"{DEBTS} SELECT EXISTS(SELECT 1 FROM oxsum.customer_plans p \\\n         WHERE p.organization_id=$1 AND p.state IN ('pending_payment','active','renewal_pending','past_due') \\\n           AND (p.dunning_suspended_at IS NOT NULL OR EXISTS(\\\n             SELECT 1 FROM plan_debts d WHERE d.customer_plan_id=p.customer_plan_id \\\n               AND d.outstanding>0 AND d.due_at+(p.grace_days*interval '1 day')<=now())))\"\n    )"
+  },
+  {
+    "file": "crates/core/src/plan_statements.rs",
+    "line": 424,
+    "sql": "&format!(\n            \"SELECT {STATEMENT_COLS} FROM oxsum.plan_statements \\\n             WHERE journal_id=$1 AND state <> 'void' LIMIT 1 FOR UPDATE\"\n        )"
+  },
+  {
+    "file": "crates/core/src/plan_statements.rs",
+    "line": 494,
+    "sql": "&format!(\"SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE journal_id=$1 AND period_index=$2 AND state<>'void' ORDER BY created_at LIMIT 1 FOR UPDATE\")"
+  },
+  {
+    "file": "crates/core/src/plan_statements.rs",
+    "line": 556,
+    "sql": "&format!(\n            \"SELECT {STATEMENT_COLS} FROM oxsum.plan_statements \\\n             WHERE journal_id=$1 ORDER BY created_at,statement_id FOR UPDATE\"\n        )"
+  },
+  {
+    "file": "crates/core/src/plan_statements.rs",
+    "line": 675,
+    "sql": "&format!(\n            \"SELECT {STATEMENT_COLS} FROM oxsum.plan_statements \\\n             WHERE journal_id=$1 AND state <> 'void' LIMIT 1 FOR UPDATE\"\n        )"
+  },
+  {
+    "file": "crates/core/src/plan_statements.rs",
+    "line": 760,
+    "sql": "&format!(\n            \"SELECT {STATEMENT_COLS} FROM oxsum.plan_statements \\\n             WHERE customer_plan_id=$1 AND state IN ('issued','past_due','open') \\\n             ORDER BY COALESCE(due_at, created_at) LIMIT 1 FOR UPDATE\"\n        )"
+  },
+  {
+    "file": "crates/core/src/plan_statements.rs",
+    "line": 809,
+    "sql": "&format!(\n                \"SELECT {STATEMENT_COLS} FROM oxsum.plan_statements \\\n                 WHERE statement_id=$1 FOR UPDATE\"\n            )"
+  },
+  {
+    "file": "crates/core/src/plan_statements.rs",
+    "line": 854,
+    "sql": "&format!(\n            \"SELECT {STATEMENT_COLS} FROM oxsum.plan_statements \\\n             WHERE organization_id=$1 AND state <> 'open' \\\n               AND ($2::uuid IS NULL OR (created_at, statement_id) < \\\n                    (SELECT created_at, statement_id FROM oxsum.plan_statements WHERE statement_id=$2)) \\\n             ORDER BY created_at DESC, statement_id DESC LIMIT $3\"\n        )"
+  },
+  {
+    "file": "crates/core/src/plan_statements.rs",
+    "line": 947,
+    "sql": "&format!(\n            \"SELECT {STATEMENT_COLS} FROM oxsum.plan_statements \\\n             WHERE business_id=$1 AND state <> 'open' \\\n               AND ($3::text IS NULL OR state=$3) \\\n               AND ($4::uuid IS NULL OR organization_id=$4) \\\n               AND ($2::uuid IS NULL OR (created_at, statement_id) < \\\n                    (SELECT created_at, statement_id FROM oxsum.plan_statements WHERE statement_id=$2)) \\\n             ORDER BY created_at DESC, statement_id DESC LIMIT $5\"\n        )"
+  },
+  {
+    "file": "crates/core/src/plan_statements.rs",
+    "line": 1282,
+    "sql": "&format!(\n        \"SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE statement_id=$1 FOR UPDATE\"\n    )"
+  },
+  {
+    "file": "crates/core/src/plan_statements.rs",
+    "line": 1297,
+    "sql": "&format!(\"SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE statement_id=$1 AND organization_id=$2 AND state<>'open'\")"
+  },
+  {
+    "file": "crates/core/src/plan_statements.rs",
+    "line": 1311,
+    "sql": "&format!(\n        \"SELECT {LINE_COLS} FROM oxsum.plan_statement_lines \\\n         WHERE statement_id=$1 ORDER BY created_at, line_id\"\n    )"
+  },
+  {
+    "file": "crates/core/src/plan_statements.rs",
+    "line": 1353,
+    "sql": "&format!(\n            \"SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE statement_id=$1\"\n        )"
+  },
+  {
+    "file": "crates/core/src/plan_statements.rs",
+    "line": 1373,
+    "sql": "&format!(\n            \"SELECT {LINE_COLS} FROM oxsum.plan_statement_lines \\\n             WHERE statement_id=$1 ORDER BY created_at, line_id\"\n        )"
+  },
+  {
+    "file": "crates/core/src/integration_credentials.rs",
+    "line": 207,
+    "sql": "&format!(\"SELECT {COLUMNS} FROM oxsum.integration_credentials c WHERE c.business_id=$1 AND c.credential_id=$2\")"
+  },
+  {
+    "file": "crates/core/src/integration_credentials.rs",
+    "line": 378,
+    "sql": "&format!(\"SELECT {COLUMNS} FROM oxsum.integration_credentials c WHERE c.business_id=$1 AND ($2::uuid IS NULL OR c.credential_id>$2) ORDER BY c.credential_id LIMIT $3\")"
+  },
+  {
+    "file": "crates/core/src/db.rs",
+    "line": 141,
+    "sql": "&format!(\n            \"SELECT to_regclass('{SCHEMA}._migrations') IS NOT NULL\"\n        )"
+  },
+  {
+    "file": "crates/core/src/db.rs",
+    "line": 150,
+    "sql": "&format!(\"SELECT max(version) FROM {SCHEMA}._migrations\")"
+  },
+  {
+    "file": "crates/core/src/db.rs",
+    "line": 167,
+    "sql": "&format!(\n            \"SELECT to_regclass('{SCHEMA}.organizations') IS NOT NULL\"\n        )"
+  },
+  {
+    "file": "crates/core/src/db.rs",
+    "line": 175,
+    "sql": "&format!(\n            \"SELECT EXISTS(SELECT 1 FROM {SCHEMA}.organizations)\"\n        )"
+  },
+  {
+    "file": "crates/core/src/db.rs",
+    "line": 234,
+    "sql": "&check"
+  },
+  {
+    "file": "crates/core/src/db.rs",
+    "line": 245,
+    "sql": "&record"
+  },
+  {
+    "file": "crates/core/src/usage.rs",
+    "line": 615,
+    "sql": "&format!(\n                \"INSERT INTO oxsum.usage_daily \\\n                     (tenant_id, day, key_id, channel, model, turns, \\\n                      input_tokens, output_tokens, cached_tokens, reasoning_tokens, \\\n                      charged_minor) \\\n                 SELECT $1, e.booking_date, $2, $3, $4, 1, $5, $6, $7, $8, $9 \\\n                 FROM \\\"{ledger}\\\".entries e WHERE e.entry_id = $10 \\\n                 ON CONFLICT (tenant_id, day, channel, model, key_id) DO UPDATE SET \\\n                     turns = usage_daily.turns + 1, \\\n                     input_tokens = usage_daily.input_tokens + EXCLUDED.input_tokens, \\\n                     output_tokens = usage_daily.output_tokens + EXCLUDED.output_tokens, \\\n                     cached_tokens = usage_daily.cached_tokens + EXCLUDED.cached_tokens, \\\n                     reasoning_tokens = usage_daily.reasoning_tokens + EXCLUDED.reasoning_tokens, \\\n                     charged_minor = usage_daily.charged_minor + EXCLUDED.charged_minor\",\n            )"
+  },
+  {
+    "file": "crates/core/src/usage.rs",
+    "line": 858,
+    "sql": "&format!(\n            \"SELECT account_index FROM \\\"{ledger}\\\".accounts \\\n             WHERE path = ANY($1)\",\n        )"
+  },
+  {
+    "file": "crates/core/src/usage.rs",
+    "line": 875,
+    "sql": "&format!(\n            \"SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \\\n                                  ELSE -p.amount_minor END), 0)::bigint \\\n             FROM \\\"{ledger}\\\".postings p \\\n             JOIN \\\"{ledger}\\\".entries e ON e.entry_id = p.entry_id \\\n             WHERE p.account_index = ANY($1) AND e.provenance_actor = $2 \\\n               AND (p.layer = 'pending' OR e.booking_date >= $3)\",\n        )"
+  },
+  {
+    "file": "crates/core/src/usage.rs",
+    "line": 945,
+    "sql": "&format!(\n            \"SELECT account_index, path FROM \\\"{ledger}\\\".accounts \\\n             WHERE path = ANY($1)\"\n        )"
+  },
+  {
+    "file": "crates/core/src/usage.rs",
+    "line": 1044,
+    "sql": "&format!(\n                \"SELECT -COALESCE(SUM(CASE WHEN p.direction = 'C' \\\n                         THEN p.amount_minor ELSE -p.amount_minor END), 0)::bigint \\\n                 FROM \\\"{ledger}\\\".postings p \\\n                 JOIN \\\"{ledger}\\\".entries e ON e.entry_id = p.entry_id \\\n                 WHERE p.account_index = $1 AND p.layer = 'settled' AND e.log_index IS NOT NULL\"\n            )"
+  },
+  {
+    "file": "crates/core/src/usage.rs",
+    "line": 1054,
+    "sql": "&format!(\n                \"SELECT COALESCE(SUM(CASE \\\n                         WHEN p.layer = 'settled' AND p.direction = 'C' THEN p.amount_minor \\\n                         WHEN p.layer = 'settled' AND p.direction = 'D' THEN -p.amount_minor \\\n                         WHEN p.layer = 'pending' AND p.direction = 'D' THEN -p.amount_minor \\\n                         WHEN p.layer = 'pending' AND p.direction = 'C' THEN p.amount_minor \\\n                         ELSE 0 END), 0)::bigint \\\n                 FROM \\\"{ledger}\\\".postings p \\\n                 JOIN \\\"{ledger}\\\".entries e ON e.entry_id = p.entry_id \\\n                 WHERE p.account_index = $1 AND e.log_index IS NOT NULL\"\n            )"
+  },
+  {
+    "file": "crates/core/src/usage.rs",
+    "line": 1156,
+    "sql": "&format!(\n            \"SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \\\n                                  ELSE -p.amount_minor END), 0)::bigint \\\n             FROM \\\"{ledger}\\\".postings p \\\n             JOIN \\\"{ledger}\\\".entries e ON e.entry_id = p.entry_id \\\n             WHERE p.account_index = ANY($1) AND e.provenance_actor = ANY($2) \\\n               AND (p.layer = 'pending' OR $3::date IS NULL OR e.booking_date >= $3)\"\n        )"
+  },
+  {
+    "file": "crates/core/src/usage.rs",
+    "line": 1506,
+    "sql": "&format!(\n        \"SELECT booking_date FROM \\\"{ledger}\\\".entries WHERE entry_id = $1\"\n    )"
+  },
+  {
+    "file": "crates/core/src/usage.rs",
+    "line": 1550,
+    "sql": "&format!(\n        \"SELECT e.content_hash FROM oxsum.usage_records u \\\n         JOIN \\\"{ledger}\\\".entries e ON e.entry_id = u.entry_id \\\n         WHERE u.tenant_id = $1 AND u.end_user = $2 AND u.status = 'settled' \\\n           AND e.booking_date = $3 \\\n         ORDER BY e.log_index\"\n    )"
+  },
+  {
+    "file": "crates/core/src/evidence.rs",
+    "line": 526,
+    "sql": "&format!(\"SELECT octet_length(to_jsonb(u)::text)::bigint FROM oxsum.usage_records u JOIN ledger_{tenant_id}.entries e ON e.entry_id=u.entry_id WHERE u.tenant_id=$1 AND e.booking_date >= $2 AND e.booking_date <= $3 AND u.status='settled' ORDER BY e.log_index LIMIT 1001\")"
+  },
+  {
+    "file": "crates/core/src/evidence.rs",
+    "line": 530,
+    "sql": "&format!(\n            \"SELECT u.request_id, u.entry_id, u.model, u.channel, u.price_version, u.kind, \\\n                    u.charged_minor, u.freeze_minor, u.input_tokens, u.output_tokens, \\\n                    u.cached_tokens, u.reasoning_tokens, u.end_user, u.service_tier, \\\n                    u.event_type, u.cost_basis, u.upstream_cost_minor, u.status, u.settled_at \\\n             FROM oxsum.usage_records u \\\n             JOIN ledger_{tenant_id}.entries e ON e.entry_id = u.entry_id \\\n             WHERE u.tenant_id = $1 AND e.booking_date >= $2 AND e.booking_date <= $3 \\\n               AND u.status = 'settled' \\\n             ORDER BY e.log_index LIMIT $4\"\n        )"
+  },
+  {
+    "file": "crates/core/src/reconcile.rs",
+    "line": 404,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/reconcile.rs",
+    "line": 426,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/reconcile.rs",
+    "line": 456,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/reconcile.rs",
+    "line": 460,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/reconcile.rs",
+    "line": 492,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/reconcile.rs",
+    "line": 501,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/reconcile.rs",
+    "line": 529,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/reconcile.rs",
+    "line": 619,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/wallet.rs",
+    "line": 316,
+    "sql": "&format!(\n            \"CREATE SCHEMA \\\"{}\\\"\",\n            schema.replace('\"', \"\\\"\\\"\")\n        )"
+  },
+  {
+    "file": "crates/core/src/payment_orders.rs",
+    "line": 311,
+    "sql": "&format!(\n        \"SELECT {ORDER_COLS} FROM oxsum.payment_orders WHERE order_id=$1 FOR UPDATE\"\n    )"
+  },
+  {
+    "file": "crates/core/src/payment_orders.rs",
+    "line": 339,
+    "sql": "&format!(\n        \"SELECT {FULFILL_COLS} FROM oxsum.payment_fulfillments WHERE order_id=$1\"\n    )"
+  },
+  {
+    "file": "crates/core/src/payment_orders.rs",
+    "line": 733,
+    "sql": "&format!(\n            \"SELECT {ORDER_COLS} FROM oxsum.payment_orders WHERE order_id=$1 AND organization_id=$2\"\n        )"
+  },
+  {
+    "file": "crates/core/src/payment_orders.rs",
+    "line": 764,
+    "sql": "&format!(\n            \"SELECT {ORDER_COLS} FROM oxsum.payment_orders \\\n             WHERE organization_id=$1 \\\n               AND ($4::text IS NULL OR purpose=$4) \\\n               AND ($5::text IS NULL OR status=$5) \\\n               AND ($2::uuid IS NULL OR (created_at, order_id) < \\\n                    (SELECT created_at, order_id FROM oxsum.payment_orders WHERE order_id=$2)) \\\n             ORDER BY created_at DESC, order_id DESC LIMIT $3\"\n        )"
+  },
+  {
+    "file": "crates/core/src/payment_orders.rs",
+    "line": 815,
+    "sql": "&format!(\n            \"SELECT {ORDER_COLS} FROM oxsum.payment_orders \\\n             WHERE ($3::uuid IS NULL OR organization_id=$3) \\\n               AND ($4::text IS NULL OR purpose=$4) \\\n               AND ($5::text IS NULL OR status=$5) \\\n               AND ($1::uuid IS NULL OR (created_at, order_id) < \\\n                    (SELECT created_at, order_id FROM oxsum.payment_orders WHERE order_id=$1)) \\\n             ORDER BY created_at DESC, order_id DESC LIMIT $2\"\n        )"
+  },
+  {
+    "file": "crates/core/src/payment_orders.rs",
+    "line": 851,
+    "sql": "&format!(\n            \"SELECT {FULFILL_COLS} FROM oxsum.payment_fulfillments WHERE order_id=$1\"\n        )"
+  },
+  {
+    "file": "crates/core/src/payment_orders.rs",
+    "line": 1223,
+    "sql": "&format!(\n            \"SELECT {ORDER_COLS} FROM oxsum.payment_orders \\\n             WHERE status='paid' AND (purpose <> 'bundle' OR bundle_offer IS NOT NULL) \\\n               AND (purpose='plan_period' OR (NOT EXISTS(SELECT 1 FROM oxsum.disputes d WHERE d.order_id=payment_orders.order_id AND d.state='lost') AND NOT EXISTS(SELECT 1 FROM oxsum.nonplan_refund_effects e WHERE e.order_id=payment_orders.order_id))) \\\n               AND (purpose <> 'plan_period' OR \\\n               EXISTS(SELECT 1 FROM oxsum.plan_periods p WHERE p.authorization_kind='payment_order' \\\n                 AND p.authorization_ref=payment_orders.order_id) OR (plan_payment IS NOT NULL \\\n               AND NOT EXISTS(SELECT 1 FROM oxsum.refunds r WHERE r.order_id=payment_orders.order_id \\\n                 AND (r.state IN ('requested','provider_pending','succeeded') OR EXISTS(SELECT 1 FROM oxsum.plan_refund_effects e WHERE e.refund_id=r.refund_id))))) \\\n             ORDER BY created_at LIMIT $1\"\n        )"
+  },
+  {
+    "file": "crates/core/src/statements.rs",
+    "line": 386,
+    "sql": "&source_sql"
+  },
+  {
+    "file": "crates/core/src/statements.rs",
+    "line": 612,
+    "sql": "&format!(\n            \"SELECT {STATEMENT_COLS} FROM oxsum.statements WHERE organization_id=$1 AND period=$2\"\n        )"
+  },
+  {
+    "file": "crates/core/src/statements.rs",
+    "line": 629,
+    "sql": "&format!(\n            \"SELECT {STATEMENT_COLS} FROM oxsum.statements WHERE statement_id = $1\"\n        )"
+  },
+  {
+    "file": "crates/core/src/statements.rs",
+    "line": 701,
+    "sql": "&hashes_sql"
+  },
+  {
+    "file": "crates/core/src/statements.rs",
+    "line": 729,
+    "sql": "&format!(\n            \"SELECT {STATEMENT_COLS} FROM oxsum.statements \\\n             WHERE ($1::uuid IS NULL OR organization_id = $1) \\\n               AND ($2::text IS NULL OR period = $2) \\\n             ORDER BY period DESC, created_at DESC\"\n        )"
+  },
+  {
+    "file": "crates/core/src/statements.rs",
+    "line": 753,
+    "sql": "&format!(\n            \"SELECT {STATEMENT_COLS} FROM oxsum.statements \\\n             WHERE organization_id = $1 AND status = 'finalized' \\\n             ORDER BY period DESC\"\n        )"
+  },
+  {
+    "file": "crates/core/src/statements.rs",
+    "line": 810,
+    "sql": "&format!(\n            \"SELECT {STATEMENT_COLS} FROM oxsum.statements WHERE statement_id=$1 FOR UPDATE\"\n        )"
+  },
+  {
+    "file": "crates/core/src/statements.rs",
+    "line": 1035,
+    "sql": "&format!(\n            \"SELECT {STATEMENT_COLS} FROM oxsum.statements \\\n             WHERE organization_id = $1 AND status = 'finalized' \\\n               AND payment_status <> 'paid' \\\n             ORDER BY period FOR UPDATE\"\n        )"
+  },
+  {
+    "file": "crates/core/src/webhooks.rs",
+    "line": 584,
+    "sql": "&format!(\n            \"INSERT INTO oxsum.webhook_endpoints \\\n             (endpoint_id, organization_id, url, secret_sealed, secret_last4, events, \\\n              balance_low_minor, budget_thresholds) \\\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {ENDPOINT_COLS}\"\n        )"
+  },
+  {
+    "file": "crates/core/src/webhooks.rs",
+    "line": 615,
+    "sql": "&format!(\n            \"SELECT {ENDPOINT_COLS} FROM oxsum.webhook_endpoints \\\n             WHERE organization_id = $1 ORDER BY created_at DESC\"\n        )"
+  },
+  {
+    "file": "crates/core/src/webhooks.rs",
+    "line": 638,
+    "sql": "&format!(\n            \"DELETE FROM oxsum.webhook_endpoints \\\n             WHERE endpoint_id = $1 AND organization_id = $2 RETURNING {ENDPOINT_COLS}\"\n        )"
+  },
+  {
+    "file": "crates/core/src/webhooks.rs",
+    "line": 671,
+    "sql": "&format!(\n            \"SELECT {DELIVERY_COLS} FROM oxsum.webhook_deliveries \\\n             WHERE endpoint_id = $1 ORDER BY created_at DESC LIMIT {DELIVERY_PAGE}\"\n        )"
+  },
+  {
+    "file": "crates/core/src/webhooks.rs",
+    "line": 1066,
+    "sql": "&format!(\n            \"WITH due AS ( \\\n                 SELECT d.delivery_id FROM oxsum.webhook_deliveries d \\\n                 WHERE ((d.status = 'pending' AND d.next_attempt_at <= now()) \\\n                    OR (d.status = 'sending' AND d.claimed_at <= now() - interval '{CLAIM_LEASE_SECS} seconds')) \\\n                    AND ($1::uuid IS NULL OR d.organization_id = $1) \\\n                 ORDER BY d.next_attempt_at LIMIT {DUE_BATCH} \\\n                 FOR UPDATE SKIP LOCKED \\\n             ) \\\n             UPDATE oxsum.webhook_deliveries d \\\n             SET status = 'sending', claimed_at = now() \\\n             FROM due WHERE d.delivery_id = due.delivery_id \\\n             RETURNING d.delivery_id, d.endpoint_id, d.event_type, d.status, d.attempts, \\\n                       d.next_attempt_at, d.response_status, d.last_error, d.created_at, \\\n                       d.delivered_at, d.claimed_at, d.payload, \\\n                       (SELECT e.url FROM oxsum.webhook_endpoints e WHERE e.endpoint_id = d.endpoint_id) AS url, \\\n                       (SELECT e.secret_sealed FROM oxsum.webhook_endpoints e WHERE e.endpoint_id = d.endpoint_id) AS secret_sealed\"\n        )"
+  },
+  {
+    "file": "crates/core/src/customers.rs",
+    "line": 123,
+    "sql": "&format!(\"SELECT {COLUMNS} FROM oxsum.customer_profiles c JOIN oxsum.organizations o USING (organization_id) WHERE c.business_id=$1 AND c.organization_id=$2\")"
+  },
+  {
+    "file": "crates/core/src/customers.rs",
+    "line": 157,
+    "sql": "&format!(\"SELECT {COLUMNS} FROM oxsum.customer_profiles c JOIN oxsum.organizations o USING (organization_id) JOIN oxsum.integration_credentials g ON g.business_id=c.business_id AND g.credential_id=$2 WHERE c.business_id=$1 AND ((g.application_id IS NULL AND EXISTS(SELECT 1 FROM oxsum.integration_credential_customers a WHERE a.credential_id=g.credential_id AND a.organization_id=c.organization_id)) OR (g.application_id IS NOT NULL AND EXISTS(SELECT 1 FROM oxsum.application_customers a WHERE a.application_id=g.application_id AND a.organization_id=c.organization_id))) AND ($3::uuid IS NULL OR c.organization_id>$3) ORDER BY c.organization_id LIMIT $4\")"
+  },
+  {
+    "file": "crates/core/src/customers.rs",
+    "line": 204,
+    "sql": "&format!(\"SELECT {COLUMNS} FROM oxsum.customer_profiles c JOIN oxsum.organizations o USING (organization_id) WHERE c.business_id=$1 AND ($2::uuid IS NULL OR c.organization_id>$2) ORDER BY c.organization_id LIMIT $3\")"
+  },
+  {
+    "file": "crates/core/src/journals.rs",
+    "line": 306,
+    "sql": "&format!(\n            \"SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals \\\n             WHERE organization_id=$1 AND state <> 'draft' \\\n               AND ($2::uuid IS NULL OR (created_at, journal_id) < \\\n                    (SELECT created_at, journal_id FROM oxsum.invoice_journals WHERE journal_id=$2)) \\\n             ORDER BY created_at DESC, journal_id DESC LIMIT $3\"\n        )"
+  },
+  {
+    "file": "crates/core/src/journals.rs",
+    "line": 372,
+    "sql": "&format!(\n            \"SELECT {LINE_COLS} FROM oxsum.invoice_journal_lines \\\n             WHERE journal_id=$1 ORDER BY created_at, line_id\"\n        )"
+  },
+  {
+    "file": "crates/core/src/journals.rs",
+    "line": 418,
+    "sql": "&format!(\n            \"SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals \\\n             WHERE business_id=$1 AND state <> 'draft' \\\n               AND ($3::text IS NULL OR state=$3) \\\n               AND ($4::uuid IS NULL OR customer_plan_id=$4) \\\n               AND ($5::int IS NULL OR period_index=$5) \\\n               AND ($2::uuid IS NULL OR (created_at, journal_id) < \\\n                    (SELECT created_at, journal_id FROM oxsum.invoice_journals WHERE journal_id=$2)) \\\n             ORDER BY created_at DESC, journal_id DESC LIMIT $6\"\n        )"
+  },
+  {
+    "file": "crates/core/src/journals.rs",
+    "line": 730,
+    "sql": "&format!(\n        \"SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals WHERE journal_id=$1 FOR UPDATE\"\n    )"
+  },
+  {
+    "file": "crates/core/src/journals.rs",
+    "line": 745,
+    "sql": "&format!(\"SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals WHERE journal_id=$1 AND organization_id=$2 AND state<>'draft'\")"
+  },
+  {
+    "file": "crates/core/src/journals.rs",
+    "line": 776,
+    "sql": "&format!(\n        \"SELECT {LINE_COLS} FROM oxsum.invoice_journal_lines \\\n         WHERE journal_id=$1 ORDER BY created_at, line_id\"\n    )"
+  },
+  {
+    "file": "crates/core/src/journals.rs",
+    "line": 839,
+    "sql": "&format!(\n            \"SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals WHERE journal_id=$1\"\n        )"
+  },
+  {
+    "file": "crates/core/src/journals.rs",
+    "line": 1410,
+    "sql": "&format!(\"SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals j WHERE EXISTS(SELECT 1 FROM oxsum.plan_periods p WHERE p.plan_period_id=j.plan_period_id AND p.authorization_kind='payment_order' AND p.authorization_ref=$1) AND j.state IN ('posted','paid','void') ORDER BY j.created_at DESC LIMIT 1 FOR UPDATE OF j\")"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 423,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 482,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 565,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 590,
+    "sql": "&sql2"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 620,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 651,
+    "sql": "&sql2"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 678,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 705,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 732,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 760,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 791,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 844,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 868,
+    "sql": "&sql2"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 1012,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 1062,
+    "sql": "&sql2"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 1305,
+    "sql": "&format!(\n            \"SELECT {RUN_COLS} FROM oxsum.reconciliation_runs \\\n             WHERE ($1::uuid IS NULL OR run_id < $1) \\\n             ORDER BY run_id DESC LIMIT $2\"\n        )"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 1332,
+    "sql": "&format!(\n            \"SELECT {RUN_COLS} FROM oxsum.reconciliation_runs WHERE run_id = $1\"\n        )"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 1359,
+    "sql": "&format!(\n            \"SELECT {EXCEPTION_COLS} FROM oxsum.reconciliation_exceptions \\\n             WHERE ($1::uuid IS NULL OR run_id = $1) \\\n               AND ($2::bool = false OR state = 'open') \\\n             ORDER BY created_at DESC LIMIT 500\"\n        )"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 1464,
+    "sql": "&format!(\n            \"SELECT {EXCEPTION_COLS} FROM oxsum.reconciliation_exceptions WHERE exception_id = $1\"\n        )"
+  },
+  {
+    "file": "crates/core/src/financial_facts.rs",
+    "line": 1515,
+    "sql": "&format!(\n            \"SELECT {EXCEPTION_COLS} FROM oxsum.reconciliation_exceptions \\\n             WHERE exception_id=$1 AND state='open' FOR UPDATE\"\n        )"
+  },
+  {
+    "file": "crates/core/src/usage_completeness.rs",
+    "line": 205,
+    "sql": "&format!(\n            \"SELECT entry_id, booking_date FROM \\\"{ledger}\\\".entries \\\n             WHERE entry_id = ANY($1)\"\n        )"
+  },
+  {
+    "file": "crates/core/src/operations.rs",
+    "line": 382,
+    "sql": "&format!(\n            \"INSERT INTO oxsum.request_operations \\\n             (operation_id, organization_id, key_id, surface, fingerprint, \\\n              bound_minor, model, channel, customer_id, terms_version) \\\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \\\n             ON CONFLICT (organization_id, fingerprint) DO NOTHING \\\n             RETURNING {OPERATION_COLS}\"\n        )"
+  },
+  {
+    "file": "crates/core/src/operations.rs",
+    "line": 408,
+    "sql": "&format!(\n            \"SELECT {OPERATION_COLS} FROM oxsum.request_operations \\\n             WHERE organization_id = $1 AND fingerprint = $2\"\n        )"
+  },
+  {
+    "file": "crates/core/src/operations.rs",
+    "line": 434,
+    "sql": "&format!(\n            \"SELECT {OPERATION_COLS} FROM oxsum.request_operations \\\n             WHERE organization_id = $1 AND fingerprint = $2\"\n        )"
+  },
+  {
+    "file": "crates/core/src/operations.rs",
+    "line": 458,
+    "sql": "&format!(\n            \"SELECT {OPERATION_COLS} FROM oxsum.request_operations \\\n             WHERE operation_id = $1 AND organization_id = $2\"\n        )"
+  },
+  {
+    "file": "crates/core/src/operations.rs",
+    "line": 476,
+    "sql": "&format!(\n            \"SELECT {OPERATION_COLS} FROM oxsum.request_operations \\\n             WHERE operation_id=$1 AND organization_id=$2\",\n        )"
+  },
+  {
+    "file": "crates/core/src/operations.rs",
+    "line": 501,
+    "sql": "&format!(\n            \"SELECT {OPERATION_COLS} FROM oxsum.request_operations \\\n             WHERE operation_id = $1 AND organization_id = $2 AND key_id = $3\"\n        )"
+  },
+  {
+    "file": "crates/core/src/operations.rs",
+    "line": 535,
+    "sql": "&format!(\n            \"SELECT {OPERATION_COLS} FROM oxsum.request_operations \\\n             WHERE ($1::uuid IS NULL OR organization_id = $1) \\\n               AND ($5::uuid IS NULL OR key_id = $5) \\\n               AND ($6::text IS NULL OR state = $6) \\\n               AND ($2::timestamptz IS NULL OR (created_at, operation_id) < ($2, $3)) \\\n             ORDER BY created_at DESC, operation_id DESC \\\n             LIMIT $4\"\n        )"
+  },
+  {
+    "file": "crates/core/src/operations.rs",
+    "line": 924,
+    "sql": "&format!(\n            \"SELECT {OPERATION_COLS} FROM oxsum.request_operations \\\n             WHERE surface <> $3 AND NOT EXISTS(SELECT 1 FROM oxsum.usage_recovery r WHERE r.operation_id=request_operations.operation_id) \\\n               AND ((state IN ('leased', 'running') AND leased_until < now()) \\\n                OR (state = 'created' AND created_at < now() - ($1 || ' seconds')::interval)) \\\n             ORDER BY created_at LIMIT $2\"\n        )"
+  },
+  {
+    "file": "crates/core/src/merchant_events.rs",
+    "line": 187,
+    "sql": "&format!(\"{EVENT_SELECT} WHERE e.receipt_id=$1\")"
+  },
+  {
+    "file": "crates/core/src/merchant_events.rs",
+    "line": 485,
+    "sql": "&format!(\n            \"{EVENT_SELECT} WHERE e.merchant_id=$1 AND e.event_id=$2 FOR UPDATE OF e\"\n        )"
+  },
+  {
+    "file": "crates/core/src/merchant_events.rs",
+    "line": 526,
+    "sql": "&format!(\"{EVENT_SELECT} WHERE e.receipt_id=$1\")"
+  },
+  {
+    "file": "crates/core/src/merchant_events.rs",
+    "line": 540,
+    "sql": "&format!(\n            \"{EVENT_SELECT} WHERE e.receipt_id=$1 FOR UPDATE OF e\"\n        )"
+  },
+  {
+    "file": "crates/core/src/merchant_events.rs",
+    "line": 581,
+    "sql": "&format!(\n            \"{EVENT_SELECT} WHERE e.state IN ('pending','accepted') ORDER BY e.updated_at,e.receipt_id LIMIT $1\"\n        )"
+  },
+  {
+    "file": "crates/core/src/merchant_events.rs",
+    "line": 596,
+    "sql": "&format!(\"{EVENT_SELECT} WHERE e.receipt_id=$1\")"
+  },
+  {
+    "file": "crates/core/src/merchant_events.rs",
+    "line": 622,
+    "sql": "&format!(\"{EVENT_SELECT} WHERE e.merchant_id=$1 AND ($2::uuid IS NULL OR e.receipt_id>$2) ORDER BY e.receipt_id LIMIT $3\")"
+  },
+  {
+    "file": "crates/core/src/jobs.rs",
+    "line": 622,
+    "sql": "&format!(\n            \"WITH due AS ( \\\n                 SELECT job_id FROM oxsum.jobs \\\n                 WHERE (status = 'pending' AND run_at <= now()) \\\n                    OR (status = 'running' AND claimed_at <= now() - interval '{CLAIM_LEASE_SECS} seconds') \\\n                 ORDER BY run_at LIMIT {limit} \\\n                 FOR UPDATE SKIP LOCKED \\\n             ) \\\n             UPDATE oxsum.jobs j \\\n             SET status = 'running', claimed_at = now() \\\n             FROM due WHERE j.job_id = due.job_id \\\n             RETURNING {JOB_COLS}\"\n        )"
+  },
+  {
+    "file": "crates/core/src/jobs.rs",
+    "line": 724,
+    "sql": "&format!(\n            \"UPDATE oxsum.jobs SET \\\n                 attempts = attempts + 1, \\\n                 last_error = $3, \\\n                 claimed_at = NULL, \\\n                 status = CASE WHEN attempts + 1 >= {MAX_ATTEMPTS} THEN 'dead' ELSE 'pending' END, \\\n                 run_at = CASE WHEN attempts + 1 >= {MAX_ATTEMPTS} THEN run_at \\\n                          ELSE now() + (ARRAY{RETRY_DELAYS_SECS:?})[LEAST(attempts + 1, {MAX_ATTEMPTS})] * interval '1 second' END, \\\n                 finished_at = CASE WHEN attempts + 1 >= {MAX_ATTEMPTS} THEN now() ELSE NULL END \\\n             WHERE job_id = $1 AND claimed_at = $2 \\\n             RETURNING status, run_at\"\n        )"
+  },
+  {
+    "file": "crates/core/src/jobs.rs",
+    "line": 763,
+    "sql": "&format!(\n            \"DELETE FROM oxsum.idempotency_records WHERE (organization_id, idempotency_key) IN ( \\\n                 SELECT organization_id, idempotency_key FROM oxsum.idempotency_records \\\n                 WHERE expires_at <= now() LIMIT {RETENTION_BATCH})\"\n        )"
+  },
+  {
+    "file": "crates/core/src/jobs.rs",
+    "line": 773,
+    "sql": "&format!(\n            \"UPDATE oxsum.usage_records SET usage_details = usage_details - 'provider_raw' \\\n             WHERE request_id IN ( \\\n                 SELECT request_id FROM oxsum.usage_records \\\n                 WHERE usage_details ? 'provider_raw' AND settled_at <= $1 LIMIT {RETENTION_BATCH})\"\n        )"
+  },
+  {
+    "file": "crates/core/src/jobs.rs",
+    "line": 786,
+    "sql": "&format!(\n            \"DELETE FROM oxsum.webhook_deliveries WHERE delivery_id IN ( \\\n                 SELECT delivery_id FROM oxsum.webhook_deliveries \\\n                 WHERE status IN ('delivered', 'failed') \\\n                   AND COALESCE(delivered_at, next_attempt_at) <= $1 LIMIT {RETENTION_BATCH})\"\n        )"
+  },
+  {
+    "file": "crates/core/src/jobs.rs",
+    "line": 800,
+    "sql": "&format!(\n            \"DELETE FROM oxsum.solana_webhook_deliveries WHERE signature IN ( \\\n                 SELECT signature FROM oxsum.solana_webhook_deliveries \\\n                 WHERE received_at <= $1 LIMIT {RETENTION_BATCH})\"\n        )"
+  },
+  {
+    "file": "crates/core/src/jobs.rs",
+    "line": 811,
+    "sql": "&format!(\n            \"DELETE FROM oxsum.jobs WHERE job_id IN ( \\\n                 SELECT job_id FROM oxsum.jobs \\\n                 WHERE status IN ('done', 'dead') AND finished_at <= $1 LIMIT {RETENTION_BATCH})\"\n        )"
+  },
+  {
+    "file": "crates/core/src/jobs.rs",
+    "line": 823,
+    "sql": "&format!(\n            \"DELETE FROM oxsum.request_log WHERE (request_id, tenant_id) IN ( \\\n                 SELECT request_id, tenant_id FROM oxsum.request_log \\\n                 WHERE created_at <= $1 LIMIT {RETENTION_BATCH})\"\n        )"
+  },
+  {
+    "file": "crates/core/src/business.rs",
+    "line": 114,
+    "sql": "&format!(\"SELECT count(*) FROM oxsum.{table}\")"
+  },
+  {
+    "file": "crates/core/src/plan_statements/application_reads.rs",
+    "line": 33,
+    "sql": "&format!(\n        \"SELECT COALESCE(sum(octet_length(to_jsonb(s)::text)+512),0)::bigint FROM (SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE {condition}) s\"\n    )"
+  },
+  {
+    "file": "crates/core/src/plan_statements/application_reads.rs",
+    "line": 39,
+    "sql": "&format!(\n        \"SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE {condition}\"\n    )"
+  },
+  {
+    "file": "crates/core/src/statement_payments/evidence.rs",
+    "line": 205,
+    "sql": "&format!(\n            \"SELECT EXISTS(SELECT 1 FROM ledger_{}.entries WHERE reverses=$1)\",\n            wallet.tenant_id()\n        )"
+  },
+  {
+    "file": "crates/core/src/evidence/application_publication.rs",
+    "line": 147,
+    "sql": "&format!(\n            \"{} WHERE r.organization_id=$1 AND r.order_id=$2 ORDER BY r.created_at LIMIT 1001\",\n            crate::refunds::REFUND_SELECT\n        )"
+  },
+  {
+    "file": "crates/core/src/evidence/application_publication.rs",
+    "line": 224,
+    "sql": "&format!(\"SELECT octet_length(to_jsonb(r)::text)::bigint FROM ledger_{tenant}.{table} r WHERE entry_id=ANY($1) LIMIT 4097\")"
+  },
+  {
+    "file": "crates/core/src/evidence/publication_tests.rs",
+    "line": 67,
+    "sql": "&format!(\n        \"CREATE FUNCTION oxsum.wait_evidence_publish() RETURNS trigger LANGUAGE plpgsql AS $$\n         BEGIN PERFORM pg_advisory_xact_lock_shared({barrier}); RETURN NEW; END $$;\n         CREATE TRIGGER wait_evidence_publish BEFORE INSERT ON oxsum.evidence_bundles\n         FOR EACH ROW EXECUTE FUNCTION oxsum.wait_evidence_publish();\"\n    )"
+  },
+  {
+    "file": "crates/core/src/evidence/publication_tests.rs",
+    "line": 150,
+    "sql": "&format!(\n        \"CREATE FUNCTION oxsum.replace_evidence_id() RETURNS trigger LANGUAGE plpgsql AS $$\n        BEGIN NEW.bundle_id := '{foreign}'::uuid; RETURN NEW; END $$;\n        CREATE TRIGGER replace_evidence_id BEFORE INSERT ON oxsum.evidence_bundles\n        FOR EACH ROW EXECUTE FUNCTION oxsum.replace_evidence_id();\"\n    )"
+  },
+  {
+    "file": "crates/core/src/evidence/corrections.rs",
+    "line": 62,
+    "sql": "&format!(\"SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE entry_id=$1 AND log_index IS NOT NULL)\")"
+  },
+  {
+    "file": "crates/core/src/nonplan_chargebacks/evidence.rs",
+    "line": 81,
+    "sql": "&format!(\"SELECT entry_id,idempotency_key,reverses,log_index,booking_date FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2\")"
+  },
+  {
+    "file": "crates/core/src/nonplan_chargebacks/evidence.rs",
+    "line": 94,
+    "sql": "&format!(\n        \"SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)\"\n    )"
+  },
+  {
+    "file": "crates/core/src/nonplan_chargebacks/evidence.rs",
+    "line": 114,
+    "sql": "&format!(\"SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1\")"
+  },
+  {
+    "file": "crates/core/src/nonplan_chargebacks/apply.rs",
+    "line": 88,
+    "sql": "&format!(\"SELECT EXISTS(SELECT 1 FROM ledger_{}.entries e WHERE entry_id=$1 AND idempotency_key=$2 AND reverses IS NULL AND log_index IS NOT NULL AND log_index<$3 AND NOT EXISTS(SELECT 1 FROM ledger_{}.entries r WHERE r.reverses=e.entry_id))\",wallet.tenant_id(),wallet.tenant_id())"
+  },
+  {
+    "file": "crates/core/src/nonplan_chargebacks/apply.rs",
+    "line": 156,
+    "sql": "&format!(\n        \"SELECT log_index FROM ledger_{}.entries WHERE entry_id=$1\",\n        wallet.tenant_id()\n    )"
+  },
+  {
+    "file": "crates/core/src/integration_applications/keys.rs",
+    "line": 218,
+    "sql": "&format!(\"SELECT {} FROM oxsum.api_keys WHERE organization_id=$1 AND ($3::uuid IS NULL OR key_id>$3) AND key_id IN(SELECT key_id FROM oxsum.application_customer_keys WHERE application_id=$2 AND organization_id=$1) ORDER BY key_id LIMIT $4\",keys::KEY_COLS)"
+  },
+  {
+    "file": "crates/core/src/integration_applications/keys.rs",
+    "line": 266,
+    "sql": "&format!(\"UPDATE oxsum.api_keys SET revoked_at=COALESCE(revoked_at,clock_timestamp()) WHERE organization_id=$1 AND key_id=$2 RETURNING {}\",keys::KEY_COLS)"
+  },
+  {
+    "file": "crates/core/src/ledger_source/tests.rs",
+    "line": 164,
+    "sql": "&format!(\n            \"UPDATE ledger_{}.entries SET log_index=NULL WHERE entry_id=$1\",\n            w.tenant\n        )"
+  },
+  {
+    "file": "crates/core/src/ledger_source/tests.rs",
+    "line": 226,
+    "sql": "&format!(\n            \"UPDATE ledger_{}.{table} SET {change} WHERE entry_id=$1\",\n            w.tenant\n        )"
+  },
+  {
+    "file": "crates/core/src/ledger_source/tests.rs",
+    "line": 290,
+    "sql": "&format!(\n        \"ALTER TABLE ledger_{}.postings RENAME TO unavailable_postings\",\n        w.tenant\n    )"
+  },
+  {
+    "file": "crates/core/src/ledger_source/tests.rs",
+    "line": 322,
+    "sql": "&format!(\n        \"UPDATE ledger_{}.entries SET description='tampered after snapshot' WHERE entry_id=$1\",\n        w.tenant\n    )"
+  },
+  {
+    "file": "crates/core/src/ledger_source/tests.rs",
+    "line": 462,
+    "sql": "&format!(\"INSERT INTO ledger_{}.periods(period_id,starts_on,ends_on,state) VALUES('october','2026-10-01','2026-10-31','sealed')\", w.tenant)"
+  },
+  {
+    "file": "crates/core/src/nonplan_refunds/evidence.rs",
+    "line": 240,
+    "sql": "&format!(\"SELECT entry_id,idempotency_key,encode(content_hash,'hex') AS hash,reverses,log_index,booking_date FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2\")"
+  },
+  {
+    "file": "crates/core/src/nonplan_refunds/evidence.rs",
+    "line": 258,
+    "sql": "&format!(\n        \"SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)\"\n    )"
+  },
+  {
+    "file": "crates/core/src/nonplan_refunds/evidence.rs",
+    "line": 276,
+    "sql": "&format!(\"SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1\")"
+  },
+  {
+    "file": "crates/core/src/nonplan_refunds/apply.rs",
+    "line": 100,
+    "sql": "&format!(\"SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries e WHERE entry_id=$1 AND idempotency_key=$2 AND reverses IS NULL AND log_index IS NOT NULL AND NOT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1))\")"
+  },
+  {
+    "file": "crates/core/src/nonplan_refunds/apply.rs",
+    "line": 105,
+    "sql": "&format!(\"SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1\")"
+  },
+  {
+    "file": "crates/core/src/financial_reconciliation/ledger.rs",
+    "line": 196,
+    "sql": "&format!(\"SELECT COALESCE(SUM(pg_column_size(a)),0)::bigint FROM (SELECT * FROM {schema}.accounts ORDER BY account_index LIMIT $1) a\")"
+  },
+  {
+    "file": "crates/core/src/financial_reconciliation/ledger.rs",
+    "line": 203,
+    "sql": "&format!(\n        \"SELECT account_index,path,opened_on FROM {schema}.accounts ORDER BY account_index LIMIT $1\"\n    )"
+  },
+  {
+    "file": "crates/core/src/financial_reconciliation/ledger.rs",
+    "line": 240,
+    "sql": "&format!(\n        \"SELECT entry_id FROM {schema}.entries ORDER BY entry_id LIMIT $1\"\n    )"
+  },
+  {
+    "file": "crates/core/src/financial_reconciliation/ledger.rs",
+    "line": 251,
+    "sql": "&format!(\"SELECT COALESCE(SUM(pg_column_size(t)),0)::bigint FROM {schema}.{table} t WHERE entry_id=ANY($1)\")"
+  },
+  {
+    "file": "crates/core/src/financial_reconciliation/tests.rs",
+    "line": 1946,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.reject_statement_test() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW.order_id='{}'::uuid THEN RAISE EXCEPTION 'statement test fault'; END IF; RETURN NEW; END $f$; CREATE TRIGGER statement_test_fault BEFORE INSERT ON oxsum.payment_fulfillments FOR EACH ROW EXECUTE FUNCTION oxsum.reject_statement_test()\",order.order_id)"
+  },
+  {
+    "file": "crates/core/src/financial_reconciliation/tests.rs",
+    "line": 2610,
+    "sql": "&format!(\"ALTER TABLE oxsum.statement_source_voids ADD CONSTRAINT {constraint} CHECK(journal_id<>'{unreserved}'::uuid) NOT VALID\")"
+  },
+  {
+    "file": "crates/core/src/financial_reconciliation/tests.rs",
+    "line": 2621,
+    "sql": "&format!(\n        \"ALTER TABLE oxsum.statement_source_voids DROP CONSTRAINT {constraint}\"\n    )"
+  },
+  {
+    "file": "crates/core/src/financial_reconciliation/tests.rs",
+    "line": 2724,
+    "sql": "&format!(\"SELECT COALESCE(SUM(CASE WHEN p.direction='D' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) JOIN ledger_{}.entries e USING(entry_id) WHERE a.path='Assets:Cash' AND p.layer='settled' AND e.log_index IS NOT NULL\",w.tenant,w.tenant,w.tenant)"
+  },
+  {
+    "file": "crates/core/src/financial_reconciliation/sources.rs",
+    "line": 183,
+    "sql": "&format!(\"SELECT COALESCE(SUM(pg_column_size(t)),0)::bigint FROM (SELECT * FROM oxsum.{table} t WHERE {ownership} ORDER BY {identity} LIMIT $2) t\")"
+  },
+  {
+    "file": "crates/core/src/financial_reconciliation/sources.rs",
+    "line": 194,
+    "sql": "&format!(\"SELECT t.*,to_jsonb(t) AS evidence_row FROM oxsum.{table} t WHERE {ownership} ORDER BY {identity} LIMIT $2\")"
+  },
+  {
+    "file": "crates/core/src/wallet/keys.rs",
+    "line": 72,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/wallet/keys.rs",
+    "line": 126,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/wallet/keys.rs",
+    "line": 170,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/wallet/keys.rs",
+    "line": 233,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/wallet/keys.rs",
+    "line": 274,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/wallet/keys.rs",
+    "line": 313,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/wallet/transaction_reads.rs",
+    "line": 127,
+    "sql": "&format!(\n            \"SELECT period_id,starts_on,ends_on,state FROM ledger_{}.periods ORDER BY starts_on\",\n            self.tenant_id,\n        )"
+  },
+  {
+    "file": "crates/core/src/wallet/request_correction.rs",
+    "line": 32,
+    "sql": "&format!(\n            \"SELECT EXISTS (SELECT 1 FROM ledger_{}.entries WHERE reverses=$1)\",\n            self.tenant_id\n        )"
+  },
+  {
+    "file": "crates/core/src/wallet/promo.rs",
+    "line": 297,
+    "sql": "&format!(\n                \"SELECT EXISTS (SELECT 1 FROM ledger_{schema}.entries WHERE idempotency_key = $1)\"\n            )"
+  },
+  {
+    "file": "crates/core/src/wallet/promo.rs",
+    "line": 306,
+    "sql": "&format!(\n                \"SELECT COALESCE(SUM(p.amount_minor), 0)::bigint \\\n                 FROM ledger_{schema}.postings p \\\n                 JOIN ledger_{schema}.entries e ON e.entry_id = p.entry_id \\\n                 WHERE p.account_index = $1 AND p.direction = 'C' AND p.layer = 'settled' \\\n                   AND e.log_index IS NOT NULL \\\n                   AND EXISTS (SELECT 1 FROM ledger_{schema}.postings q \\\n                       WHERE q.entry_id = p.entry_id AND q.account_index = $2 \\\n                         AND q.direction = 'D' AND q.layer = 'settled')\"\n            )"
+  },
+  {
+    "file": "crates/core/src/wallet/promo.rs",
+    "line": 320,
+    "sql": "&format!(\n                \"SELECT COALESCE(SUM(p.amount_minor), 0)::bigint \\\n                 FROM ledger_{schema}.postings p \\\n                 JOIN ledger_{schema}.entries e ON e.entry_id = p.entry_id \\\n                 WHERE p.account_index = $1 AND p.direction = 'D' AND p.layer = 'settled' \\\n                   AND e.log_index IS NOT NULL AND e.idempotency_key <> $2\"\n            )"
+  },
+  {
+    "file": "crates/core/src/wallet/promo.rs",
+    "line": 331,
+    "sql": "&format!(\n                \"SELECT COALESCE(SUM(CASE WHEN p.direction = 'C' THEN p.amount_minor \\\n                                          ELSE -p.amount_minor END), 0)::bigint \\\n                 FROM ledger_{schema}.postings p \\\n                 JOIN ledger_{schema}.entries e ON e.entry_id = p.entry_id \\\n                 WHERE p.account_index = $1 AND p.layer = 'settled' AND e.log_index IS NOT NULL\"\n            )"
+  },
+  {
+    "file": "crates/core/src/wallet/promo.rs",
+    "line": 366,
+    "sql": "&format!(\n                    \"SELECT EXISTS (SELECT 1 FROM ledger_{schema}.entries WHERE idempotency_key = $1)\"\n                )"
+  },
+  {
+    "file": "crates/core/src/wallet/promo.rs",
+    "line": 397,
+    "sql": "&format!(\n                \"SELECT EXISTS (SELECT 1 FROM ledger_{schema}.entries WHERE idempotency_key = $1)\"\n            )"
+  },
+  {
+    "file": "crates/core/src/wallet/promo.rs",
+    "line": 461,
+    "sql": "&format!(\n                    \"SELECT EXISTS (SELECT 1 FROM ledger_{schema}.entries WHERE idempotency_key = $1)\"\n                )"
+  },
+  {
+    "file": "crates/core/src/wallet/charge_receipt.rs",
+    "line": 582,
+    "sql": "&format!(\"SELECT EXISTS (SELECT 1 FROM ledger_{tenant}.entries WHERE entry_id=ANY($1))\")"
+  },
+  {
+    "file": "crates/core/src/wallet/plan.rs",
+    "line": 291,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/wallet/plan.rs",
+    "line": 359,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/wallet/admission.rs",
+    "line": 275,
+    "sql": "&format!(\n            \"SELECT k.spend_limit_minor,k.budget_duration,k.model_allowlist,k.max_concurrent_holds,k.organization_id, \\\n             k.revoked_at IS NOT NULL OR (k.expires_at IS NOT NULL AND k.expires_at<=clock_timestamp()) AS inactive, \\\n             (o.suspended_at IS NOT NULL OR o.dunning_suspended_at IS NOT NULL OR EXISTS(SELECT 1 FROM oxsum.customer_profiles c WHERE c.organization_id=o.organization_id AND c.state='archived')) AS suspended, \\\n             m.user_id AS member FROM oxsum.api_keys k JOIN oxsum.organizations o USING(organization_id) \\\n             LEFT JOIN oxsum.memberships m ON m.organization_id=k.organization_id AND m.user_id=k.created_by \\\n             WHERE k.key_id=$1 AND o.tenant_id=$2{key_lock}\",\n        )"
+  },
+  {
+    "file": "crates/core/src/wallet/admission.rs",
+    "line": 325,
+    "sql": "&format!(\"SELECT budget_limit_minor,team_id FROM oxsum.memberships WHERE organization_id=$1 AND user_id=$2{row_lock}\")"
+  },
+  {
+    "file": "crates/core/src/wallet/admission.rs",
+    "line": 338,
+    "sql": "&format!(\"SELECT budget_limit_minor FROM oxsum.teams WHERE organization_id=$1 AND team_id=$2{row_lock}\")"
+  },
+  {
+    "file": "crates/core/src/wallet/balances.rs",
+    "line": 143,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/wallet/balances.rs",
+    "line": 172,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/wallet/balances.rs",
+    "line": 322,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/wallet/reads.rs",
+    "line": 529,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/wallet/reads.rs",
+    "line": 557,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/refunds/dispute_resolution.rs",
+    "line": 45,
+    "sql": "&format!(\n        \"SELECT entry_id,idempotency_key,reverses,log_index FROM ledger_{tenant}.entries \\\n         WHERE entry_id=$1 OR idempotency_key=$2\"\n    )"
+  },
+  {
+    "file": "crates/core/src/refunds/dispute_resolution.rs",
+    "line": 65,
+    "sql": "&format!(\n            \"SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)\"\n        )"
+  },
+  {
+    "file": "crates/core/src/refunds/dispute_resolution.rs",
+    "line": 75,
+    "sql": "&format!(\n        \"SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p \\\n         JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1\"\n    )"
+  },
+  {
+    "file": "crates/core/src/refunds/dispute_resolution.rs",
+    "line": 255,
+    "sql": "&format!(\"{SCOPED_DISPUTE} FOR UPDATE OF d\")"
+  },
+  {
+    "file": "crates/core/src/refunds/dispute_resolution.rs",
+    "line": 382,
+    "sql": "&format!(\"{SCOPED_DISPUTE} FOR UPDATE OF d\")"
+  },
+  {
+    "file": "crates/core/src/plan_usage_corrections/evidence.rs",
+    "line": 311,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/src/plan_usage_corrections/evidence.rs",
+    "line": 400,
+    "sql": "&format!(\"SELECT EXISTS(SELECT 1 FROM ledger_{}.entries WHERE reverses=ANY($1) AND log_index IS NOT NULL)\",wallet.tenant_id())"
+  },
+  {
+    "file": "crates/core/src/plan_usage_corrections/evidence.rs",
+    "line": 518,
+    "sql": "&format!(\"SELECT entry_id FROM ledger_{}.entries WHERE substring(idempotency_key FROM 1 FOR $1)=convert_to($2,'UTF8') AND log_index IS NOT NULL ORDER BY entry_id\",wallet.tenant_id())"
+  },
+  {
+    "file": "crates/core/src/plan_usage_corrections/evidence.rs",
+    "line": 557,
+    "sql": "&format!(\"SELECT entry_id,encode(content_hash,'hex') AS content_hash,description,idempotency_key,reverses FROM ledger_{tenant}.entries WHERE entry_id=$1 AND log_index IS NOT NULL\")"
+  },
+  {
+    "file": "crates/core/src/plan_usage_corrections/evidence.rs",
+    "line": 562,
+    "sql": "&format!(\"SELECT a.path,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1 ORDER BY posting_index\")"
+  },
+  {
+    "file": "crates/core/src/plan_recognition/tests.rs",
+    "line": 663,
+    "sql": "&format!(\"SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) JOIN ledger_{}.entries e USING(entry_id) WHERE a.path=$1 AND p.layer='settled' AND e.log_index IS NOT NULL\",w.tenant,w.tenant,w.tenant)"
+  },
+  {
+    "file": "crates/core/src/plan_recognition/tests.rs",
+    "line": 1491,
+    "sql": "&format!(\"SELECT count(*) FROM oxsum.plan_accounting_effects a JOIN ledger_{}.entries e ON e.entry_id=a.entry_id WHERE a.plan_period_id=$1 AND a.kind='recognition' AND e.booking_date<>$2\",w.tenant)"
+  },
+  {
+    "file": "crates/core/src/plan_recognition/tests.rs",
+    "line": 2029,
+    "sql": "&format!(\"SELECT COALESCE(SUM(p.amount_minor),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path='Income:PlanFees' AND p.direction='C' AND p.layer='settled'\",user.organization.tenant_id,user.organization.tenant_id)"
+  },
+  {
+    "file": "crates/core/src/invoice_corrections/apply.rs",
+    "line": 239,
+    "sql": "&format!(\n        \"SELECT COALESCE(MAX(log_index),0)::bigint FROM ledger_{}.entries\",\n        wallet.tenant_id()\n    )"
+  },
+  {
+    "file": "crates/core/src/sale_books/store.rs",
+    "line": 70,
+    "sql": "&format!(\n        \"{SCHEDULES} WHERE s.business_id=$1 AND s.schedule_id=$2\"\n    )"
+  },
+  {
+    "file": "crates/core/src/sale_books/store.rs",
+    "line": 498,
+    "sql": "&format!(\"{SCHEDULES} WHERE s.business_id=$1 AND s.book_id=$2 ORDER BY s.effective_from,s.schedule_id\")"
+  },
+  {
+    "file": "crates/core/src/sale_books/store.rs",
+    "line": 524,
+    "sql": "&format!(\"{SCHEDULES} WHERE s.business_id=$1 AND s.organization_id=$2 ORDER BY s.effective_from,s.schedule_id\")"
+  },
+  {
+    "file": "crates/core/src/sale_books/store.rs",
+    "line": 852,
+    "sql": "&format!(\"{SCHEDULES} WHERE s.business_id=$1 AND (s.kind='default' OR (s.organization_id=$2 AND (s.kind='assigned' OR s.model=$3))) AND s.effective_from<=$4 AND (COALESCE(e.effective_until,s.scheduled_until) IS NULL OR $4<COALESCE(e.effective_until,s.scheduled_until)) ORDER BY CASE s.kind WHEN 'override' THEN 0 WHEN 'assigned' THEN 1 ELSE 2 END LIMIT 4\")"
+  },
+  {
+    "file": "crates/core/tests/core/plan_usage_corrections.rs",
+    "line": 262,
+    "sql": "&format!(\"SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path=$1 AND p.layer='settled'\",w.tenant,w.tenant)"
+  },
+  {
+    "file": "crates/core/tests/core/plan_usage_corrections.rs",
+    "line": 621,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.statement_id='{}'::uuid AND NEW.description='Correction of previously settled usage billed twice' THEN RAISE EXCEPTION 'injected document write failure'; END IF; RETURN NEW; END $$\",w.statement)"
+  },
+  {
+    "file": "crates/core/tests/core/plan_usage_corrections.rs",
+    "line": 622,
+    "sql": "&format!(\"CREATE TRIGGER {function} BEFORE INSERT ON oxsum.plan_statement_lines FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()\" )"
+  },
+  {
+    "file": "crates/core/tests/core/plan_usage_corrections.rs",
+    "line": 639,
+    "sql": "&format!(\n        \"DROP TRIGGER {function} ON oxsum.plan_statement_lines\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/plan_usage_corrections.rs",
+    "line": 916,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='dispute.resolve' AND NEW.target='{dispute}' THEN RAISE EXCEPTION 'injected corrected-source audit failure'; END IF; RETURN NEW; END $$\")"
+  },
+  {
+    "file": "crates/core/tests/core/plan_usage_corrections.rs",
+    "line": 918,
+    "sql": "&format!(\"CREATE TRIGGER {function} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()\")"
+  },
+  {
+    "file": "crates/core/tests/core/plan_usage_corrections.rs",
+    "line": 944,
+    "sql": "&format!(\"DROP TRIGGER {function} ON oxsum.finance_audit\")"
+  },
+  {
+    "file": "crates/core/tests/core/plan_usage_corrections.rs",
+    "line": 948,
+    "sql": "&format!(\"DROP FUNCTION oxsum.{function}()\")"
+  },
+  {
+    "file": "crates/core/tests/core/customer_statements.rs",
+    "line": 544,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='business.customer.monthly_statement' AND NEW.detail->>'organizationId'='{org}' THEN RAISE EXCEPTION 'injected audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {name} BEFORE INSERT ON oxsum.admin_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{name}();\")"
+  },
+  {
+    "file": "crates/core/tests/core/customer_statements.rs",
+    "line": 549,
+    "sql": "&format!(\n        \"DROP TRIGGER {name} ON oxsum.admin_audit; DROP FUNCTION oxsum.{name}();\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/customer_statements.rs",
+    "line": 1028,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{trigger}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.reference='{}' THEN RAISE EXCEPTION 'injected receipt failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {trigger} BEFORE INSERT ON oxsum.monthly_repayments FOR EACH ROW EXECUTE FUNCTION oxsum.{trigger}()\",request.reference)"
+  },
+  {
+    "file": "crates/core/tests/core/customer_statements.rs",
+    "line": 1045,
+    "sql": "&format!(\n        \"DROP TRIGGER {trigger} ON oxsum.monthly_repayments; DROP FUNCTION oxsum.{trigger}()\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/plan_statement_locks.rs",
+    "line": 377,
+    "sql": "&format!(\n            \"SELECT SUM(CASE WHEN p.direction='D' THEN p.amount_minor ELSE -p.amount_minor END)::bigint \\\n             FROM ledger_{0}.postings p JOIN ledger_{0}.accounts a USING(account_index) \\\n             WHERE a.path='Assets:Cash' AND p.layer='settled'\",\n            w.wallet.tenant_id()\n        )"
+  },
+  {
+    "file": "crates/core/tests/core/dispute_atomicity.rs",
+    "line": 247,
+    "sql": "&format!(\n        \"SELECT COALESCE(jsonb_object_agg(path,net),'{{}}'::jsonb) FROM (SELECT a.path,COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint AS net FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) JOIN ledger_{tenant}.entries e USING(entry_id) WHERE p.layer='settled' AND e.log_index IS NOT NULL GROUP BY a.path) n\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/dispute_atomicity.rs",
+    "line": 380,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='dispute.resolve' AND NEW.target='{}' THEN RAISE EXCEPTION 'injected audit failure after ledger append'; END IF; RETURN NEW; END $$\", w.dispute)"
+  },
+  {
+    "file": "crates/core/tests/core/dispute_atomicity.rs",
+    "line": 382,
+    "sql": "&format!(\"CREATE TRIGGER {function} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()\")"
+  },
+  {
+    "file": "crates/core/tests/core/dispute_atomicity.rs",
+    "line": 386,
+    "sql": "&format!(\"DROP TRIGGER {function} ON oxsum.finance_audit\")"
+  },
+  {
+    "file": "crates/core/tests/core/dispute_atomicity.rs",
+    "line": 390,
+    "sql": "&format!(\"DROP FUNCTION oxsum.{function}()\")"
+  },
+  {
+    "file": "crates/core/tests/core/invitation_consent.rs",
+    "line": 91,
+    "sql": "&format!(\"SELECT count(*) FROM oxsum.{table}\")"
+  },
+  {
+    "file": "crates/core/tests/core/application_accounts.rs",
+    "line": 339,
+    "sql": "&format!(\"CREATE TRIGGER test_application_abort BEFORE INSERT ON oxsum.integration_customer_operations FOR EACH ROW EXECUTE FUNCTION oxsum.test_application_abort('{}')\",app.application_id)"
+  },
+  {
+    "file": "crates/core/tests/core/application_accounts.rs",
+    "line": 471,
+    "sql": "&format!(\n        \"SELECT provenance_actor FROM ledger_{tenant}.entries WHERE entry_id=$1\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/application_accounts.rs",
+    "line": 487,
+    "sql": "&format!(\n        \"SELECT description FROM ledger_{tenant}.entries WHERE entry_id=$1\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/application_consent.rs",
+    "line": 238,
+    "sql": "&format!(\"DELETE FROM oxsum.{table} WHERE invitation_id=$1\")"
+  },
+  {
+    "file": "crates/core/tests/core/application_consent.rs",
+    "line": 427,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{trigger}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.target='{}' AND NEW.action='customer.application.link.accept' THEN RAISE EXCEPTION 'fixture audit fault'; END IF; RETURN NEW; END $$; CREATE TRIGGER {trigger} BEFORE INSERT ON oxsum.admin_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{trigger}();\",org)"
+  },
+  {
+    "file": "crates/core/tests/core/application_consent.rs",
+    "line": 438,
+    "sql": "&format!(\n        \"DROP TRIGGER {trigger} ON oxsum.admin_audit; DROP FUNCTION oxsum.{trigger}();\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/metering.rs",
+    "line": 809,
+    "sql": "&format!(\n        \"SELECT description FROM ledger_{}.entries WHERE entry_id = $1\",\n        w.tenant_id\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_refunds.rs",
+    "line": 189,
+    "sql": "&format!(\"SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path=$1 AND p.layer='settled'\",w.wallet.tenant_id(),w.wallet.tenant_id())"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_refunds.rs",
+    "line": 698,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.idempotency_key='nonplan-refund-cash:{}' THEN RAISE EXCEPTION 'controlled refund audit failure'; END IF; RETURN NEW; END $$\",refund.refund_id)"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_refunds.rs",
+    "line": 699,
+    "sql": "&format!(\"CREATE TRIGGER {function} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()\" )"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_refunds.rs",
+    "line": 718,
+    "sql": "&format!(\"DROP TRIGGER {function} ON oxsum.finance_audit\")"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_refunds.rs",
+    "line": 722,
+    "sql": "&format!(\"DROP FUNCTION oxsum.{function}()\")"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_refunds.rs",
+    "line": 1226,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='nonplan_refund.recover' AND NEW.target='{}' THEN RAISE EXCEPTION 'controlled recovery audit failure'; END IF; RETURN NEW; END $$\",refund.refund_id)"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_refunds.rs",
+    "line": 1227,
+    "sql": "&format!(\"CREATE TRIGGER {function} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()\" )"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_refunds.rs",
+    "line": 1237,
+    "sql": "&format!(\"DROP TRIGGER {function} ON oxsum.finance_audit\")"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_refunds.rs",
+    "line": 1241,
+    "sql": "&format!(\"DROP FUNCTION oxsum.{function}()\")"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_refunds.rs",
+    "line": 1352,
+    "sql": "&format!(\n            \"UPDATE ledger_{}.entries SET description='tampered fixture' WHERE entry_id=$1\",\n            w.wallet.tenant_id()\n        )"
+  },
+  {
+    "file": "crates/core/tests/core/request_corrections.rs",
+    "line": 154,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.reject_correction_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='business.request.correct' AND NEW.detail->'request'->>'sourceEntryId'='{source}' THEN RAISE EXCEPTION 'injected audit failure'; END IF; RETURN NEW; END $$\")"
+  },
+  {
+    "file": "crates/core/tests/core/request_corrections.rs",
+    "line": 313,
+    "sql": "&format!(\n        \"UPDATE ledger_{}.entries SET content_hash=decode(repeat('00',32),'hex') WHERE entry_id=$1\",\n        wallet.tenant_id()\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/request_corrections.rs",
+    "line": 336,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.reject_credit_finance() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.target='{source}' THEN RAISE EXCEPTION 'injected finance failure'; END IF; RETURN NEW; END $$\")"
+  },
+  {
+    "file": "crates/core/tests/core/promo_lots.rs",
+    "line": 53,
+    "sql": "&format!(\n        \"SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint \\\n         FROM ledger_{tenant}.postings p \\\n         JOIN ledger_{tenant}.entries e ON e.entry_id=p.entry_id \\\n         JOIN ledger_{tenant}.accounts a ON a.account_index=p.account_index \\\n         WHERE a.path='Equity:Promo' AND p.layer='settled' AND e.log_index IS NOT NULL\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/promo_lots.rs",
+    "line": 67,
+    "sql": "&format!(\n        \"SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint \\\n         FROM ledger_{tenant}.postings p \\\n         JOIN ledger_{tenant}.entries e ON e.entry_id=p.entry_id \\\n         JOIN ledger_{tenant}.accounts a ON a.account_index=p.account_index \\\n         WHERE a.path='Equity:PromoExpiry' AND p.layer='settled' AND e.log_index IS NOT NULL\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/usage_daily.rs",
+    "line": 381,
+    "sql": "&format!(\n            \"SELECT content_hash FROM ledger_{}.entries WHERE entry_id = $1\",\n            f.org.tenant_id\n        )"
+  },
+  {
+    "file": "crates/core/tests/core/usage_daily.rs",
+    "line": 515,
+    "sql": "&format!(\n        \"SELECT log_index FROM ledger_{}.entries WHERE entry_id = $1\",\n        f.org.tenant_id\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/funding_preview.rs",
+    "line": 327,
+    "sql": "&format!(\n            \"UPDATE oxsum.organizations SET {column}=now() WHERE organization_id=$1\"\n        )"
+  },
+  {
+    "file": "crates/core/tests/core/funding_preview.rs",
+    "line": 335,
+    "sql": "&format!(\n            \"UPDATE oxsum.organizations SET {column}=NULL WHERE organization_id=$1\"\n        )"
+  },
+  {
+    "file": "crates/core/tests/core/application_evidence_publication.rs",
+    "line": 286,
+    "sql": "&format!(\"ALTER TABLE oxsum.evidence_bundles ADD CONSTRAINT {constraint} CHECK (organization_id<>'{org}'::uuid) NOT VALID\")"
+  },
+  {
+    "file": "crates/core/tests/core/application_evidence_publication.rs",
+    "line": 297,
+    "sql": "&format!(\n        \"ALTER TABLE oxsum.evidence_bundles DROP CONSTRAINT {constraint}\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/application_evidence_publication.rs",
+    "line": 439,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.organization_id='{org}'::uuid THEN PERFORM pg_advisory_xact_lock_shared({barrier}); END IF; RETURN NEW; END $$; CREATE TRIGGER {function} BEFORE INSERT ON oxsum.evidence_bundles FOR EACH ROW EXECUTE FUNCTION oxsum.{function}();\")"
+  },
+  {
+    "file": "crates/core/tests/core/statement_review_finance.rs",
+    "line": 124,
+    "sql": "&format!(\"SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{0}.postings p JOIN ledger_{0}.accounts a USING(account_index) JOIN ledger_{0}.entries e USING(entry_id) WHERE a.path=$1 AND p.layer='settled' AND e.log_index IS NOT NULL\",w.wallet.tenant_id())"
+  },
+  {
+    "file": "crates/core/tests/core/statement_review_finance.rs",
+    "line": 426,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.statement_id='{}'::uuid AND NEW.state='void' THEN RAISE EXCEPTION 'injected review write failure'; END IF; RETURN NEW; END $$\",w.statement.statement_id)"
+  },
+  {
+    "file": "crates/core/tests/core/statement_review_finance.rs",
+    "line": 427,
+    "sql": "&format!(\"CREATE TRIGGER {function} BEFORE UPDATE ON oxsum.plan_statements FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()\" )"
+  },
+  {
+    "file": "crates/core/tests/core/statement_review_finance.rs",
+    "line": 439,
+    "sql": "&format!(\"DROP TRIGGER {function} ON oxsum.plan_statements\")"
+  },
+  {
+    "file": "crates/core/tests/core/legacy_chargebacks.rs",
+    "line": 178,
+    "sql": "&format!(\"SELECT jsonb_object_agg(path,minor) FROM (SELECT a.path,SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END)::bigint minor FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE entry_id=$1 AND layer='settled' GROUP BY a.path) q\",w.wallet.tenant_id(),w.wallet.tenant_id())"
+  },
+  {
+    "file": "crates/core/tests/core/legacy_chargebacks.rs",
+    "line": 192,
+    "sql": "&format!(\"SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path=$1 AND p.layer='settled'\",w.wallet.tenant_id(),w.wallet.tenant_id())"
+  },
+  {
+    "file": "crates/core/tests/core/legacy_chargebacks.rs",
+    "line": 196,
+    "sql": "&format!(\n        \"SELECT encode(content_hash,'hex') FROM ledger_{}.entries WHERE entry_id=$1\",\n        w.wallet.tenant_id()\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/legacy_chargebacks.rs",
+    "line": 699,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='nonplan_chargeback.recover' AND NEW.target='{}' THEN RAISE EXCEPTION 'controlled chargeback audit failure'; END IF; RETURN NEW; END $$\",old.dispute.dispute_id)"
+  },
+  {
+    "file": "crates/core/tests/core/legacy_chargebacks.rs",
+    "line": 700,
+    "sql": "&format!(\"CREATE TRIGGER {name} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{name}()\")"
+  },
+  {
+    "file": "crates/core/tests/core/legacy_chargebacks.rs",
+    "line": 720,
+    "sql": "&format!(\"DROP TRIGGER {name} ON oxsum.finance_audit\")"
+  },
+  {
+    "file": "crates/core/tests/core/legacy_chargebacks.rs",
+    "line": 765,
+    "sql": "&format!(\"UPDATE ledger_{}.entries SET description='controlled historical corruption' WHERE entry_id=$1\",w.wallet.tenant_id())"
+  },
+  {
+    "file": "crates/core/tests/core/application_checkout.rs",
+    "line": 425,
+    "sql": "&format!(\"ALTER TABLE oxsum.application_checkout_orders ADD CONSTRAINT {constraint} CHECK(organization_id<>'{}'::uuid) NOT VALID\",w.org)"
+  },
+  {
+    "file": "crates/core/tests/core/application_checkout.rs",
+    "line": 429,
+    "sql": "&format!(\n        \"ALTER TABLE oxsum.application_checkout_orders DROP CONSTRAINT {constraint}\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/plan_refund_conservation.rs",
+    "line": 186,
+    "sql": "&sql"
+  },
+  {
+    "file": "crates/core/tests/core/wallet.rs",
+    "line": 366,
+    "sql": "&format!(\n        \"UPDATE ledger_{tenant}.accounts SET balance_limit = CASE \\\n             WHEN path = 'Assets:CreditFacility' THEN 'unlimited' ELSE 'no_debit' END \\\n         WHERE path IN ('Liabilities:Wallet', 'Equity:Bonus', 'Equity:Promo', \\\n                        'Liabilities:CreditLine', 'Assets:CreditFacility')\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/wallet.rs",
+    "line": 380,
+    "sql": "&format!(\n        \"ALTER TABLE ledger_{tenant}.accounts DROP CONSTRAINT accounts_balance_limit\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/wallet.rs",
+    "line": 386,
+    "sql": "&format!(\n        \"ALTER TABLE ledger_{tenant}.accounts ADD CONSTRAINT accounts_balance_limit \\\n         CHECK (balance_limit IN ('unlimited', 'no_credit', 'no_debit'))\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/wallet.rs",
+    "line": 394,
+    "sql": "&format!(\n        \"UPDATE ledger_{tenant}.ledger_meta SET schema_revision = NULL\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/wallet.rs",
+    "line": 402,
+    "sql": "&format!(\n        \"SELECT balance_limit FROM ledger_{tenant}.accounts \\\n         WHERE path IN ('Liabilities:Wallet', 'Equity:Bonus', 'Equity:Promo', \\\n                        'Liabilities:CreditLine', 'Assets:CreditFacility') ORDER BY path\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/wallet.rs",
+    "line": 518,
+    "sql": "&format!(\n        \"SELECT count(DISTINCT e.entry_id) FROM ledger_{name}.entries e \\\n         JOIN ledger_{name}.postings p USING (entry_id)\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/statements.rs",
+    "line": 704,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF {condition} THEN RAISE EXCEPTION 'injected monthly issuance failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {name} BEFORE INSERT OR UPDATE ON oxsum.{table} FOR EACH ROW EXECUTE FUNCTION oxsum.{name}();\")"
+  },
+  {
+    "file": "crates/core/tests/core/statements.rs",
+    "line": 707,
+    "sql": "&format!(\n            \"DROP TRIGGER {name} ON oxsum.{table}; DROP FUNCTION oxsum.{name}();\"\n        )"
+  },
+  {
+    "file": "crates/core/tests/core/statements.rs",
+    "line": 874,
+    "sql": "&format!(\n        \"LOCK TABLE ledger_{}.postings IN ACCESS EXCLUSIVE MODE\",\n        f.org.tenant_id\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/statements.rs",
+    "line": 1135,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.idempotency_key = '{key}' THEN RAISE EXCEPTION 'injected monthly audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {function} BEFORE INSERT ON oxsum.admin_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()\")"
+  },
+  {
+    "file": "crates/core/tests/core/statements.rs",
+    "line": 1147,
+    "sql": "&format!(\n        \"DROP TRIGGER {function} ON oxsum.admin_audit; DROP FUNCTION oxsum.{function}()\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/statements.rs",
+    "line": 1212,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.organization_id = '{}' THEN RAISE EXCEPTION 'injected monthly event failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {function} BEFORE INSERT ON oxsum.webhook_deliveries FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()\", f.org.id)"
+  },
+  {
+    "file": "crates/core/tests/core/statements.rs",
+    "line": 1219,
+    "sql": "&format!(\n        \"DROP TRIGGER {function} ON oxsum.webhook_deliveries; DROP FUNCTION oxsum.{function}()\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/plan_refunds.rs",
+    "line": 108,
+    "sql": "&format!(\"SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a ON a.account_index=p.account_index JOIN ledger_{}.entries e ON e.entry_id=p.entry_id WHERE a.path=$1 AND p.layer='settled' AND e.log_index IS NOT NULL\",w.tenant,w.tenant,w.tenant)"
+  },
+  {
+    "file": "crates/core/tests/core/integration_upgrade.rs",
+    "line": 84,
+    "sql": "&format!(\n        \"SELECT entry_id,content_hash FROM ledger_{}.entries ORDER BY entry_id\",\n        customer.organization.tenant_id\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/integration_upgrade.rs",
+    "line": 95,
+    "sql": "&format!(\n        \"SELECT entry_id,content_hash FROM ledger_{}.entries ORDER BY entry_id\",\n        customer.organization.tenant_id\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/generative.rs",
+    "line": 821,
+    "sql": "&format!(\"DROP SCHEMA IF EXISTS ledger_{ledger} CASCADE\")"
+  },
+  {
+    "file": "crates/core/tests/core/customer_credit.rs",
+    "line": 204,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{trigger}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.organization_id = '{id}'::uuid THEN RAISE EXCEPTION 'credit terms fixture failure'; END IF; RETURN NEW; END $$\" )"
+  },
+  {
+    "file": "crates/core/tests/core/customer_credit.rs",
+    "line": 205,
+    "sql": "&format!(\"CREATE TRIGGER {trigger} BEFORE UPDATE OF payment_terms_days ON oxsum.organizations FOR EACH ROW EXECUTE FUNCTION oxsum.{trigger}()\" )"
+  },
+  {
+    "file": "crates/core/tests/core/customer_credit.rs",
+    "line": 221,
+    "sql": "&format!(\n        \"DROP TRIGGER {trigger} ON oxsum.organizations; DROP FUNCTION oxsum.{trigger}()\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/jobs.rs",
+    "line": 851,
+    "sql": "&format!(\n        \"SELECT count(*) FROM ledger_{victim_tenant}.seals WHERE period_id = $1\"\n    )"
+  },
+  {
+    "file": "crates/core/tests/core/business.rs",
+    "line": 63,
+    "sql": "&format!(\"SELECT COALESCE(jsonb_agg(v ORDER BY v::text),'[]'::jsonb) FROM (SELECT to_jsonb(t)-'cost_basis' AS v FROM oxsum.{table} t) s\")"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_chargebacks.rs",
+    "line": 181,
+    "sql": "&format!(\"SELECT jsonb_object_agg(path,minor) FROM (SELECT a.path,SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END)::bigint minor FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE entry_id=$1 AND layer='settled' GROUP BY a.path) q\",w.wallet.tenant_id(),w.wallet.tenant_id())"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_chargebacks.rs",
+    "line": 186,
+    "sql": "&format!(\"SELECT jsonb_object_agg(path,minor) FROM (SELECT a.path,COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint minor FROM ledger_{}.accounts a LEFT JOIN ledger_{}.postings p USING(account_index) WHERE p.layer='settled' GROUP BY a.path) q\",w.wallet.tenant_id(),w.wallet.tenant_id())"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_chargebacks.rs",
+    "line": 487,
+    "sql": "&format!(\"CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='dispute.resolve' AND NEW.target='{}' THEN RAISE EXCEPTION 'injected source cash audit failure'; END IF; RETURN NEW; END $$\",dispute.dispute_id)"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_chargebacks.rs",
+    "line": 488,
+    "sql": "&format!(\"CREATE TRIGGER {function} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()\" )"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_chargebacks.rs",
+    "line": 511,
+    "sql": "&format!(\"DROP TRIGGER {function} ON oxsum.finance_audit\")"
+  },
+  {
+    "file": "crates/core/tests/core/nonplan_chargebacks.rs",
+    "line": 515,
+    "sql": "&format!(\"DROP FUNCTION oxsum.{function}()\")"
+  },
+  {
+    "file": "crates/core/tests/core/seed.rs",
+    "line": 68,
+    "sql": "&format!(\"DELETE FROM oxsum.{table} WHERE tenant_id = $1\")"
+  },
+  {
+    "file": "crates/core/tests/core/seed.rs",
+    "line": 87,
+    "sql": "&format!(\n                \"DELETE FROM oxsum.{table} WHERE organization_id = $1\"\n            )"
+  },
+  {
+    "file": "crates/core/tests/core/seed.rs",
+    "line": 101,
+    "sql": "&format!(\"DROP SCHEMA IF EXISTS \\\"{schema}\\\" CASCADE\")"
+  }
+]

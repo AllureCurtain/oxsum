@@ -15,6 +15,7 @@ Use this page to pick a document. Longer pages disagree with themselves in place
 | Connect a provider and serve the first model | [Gateway model onboarding](gateway-model-onboarding.md) |
 | Payments | [Rails](rails.md). A local fixture is not a live-money certification |
 | Why a technical choice was made | [Decisions](decisions.md). The **Status** line on an entry wins. Superseded entries stay as history and are not current instructions |
+| Cala integration scope and delivery evidence | [Cala program](cala-integration/README.md); intermediate phases are nondeployable |
 | Operator launch status | [Operator launch](roadmap/operator-launch/README.md). Screenshot and JSON captures are indexed in [EVIDENCE.md](roadmap/EVIDENCE.md) once that note is on the branch you have; the markdown conclusions are the part to read |
 | Run an operator procedure | `runbooks/` — rehearsal and ops runbooks, e.g. [Solana mainnet rehearsal](runbooks/solana-mainnet-rehearsal.md) |
 | Release gates | [Self-hosted release](self-hosted-release.md) |
