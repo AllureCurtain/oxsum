@@ -156,7 +156,7 @@ struct Tenant {
     organization_id: Uuid,
     /// The organization's display name — the sample's `organization`.
     name: String,
-    /// Its ledger tenant id; `ledger_<tenant_id>` is the schema.
+    /// Its tenant identity for scoped shared accounting/evidence reads.
     tenant_id: String,
 }
 
@@ -559,8 +559,8 @@ impl Db {
         Ok(())
     }
 
-    /// An organization whose ledger schema is absent: every claim its
-    /// projections make is unbooked, and its watches orphan by definition.
+    /// An organization whose accounting bindings are absent: its projected
+    /// financial claims are unbooked and its watches have no wallet authority.
     async fn tenant_without_ledger(
         &self,
         tenant: &Tenant,

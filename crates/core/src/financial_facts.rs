@@ -434,9 +434,8 @@ impl Db {
     }
 
     /// `usage`/`rated` under the service clock — the period reads the
-    /// settlement entry's `booking_date`, which lives in the per-tenant
-    /// ledger schema, so each tenant's rows fetch under its own
-    /// schema-qualified join and sum.
+    /// actual-effect event's `booking_date` through a customer-scoped join
+    /// against shared financial event rows.
     async fn usage_figures_service(
         &self,
         filter: &FactFilter,

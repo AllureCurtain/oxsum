@@ -31,10 +31,8 @@ impl Wallet {
         promo_minor: i64,
     ) -> Result<(), WalletError> {
         let Some(organization) = self.organization_id_hint_in(tx.connection()).await? else {
-            // A bare ledger schema has no oxsum rows at all: the promo pool
-            // stays empty there and `pool_split` would never take from it, so
-            // reaching here means the model world asked for promo money it
-            // cannot name — an internal contradiction, not user error.
+            // A promo allocation must resolve its existing customer identity.
+            // Missing ownership cannot authorize a source lot draw.
             return Err(WalletError::InvalidInput(
                 "promo draws need an organization".into(),
             ));

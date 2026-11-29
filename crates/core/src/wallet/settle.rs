@@ -304,9 +304,8 @@ impl Wallet {
     /// Whether the daily usage anchor has sealed `day` for this ledger's
     /// organization (issue #340).
     ///
-    /// A wallet opened over a bare ledger schema — the generative tests'
-    /// model-only world — has no `oxsum` tables at all: the seal cannot exist
-    /// there, so the check answers "not sealed" instead of failing the write.
+    /// The table-presence check retains the historical isolated fixture read
+    /// behavior. Normal Cala startup requires the complete application layout.
     async fn day_is_anchored(&self, day: Date) -> Result<bool, WalletError> {
         let table: Option<String> =
             sqlx::query_scalar("SELECT to_regclass('oxsum.usage_anchors')::text")
