@@ -75,7 +75,9 @@ pub(crate) async fn effect_in(
     {
         return Err(evidence::review("retained original case evidence differs"));
     }
-    let funding = *crate::entry_id_for(&format!("payment-order:{}", effect.order_id)).as_uuid();
+    let funding = *wallet
+        .event_id_for(&format!("payment-order:{}", effect.order_id))
+        .as_uuid();
     if retained["originalFunding"]["entryId"] != json!(funding)
         || wallet
             .verified_source_hash_in(tx.connection(), funding)
@@ -85,8 +87,9 @@ pub(crate) async fn effect_in(
     {
         return Err(evidence::review("retained original funding hash differs"));
     }
-    let funding_valid:bool=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT EXISTS(SELECT 1 FROM ledger_{}.entries e WHERE entry_id=$1 AND idempotency_key=$2 AND reverses IS NULL AND log_index IS NOT NULL AND log_index<$3 AND NOT EXISTS(SELECT 1 FROM ledger_{}.entries r WHERE r.reverses=e.entry_id))",wallet.tenant_id(),wallet.tenant_id())))
-        .bind(funding).bind(format!("payment-order:{}",effect.order_id).as_bytes()).bind(source.original.position).fetch_one(tx.connection()).await?;
+    let funding_valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$4) e WHERE entry_id=$1 AND idempotency_key=$2 AND reverses IS NULL AND log_index IS NOT NULL AND log_index<$3 AND NOT EXISTS(SELECT 1 FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$4) r WHERE r.reverses=e.entry_id))")
+        .bind(funding).bind(format!("payment-order:{}",effect.order_id).as_bytes()).bind(source.original.position).bind(wallet.tenant_id())
+        .fetch_one(tx.connection()).await?;
     if !funding_valid {
         return Err(evidence::review(
             "retained original funding is reversed or unsequenced",
@@ -153,12 +156,10 @@ pub(super) async fn inspect_in(
             "original funding, activity or prior returns are unproven",
         ));
     }
-    let funding_position: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT log_index FROM ledger_{}.entries WHERE entry_id=$1",
-        wallet.tenant_id()
-    )))
+    let funding_position: Option<i64> = sqlx::query_scalar("SELECT log_index FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$2) WHERE entry_id=$1")
     .bind(allocation.entry_id)
-    .fetch_optional(tx.connection())
+    .bind(wallet.tenant_id())
+        .fetch_optional(tx.connection())
     .await?
     .flatten();
     if funding_position.is_none_or(|position| position >= source.original.position) {

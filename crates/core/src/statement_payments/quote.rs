@@ -2,8 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use doubleentry::LedgerId;
-use doubleentry::storage::postgres::PostgresStore;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 use uuid::Uuid;
@@ -34,8 +32,15 @@ impl Db {
 pub(crate) async fn lock_owner_in(
     tx: &mut crate::FinancialOp,
     organization: Uuid,
-    pool: &sqlx::PgPool,
+    _pool: &sqlx::PgPool,
 ) -> Result<(), WalletError> {
+    let tenant: String =
+        sqlx::query_scalar("SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1")
+            .bind(organization)
+            .fetch_one(tx.connection())
+            .await?;
+    let scope = crate::accounting::AccountingScope::for_tenant_in(tx.connection(), &tenant).await?;
+    tx.lock_customer(scope).await?;
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text,0))",
     )
@@ -48,19 +53,6 @@ pub(crate) async fn lock_owner_in(
     // deterministic order before journals, documents, order or append ownership.
     sqlx::query("SELECT customer_plan_id FROM oxsum.customer_plans WHERE organization_id=$1 ORDER BY customer_plan_id FOR UPDATE")
         .bind(organization).fetch_all(tx.connection()).await?;
-    let tenant: String =
-        sqlx::query_scalar("SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1")
-            .bind(organization)
-            .fetch_one(tx.connection())
-            .await?;
-    crate::wallet::validate_tenant_id(&tenant)?;
-    let ledger = LedgerId::new(format!("tenant-{tenant}")).map_err(error::invalid)?;
-    // Use the engine's own lock identity; this creates no ledger or account.
-    let store = PostgresStore::<{ crate::SCALE }>::new(pool.clone(), ledger);
-    sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(store.append_lock())
-        .execute(tx.connection())
-        .await?;
     Ok(())
 }
 

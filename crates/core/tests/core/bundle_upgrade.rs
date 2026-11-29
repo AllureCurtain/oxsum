@@ -1,10 +1,12 @@
 //! Legacy bundles keep historical effects but cannot gain invented offer authority.
 #[path = "../support/integration.rs"]
 mod setup;
-use oxsum_core::{Db, NewRefundRequest, NewUser, Wallet, WalletError};
+use oxsum_core::{Db, NewRefundRequest, Wallet, WalletError};
 use sqlx::Executor;
 use uuid::Uuid;
 
+#[path = "../support/historical_identity.rs"]
+mod historical;
 #[tokio::test]
 async fn upgrade_retains_fulfilled_history_and_fences_pending_bundles_and_old_writers() {
     let Some(url) = oxsum_testkit::suite_db_url("bundle_upgrade") else {
@@ -35,18 +37,7 @@ async fn upgrade_retains_fulfilled_history_and_fences_pending_bundles_and_old_wr
             .unwrap();
         tx.commit().await.unwrap();
     }
-    let owner = setup::owner(&db).await;
-    let customer = db
-        .register(NewUser {
-            email: "bundle-upgrade@example.test".into(),
-            password: "bundle upgrade fixture password".into(),
-            organization_name: None,
-        })
-        .await
-        .unwrap();
-    let wallet = Wallet::open(db.pool().clone(), &customer.organization.tenant_id)
-        .await
-        .unwrap();
+    let customer = historical::insert(&db).await;
     let on = time::OffsetDateTime::now_utc().date();
     let fulfilled = Uuid::new_v4();
     let pending = Uuid::new_v4();
@@ -54,27 +45,12 @@ async fn upgrade_retains_fulfilled_history_and_fences_pending_bundles_and_old_wr
     for (id, status) in [(fulfilled, "fulfilled"), (pending, "paid")] {
         sqlx::query(insert)
             .bind(id)
-            .bind(customer.organization.id)
+            .bind(customer.organization)
             .bind(status)
             .execute(db.pool())
             .await
             .unwrap();
     }
-    wallet
-        .top_up(&format!("payment-order:{fulfilled}"), 5_000_000, on)
-        .await
-        .unwrap();
-    db.grant_promo_lot(
-        &wallet,
-        customer.organization.id,
-        "bundle_promo",
-        &fulfilled.to_string(),
-        1_000_000,
-        None,
-        on,
-    )
-    .await
-    .unwrap();
     let fulfillment = Uuid::new_v4();
     sqlx::query("INSERT INTO oxsum.payment_fulfillments(fulfillment_id,order_id,purpose,purpose_payload) VALUES($1,$2,'bundle','{\"creditedMinor\":5000000,\"promoMinor\":1000000}')")
         .bind(fulfillment).bind(fulfilled).execute(db.pool()).await.unwrap();
@@ -89,6 +65,28 @@ async fn upgrade_retains_fulfilled_history_and_fences_pending_bundles_and_old_wr
         .bind(historical_refund).bind(fulfilled).execute(db.pool()).await.unwrap();
     db.migrate().await.unwrap();
     db.migrate().await.unwrap();
+    let owner = setup::owner(&db).await;
+    let wallet = Wallet::open(db.pool().clone(), &customer.tenant)
+        .await
+        .unwrap();
+    // Legacy source metadata is retained. These fresh fixture effects test the
+    // current replay and return policies, not a historical ledger conversion.
+    wallet
+        .top_up(&format!("payment-order:{fulfilled}"), 5_000_000, on)
+        .await
+        .unwrap();
+    db.grant_promo_lot(
+        &wallet,
+        customer.organization,
+        "bundle_promo",
+        &fulfilled.to_string(),
+        1_000_000,
+        None,
+        on,
+    )
+    .await
+    .unwrap();
+
     let mut after: serde_json::Value =
         sqlx::query_scalar("SELECT to_jsonb(o) FROM oxsum.payment_orders o WHERE order_id=$1")
             .bind(fulfilled)
@@ -106,7 +104,7 @@ async fn upgrade_retains_fulfilled_history_and_fences_pending_bundles_and_old_wr
     assert_eq!(before, after);
     assert!(db.bundle_catalog().await.unwrap().is_empty());
     assert!(
-        db.payment_order(customer.organization.id, fulfilled)
+        db.payment_order(customer.organization, fulfilled)
             .await
             .unwrap()
             .unwrap()
@@ -134,7 +132,7 @@ async fn upgrade_retains_fulfilled_history_and_fences_pending_bundles_and_old_wr
     // route for the original manual receipt or authorizing a new automatic return.
     let replay = db
         .request_order_refund(
-            customer.organization.id,
+            customer.organization,
             fulfilled,
             &NewRefundRequest {
                 amount_minor: Some(2_000_000),
@@ -150,7 +148,7 @@ async fn upgrade_retains_fulfilled_history_and_fences_pending_bundles_and_old_wr
     assert_eq!(replay.state, "requested");
     assert!(matches!(
         db.request_order_refund(
-            customer.organization.id,
+            customer.organization,
             fulfilled,
             &NewRefundRequest {
                 amount_minor: Some(1_000_000),
@@ -162,13 +160,13 @@ async fn upgrade_retains_fulfilled_history_and_fences_pending_bundles_and_old_wr
         Err(WalletError::Conflict(message)) if message.contains("no provider refund route")
     ));
     let refunds = db
-        .order_refunds(customer.organization.id, fulfilled)
+        .order_refunds(customer.organization, fulfilled)
         .await
         .unwrap();
     assert_eq!(refunds.len(), 1);
     assert_eq!(refunds[0].refund_id, historical_refund);
     assert_eq!(
-        db.order_refundable_minor(customer.organization.id, fulfilled)
+        db.order_refundable_minor(customer.organization, fulfilled)
             .await
             .unwrap(),
         None
@@ -177,7 +175,7 @@ async fn upgrade_retains_fulfilled_history_and_fences_pending_bundles_and_old_wr
     assert!(
         sqlx::query(insert)
             .bind(Uuid::new_v4())
-            .bind(customer.organization.id)
+            .bind(customer.organization)
             .bind("paid")
             .execute(db.pool())
             .await

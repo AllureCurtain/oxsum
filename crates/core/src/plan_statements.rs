@@ -1048,7 +1048,24 @@ impl Db {
             "void" => "void",
             other => return Err(invalid(&format!("unknown release action {other:?}"))),
         };
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let authorized = self
+            .business_capability(token, crate::BusinessCapability::FundsWrite)
+            .await?;
+        if let Some(prior) = sqlx::query("SELECT target,detail FROM oxsum.finance_audit WHERE business_id=$1 AND action='statement.release' AND idempotency_key=$2")
+            .bind(authorized.business_id).bind(idempotency_key).fetch_optional(self.pool()).await? {
+            let detail: serde_json::Value = prior.try_get("detail")?;
+            if prior.try_get::<String,_>("target")? != statement_id.to_string()
+                || detail["releaseAction"] != action || detail["reason"] != reason {
+                return Err(WalletError::Conflict("statement release key names different request terms".into()));
+            }
+        }
+        let tenant: String = sqlx::query_scalar("SELECT o.tenant_id FROM oxsum.plan_statements s JOIN oxsum.organizations o USING(organization_id) WHERE s.statement_id=$1 AND s.business_id=$2 AND s.state<>'open'")
+            .bind(statement_id).bind(authorized.business_id).fetch_optional(self.pool()).await?
+            .ok_or_else(||WalletError::NotFound("unknown statement".into()))?;
+        // Open the facade before locks; borrowed financial helpers cannot check
+        // out a second connection while owning the customer/source transaction.
+        let source_wallet = crate::Wallet::open_existing(self.pool().clone(), &tenant).await?;
+        let mut tx = source_wallet.begin_financial().await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -1105,8 +1122,9 @@ impl Db {
                     "statement and journal ownership differ".into(),
                 ));
             }
-            let tenant: String = coordinates.try_get("tenant_id")?;
-            let source_wallet = crate::Wallet::open_existing(self.pool().clone(), &tenant).await?;
+            if coordinates.try_get::<String, _>("tenant_id")? != tenant {
+                return Err(WalletError::Conflict("statement customer changed".into()));
+            }
             source_wallet.lock_append_in(&mut tx).await?;
             wallet = Some(source_wallet);
         }

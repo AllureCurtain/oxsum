@@ -454,6 +454,19 @@ where
         ))
     }
 
+    /// Release process-local registrations after the owner has stopped its jobs.
+    /// Durable jobs and checkpoints remain in PostgreSQL.
+    ///
+    /// oxsum change (not upstream): joinable registrations retain Jobs whose
+    /// initializers retain this outbox. Explicit owner teardown breaks that
+    /// cycle, including migration-only runtimes that never start polling.
+    pub fn release_joinable_registrations(&self) {
+        self.joinable_registrations
+            .write()
+            .expect("joinable registrations poisoned")
+            .clear();
+    }
+
     /// Register a keyed subscriber type: per-entity consumers, created and
     /// destroyed transactionally with the entity via the returned
     /// [`Subscriptions`] capability's `subscribe_in_op`/`cancel_in_op`, each

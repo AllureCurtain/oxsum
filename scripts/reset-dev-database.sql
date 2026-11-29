@@ -1,3 +1,12 @@
+-- Legacy development reset only. Never use on a Cala/shared accounting database.
+\set ON_ERROR_STOP on
+DO $$ BEGIN
+    IF to_regclass('oxsum.accounting_runtime') IS NOT NULL
+       OR to_regclass('public.cala_accounts') IS NOT NULL THEN
+        RAISE EXCEPTION 'Cala history cannot be reset by this legacy helper; create a fresh isolated database';
+    END IF;
+END $$;
+
 -- Reset the local development database to an empty state: every tenant
 -- `ledger_*` schema is dropped and every mutable `oxsum` table is
 -- truncated. The `oxsum._migrations` registry is preserved, so the schema

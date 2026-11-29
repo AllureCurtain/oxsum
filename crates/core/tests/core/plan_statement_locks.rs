@@ -8,8 +8,6 @@ mod setup;
 
 use std::sync::Arc;
 
-use doubleentry::LedgerId;
-use doubleentry::storage::postgres::PostgresStore;
 use oxsum_core::{
     Db, MerchantEventKind, MerchantMode, MerchantSigningContext, NewRefundRequest, NewSoldPlan,
     NewUser, PeriodAuthorization, PeriodKind, PlanStatement, PlanStatementState, RefundDecision,
@@ -290,13 +288,10 @@ async fn refund_and_staff_review_serialize_without_a_statement_plan_cycle() {
             .await
             .unwrap();
         assert_eq!(receipt.state, "accepted");
-        let store = PostgresStore::<6>::new(
-            w.pool.clone(),
-            LedgerId::new(format!("tenant-{}", w.wallet.tenant_id())).unwrap(),
-        );
+        let guard = crate::accounting_fixture::customer_guard(&w.pool, w.org).await;
         let mut pin = w.pool.begin().await.unwrap();
         sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(store.append_lock())
+            .bind(guard)
             .execute(&mut *pin)
             .await
             .unwrap();
@@ -310,8 +305,8 @@ async fn refund_and_staff_review_serialize_without_a_statement_plan_cycle() {
             db.apply_refund_event(&wallet, &receipt, OffsetDateTime::now_utc().date())
                 .await
         });
-        // The real refund owns plan/journal and is stopped at ledger append.
-        let refund_pid = wait_for_blocked(&w.pool, pin_pid).await;
+        // The refund must acquire the customer guard before its source rows.
+        wait_for_blocked(&w.pool, pin_pid).await;
         let db = w.db.clone();
         let owner = w.owner.clone();
         let statement_id = w.statement.statement_id;
@@ -325,7 +320,8 @@ async fn refund_and_staff_review_serialize_without_a_statement_plan_cycle() {
             )
             .await
         });
-        wait_for_blocked(&w.pool, refund_pid).await;
+        tokio::task::yield_now().await;
+        assert!(!review_task.is_finished());
         // Review must wait for the refund's plan without taking its statement.
         let statement_lock = sqlx::query(
             "SELECT statement_id FROM oxsum.plan_statements \
@@ -374,15 +370,9 @@ async fn refund_and_staff_review_serialize_without_a_statement_plan_cycle() {
                 .await
                 .unwrap();
         assert_eq!(allocations, 1);
-        let cash: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT SUM(CASE WHEN p.direction='D' THEN p.amount_minor ELSE -p.amount_minor END)::bigint \
-             FROM ledger_{0}.postings p JOIN ledger_{0}.accounts a USING(account_index) \
-             WHERE a.path='Assets:Cash' AND p.layer='settled'",
-            w.wallet.tenant_id()
-        )))
-        .fetch_one(&w.pool)
-        .await
-        .unwrap();
+        let cash: i64 = sqlx::query_scalar(
+            "SELECT SUM(CASE WHEN direction='D' THEN amount_minor ELSE -amount_minor END)::bigint FROM oxsum.accounting_posting_rows WHERE tenant_id=$1 AND purpose='Assets:Cash' AND layer='settled'")
+            .bind(w.wallet.tenant_id()).fetch_one(&w.pool).await.unwrap();
         assert_eq!(cash, 2_000_000);
         clean(&w).await;
     }

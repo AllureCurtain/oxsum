@@ -24,7 +24,7 @@ impl Db {
         on: Date,
     ) -> Result<PlanUsageCorrection, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor =
             authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)

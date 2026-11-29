@@ -51,10 +51,7 @@ pub struct CustomerRecordScope {
 impl CustomerRecordScope {
     /// Account-wide document markers remain private even when they carry no key.
     /// Unknown document kinds fail closed for members and consumption keys.
-    pub(crate) fn allows_entry(
-        &self,
-        entry: &doubleentry::Entry<doubleentry::Balanced, { crate::SCALE }>,
-    ) -> bool {
+    pub(crate) fn allows_entry(&self, entry: &oxsum_verify::accounting::EventView) -> bool {
         if self.key_ids.is_some() && entry.document().is_some() {
             return false;
         }

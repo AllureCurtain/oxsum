@@ -1,9 +1,8 @@
 //! The bill proof bundle and its inclusion check: the entry source, the
 //! inclusion proof, and the tree head as of the proof.
 
-use doubleentry::{Balanced, Draft, Entry, Hash, InclusionProof, TreeHead};
+use doubleentry::{Hash, InclusionProof, TreeHead};
 
-use crate::SCALE;
 use crate::price::PriceLink;
 use crate::sale::SaleLink;
 
@@ -18,7 +17,7 @@ use crate::sale::SaleLink;
 #[non_exhaustive]
 pub struct ProofBundle {
     /// The entry source as stored, in the shape the content hash covers.
-    pub entry: Entry<Balanced, SCALE>,
+    pub entry: crate::accounting::EventView,
     /// The signed tree head the proof was taken against.
     pub head: TreeHead,
     /// The inclusion proof from the entry to `head`.
@@ -35,7 +34,7 @@ impl ProofBundle {
     /// Assembles a bundle from its parts.
     #[must_use]
     pub fn new(
-        entry: Entry<Balanced, SCALE>,
+        entry: crate::accounting::EventView,
         head: TreeHead,
         proof: InclusionProof,
         price: Option<PriceLink>,
@@ -67,7 +66,7 @@ impl ProofBundle {
 pub fn verify_bundle(json: &str, expected_hash: &Hash) -> Result<bool, serde_json::Error> {
     #[derive(serde::Deserialize)]
     struct Wire {
-        entry: Entry<Draft, SCALE>,
+        entry: crate::entry_source::Source,
         head: TreeHead,
         proof: InclusionProof,
     }
@@ -76,7 +75,7 @@ pub fn verify_bundle(json: &str, expected_hash: &Hash) -> Result<bool, serde_jso
     let Ok(entry) = wire.entry.adopt_verified(*expected_hash) else {
         return Ok(false);
     };
-    Ok(wire.proof.verify(&entry.content_hash(), &wire.head))
+    Ok(entry.includes(&wire.proof, &wire.head))
 }
 
 #[cfg(test)]

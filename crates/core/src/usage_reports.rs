@@ -9,8 +9,8 @@
 //!
 //! The hard part a proof has to answer is *completeness*, which a Merkle
 //! inclusion proof cannot give: it proves membership, never that the subset is
-//! every row. The honest shape is a marker — a self-balancing 1-minor
-//! `Equity:Adjustments` entry, the same shape `anchor_statement` uses — whose
+//! every row. The honest shape is an evidence-only marker with no Cala
+//! transaction or money legs, the same shape a statement uses, whose
 //! `DocumentRef` binds the subset digest (`oxsum/usage-report/v1` folded over
 //! the shown entries' content hashes in log order) and whose description
 //! commits `{endUser, from, to, entryCount, chargedTotalMinor, subsetHash}`.
@@ -32,8 +32,8 @@ use uuid::Uuid;
 
 use crate::error::WalletError;
 use crate::heads::{UsageReportV1, canonical_usage_report, usage_report_subset_hash};
-use crate::wallet::{SCALE, Wallet};
-use doubleentry::{Balanced, Entry, InclusionProof};
+use crate::wallet::Wallet;
+use doubleentry::InclusionProof;
 
 use crate::usage::MAX_END_USER;
 
@@ -44,7 +44,7 @@ use crate::usage::MAX_END_USER;
 #[serde(rename_all = "camelCase")]
 pub struct ReportEntryBundle {
     /// The entry, balanced — serialized as doubleentry's wire encoding.
-    pub entry: Entry<Balanced, SCALE>,
+    pub entry: oxsum_verify::accounting::EventView,
     /// The content hash the Merkle log commits, lowercase hex — what the
     /// verifier re-derives with `adopt_verified` before trusting the entry.
     pub content_hash: String,
@@ -103,26 +103,26 @@ impl crate::Db {
     /// subset settled before the report commits.
     async fn usage_report_subset(
         &self,
+        tx: &mut crate::FinancialOp,
         tenant_id: &str,
         end_user: &str,
         from: time::Date,
         to: time::Date,
     ) -> Result<Vec<UsageReportRow>, WalletError> {
         use sqlx::Row;
-        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT u.entry_id, e.log_index, e.content_hash \
+        let rows = sqlx::query("SELECT u.entry_id, e.log_index, e.content_hash \
              FROM oxsum.usage_records u \
-             JOIN ledger_{tenant_id}.entries e ON e.entry_id = u.entry_id \
+             JOIN (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$5) e ON e.entry_id = u.entry_id \
              WHERE u.tenant_id = $1 AND u.end_user = $2 \
                AND e.booking_date >= $3 AND e.booking_date <= $4 \
                AND u.status = 'settled' \
-             ORDER BY e.log_index"
-        )))
+             ORDER BY e.log_index")
         .bind(tenant_id)
         .bind(end_user)
         .bind(from)
         .bind(to)
-        .fetch_all(self.pool())
+        .bind(tenant_id)
+        .fetch_all(tx.connection())
         .await?;
         let mut out = Vec::with_capacity(rows.len());
         for row in &rows {
@@ -186,18 +186,55 @@ impl crate::Db {
             ));
         }
 
-        let rows = self
-            .usage_report_subset(tenant_id, end_user, from, to)
-            .await?;
+        wallet.require_customer(organization_id)?;
+        if tenant_id != wallet.tenant_id() {
+            return Err(WalletError::Forbidden(
+                "usage report customer differs".into(),
+            ));
+        }
+        let mut tx = wallet.begin_financial().await?;
+        wallet.lock_append_in(&mut tx).await?;
+        let marker_id = wallet.event_id_for(&format!("usage-report/{end_user}/{from}/{to}"));
+        let prior = self.usage_report_in(&mut tx, *marker_id.as_uuid()).await?;
+        let marker_exists = wallet
+            .verified_source_hash_in(tx.connection(), *marker_id.as_uuid())
+            .await?
+            .is_some();
+        if prior.is_some() != marker_exists {
+            return Err(WalletError::Conflict(
+                "usage report marker and frozen descriptor disagree; explicit recovery required"
+                    .into(),
+            ));
+        }
+        let prior_commitment = prior
+            .as_ref()
+            .map(|report| (report.subset_hash.clone(), report.anchor_log_index));
+        let (rows, charged_total_minor) = if let Some(prior) = prior {
+            if prior.organization_id != organization_id
+                || prior.end_user != end_user
+                || prior.from_date != from
+                || prior.to_date != to
+                || usize::try_from(prior.entry_count).ok() != Some(prior.rows.len())
+            {
+                return Err(WalletError::Conflict(
+                    "usage report frozen scope differs".into(),
+                ));
+            }
+            (prior.rows, prior.charged_total_minor)
+        } else {
+            (
+                self.usage_report_subset(&mut tx, tenant_id, end_user, from, to)
+                    .await?,
+                self.usage_report_charged_total(&mut tx, tenant_id, end_user, from, to)
+                    .await?,
+            )
+        };
         if rows.is_empty() {
             return Err(WalletError::InvalidInput(
                 "the organization has no settled usage for this endUser over the span".into(),
             ));
         }
         let entry_count = rows.len() as i64;
-        let charged_total_minor = self
-            .usage_report_charged_total(tenant_id, end_user, from, to)
-            .await?;
 
         // The subset digest and the canonical commitment the marker's
         // description carries — the two bind each other, not just the entry.
@@ -225,12 +262,26 @@ impl crate::Db {
         // The marker — appended once per span. A re-request reads back the
         // standing entry; the UNIQUE on the table is the same rule.
         let (marker_id, log_index) = wallet
-            .anchor_usage_report(end_user, &from_str, &to_str, &description, subset_hash)
+            .anchor_usage_report_in(
+                &mut tx,
+                end_user,
+                &from_str,
+                &to_str,
+                &description,
+                subset_hash,
+            )
             .await?;
+
+        if prior_commitment.is_some_and(|(hash, index)| {
+            hash != subset_hash.to_hex() || u64::try_from(index).ok() != Some(log_index)
+        }) {
+            return Err(WalletError::Conflict(
+                "usage report descriptor differs from its immutable marker".into(),
+            ));
+        }
 
         // Persist the descriptor and the frozen subset in the one transaction,
         // so the bundle a later read serves is the bundle the ledger committed.
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query(
             "INSERT INTO oxsum.usage_reports \
              (report_id, organization_id, tenant_id, end_user, from_date, to_date, \
@@ -285,24 +336,24 @@ impl crate::Db {
     /// figure is the customer's check that no shown row was dropped cheaply.
     async fn usage_report_charged_total(
         &self,
+        tx: &mut crate::FinancialOp,
         tenant_id: &str,
         end_user: &str,
         from: time::Date,
         to: time::Date,
     ) -> Result<i64, WalletError> {
-        let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT COALESCE(SUM(u.charged_minor), 0)::bigint \
+        let total: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(u.charged_minor), 0)::bigint \
              FROM oxsum.usage_records u \
-             JOIN ledger_{tenant_id}.entries e ON e.entry_id = u.entry_id \
+             JOIN (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$5) e ON e.entry_id = u.entry_id \
              WHERE u.tenant_id = $1 AND u.end_user = $2 \
                AND e.booking_date >= $3 AND e.booking_date <= $4 \
-               AND u.status = 'settled'"
-        )))
+               AND u.status = 'settled'")
         .bind(tenant_id)
         .bind(end_user)
         .bind(from)
         .bind(to)
-        .fetch_one(self.pool())
+        .bind(tenant_id)
+        .fetch_one(tx.connection())
         .await?;
         Ok(total)
     }
@@ -314,6 +365,18 @@ impl crate::Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn usage_report(&self, report_id: Uuid) -> Result<Option<UsageReport>, WalletError> {
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(tx.connection())
+            .await?;
+        self.usage_report_in(&mut tx, report_id).await
+    }
+
+    async fn usage_report_in(
+        &self,
+        tx: &mut crate::FinancialOp,
+        report_id: Uuid,
+    ) -> Result<Option<UsageReport>, WalletError> {
         use sqlx::Row;
         let Some(head) = sqlx::query(
             "SELECT organization_id, end_user, from_date, to_date, entry_count, \
@@ -321,7 +384,7 @@ impl crate::Db {
              FROM oxsum.usage_reports WHERE report_id = $1",
         )
         .bind(report_id)
-        .fetch_optional(self.pool())
+        .fetch_optional(tx.connection())
         .await?
         else {
             return Ok(None);
@@ -331,7 +394,7 @@ impl crate::Db {
              WHERE report_id = $1 ORDER BY seq",
         )
         .bind(report_id)
-        .fetch_all(self.pool())
+        .fetch_all(tx.connection())
         .await?
         .into_iter()
         .map(|row| {

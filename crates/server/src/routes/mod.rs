@@ -266,6 +266,13 @@ pub fn router(state: AppState) -> Router {
         .route("/pricing", get(usage::pricing))
         .route("/entries/{entry_id}/proof", get(log::proof))
         .route("/log/head", get(log::log_head))
+        .route("/log/identity", get(log::accounting_identity))
+        .route("/org/accounting-periods", get(log::accounting_periods))
+        .route(
+            "/org/accounting-periods/{period}",
+            get(log::accounting_period),
+        )
+        .route("/org/accounting-events", get(log::accounting_events))
         .route("/log/consistency", get(log::log_consistency))
         .route("/log/checkpoint", get(log::log_checkpoint))
         .route("/log/price-head", get(log::log_price_head))

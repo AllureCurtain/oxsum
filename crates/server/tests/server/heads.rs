@@ -226,7 +226,7 @@ async fn the_head_endpoints_need_a_credential() {
 async fn an_old_head_verifies_the_new_one_was_appended_onto_it() {
     let (app, _pool) = app_or_skip!(Some(SEED));
     let (_registration, key) = register(&app, "heads").await;
-    let tenant_id = _registration["organization"]["tenantId"]
+    let organization_id = _registration["organization"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -236,9 +236,13 @@ async fn an_old_head_verifies_the_new_one_was_appended_onto_it() {
     assert_eq!(status, StatusCode::OK, "{first}");
     let old = tree_head(&first["data"]);
     assert_eq!(old.size, 1);
-    assert_eq!(
-        first["data"]["origin"].as_str().unwrap(),
-        format!("oxsum/ledgers/{tenant_id}")
+    let (_, identity) = call(&app, "GET", "/api/v1/log/identity", None, Some(&key)).await;
+    assert_eq!(first["data"]["origin"], identity["data"]["origin"]);
+    assert!(
+        first["data"]["origin"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("/{organization_id}/1"))
     );
     check_signature(&first, old.size, &old.root.to_hex());
 
@@ -359,13 +363,13 @@ async fn each_organization_gets_its_own_origin() {
     let origin_a = head_a["data"]["origin"].as_str().unwrap();
     let origin_b = head_b["data"]["origin"].as_str().unwrap();
     assert_ne!(origin_a, origin_b);
-    assert_eq!(
-        origin_a,
-        format!(
-            "oxsum/ledgers/{}",
-            reg_a["organization"]["tenantId"].as_str().unwrap()
-        )
-    );
+    let (_, identity) = call(&app, "GET", "/api/v1/log/identity", None, Some(&key_a)).await;
+    assert_eq!(origin_a, identity["data"]["origin"].as_str().unwrap());
+    assert!(origin_a.starts_with("oxsum/accounting/"));
+    assert!(origin_a.ends_with(&format!(
+        "/{}/1",
+        reg_a["organization"]["id"].as_str().unwrap()
+    )));
     // Same operator key signs both ledgers.
     assert_eq!(
         head_a["data"]["publicKey"].as_str().unwrap(),

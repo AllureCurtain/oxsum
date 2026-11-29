@@ -196,21 +196,19 @@ pub(crate) async fn effects_in(
             return Err(error::invalid("retained statement source metadata differs"));
         }
         let k = key(&e.kind, e.source, e.journal);
-        if *crate::entry_id_for(&k).as_uuid() != e.entry || e.id != e.entry {
+        if *wallet.event_id_for(&k).as_uuid() != e.entry || e.id != e.entry {
             return Err(error::invalid("statement effect identity differs"));
         }
         let entry = crate::ledger_source::entry_in(
             tx.connection(),
             wallet.tenant_id(),
-            crate::entry_id_for(&k),
+            wallet.event_id_for(&k),
         )
         .await?
         .ok_or_else(|| error::invalid("statement cash entry is missing"))?;
-        let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT EXISTS(SELECT 1 FROM ledger_{}.entries WHERE reverses=$1)",
-            wallet.tenant_id()
-        )))
+        let reversed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$2) WHERE reverses=$1)")
         .bind(e.entry)
+        .bind(wallet.tenant_id())
         .fetch_one(tx.connection())
         .await?;
         if entry.content_hash.to_hex() != e.hash
@@ -253,23 +251,34 @@ pub(crate) async fn effects_in(
             ),
             ("Equity:Adjustments", Direction::Debit, e.suspense),
         ];
-        let nonzero = expected.iter().filter(|(_, _, amount)| *amount > 0).count();
-        if entry.entry.postings().len() != nonzero {
-            return Err(error::invalid("statement cash posting count differs"));
-        }
-        for (path, direction, amount) in expected {
-            let account = wallet.source_account(path)?;
-            if amount > 0
-                && !entry.entry.postings().iter().any(|p| {
-                    p.account == account
-                        && p.direction == direction
-                        && p.amount.to_minor() == amount
-                        && p.layer == Layer::Settled
-                        && p.currency == doubleentry::Currency::USD
-                })
+        // Fixed Cala templates may emit separate same-direction Cash legs
+        // for source allocations. Compare the exact semantic totals after the
+        // source reader has verified every actual entry and its membership.
+        let mut remaining = expected
+            .into_iter()
+            .map(|(path, direction, amount)| Ok((wallet.source_account(path)?, direction, amount)))
+            .collect::<Result<Vec<_>, WalletError>>()?;
+        for posting in entry.entry.postings() {
+            if posting.layer != Layer::Settled || posting.currency != oxsum_verify::accounting::UNIT
             {
-                return Err(error::invalid("statement cash postings differ"));
+                return Err(error::invalid(
+                    "statement cash posting layer or unit differs",
+                ));
             }
+            let expected = remaining
+                .iter_mut()
+                .find(|(account, direction, _)| {
+                    posting.account == *account && posting.direction == *direction
+                })
+                .ok_or_else(|| error::invalid("statement cash posting account differs"))?;
+            expected.2 = expected
+                .2
+                .checked_sub(posting.amount.to_minor())
+                .filter(|value| *value >= 0)
+                .ok_or_else(|| error::invalid("statement cash posting amount differs"))?;
+        }
+        if remaining.iter().any(|(_, _, amount)| *amount != 0) {
+            return Err(error::invalid("statement cash postings differ"));
         }
         effects.push(e);
     }

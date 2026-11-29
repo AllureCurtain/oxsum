@@ -11,25 +11,26 @@ use uuid::Uuid;
 
 const DAY: time::Date = date!(2026 - 11 - 09);
 
-async fn wallet() -> Option<Wallet> {
+async fn wallet() -> Option<(Wallet, sqlx::PgPool)> {
     let _ = dotenvy::dotenv();
     let url = oxsum_testkit::suite_db_url("settlement_capacity")?;
     let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(2)
+        .max_connections(3)
         .connect(&url)
         .await
         .unwrap();
     Db::from_pool(pool.clone()).migrate().await.unwrap();
-    Some(
-        Wallet::open(pool, &Uuid::new_v4().simple().to_string())
-            .await
-            .unwrap(),
-    )
+    let tenant = Uuid::new_v4().simple().to_string();
+    sqlx::query("INSERT INTO oxsum.organizations(organization_id,name,tenant_id,kind) VALUES($1,'Capacity fixture',$2,'personal')")
+        .bind(Uuid::parse_str(&tenant).unwrap()).bind(&tenant).execute(&pool).await.unwrap();
+    Some((Wallet::open(pool.clone(), &tenant).await.unwrap(), pool))
 }
 
 #[tokio::test]
 async fn complete_v14_and_v15_provenance_survives_storage_and_offline_verification() {
-    let Some(wallet) = wallet().await else { return };
+    let Some((wallet, pool)) = wallet().await else {
+        return;
+    };
     let model = "m".repeat(200);
     let requested = "q".repeat(200);
     let upstream = "u".repeat(200);
@@ -131,6 +132,15 @@ async fn complete_v14_and_v15_provenance_survives_storage_and_offline_verificati
         } else {
             description.clone()
         };
+        oxsum_core::test_fixtures::reserve_zero(
+            &pool,
+            wallet.tenant_id(),
+            &format!("composed/{version}"),
+            None,
+            DAY,
+        )
+        .await
+        .unwrap();
         let receipt = wallet
             .usage_receipt(
                 &format!("composed/{version}"),
@@ -180,9 +190,12 @@ async fn complete_v14_and_v15_provenance_survives_storage_and_offline_verificati
             oxsum_verify::ChargeCheck::Recomputed
         );
         let mut changed: serde_json::Value = serde_json::from_str(&json).unwrap();
-        changed["entry"]["description"] =
+        changed["entry"]["facts"]["description"] =
             serde_json::Value::String(description.replace("flagged", "blocked"));
-        assert!(!oxsum_core::verify_bundle(&changed.to_string(), &receipt.content_hash).unwrap());
+        assert!(!matches!(
+            oxsum_core::verify_bundle(&changed.to_string(), &receipt.content_hash),
+            Ok(true)
+        ));
     }
     assert_eq!(wallet.available().await.unwrap(), 0);
     assert_eq!(wallet.reserved().await.unwrap(), 0);
@@ -190,9 +203,14 @@ async fn complete_v14_and_v15_provenance_survives_storage_and_offline_verificati
 
 #[tokio::test]
 async fn maximum_unicode_receipt_reads_back_and_oversize_leaves_no_entry() {
-    let Some(wallet) = wallet().await else { return };
+    let Some((wallet, pool)) = wallet().await else {
+        return;
+    };
     let description = "🧾".repeat(MAX_DESCRIPTION_LEN);
     assert_eq!(description.len(), 65_536);
+    oxsum_core::test_fixtures::reserve_zero(&pool, wallet.tenant_id(), "unicode-bound", None, DAY)
+        .await
+        .unwrap();
     let receipt = wallet
         .usage_receipt("unicode-bound", &description, None, None, DAY)
         .await

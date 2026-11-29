@@ -350,7 +350,8 @@ impl Db {
                 "the plan is not accepting subscriptions".into(),
             ));
         }
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = crate::FinancialOp::for_customer(self.pool(), organization_id).await?;
+        tx.lock_organization(organization_id).await?;
         // Serialize on the organization: two binds, or a bind and a rollover,
         // cannot interleave a half-moved subscription.
         sqlx::query(
@@ -461,7 +462,8 @@ impl Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn cancel_subscription(&self, organization_id: Uuid) -> Result<bool, WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = crate::FinancialOp::for_customer(self.pool(), organization_id).await?;
+        tx.lock_organization(organization_id).await?;
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text, 0))",
         )
@@ -545,7 +547,8 @@ impl Db {
         if minor <= 0 {
             return Err(WalletError::InvalidInput("minor must be positive".into()));
         }
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        self.start_accounting().await?;
+        let mut tx = crate::FinancialOp::for_customer(self.pool(), organization_id).await?;
         let draw = self
             .admit_subscription_draw_in(&mut tx, organization_id, hold_key, minor, None)
             .await?;
@@ -575,6 +578,7 @@ impl Db {
                 subscription_id: Uuid::nil(),
             });
         }
+        tx.lock_organization(organization_id).await?;
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text, 0))",
         )
@@ -909,7 +913,14 @@ impl Db {
         hold_key: &str,
         actual_minor: i64,
     ) -> Result<Option<i64>, WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let organization: Option<Uuid> = sqlx::query_scalar(
+            "SELECT s.organization_id FROM oxsum.subscription_draws d JOIN oxsum.org_subscriptions s USING(subscription_id) WHERE d.hold_key=$1",
+        ).bind(hold_key).fetch_optional(self.pool()).await?;
+        let Some(organization) = organization else {
+            return Ok(None);
+        };
+        let mut tx = crate::FinancialOp::for_customer(self.pool(), organization).await?;
+        tx.lock_organization(organization).await?;
         let settled = self
             .settle_subscription_draw_in(&mut tx, hold_key, actual_minor)
             .await?;
@@ -953,6 +964,7 @@ impl Db {
         let Some(organization) = organization else {
             return Ok(None);
         };
+        tx.lock_organization(organization).await?;
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text, 0))",
         )
@@ -1034,6 +1046,7 @@ impl Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn rollover_due_subscriptions(&self) -> Result<RolloverReport, WalletError> {
+        self.start_accounting().await?;
         let due = sqlx::query(
             "SELECT s.subscription_id, s.organization_id, s.plan_id, \
                     s.current_period_start, s.current_period_end, s.consumed_minor, \
@@ -1055,7 +1068,8 @@ impl Db {
             let quota_minor: Option<i64> = row.try_get("quota_minor")?;
             let reset = ResetPeriod::parse(row.try_get::<&str, _>("reset_period")?)
                 .unwrap_or(ResetPeriod::Never);
-            let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+            let mut tx = crate::FinancialOp::for_customer(self.pool(), organization_id).await?;
+            tx.lock_organization(organization_id).await?;
             sqlx::query(
                 "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text, 0))",
             )
@@ -1177,7 +1191,23 @@ impl Db {
         stripe_subscription_id: &str,
         new_period_end: OffsetDateTime,
     ) -> Result<Option<OrgSubscription>, WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let organization: Option<Uuid> = sqlx::query_scalar(
+            "SELECT organization_id FROM oxsum.org_subscriptions WHERE stripe_subscription_id=$1",
+        )
+        .bind(stripe_subscription_id)
+        .fetch_optional(self.pool())
+        .await?;
+        let Some(organization) = organization else {
+            return Ok(None);
+        };
+        let mut tx = crate::FinancialOp::for_customer(self.pool(), organization).await?;
+        tx.lock_organization(organization).await?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text, 0))",
+        )
+        .bind(organization.to_string())
+        .execute(tx.connection())
+        .await?;
         let subscription = sqlx::query(
             "SELECT s.subscription_id, s.organization_id, s.plan_id, s.state, \
                     s.current_period_start, s.current_period_end, s.consumed_minor, \
@@ -1194,12 +1224,6 @@ impl Db {
             return Ok(None);
         };
         let organization_id: Uuid = subscription.try_get("organization_id")?;
-        sqlx::query(
-            "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text, 0))",
-        )
-        .bind(organization_id.to_string())
-        .execute(tx.connection())
-        .await?;
         let subscription_id: Uuid = subscription.try_get("subscription_id")?;
         let plan_id: Uuid = subscription.try_get("plan_id")?;
         let state: String = subscription.try_get("state")?;

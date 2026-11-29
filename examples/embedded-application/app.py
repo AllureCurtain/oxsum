@@ -224,7 +224,7 @@ class Application:
         org = self.org(customer)
         root = "/api/v1/integration/customers/" + org
         if action == "trust":
-            if identity(r["organizationId"]) != org or not r["origin"].startswith("oxsum/ledgers/"):
+            if identity(r["organizationId"]) != org or not (r["origin"].startswith("oxsum/accounting/") and len(r["origin"].split("/")) == 6 and r["origin"].split("/")[4] == org):
                 raise ValueError("trust must name the independently supplied customer/origin")
             key = r["key"]
             if set(key) != {"keyName", "publicKey", "keyHash"}:
@@ -342,7 +342,7 @@ class Application:
         head_raw, _ = self.transport.request("GET", "/api/v1/log/head", secret)
         proof_raw, head_raw = data_bytes(proof_raw), data_bytes(head_raw)
         proof, head = json.loads(proof_raw), json.loads(head_raw)
-        if proof["entry"]["id"] != retained[0] or head["origin"] != origin or proof["head"] != {"size": head["size"], "root": head["root"]}:
+        if proof["entry"].get("protocol") != "oxsum/accounting-evidence/v1" or proof["entry"]["record"]["eventId"] != retained[0] or head["origin"] != origin or proof["head"] != {"size": head["size"], "root": head["root"]}:
             raise ValueError("proof/head scope changed; retry read without another inference")
         manifest = {"entryId": retained[0], "contentHash": retained[1], "organizationId": org, "origin": origin, "headSize": head["size"], "headRoot": head["root"]}
         return self.write_export(directory, {"manifest.json": canonical(manifest).encode(), "settlement-bundle.json": proof_raw, "signed-head.json": head_raw, "operator-key.json": key_raw.encode()})

@@ -266,7 +266,8 @@ async fn single_connection_read_and_machine_denial() {
         .await
         .unwrap();
     let url = oxsum_testkit::suite_db_url("customer_serving_readiness").unwrap();
-    let db = Db::connect(&url, 1).await.unwrap();
+    // Two persistent engine listeners plus one caller connection.
+    let db = Db::connect(&url, 3).await.unwrap();
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(3),
         db.customer_serving_readiness(&f.principal),

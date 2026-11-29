@@ -2406,7 +2406,8 @@ impl Db {
         // computed above proved the payment on-time, honoring and screened,
         // so the rescue and the credit are one atomic step (issue #1174);
         // anything else means a raced pass settled or walked it — `Settled`.
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
+        wallet.lock_append_in(&mut tx).await?;
         let current: String = sqlx::query_scalar(
             "SELECT status FROM oxsum.deposits \
              WHERE deposit_id = $1 FOR UPDATE",
@@ -2480,7 +2481,9 @@ impl Db {
         // raced call answers the standing receipt (`is_new: false`), never a
         // second credit.
         let credit_key = format!("solana:{}", settlement.tx_hash);
-        let receipt = wallet.top_up(&credit_key, payment.amount_minor, on).await?;
+        let receipt = wallet
+            .top_up_in(&mut tx, &credit_key, payment.amount_minor, on)
+            .await?;
         // An over-delivery credits the opened amount — never the surplus —
         // and the row lands `overpaid`: the exception marker the queue reads
         // while `entry_id` still proves the credit ran (issue #1142).
@@ -2532,7 +2535,7 @@ impl Db {
                 }),
             )
             .await?;
-            if let Ok(available) = wallet.available().await {
+            if let Ok(available) = wallet.available_in(tx.connection()).await {
                 Self::clear_balance_low(&mut tx, organization_id, available).await?;
             }
         }
@@ -3359,7 +3362,8 @@ impl Db {
         let tenant_id: String = org.try_get("tenant_id")?;
         let organization_id: Uuid = org.try_get("organization_id")?;
         let wallet = tenants.get(&tenant_id).await?;
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
+        wallet.lock_append_in(&mut tx).await?;
         let row = sqlx::query(
             "SELECT status, amount_minor, payment_ref, facilitator_tx_hash, meta \
              FROM oxsum.deposits \
@@ -3402,7 +3406,9 @@ impl Db {
         // raced clear answers the standing receipt (`is_new: false`), never
         // a second credit — the same anchor the ordinary credit path books.
         let credit_key = format!("solana:{signature}");
-        let receipt = wallet.top_up(&credit_key, amount_minor, on).await?;
+        let receipt = wallet
+            .top_up_in(&mut tx, &credit_key, amount_minor, on)
+            .await?;
         // `delivered`/`expected` were recorded by the flag under the locked
         // asset's base units; an over-delivery books the opened amount and
         // lands `overpaid`, exactly like the same-day credit would have. A
@@ -3463,7 +3469,7 @@ impl Db {
                 }),
             )
             .await?;
-            if let Ok(available) = wallet.available().await {
+            if let Ok(available) = wallet.available_in(tx.connection()).await {
                 Self::clear_balance_low(&mut tx, organization_id, available).await?;
             }
         }

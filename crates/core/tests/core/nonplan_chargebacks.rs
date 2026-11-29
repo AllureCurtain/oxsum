@@ -6,8 +6,6 @@ mod setup;
 
 use std::sync::Arc;
 
-use doubleentry::LedgerId;
-use doubleentry::storage::postgres::PostgresStore;
 use oxsum_core::{
     BundlePublishRequest, BundleTerms, Db, DisputeResolution, MerchantEventKind,
     MerchantSigningContext, NewPaymentOrder, NewRefundRequest, NewUser, OrderDispute, PaymentOrder,
@@ -178,13 +176,13 @@ async fn detail(w: &World, dispute: Uuid) -> serde_json::Value {
 }
 
 async fn legs(w: &World, id: Uuid) -> serde_json::Value {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT jsonb_object_agg(path,minor) FROM (SELECT a.path,SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END)::bigint minor FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE entry_id=$1 AND layer='settled' GROUP BY a.path) q",w.wallet.tenant_id(),w.wallet.tenant_id())))
-        .bind(id).fetch_one(w.db.pool()).await.unwrap()
+    sqlx::query_scalar("SELECT jsonb_object_agg(purpose,minor) FROM (SELECT purpose,SUM(CASE WHEN direction='C' THEN amount_minor ELSE -amount_minor END)::bigint minor FROM oxsum.accounting_posting_rows WHERE tenant_id=$1 AND entry_id=$2 AND layer='settled' GROUP BY purpose) q")
+        .bind(w.wallet.tenant_id()).bind(id).fetch_one(w.db.pool()).await.unwrap()
 }
 
 async fn totals(w: &World) -> serde_json::Value {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT jsonb_object_agg(path,minor) FROM (SELECT a.path,COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint minor FROM ledger_{}.accounts a LEFT JOIN ledger_{}.postings p USING(account_index) WHERE p.layer='settled' GROUP BY a.path) q",w.wallet.tenant_id(),w.wallet.tenant_id())))
-        .fetch_one(w.db.pool()).await.unwrap()
+    sqlx::query_scalar("SELECT jsonb_object_agg(purpose,minor) FROM (SELECT purpose,SUM(CASE WHEN direction='C' THEN amount_minor ELSE -amount_minor END)::bigint minor FROM oxsum.accounting_posting_rows WHERE tenant_id=$1 AND layer='settled' GROUP BY purpose) q")
+        .bind(w.wallet.tenant_id()).fetch_one(w.db.pool()).await.unwrap()
 }
 
 #[tokio::test]
@@ -556,14 +554,10 @@ async fn loss_retries_without_pinning_pool_until_fulfillment_finishes_its_source
     let Some(w) = world().await else { return };
     let order = paid(&w, PaymentOrderPurpose::WalletTopup, false).await;
     let dispute = open(&w, &order, 250).await;
-    let store = PostgresStore::<6>::new(
-        w.db.pool().clone(),
-        LedgerId::new(format!("tenant-{}", w.wallet.tenant_id())).unwrap(),
-    )
-    .in_schema(&format!("ledger_{}", w.wallet.tenant_id()));
+    let guard = crate::accounting_fixture::customer_guard(w.db.pool(), w.org).await;
     let mut pin = w.db.pool().begin().await.unwrap();
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(store.append_lock())
+        .bind(guard)
         .execute(&mut *pin)
         .await
         .unwrap();
@@ -593,15 +587,25 @@ async fn loss_retries_without_pinning_pool_until_fulfillment_finishes_its_source
         )
         .await
     });
-    assert!(matches!(
-        timeout(Duration::from_secs(2), loss)
-            .await
-            .unwrap()
-            .unwrap(),
-        Err(WalletError::PoolBusy)
-    ));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        !loss.is_finished(),
+        "the loss queues behind original fulfillment"
+    );
+    timeout(
+        Duration::from_secs(1),
+        sqlx::query("SELECT 1").execute(w.db.pool()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     pin.rollback().await.unwrap();
     timeout(Duration::from_secs(10), grant)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    timeout(Duration::from_secs(10), loss)
         .await
         .unwrap()
         .unwrap()
@@ -813,18 +817,22 @@ async fn three_connection_bursts_queue_same_and_distinct_order_grants_off_pool()
         .await
         .unwrap();
         assert_eq!(count, orders.len() as i64);
-        low.pool().close().await;
+        let pool = low.pool().clone();
+        drop(wallet);
+        low.stop_accounting().await.unwrap();
+        drop(low);
+        timeout(Duration::from_secs(5), pool.close()).await.unwrap();
     }
 }
 
 #[tokio::test]
-async fn three_connection_grant_remains_live_with_contending_dispute() {
+async fn two_caller_connections_remain_live_with_contending_dispute() {
     let Some(w) = world().await else { return };
     let order = paid(&w, PaymentOrderPurpose::WalletTopup, false).await;
     let dispute = open(&w, &order, 250).await;
     let low = Db::connect(
         &oxsum_testkit::suite_db_url("nonplan_chargebacks").unwrap(),
-        3,
+        4,
     )
     .await
     .unwrap();
@@ -833,14 +841,10 @@ async fn three_connection_grant_remains_live_with_contending_dispute() {
             .await
             .unwrap(),
     );
-    let store = PostgresStore::<6>::new(
-        w.db.pool().clone(),
-        LedgerId::new(format!("tenant-{}", w.wallet.tenant_id())).unwrap(),
-    )
-    .in_schema(&format!("ledger_{}", w.wallet.tenant_id()));
+    let guard = crate::accounting_fixture::customer_guard(w.db.pool(), w.org).await;
     let mut pin = w.db.pool().begin().await.unwrap();
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(store.append_lock())
+        .bind(guard)
         .execute(&mut *pin)
         .await
         .unwrap();
@@ -855,23 +859,38 @@ async fn three_connection_grant_remains_live_with_contending_dispute() {
             .await
     });
     blocked(w.db.pool(), pid).await;
-    let refused = timeout(
-        Duration::from_secs(2),
-        low.resolve_order_dispute(
-            &wallet,
-            &w.owner,
-            dispute.dispute_id,
-            DisputeResolution::Lost,
-            None,
-            "small-pool-contender",
-            today(),
-        ),
+    let loss_db = low.clone();
+    let loss_wallet = wallet.clone();
+    let owner = w.owner.clone();
+    let loss = tokio::spawn(async move {
+        loss_db
+            .resolve_order_dispute(
+                &loss_wallet,
+                &owner,
+                dispute.dispute_id,
+                DisputeResolution::Lost,
+                None,
+                "small-pool-contender",
+                today(),
+            )
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!loss.is_finished());
+    timeout(
+        Duration::from_secs(1),
+        sqlx::query("SELECT 1").execute(low.pool()),
     )
     .await
+    .unwrap()
     .unwrap();
-    assert!(matches!(refused, Err(WalletError::PoolBusy)));
     pin.rollback().await.unwrap();
     timeout(Duration::from_secs(5), grant)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    timeout(Duration::from_secs(10), loss)
         .await
         .unwrap()
         .unwrap()
@@ -892,42 +911,32 @@ async fn three_connection_grant_remains_live_with_contending_dispute() {
         legs(&w, lost.recharge_entry_id.unwrap()).await,
         json!({"Assets:Cash":TOTAL,"Liabilities:Wallet":-TOTAL})
     );
-    low.pool().close().await;
+    let pool = low.pool().clone();
+    drop(wallet);
+    low.stop_accounting().await.unwrap();
+    drop(low);
+    timeout(Duration::from_secs(5), pool.close()).await.unwrap();
 }
 
 #[tokio::test]
 async fn a_reversed_chargeback_cannot_replay_as_retained_cash() {
-    use doubleentry::{
-        AccountRegistry, EntryBatch, IdempotencyKey, LedgerPolicy, LedgerStore, SealContext,
-    };
     let Some(w) = world().await else { return };
     let order = paid(&w, PaymentOrderPurpose::WalletTopup, true).await;
     let dispute = open(&w, &order, 250).await;
     let lost = lose(&w, dispute.dispute_id).await;
-    let store = PostgresStore::<6>::new(
-        w.db.pool().clone(),
-        LedgerId::new(format!("tenant-{}", w.wallet.tenant_id())).unwrap(),
+    let original = w
+        .wallet
+        .event_id_for(&format!("dispute-recharge/{}", dispute.dispute_id));
+    assert_eq!(Some(*original.as_uuid()), lost.recharge_entry_id);
+    oxsum_core::test_fixtures::reverse(
+        w.db.pool(),
+        w.wallet.tenant_id(),
+        original,
+        &Uuid::new_v4().to_string(),
+        today(),
     )
-    .in_schema(&format!("ledger_{}", w.wallet.tenant_id()));
-    let id = oxsum_core::entry_id_for(&format!("dispute-recharge/{}", dispute.dispute_id));
-    assert_eq!(Some(*id.as_uuid()), lost.recharge_entry_id);
-    let original = store.get(id).await.unwrap().unwrap();
-    let registry = AccountRegistry::from_records(store.accounts().await.unwrap()).unwrap();
-    let key = format!("historical-chargeback-reversal:{}", dispute.dispute_id);
-    let reverse = original
-        .entry
-        .reverse(
-            oxsum_core::entry_id_for(&key),
-            IdempotencyKey::new(key.as_bytes().to_vec()).unwrap(),
-            today(),
-        )
-        .seal(&SealContext {
-            accounts: &registry,
-            calendar: &store.calendar().await.unwrap(),
-            policy: &LedgerPolicy::default(),
-        })
-        .unwrap();
-    store.append(&EntryBatch::single(reverse)).await.unwrap();
+    .await
+    .unwrap();
     let before = totals(&w).await;
     assert!(matches!(
         w.db.resolve_order_dispute(
@@ -946,39 +955,35 @@ async fn a_reversed_chargeback_cannot_replay_as_retained_cash() {
 }
 
 #[tokio::test]
-async fn cancellation_releases_source_guard_and_queue_and_tiny_pool_fails_before_grant() {
+async fn cancellation_releases_customer_guard_and_queue_and_tiny_runtime_fails_before_grant() {
     let Some(w) = world().await else { return };
     let order = paid(&w, PaymentOrderPurpose::WalletTopup, false).await;
     let url = oxsum_testkit::suite_db_url("nonplan_chargebacks").unwrap();
-    let tiny = Db::connect(&url, 2).await.unwrap();
-    let tiny_wallet = Wallet::open_existing(tiny.pool().clone(), w.wallet.tenant_id())
+    let tiny_pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(Duration::from_millis(200))
+        .connect(&url)
         .await
         .unwrap();
-    assert!(matches!(
-        timeout(
-            Duration::from_secs(1),
-            tiny.fulfill_payment_order(order.order_id, &tiny_wallet, today())
-        )
-        .await
-        .unwrap(),
-        Err(WalletError::PoolBusy)
-    ));
+    let tiny = Db::from_pool(tiny_pool);
+    assert!(
+        timeout(Duration::from_secs(2), tiny.start_accounting())
+            .await
+            .unwrap()
+            .is_err()
+    );
     assert_eq!(w.wallet.available().await.unwrap(), 0);
-    tiny.pool().close().await;
+    drop(tiny);
     let low = Db::connect(&url, 3).await.unwrap();
     let wallet = Arc::new(
         Wallet::open_existing(low.pool().clone(), w.wallet.tenant_id())
             .await
             .unwrap(),
     );
-    let store = PostgresStore::<6>::new(
-        w.db.pool().clone(),
-        LedgerId::new(format!("tenant-{}", w.wallet.tenant_id())).unwrap(),
-    )
-    .in_schema(&format!("ledger_{}", w.wallet.tenant_id()));
+    let guard = crate::accounting_fixture::customer_guard(w.db.pool(), w.org).await;
     let mut pin = w.db.pool().begin().await.unwrap();
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(store.append_lock())
+        .bind(guard)
         .execute(&mut *pin)
         .await
         .unwrap();
@@ -1004,45 +1009,29 @@ async fn cancellation_releases_source_guard_and_queue_and_tiny_pool_fails_before
     .unwrap()
     .unwrap();
     assert_eq!(w.wallet.available().await.unwrap(), TOTAL);
-    low.pool().close().await;
+    let pool = low.pool().clone();
+    drop(wallet);
+    low.stop_accounting().await.unwrap();
+    drop(low);
+    timeout(Duration::from_secs(5), pool.close()).await.unwrap();
 }
 
 #[tokio::test]
 async fn reversed_original_source_never_uses_replacement_wallet_credit() {
-    use doubleentry::{
-        AccountRegistry, EntryBatch, IdempotencyKey, LedgerPolicy, LedgerStore, SealContext,
-    };
     let Some(w) = world().await else { return };
     let order = paid(&w, PaymentOrderPurpose::WalletTopup, true).await;
-    let store = PostgresStore::<6>::new(
-        w.db.pool().clone(),
-        LedgerId::new(format!("tenant-{}", w.wallet.tenant_id())).unwrap(),
+    let original = w
+        .wallet
+        .event_id_for(&format!("payment-order:{}", order.order_id));
+    oxsum_core::test_fixtures::reverse(
+        w.db.pool(),
+        w.wallet.tenant_id(),
+        original,
+        &Uuid::new_v4().to_string(),
+        today(),
     )
-    .in_schema(&format!("ledger_{}", w.wallet.tenant_id()));
-    let original = store
-        .get(oxsum_core::entry_id_for(&format!(
-            "payment-order:{}",
-            order.order_id
-        )))
-        .await
-        .unwrap()
-        .unwrap();
-    let registry = AccountRegistry::from_records(store.accounts().await.unwrap()).unwrap();
-    let key = format!("historical-source-reversal:{}", order.order_id);
-    let reverse = original
-        .entry
-        .reverse(
-            oxsum_core::entry_id_for(&key),
-            IdempotencyKey::new(key.as_bytes().to_vec()).unwrap(),
-            today(),
-        )
-        .seal(&SealContext {
-            accounts: &registry,
-            calendar: &store.calendar().await.unwrap(),
-            policy: &LedgerPolicy::default(),
-        })
-        .unwrap();
-    store.append(&EntryBatch::single(reverse)).await.unwrap();
+    .await
+    .unwrap();
     w.wallet
         .top_up(
             "replacement-wallet-after-source-reversal",

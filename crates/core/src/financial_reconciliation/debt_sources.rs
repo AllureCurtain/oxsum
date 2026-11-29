@@ -249,8 +249,7 @@ pub(super) fn map_documents(
                     if source.text("state")? != "lost" {
                         return Ok(None);
                     }
-                    let entry =
-                        *crate::entry_id_for(&format!("dispute-recharge/{dispute}")).as_uuid();
+                    let entry = ledger.event_id(&format!("dispute-recharge/{dispute}"));
                     if source.optional_id("recharge_entry_id")? != Some(entry)
                         || ledger
                             .net(&BTreeSet::from([entry]), ledger::RECEIVABLE)?

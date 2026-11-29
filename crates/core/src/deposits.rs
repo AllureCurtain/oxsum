@@ -94,7 +94,30 @@ impl Db {
         entry_id: Uuid,
         available: Option<i64>,
     ) -> Result<(), WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = crate::FinancialOp::for_customer(self.pool(), organization_id).await?;
+        tx.lock_organization(organization_id).await?;
+        self.record_manual_deposit_in(
+            &mut tx,
+            organization_id,
+            idempotency_key,
+            amount_minor,
+            entry_id,
+            available,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn record_manual_deposit_in(
+        &self,
+        tx: &mut crate::FinancialOp,
+        organization_id: Uuid,
+        idempotency_key: &str,
+        amount_minor: i64,
+        entry_id: Uuid,
+        available: Option<i64>,
+    ) -> Result<(), WalletError> {
         let inserted = sqlx::query(
             "INSERT INTO oxsum.deposits \
                  (deposit_id, organization_id, rail, payment_ref, amount_minor, \
@@ -113,7 +136,7 @@ impl Db {
         .rows_affected();
         if inserted > 0 {
             Self::enqueue_event(
-                &mut tx,
+                tx,
                 organization_id,
                 DEPOSIT_CREDITED,
                 serde_json::json!({
@@ -125,10 +148,9 @@ impl Db {
             )
             .await?;
             if let Some(available) = available {
-                Self::clear_balance_low(&mut tx, organization_id, available).await?;
+                Self::clear_balance_low(tx, organization_id, available).await?;
             }
         }
-        tx.commit().await?;
         Ok(())
     }
 
@@ -315,7 +337,8 @@ impl Db {
         received_minor: Option<i64>,
         on: time::Date,
     ) -> Result<Option<(Receipt, Uuid)>, WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
+        wallet.lock_append_in(&mut tx).await?;
         let row = sqlx::query(
             "SELECT organization_id, amount_minor, status, payment_ref \
              FROM oxsum.deposits \
@@ -331,6 +354,7 @@ impl Db {
         };
         use sqlx::Row;
         let organization_id: Uuid = row.try_get("organization_id")?;
+        wallet.require_customer(organization_id)?;
         let amount_minor: i64 = row.try_get("amount_minor")?;
         let status: String = row.try_get("status")?;
         let payment_ref: String = row.try_get("payment_ref")?;
@@ -358,7 +382,9 @@ impl Db {
             Some(id) => format!("stripe:merchant:{id}:payment:{session_id}"),
             None => format!("stripe:{session_id}"),
         };
-        let receipt = wallet.top_up(&credit_key, amount_minor, on).await?;
+        let receipt = wallet
+            .top_up_in(&mut tx, &credit_key, amount_minor, on)
+            .await?;
         // The amount has been checked before the ledger append.
         let flipped = sqlx::query(
             "UPDATE oxsum.deposits \
@@ -385,7 +411,7 @@ impl Db {
                 }),
             )
             .await?;
-            if let Ok(available) = wallet.available().await {
+            if let Ok(available) = wallet.available_in(tx.connection()).await {
                 Self::clear_balance_low(&mut tx, organization_id, available).await?;
             }
         }
@@ -589,7 +615,8 @@ impl Db {
         received_minor: Option<i64>,
         on: time::Date,
     ) -> Result<Option<(Receipt, Uuid)>, WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
+        wallet.lock_append_in(&mut tx).await?;
         let row = sqlx::query(
             "SELECT organization_id, amount_minor, status, payment_ref \
              FROM oxsum.deposits \
@@ -605,6 +632,7 @@ impl Db {
         };
         use sqlx::Row;
         let organization_id: Uuid = row.try_get("organization_id")?;
+        wallet.require_customer(organization_id)?;
         let amount_minor: i64 = row.try_get("amount_minor")?;
         let status: String = row.try_get("status")?;
         let payment_ref: String = row.try_get("payment_ref")?;
@@ -632,7 +660,9 @@ impl Db {
             Some(id) => format!("airwallex:merchant:{id}:payment:{intent_id}"),
             None => format!("airwallex:{intent_id}"),
         };
-        let receipt = wallet.top_up(&credit_key, amount_minor, on).await?;
+        let receipt = wallet
+            .top_up_in(&mut tx, &credit_key, amount_minor, on)
+            .await?;
         // The amount has been checked before the ledger append.
         let flipped = sqlx::query(
             "UPDATE oxsum.deposits \
@@ -659,7 +689,7 @@ impl Db {
                 }),
             )
             .await?;
-            if let Ok(available) = wallet.available().await {
+            if let Ok(available) = wallet.available_in(tx.connection()).await {
                 Self::clear_balance_low(&mut tx, organization_id, available).await?;
             }
         }
@@ -848,7 +878,8 @@ impl Db {
         received_minor: Option<i64>,
         on: time::Date,
     ) -> Result<Option<(Receipt, Uuid)>, WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
+        wallet.lock_append_in(&mut tx).await?;
         let row = sqlx::query(
             "SELECT organization_id, amount_minor, status, payment_ref \
              FROM oxsum.deposits \
@@ -863,6 +894,7 @@ impl Db {
             return Ok(None);
         };
         let organization_id: Uuid = row.try_get("organization_id")?;
+        wallet.require_customer(organization_id)?;
         let amount_minor: i64 = row.try_get("amount_minor")?;
         let status: String = row.try_get("status")?;
         let payment_ref: String = row.try_get("payment_ref")?;
@@ -885,7 +917,9 @@ impl Db {
             Some(id) => format!("hyperswitch:merchant:{id}:payment:{payment_id}"),
             None => format!("hyperswitch:{payment_id}"),
         };
-        let receipt = wallet.top_up(&credit_key, amount_minor, on).await?;
+        let receipt = wallet
+            .top_up_in(&mut tx, &credit_key, amount_minor, on)
+            .await?;
         let flipped = sqlx::query(
             "UPDATE oxsum.deposits \
              SET status = 'credited', entry_id = $1, received_minor = $2, \
@@ -911,7 +945,7 @@ impl Db {
                 }),
             )
             .await?;
-            if let Ok(available) = wallet.available().await {
+            if let Ok(available) = wallet.available_in(tx.connection()).await {
                 Self::clear_balance_low(&mut tx, organization_id, available).await?;
             }
         }
@@ -1055,7 +1089,9 @@ impl Db {
         }
         // The claim transaction: lock the row, spend it, and record the deposit —
         // all or nothing, so the ledger credit that follows is always replayable.
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
+        wallet.require_customer(organization_id)?;
+        wallet.lock_append_in(&mut tx).await?;
         let row = sqlx::query(
             "SELECT code_id, batch_id, amount_minor, redeemed_by, deposit_id \
              FROM oxsum.redemption_codes \
@@ -1110,18 +1146,15 @@ impl Db {
             // Spent by another organization: indistinguishable from a bad code.
             Some(_) => return Err(invalid()),
         };
-        tx.commit().await?;
-
         // The credit replays under its own key: a redeploy of this same redeem — the
         // caller's retry or a second in-flight call — writes nothing twice.
         let receipt = wallet
-            .top_up(&redeem_key(code_id), amount_minor, on)
+            .top_up_in(&mut tx, &redeem_key(code_id), amount_minor, on)
             .await?;
         // The deposit flips to `credited`, the `deposit.credited` event and the
         // `balance.low` latch-clear share the transaction (issue #200): a retried
         // redeem whose deposit is already credited flips no row and enqueues
         // nothing.
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let flipped = sqlx::query(
             "UPDATE oxsum.deposits \
              SET status = 'credited', entry_id = $1, updated_at = now() \
@@ -1145,7 +1178,7 @@ impl Db {
                 }),
             )
             .await?;
-            if let Ok(available) = wallet.available().await {
+            if let Ok(available) = wallet.available_in(tx.connection()).await {
                 Self::clear_balance_low(&mut tx, organization_id, available).await?;
             }
         }
@@ -1326,7 +1359,8 @@ impl Db {
                 "a deposit reversal needs a reason".into(),
             ));
         }
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
+        wallet.lock_append_in(&mut tx).await?;
         let row = sqlx::query(
             "SELECT organization_id, amount_minor, status, payment_ref \
              FROM oxsum.deposits \
@@ -1340,6 +1374,7 @@ impl Db {
             return Err(WalletError::NotFound("the deposit is not known".into()));
         };
         let organization_id: Uuid = row.try_get("organization_id")?;
+        wallet.require_customer(organization_id)?;
         let amount_minor: i64 = row.try_get("amount_minor")?;
         let status: String = row.try_get("status")?;
         // `credited` is the only state a reversal proceeds from. `reversed`
@@ -1365,7 +1400,7 @@ impl Db {
         // The append replays under the deposit id — a retry after a crash
         // finds its own entry rather than posting a second debit.
         let receipt = wallet
-            .reverse_deposit(&deposit_id.to_string(), reason, amount_minor, on)
+            .reverse_deposit_in(&mut tx, &deposit_id.to_string(), reason, amount_minor, on)
             .await?;
         let flipped = sqlx::query(
             "UPDATE oxsum.deposits \

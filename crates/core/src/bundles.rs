@@ -185,8 +185,9 @@ async fn record_in(
 impl Db {
     /// Publish the lot and immediately expire it in the same transaction when
     /// recovery happens beyond the sold lifetime. No caller can spend it between.
-    pub(crate) async fn grant_bundle_promotion(
+    pub(crate) async fn grant_bundle_promotion_in(
         &self,
+        tx: &mut crate::FinancialOp,
         wallet: &crate::Wallet,
         order: &crate::PaymentOrder,
         expires_at: Option<OffsetDateTime>,
@@ -197,10 +198,9 @@ impl Db {
             "promo-lot:{}:bundle_promo:{reference}",
             order.organization_id
         );
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let (lot, _) = wallet
             .grant_promo_lot_in(
-                &mut tx,
+                tx,
                 order.organization_id,
                 "bundle_promo",
                 &reference,
@@ -220,13 +220,12 @@ impl Db {
         if let Some(remaining) = due {
             if remaining > 0 {
                 wallet
-                    .burn_promo_in(&mut tx, &format!("promo-expire:{lot}"), remaining, on)
+                    .burn_promo_in(tx, &format!("promo-expire:{lot}"), remaining, on)
                     .await?;
             }
             sqlx::query("UPDATE oxsum.promo_lots SET remaining_minor=0,closed_at=now(),close_reason='expired' WHERE lot_id=$1")
                 .bind(lot).execute(tx.connection()).await?;
         }
-        tx.commit().await?;
         Ok(lot)
     }
     /// Safe customer catalog, only offers currently accepting new purchases.

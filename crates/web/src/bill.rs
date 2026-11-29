@@ -109,7 +109,7 @@ struct WitnessNoteWire {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct EntryWire {
-    entry: oxsum_core::Entry<oxsum_core::Balanced, { oxsum_core::SCALE }>,
+    entry: oxsum_verify::accounting::EventView,
     content_hash: String,
     proof: oxsum_core::InclusionProof,
 }
@@ -191,7 +191,8 @@ async fn bill_page(cx: &Cx) -> Result<impl View> {
     // cosignatures must cover. A deployment that pins nothing embeds an empty
     // set, and the page says so.
     let witness_keys = crate::web_config(cx)?.witness_keys.clone();
-    let witness_origin = oxsum_core::origin_for(&link.tenant_id)
+    let witness_origin = wallet
+        .evidence_origin()
         .ok()
         .map(|origin| origin.as_str().to_owned());
 

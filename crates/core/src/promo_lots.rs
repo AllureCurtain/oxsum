@@ -88,7 +88,7 @@ impl Db {
             ));
         }
         let ledger_key = format!("promo-lot:{organization_id}:{source}:{source_ref}");
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         let (lot_id, _receipt) = wallet
             .grant_promo_lot_in(
                 &mut tx,
@@ -163,7 +163,7 @@ impl Db {
         lot_id: Uuid,
         on: time::Date,
     ) -> Result<PromoLot, WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         self.cancel_promo_lot_in(&mut tx, wallet, lot_id, on)
             .await?;
         tx.commit().await?;
@@ -275,7 +275,7 @@ impl Db {
         lot_id: Uuid,
         on: time::Date,
     ) -> Result<bool, WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         // The close locks the lot row and burns in the same transaction. The
         // append lock precedes the row lock so an expiry can never hold the
         // row a hold's pin waits for while itself waiting on the append lock

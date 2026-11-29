@@ -43,3 +43,5 @@ Use this page to pick a document. Longer pages disagree with themselves in place
 | `docs/roadmap/` | Launch and release notes. Conclusions stay in markdown. Captures are not required reading |
 | `docs/runbooks/` | Operator runbooks: rehearsals and procedures that move real money or real state |
 | `TODO.md` | Open-issue index. `docs/history/TODO-log.md` is a frozen narrative, not a place to append |
+
+- [Cala integration](cala-integration/README.md): fixed implementation contract, conversion/proof inventory, validation and operations.

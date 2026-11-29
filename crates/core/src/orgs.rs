@@ -96,7 +96,7 @@ pub struct Organization {
     pub id: Uuid,
     /// Display name of the organization.
     pub name: String,
-    /// The ledger's tenant id: `ledger_<tenant_id>` is this organization's schema.
+    /// Stable tenant lookup identity for this organization's scoped shared accounts.
     pub tenant_id: String,
     /// Whether this is a personal or team organization.
     pub kind: Kind,
@@ -1137,7 +1137,7 @@ pub(crate) fn organization_from_row(
 /// A value in the database that this build does not understand: a schema/version mismatch,
 /// not a caller error, so it surfaces as a storage failure and stays out of responses.
 pub(crate) fn malformed(column: &str, value: &str) -> WalletError {
-    WalletError::Storage(doubleentry::storage::postgres::PostgresError::Malformed(
-        format!("{column} holds an unknown value: {value:?}"),
-    ))
+    WalletError::Storage(crate::error::StorageError::Malformed(format!(
+        "{column} holds an unknown value: {value:?}"
+    )))
 }

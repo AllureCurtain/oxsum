@@ -79,9 +79,10 @@ async fn settle_usage(db: &Db, wallet: &Wallet, tenant: &str, turn: Turn<'_>, da
     let description = format!(
         "{{\"v\":3,\"request\":\"{}\",\"channel\":\"c\",\"model\":\"m\",\
          \"priceVersion\":1,\"kind\":\"usage\",\"usage\":{{\"inputTokens\":1,\
-         \"outputTokens\":1}},\"lines\":[[\"input\",1,1],[\"output\",1,1]],\
+         \"outputTokens\":1}},\"lines\":[[\"input\",1,{}],[\"output\",1,0]],\
          \"charged\":{},\"freeze\":{}}}",
         turn.request,
+        turn.charged * 1_000_000,
         turn.charged,
         turn.charged.max(1)
     );

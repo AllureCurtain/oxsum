@@ -745,7 +745,10 @@ impl World {
         // The settlement names the hold, and its idempotency key — and so its entry id — is
         // derived from the hold's key.
         let hold_key = format!("req-{request_id}:hold");
-        let entry_id = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&hold_key));
+        let entry_id = self
+            .wallet()
+            .await
+            .event_id_for(&oxsum_core::settlement_key_for(&hold_key));
         let bundle = self
             .wallet()
             .await
@@ -800,7 +803,10 @@ impl World {
 
     /// The hold entry for a request, used to check what was frozen.
     async fn hold(&self, request_id: &str) -> Option<Value> {
-        let entry_id = oxsum_core::entry_id_for(&format!("req-{request_id}:hold"));
+        let entry_id = self
+            .wallet()
+            .await
+            .event_id_for(&format!("req-{request_id}:hold"));
         let bundle = self
             .wallet()
             .await
@@ -1600,8 +1606,10 @@ async fn a_settled_turn_leaves_its_normalized_usage_record() {
     assert_eq!(row.get::<String, _>("kind"), "usage");
     // The row names the settlement entry it describes: the entry id is derived from the
     // hold's key, so it is known without asking the ledger.
-    let entry_id =
-        oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&format!("req-{id}:hold")));
+    let entry_id = world
+        .wallet()
+        .await
+        .event_id_for(&oxsum_core::settlement_key_for(&format!("req-{id}:hold")));
     assert_eq!(row.get::<uuid::Uuid, _>("entry_id"), *entry_id.as_uuid());
     // Upstream's report, normalized: the subsets stay inside their totals.
     assert_eq!(row.get::<i64, _>("input_tokens"), 10);

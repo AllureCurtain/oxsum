@@ -115,8 +115,8 @@ impl Db {
     ) -> Result<Wallet, WalletError> {
         let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let (_, _, tenant) = authorize(&mut tx, token, organization).await?;
-        let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-            .bind(format!("ledger_{tenant}.entries"))
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.accounting_accounts a JOIN oxsum.organizations o ON o.organization_id=a.customer_id WHERE o.tenant_id=$1)")
+            .bind(&tenant)
             .fetch_one(tx.connection())
             .await?;
         if !exists {
@@ -134,7 +134,7 @@ impl Db {
         source: Uuid,
     ) -> Result<RequestCorrectionPreview, WalletError> {
         let wallet = self.correction_wallet(token, organization).await?;
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         authorize(&mut tx, token, organization).await?;
         wallet.lock_append_in(&mut tx).await?;
         wallet
@@ -159,7 +159,7 @@ impl Db {
         }
         let wallet = self.correction_wallet(token, organization).await?;
         let detail = serde_json::json!({"organizationId":organization,"request":request});
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         let (business, actor, _) = authorize(&mut tx, token, organization).await?;
         if let Some(id) = authority::replay(
             &mut tx,

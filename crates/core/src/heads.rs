@@ -35,7 +35,9 @@ pub use doubleentry::witness::{
 /// share nothing must not share a seed, and the public key is what tells them apart.
 pub const KEY_NAME: &str = "oxsum/tree-heads";
 
-/// The origin of a tenant's ledger log: `oxsum/ledgers/<tenant_id>`.
+/// Legacy artifact origin only: `oxsum/ledgers/<tenant_id>`.
+/// New accounting reads and signatures use `Wallet::evidence_origin`, including
+/// deployment, Business, customer and generation.
 ///
 /// One origin per Merkle log, because a witness keys its state on the origin and two logs
 /// sharing one would read as each other's fork. Tenant ids are lowercase letters, digits

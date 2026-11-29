@@ -854,26 +854,21 @@ async fn the_export_reads_only_the_callers_own_statements() {
 /// `StatementAnchorCheck::window_hashes` wants. Mirrors `draft_of`'s own select:
 /// every usage row whose ledger entry books inside the statement's month.
 async fn window_hashes(pool: &PgPool, tenant_id: &str, first: Date, last: Date) -> Vec<String> {
-    let schema = format!("ledger_{tenant_id}");
-    // The schema name is assembled by Wallet::open from a validated tenant id;
-    // it is interpolated here the same way doubleentry does internally.
-    let sql = format!(
-        "SELECT e.content_hash \
-         FROM oxsum.usage_records u \
-         JOIN {schema}.entries e ON e.entry_id = u.entry_id \
-         WHERE u.tenant_id = $1 AND e.booking_date >= $2 AND e.booking_date <= $3 \
-         ORDER BY e.log_index"
-    );
-    sqlx::query_scalar::<_, Vec<u8>>(sqlx::AssertSqlSafe(sql.clone()))
-        .bind(tenant_id)
-        .bind(first)
-        .bind(last)
-        .fetch_all(pool)
-        .await
-        .expect("the window hashes read")
-        .into_iter()
-        .map(|bytes| bytes.iter().map(|b| format!("{b:02x}")).collect())
-        .collect()
+    sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT e.content_hash FROM oxsum.usage_records u \
+         JOIN oxsum.financial_event_rows e ON e.tenant_id=u.tenant_id AND e.entry_id=u.entry_id \
+         WHERE u.tenant_id=$1 AND e.booking_date >= $2 AND e.booking_date <= $3 \
+         ORDER BY e.log_index",
+    )
+    .bind(tenant_id)
+    .bind(first)
+    .bind(last)
+    .fetch_all(pool)
+    .await
+    .expect("the window hashes read")
+    .into_iter()
+    .map(|bytes| bytes.iter().map(|b| format!("{b:02x}")).collect())
+    .collect()
 }
 
 /// The period's first and last calendar day as `time::Date`s, for the window query.
@@ -938,7 +933,13 @@ async fn an_unsigned_anchor_verifies_against_the_detail_answer() {
             .unwrap(),
     )
     .await;
-    let origin = format!("oxsum/ledgers/{tenant}");
+    let origin = oxsum_core::Wallet::open_existing(pool.clone(), &tenant)
+        .await
+        .unwrap()
+        .evidence_origin()
+        .unwrap()
+        .as_str()
+        .to_owned();
     assert_eq!(anchor["origin"].as_str().unwrap(), origin);
 
     // The client collects the covered entries' content hashes in log order.
@@ -1032,7 +1033,13 @@ async fn a_signed_anchor_verifies_the_head_that_follows_it() {
             .unwrap(),
     )
     .await;
-    let origin = format!("oxsum/ledgers/{tenant}");
+    let origin = oxsum_core::Wallet::open_existing(pool.clone(), &tenant)
+        .await
+        .unwrap()
+        .evidence_origin()
+        .unwrap()
+        .as_str()
+        .to_owned();
     assert_eq!(anchor["origin"].as_str().unwrap(), origin);
 
     // The head right after the anchor: the marker is the latest entry, so the

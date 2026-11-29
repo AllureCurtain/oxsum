@@ -34,6 +34,7 @@ hmac.workspace = true
 sha2.workspace = true
 time.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 # OTLP trace export (issue #224): the bridging layer and the exporter, wired in
@@ -76,6 +77,8 @@ tower-http.workspace = true
 tower.workspace = true
 
 [dev-dependencies]
+oxsum-core = { path = "../core", features = ["test-fixtures"] }
+doubleentry = { workspace = true, features = ["postgres"] }
 dotenvy.workspace = true
 # Per-suite scratch databases for integration tests (issue #226).
 oxsum-testkit.workspace = true
@@ -87,7 +90,6 @@ tokio-tungstenite.workspace = true
 tower.workspace = true
 uuid.workspace = true
 # Integration tests verify tree-head notes and consistency proofs with the real types.
-doubleentry.workspace = true
 # `real_upstream.rs` runs the same signed-head check the browser runs.
 oxsum-verify.workspace = true
 # Decoding the published verifying key in the head tests.

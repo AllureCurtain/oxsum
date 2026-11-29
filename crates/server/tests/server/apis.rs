@@ -12,7 +12,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use oxsum_core::{
     ActingKey, BillLine, Db, PriceBook, SecretKey, Settlement, SettlementKind, Tenants,
-    UsageRecord, UsageRow, entry_id_for, hold_description, settlement_key_for,
+    UsageRecord, UsageRow, hold_description, settlement_key_for,
 };
 use oxsum_server::{Config, Signup};
 use serde_json::{Value, json};
@@ -195,12 +195,12 @@ async fn settle_request(
         BillLine {
             item: "input".to_owned(),
             units: usage.input_tokens,
-            price_per_m: 1_000,
+            price_per_m: charged * 1_000,
         },
         BillLine {
             item: "output".to_owned(),
             units: usage.output_tokens,
-            price_per_m: 2_000,
+            price_per_m: 0,
         },
     ];
     let record = Settlement {
@@ -247,7 +247,9 @@ async fn settle_request(
         channel: "mock".to_owned(),
         price_version: 1,
         kind: SettlementKind::Usage,
-        entry_id: *entry_id_for(&settlement_key_for(&hold_key)).as_uuid(),
+        entry_id: *wallet
+            .event_id_for(&settlement_key_for(&hold_key))
+            .as_uuid(),
         status: "settled".to_owned(),
         failure_reason: None,
         usage: usage.clone(),

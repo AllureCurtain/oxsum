@@ -788,13 +788,13 @@ async fn accept(
         )
         .await
         .map_err(|e| match e {
-            WalletError::Storage(doubleentry::storage::postgres::PostgresError::Database(
-                error,
-            )) => keys::conflict_or_storage(
-                error,
-                "customer_profiles_business_id_external_id_key",
-                "externalId is already assigned",
-            ),
+            WalletError::Storage(crate::error::StorageError::Database(error)) => {
+                keys::conflict_or_storage(
+                    error,
+                    "customer_profiles_business_id_external_id_key",
+                    "externalId is already assigned",
+                )
+            }
             other => other,
         })?;
     } else {

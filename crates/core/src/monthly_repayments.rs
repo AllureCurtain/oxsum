@@ -132,7 +132,7 @@ impl Db {
         }
         preflight.commit().await?;
         let wallet = tenants.get(&tenant).await?;
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         let (business, actor, _, state) = authorize(&mut tx, token, customer, statement).await?;
         if let Some(id) = authority::replay(
             &mut tx,

@@ -90,7 +90,7 @@ async fn verify_restitution_in(
     effect: &NonplanRefundEffect,
 ) -> Result<(), WalletError> {
     let key = format!("nonplan-refund-restitution/{}", effect.refund_id);
-    let id = *crate::entry_id_for(&key).as_uuid();
+    let id = *wallet.event_id_for(&key).as_uuid();
     if effect.correction_entry_id != Some(id)
         || wallet.verified_source_hash_in(tx.connection(), id).await?
             != effect.correction_entry_hash
@@ -98,13 +98,15 @@ async fn verify_restitution_in(
         return Err(evidence::review("restitution identity or hash differs"));
     }
     let tenant = wallet.tenant_id();
-    let valid: bool=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries e WHERE entry_id=$1 AND idempotency_key=$2 AND reverses IS NULL AND log_index IS NOT NULL AND NOT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1))")))
-        .bind(id).bind(key.as_bytes()).fetch_one(tx.connection()).await?;
+    let valid: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$3) e WHERE entry_id=$1 AND idempotency_key=$2 AND reverses IS NULL AND log_index IS NOT NULL AND NOT EXISTS(SELECT 1 FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$3) WHERE reverses=$1))")
+        .bind(id).bind(key.as_bytes()).bind(tenant)
+        .fetch_one(tx.connection()).await?;
     if !valid {
         return Err(evidence::review("restitution is missing or reversed"));
     }
-    let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1")))
-        .bind(id).fetch_all(tx.connection()).await?;
+    let rows=sqlx::query("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$2) p JOIN (SELECT * FROM oxsum.accounting_account_rows WHERE tenant_id=$2) a USING(account_index) WHERE p.entry_id=$1")
+        .bind(id).bind(tenant)
+        .fetch_all(tx.connection()).await?;
     if rows.len() != 2 {
         return Err(evidence::review("restitution posting shape differs"));
     }
@@ -112,7 +114,7 @@ async fn verify_restitution_in(
     let mut credit = false;
     for row in rows {
         if row.try_get::<i64, _>("amount_minor")? != effect.wallet_restored_minor
-            || row.try_get::<String, _>("currency")? != "USD"
+            || row.try_get::<String, _>("currency")? != oxsum_verify::accounting::UNIT
             || row.try_get::<String, _>("layer")? != "settled"
         {
             return Err(evidence::review("restitution posting terms differ"));
@@ -364,7 +366,7 @@ impl Db {
         receipt: Uuid,
         on: Date,
     ) -> Result<(), WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         let order = evidence::parents_in(&mut tx, refund).await?;
         nonplan_returns::lock_source_in(&mut tx, order).await?;
         let source = evidence::source_in(&mut tx, wallet, refund).await?;

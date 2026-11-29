@@ -162,7 +162,10 @@ impl World {
     /// What the settlement entry for a request says, once it is there.
     async fn settlement(&self, request_id: &str) -> Option<Value> {
         let hold_key = format!("req-{request_id}:hold");
-        let entry_id = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&hold_key));
+        let entry_id = self
+            .wallet()
+            .await
+            .event_id_for(&oxsum_core::settlement_key_for(&hold_key));
         let bundle = self
             .wallet()
             .await
@@ -472,10 +475,13 @@ async fn cached_request(world: &World, path: &str, body: Value) -> Value {
 }
 
 async fn cached_source_within(world: &World, request_id: &str) {
-    let source = *oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&format!(
-        "req-{request_id}:hold"
-    )))
-    .as_uuid();
+    let source = *world
+        .wallet()
+        .await
+        .event_id_for(&oxsum_core::settlement_key_for(&format!(
+            "req-{request_id}:hold"
+        )))
+        .as_uuid();
     let deadline = oxsum_testkit::settle_deadline();
     while std::time::Instant::now() < deadline {
         let stored: bool = sqlx::query_scalar(
@@ -665,9 +671,12 @@ async fn a_repeat_ask_is_served_from_the_cache_and_billed_as_a_hit() {
 
     // And `sourceEntryId` names the miss's own settlement entry — derived
     // from the miss's hold key, which its request id spells.
-    let miss_entry = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&format!(
-        "req-{miss_request}:hold"
-    )));
+    let miss_entry = world
+        .wallet()
+        .await
+        .event_id_for(&oxsum_core::settlement_key_for(&format!(
+            "req-{miss_request}:hold"
+        )));
     assert_eq!(
         cache["sourceEntryId"].as_str().unwrap(),
         miss_entry.as_uuid().to_string(),
@@ -726,9 +735,12 @@ async fn a_quota_funded_cache_hit_commits_complete_evidence() {
     let source_request = headers["x-oxsum-request-id"].to_str().unwrap();
     world.settlement_within(source_request).await;
     cached_source_within(&world, source_request).await;
-    let source = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&format!(
-        "req-{source_request}:hold"
-    )));
+    let source = world
+        .wallet()
+        .await
+        .event_id_for(&oxsum_core::settlement_key_for(&format!(
+            "req-{source_request}:hold"
+        )));
     let (status, headers, _) = chat(&world.app, &world.key, request).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(headers["x-oxsum-cache"], "hit");
@@ -748,7 +760,7 @@ async fn a_quota_funded_cache_hit_commits_complete_evidence() {
     let hold_key = format!("req-{request_id}:hold");
     let proof = wallet
         .receipt_proof(
-            oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&hold_key)),
+            wallet.event_id_for(&oxsum_core::settlement_key_for(&hold_key)),
             None,
         )
         .await

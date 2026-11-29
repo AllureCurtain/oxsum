@@ -206,6 +206,22 @@ async fn submit_inner(
             Err(error) => return Err(error.into()),
         }
     }
+    if let Some(idem) = &idem_key
+        && let Some(task) = state
+            .db
+            .task_submission_replay(organization.id, key.key_id, idem, &bound_fingerprint)
+            .await?
+    {
+        if task.state.is_terminal()
+            && !matches!(
+                state.db.confirm_task_closure(&state.tenants, &task).await,
+                Ok(true)
+            )
+        {
+            return Err(GatewayError::Internal);
+        }
+        return Ok((task_response(&task, request_id, None), None));
+    }
     // The candidates: channels serving this model under the `tasks` protocol,
     // weighted-ordered the way a chat turn's routes are — a refused submission
     // fails over to the next route's channel under the same hold.
@@ -315,100 +331,62 @@ async fn submit_inner(
     let description = hold_description(&task_id.to_string(), model, freeze)?;
     let wallet = state.tenants.get(&organization.tenant_id).await?;
 
-    // The operation row (issue #601): the task's durable parent, created with
-    // its hold — surface `task:<kind>` so the operations read names the relay
-    // that served it. The fingerprint is the submit's scoped idempotency
-    // digest, so a replayed submit names the same operation rather than
-    // writing a second. Best-effort like the usage record: a failed write is
-    // a thinner recovery trail, never a failed submit.
-    let operation = match state
-        .db
-        .insert_operation(&oxsum_core::NewOperation {
-            operation_id: task_id,
-            organization_id: organization.id,
-            key_id: Some(key.key_id),
-            surface: format!("task:{}", kind.as_str()),
-            fingerprint: bound_fingerprint.clone(),
-            bound_minor: freeze,
-            model: model.to_owned(),
-            channel: Some(primary.channel.clone()),
-            customer_id: None,
-            terms_version: Some(primary.version),
-        })
-        .await
-    {
-        Ok(pair) => Some(pair),
-        Err(error) => {
-            tracing::error!(%error, %task_id, "writing the task's operation row failed");
-            None
-        }
+    // Admission is durable before dispatch: its operation, exact reservation,
+    // watch and actual-effect evidence cannot be partially committed.
+    let new_operation = oxsum_core::NewOperation {
+        operation_id: task_id,
+        organization_id: organization.id,
+        key_id: Some(key.key_id),
+        surface: format!("task:{}", kind.as_str()),
+        fingerprint: format!("{bound_fingerprint}:{task_id}"),
+        bound_minor: freeze,
+        model: model.to_owned(),
+        channel: Some(primary.channel.clone()),
+        customer_id: None,
+        terms_version: Some(primary.version),
     };
-
-    // The watch row before the hold: a row without a hold heals itself — the
-    // sweeper deletes it — while a hold without a row would be invisible to
-    // the sweeper if this process died.
-    state
-        .db
-        .note_open_hold(&oxsum_core::OpenHold {
-            hold_key: hold_key.clone(),
-            tenant_id: organization.tenant_id.clone(),
-            request_id: task_id.to_string(),
-            model: model.to_owned(),
-            channel: primary.channel.clone(),
-            price_version: primary.version,
-            input_price: primary.price.input_price_per_million,
-            output_price: primary.price.output_price_per_million,
-            freeze_minor: freeze,
-            key_id: Some(key.key_id),
-            mandate_id: None,
-            end_user: body.get("user").and_then(Value::as_str).map(str::to_owned),
-            service_tier: None,
-            tags: Default::default(),
-            sweep_attempts: 0,
-            last_error: None,
-            dead_at: None,
-        })
-        .await
-        .map_err(|error| {
-            tracing::error!(%error, "recording the task's open hold failed");
-            GatewayError::Internal
-        })?;
-    // The operation binds its hold beside the watch row (issue #601).
-    if let Some((operation, _)) = &operation
-        && let Err(error) = state
-            .db
-            .bind_hold(operation.operation_id, &hold_key, &state.instance_id)
-            .await
-    {
-        tracing::error!(%error, %task_id, "binding the task's operation hold failed");
-    }
-    if let Err(error) = wallet
-        .hold_for_key(
+    let watch = oxsum_core::OpenHold {
+        hold_key: hold_key.clone(),
+        tenant_id: organization.tenant_id.clone(),
+        request_id: task_id.to_string(),
+        model: model.to_owned(),
+        channel: primary.channel.clone(),
+        price_version: primary.version,
+        input_price: primary.price.input_price_per_million,
+        output_price: primary.price.output_price_per_million,
+        freeze_minor: freeze,
+        key_id: Some(key.key_id),
+        mandate_id: None,
+        end_user: body.get("user").and_then(Value::as_str).map(str::to_owned),
+        service_tier: None,
+        tags: Default::default(),
+        sweep_attempts: 0,
+        last_error: None,
+        dead_at: None,
+    };
+    let operation = wallet
+        .admit_task(
+            &state.db,
             key,
-            Some(model),
-            &hold_key,
+            &watch,
+            &new_operation,
+            &access,
             &description,
-            freeze,
+            "task-submit",
+            idem_key.as_deref(),
+            &bound_fingerprint,
             crate::today(),
-            None,
         )
         .await
-    {
-        if let Err(clear) = state.db.clear_open_hold(&hold_key).await {
-            tracing::error!(%clear, "clearing a refused task hold's watch row failed");
-        }
-        return Err(match error {
+        .map_err(|error| match error {
             oxsum_core::WalletError::InsufficientFunds => {
                 GatewayError::freeze_refused(freeze, None)
             }
             other => other.into(),
-        });
-    }
+        })?;
 
-    // Relay `POST {baseUrl}/tasks` with the pool's lead credential. A refusal
-    // before any task id comes back releases the hold and refuses the submit —
-    // the caller's retry submits again, which is correct because upstream
-    // never accepted anything.
+    // Relay only after the admission and durable dispatch fence have committed.
+    // An unreadable answer or network error is unknown, even without a task id.
     let forwarded = json!({
         "kind": kind.as_str(),
         "model": model,
@@ -427,7 +405,10 @@ async fn submit_inner(
     {
         Ok(call) => call,
         Err(error) => {
-            release_task_hold(state, &hold_key).await;
+            state
+                .db
+                .release_task_submission(&wallet, task_id, false, crate::today())
+                .await?;
             return Err(GatewayError::upstream(
                 StatusCode::BAD_GATEWAY,
                 error.to_string(),
@@ -435,6 +416,17 @@ async fn submit_inner(
             ));
         }
     };
+    // Once this fence might have committed, an error is not permission to resend.
+    claim.accepted = true;
+    let attempt = state
+        .db
+        .begin_task_dispatch(
+            organization.id,
+            operation.operation_id,
+            &primary.channel,
+            credential.credential_id,
+        )
+        .await?;
     let upstream = match call
         .bearer_auth(&credential.api_key)
         .json(&forwarded)
@@ -444,7 +436,10 @@ async fn submit_inner(
     {
         Ok(response) => response,
         Err(_) => {
-            release_task_hold(state, &hold_key).await;
+            state
+                .db
+                .release_task_submission(&wallet, task_id, true, crate::today())
+                .await?;
             return Err(GatewayError::upstream(
                 StatusCode::BAD_GATEWAY,
                 "upstream is unreachable".into(),
@@ -455,7 +450,11 @@ async fn submit_inner(
     if !upstream.status().is_success() {
         let status = upstream.status();
         let text = upstream.text().await.unwrap_or_default();
-        release_task_hold(state, &hold_key).await;
+        state
+            .db
+            .release_task_submission(&wallet, task_id, false, crate::today())
+            .await?;
+        claim.accepted = false;
         return Err(GatewayError::upstream(
             StatusCode::BAD_GATEWAY,
             format!("upstream answered {status}: {}", preview(&text)),
@@ -473,7 +472,10 @@ async fn submit_inner(
     let upstream_body: Value = match upstream.json().await {
         Ok(body) => body,
         Err(error) => {
-            release_task_hold(state, &hold_key).await;
+            state
+                .db
+                .release_task_submission(&wallet, task_id, true, crate::today())
+                .await?;
             return Err(GatewayError::upstream(
                 StatusCode::BAD_GATEWAY,
                 format!("upstream's submit answer was not JSON: {error}"),
@@ -487,7 +489,10 @@ async fn submit_inner(
         .and_then(Value::as_str)
         .map(str::to_owned)
     else {
-        release_task_hold(state, &hold_key).await;
+        state
+            .db
+            .release_task_submission(&wallet, task_id, true, crate::today())
+            .await?;
         return Err(GatewayError::upstream(
             StatusCode::BAD_GATEWAY,
             "upstream's submit answer carried no task id".to_owned(),
@@ -497,7 +502,7 @@ async fn submit_inner(
 
     let task = state
         .db
-        .insert_task_with_endpoint(
+        .accept_task_submission(
             &NewTask {
                 task_id,
                 organization_id: organization.id,
@@ -510,47 +515,10 @@ async fn submit_inner(
                 freeze_minor: freeze,
                 model: model.to_owned(),
             },
-            Some(&endpoint),
+            &endpoint,
+            attempt,
         )
         .await?;
-    // The submit relay's attempt row (issue #601): upstream accepted and
-    // named the job, so the attempt carries `external_task_id` — the
-    // operation's running marker lands on the first `running` poll, not the
-    // submit, because a submitted job is upstream's promise, not its work.
-    if let Some((operation, _)) = &operation {
-        match state
-            .db
-            .record_attempt(
-                operation.operation_id,
-                &primary.channel,
-                Some(credential.credential_id),
-                Some(&task.external_task_id),
-            )
-            .await
-        {
-            // The submit relay answered: upstream accepted and named the job.
-            Ok(attempt_id) => {
-                if let Err(error) = state
-                    .db
-                    .complete_attempt(attempt_id, oxsum_core::AttemptStatus::Answered, None, None)
-                    .await
-                {
-                    tracing::warn!(%error, %task_id, "completing the submit attempt failed");
-                }
-            }
-            Err(error) => {
-                tracing::warn!(%error, %task_id, "recording the submit attempt failed");
-            }
-        }
-        if let Err(error) = state
-            .db
-            .note_running(operation.operation_id, &state.instance_id)
-            .await
-        {
-            tracing::warn!(%error, %task_id, "marking the task's operation running failed");
-        }
-    }
-
     Ok((
         task_response(&task, request_id, Some(freeze)),
         Some(response_json_body(&task)),
@@ -571,7 +539,17 @@ async fn poll(
         .task_for_key(organization.id, key.key_id, task_id)
         .await
     {
-        Ok(Some(task)) => task_response(&task, &task_id.to_string(), None),
+        Ok(Some(task)) => {
+            if task.state.is_terminal()
+                && !matches!(
+                    state.db.confirm_task_closure(&state.tenants, &task).await,
+                    Ok(true)
+                )
+            {
+                return GatewayError::Internal.into_response();
+            }
+            task_response(&task, &task_id.to_string(), None)
+        }
         Ok(None) => GatewayError::NotFound.into_response(),
         Err(error) => {
             tracing::error!(%error, %task_id, "reading a task failed");
@@ -605,6 +583,12 @@ async fn cancel(
     };
     // A terminal task is already settled: cancel answers it back unchanged.
     if task.state.is_terminal() {
+        if !matches!(
+            state.db.confirm_task_closure(&state.tenants, &task).await,
+            Ok(true)
+        ) {
+            return GatewayError::Internal.into_response();
+        }
         return task_response(&task, &task_id.to_string(), None);
     }
     // Ask upstream to stop the job — best-effort, because a refused cancel
@@ -663,34 +647,16 @@ async fn cancel(
         .task_for_key(organization.id, key.key_id, task_id)
         .await
     {
-        Ok(Some(task)) => task_response(&task, &task_id.to_string(), None),
+        Ok(Some(task))
+            if matches!(
+                state.db.confirm_task_closure(&state.tenants, &task).await,
+                Ok(true)
+            ) =>
+        {
+            task_response(&task, &task_id.to_string(), None)
+        }
         _ => GatewayError::Internal.into_response(),
     }
-}
-
-/// Releases a task's hold when the submission itself fails before upstream
-/// accepted anything: settle at zero with kind `released`, and clear the
-/// watch row so the sweeper never sees it.
-async fn release_task_hold(state: &AppState, hold_key: &str) {
-    // The sweeper owns a hold nobody settles; a submit that never reached
-    // upstream leaves no usage record, so the release is a plain ledger
-    // settle at zero plus the watch row's delete.
-    let tenant_id = match state.db.tenant_of_hold(hold_key).await {
-        Ok(Some(tenant_id)) => tenant_id,
-        _ => {
-            let _ = state.db.clear_open_hold(hold_key).await;
-            return;
-        }
-    };
-    let Ok(wallet) = state.tenants.get(&tenant_id).await else {
-        let _ = state.db.clear_open_hold(hold_key).await;
-        return;
-    };
-    let description = "task submit failed before upstream accepted".to_owned();
-    let _ = wallet
-        .settle(hold_key, &description, 0, crate::today())
-        .await;
-    let _ = state.db.clear_open_hold(hold_key).await;
 }
 
 /// The task row as the wire spells it — camelCase, `taskId` first.

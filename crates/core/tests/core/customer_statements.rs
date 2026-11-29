@@ -363,7 +363,7 @@ async fn monthly_actions_converge_preserve_empty_replay_and_use_one_connection()
     let options = db.pool().connect_options();
     let one = Db::from_pool(
         sqlx::postgres::PgPoolOptions::new()
-            .max_connections(1)
+            .max_connections(3) // Two LISTEN slots and one caller connection.
             .acquire_timeout(std::time::Duration::from_secs(2))
             .connect_with((*options).clone())
             .await
@@ -763,7 +763,7 @@ async fn monthly_payment_staff_exact_once_paid_archived_and_single_connection() 
     let options = db.pool().connect_options();
     let one = Db::from_pool(
         sqlx::postgres::PgPoolOptions::new()
-            .max_connections(1)
+            .max_connections(3) // Two LISTEN slots and one caller connection.
             .acquire_timeout(std::time::Duration::from_secs(2))
             .connect_with((*options).clone())
             .await

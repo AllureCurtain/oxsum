@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { archiveKey, checkHead, readArchive, retainHead, type HeadVerifier, type SignedHead } from "../src/lib/retained-head.ts";
 
-const identity = { site: "https://billing.example", organizationId: "org-a", tenantId: "tenant-a" };
-const served: SignedHead = { origin: "oxsum/ledgers/tenant-a", size: 1, root: "ab".repeat(32), note: "signed", keyName: "operator", keyHash: "12345678", publicKey: "ab".repeat(32) };
+const identity = { site: "https://billing.example", organizationId: "org-a", tenantId: "tenant-a", origin: "oxsum/accounting/deployment/business/customer/1" };
+const served: SignedHead = { origin: identity.origin, size: 1, root: "ab".repeat(32), note: "signed", keyName: "operator", keyHash: "12345678", publicKey: "ab".repeat(32) };
 const pass: HeadVerifier = { verifySignedHead: () => '{"ok":true}', verifyConsistency: () => '{"ok":true}' };
 const noFetch = async () => { throw new Error("unexpected network call"); };
 

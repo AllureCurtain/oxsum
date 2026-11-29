@@ -3,7 +3,7 @@
 
 use axum::extract::{Path, State};
 use axum::response::Response;
-use oxsum_core::{Seal, audit_action};
+use oxsum_core::{PeriodSeal, audit_action};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -33,7 +33,7 @@ pub(crate) struct ClosingRes {
 }
 
 impl ClosingRes {
-    fn of(organization: &str, seal: &Seal) -> Self {
+    fn of(organization: &str, seal: &PeriodSeal) -> Self {
         ClosingRes {
             organization: organization.to_owned(),
             period: seal.period.to_string(),

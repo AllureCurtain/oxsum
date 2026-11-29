@@ -32,7 +32,8 @@
     "package": "obix",
     "changed": [
       "Cargo.toml",
-      "src/lib.rs"
+      "src/lib.rs",
+      "src/out/mod.rs"
     ],
     "added": [
       "LICENSE",

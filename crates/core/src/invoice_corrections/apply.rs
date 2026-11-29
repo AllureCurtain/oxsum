@@ -48,7 +48,7 @@ impl Db {
             .bind(journal).bind(authorized.business_id).fetch_optional(self.pool()).await?
             .ok_or_else(|| WalletError::NotFound("unknown invoice correction source".into()))?;
         let wallet = Wallet::open_existing(self.pool().clone(), &tenant).await?;
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor =
             authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)
@@ -236,11 +236,9 @@ async fn issue_in(
         statement_id: statement,
         preview: preview.clone(),
     };
-    let boundary: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT COALESCE(MAX(log_index),0)::bigint FROM ledger_{}.entries",
-        wallet.tenant_id()
-    )))
-    .fetch_one(tx.connection())
+    let boundary: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(log_index),0)::bigint FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1)")
+    .bind(wallet.tenant_id())
+        .fetch_one(tx.connection())
     .await?;
     sqlx::query("INSERT INTO oxsum.invoice_corrections(correction_id,business_id,organization_id,actor_user_id,predecessor_journal_id,predecessor_statement_id,journal_id,statement_id,source_revision,idempotency_key,reason,request,result,entry_id,entry_hash,ledger_boundary) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)")
         .bind(correction).bind(business).bind(original.organization_id).bind(actor)

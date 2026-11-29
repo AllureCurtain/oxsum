@@ -319,16 +319,26 @@ async fn drawn_credit_and_manual_restriction_survive_terms_changes_with_single_c
         return;
     };
     let id = customer.organization.id;
-    // A separate pool of one makes accidental nested checkouts time out.
+    // Leave one caller connection after starting the process-owned listeners.
     let options = db.pool().connect_options();
     let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
+        .min_connections(6)
+        .max_connections(6)
         .acquire_timeout(std::time::Duration::from_secs(2))
         .connect_with((*options).clone())
         .await
         .unwrap();
     let one = Db::from_pool(pool);
-    let single_tenants = Tenants::new(one.pool().clone());
+    one.start_accounting().await.unwrap();
+    let single_tenants = Tenants::for_database(&one);
+    single_tenants
+        .get(&customer.organization.tenant_id)
+        .await
+        .unwrap();
+    let mut occupied = Vec::new();
+    while one.pool().num_idle() > 1 {
+        occupied.push(one.pool().acquire().await.unwrap());
+    }
     assert_eq!(
         one.business_customer_credit_terms(&owner, id)
             .await

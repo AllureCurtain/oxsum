@@ -1,47 +1,40 @@
-# P2 implementation checkpoint
+# Wallet and complete product conversion checkpoint
 
-This is an intermediate, nondeployable checkpoint for #1272. Production Wallet
-still uses the previous engine. This file records exercised adapter behavior;
-it does not mark P2 or the integration program complete.
+The aggregate candidate uses Cala as its sole monetary authority. Wallet keeps
+its public facade; its posting, balances, reservations, actual-effect readers and
+customer proof stream use shared tables. No live doubleentry writer or backend
+selector remains. This is still a nondeployable candidate until the remaining
+process-fault, screening and review gates are recorded.
 
-The adapter now installs immutable templates and native available controls,
-validates the runtime/chart, reads authoritative Cala balances, and records
-complete actual-entry effects and customer evidence on one `FinancialOp`.
-Reservations retain original pool allocations; settlement releases those exact
-allocations. The purchased-wallet request correction validates the original
-charge, source hash, supported billing facts and cumulative correction bound.
-Rejected operations poison their owner, so handling an error cannot commit
-partial engine/evidence work.
+Commercial payment, credit, promotion, plan, invoice, statement, refund, dispute
+and correction workflows use the same hook-capable FinancialOp. External money
+transfers keep durable source identities outside SQL, including the x402 dispatch
+fence and confirmation recovery without resend. Zero monetary effects produce
+explicit evidence events without fictional Cala transactions.
 
-Domain transaction owners and their borrowed helper graph now use the
-hook-capable owner. Read-only SQL helpers still borrow `PgConnection`. This is
-transaction plumbing, not evidence that customer lock ordering or the production
-engine switch has completed. The temporary `domain_transaction` accessor exists
-only for the old append path and its old-engine fixture. It must disappear with
-that path. No engine-selection option or dual-write mode was added.
+Proof consumers use the versioned EvidenceEvent, scoped origin, actual entries,
+immutable facts and shared Merkle history. Period exports support full-prefix
+recomputation and explicitly distinguish a trusted checkpoint. Native, WASM,
+browser and packed SDK paths preserve the documented proof boundaries.
 
-`EvidenceEvent` explicitly serializes the protocol, actual record and immutable
-business facts. It cannot decode as a doubleentry entry. The scoped event reader
-checks canonical bytes, facts, source identity, template digest, complete effect
-membership and every actual Cala entry on the caller connection. Historical
-heads, inclusion and consistency proofs read shared nodes on that connection.
+## Completed validation
 
-Validation evidence is retained outside Git at
-`.worktrees/cala-evidence/integration-20261129`:
+Evidence root: `.worktrees/cala-evidence/integration-20261129`.
 
-- `oxsum_cala_integration_p2_20261129_062422_739b4c0e`: seven adapter tests
-  actually executed against a newly created database, retained afterward. Includes
-  native overspend without the application guard, independent customer progress,
-  source/replay/invariant refusals, atomic facts and correction bounds, and
-  inclusion/consistency checks over every prefix of a seven-event history.
-- `p2-ops-clippy.log`: strict Clippy for core, verify and server, all targets.
-- `p2-event-codegen.log`: OpenAPI contract checks and TypeScript generation.
-- Pure verifier and WASM results are recorded separately; no skipped database
-  test is counted as a database execution.
+- One complete workspace run (`p4-workspace-complete.log`): 2,715 executed,
+  2,632 passed, 83 failed, 6 skipped. The failed run is retained verbatim.
+- Focused repairs (`p4-failed-suites-three.log`): 332 executed, 325 passed,
+  seven failed. Final focused run (`p4-failed-suites-four.log`): 72/72 passed.
+  Exact test-name reconciliation resolves all 83 original failures. This is
+  combined evidence, not a claim that the original full invocation was green.
+- Strict changed-crate Clippy: `p4-clippy-three.log` passed.
+- Packed SDK with actual Cala bill, manifest and full-history fixtures:
+  `p4-packed-sdk-two.log` passed outside the repository with network fetch disabled.
+- Runtime-role, migration/startup refusal, pending-operation backup/restore,
+  native/CEL/unit tests and prior affected frontend checks remain recorded in
+  their retained logs. See the final validation inventory for their scope.
 
-Required remaining P2 work includes production Wallet/gateway conversion,
-customer guard ordering, scoped durable identities, new proof consumers, real
-process/fault/recovery tests and production whole/SSE smokes. P3 must convert all
-commercial/source/lifecycle consumers and remove the old runtime. P4 measurement
-starts only after the complete correctness gate. Existing databases, experiments
-and baseline claims remain unchanged; no merge or deployment occurred.
+The historical phase notes are retained in
+[p2-historical-checkpoints.md](p2-historical-checkpoints.md). They include failed
+attempts and superseded implementation descriptions. No existing database or
+experiment was deleted and no main merge or deployment occurred.

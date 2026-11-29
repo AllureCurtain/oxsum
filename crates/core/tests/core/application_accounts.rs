@@ -468,10 +468,9 @@ async fn metering_operation_identity_survives_application_credential_rotation() 
         .unwrap();
     assert_eq!(settled.settlement_id, replay.settlement_id);
     assert_eq!(wallet.available().await.unwrap(), 900);
-    let provenance: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT provenance_actor FROM ledger_{tenant}.entries WHERE entry_id=$1"
-    )))
-    .bind(oxsum_core::entry_id_for(&hold.hold_key).as_uuid())
+    let provenance: String = sqlx::query_scalar("SELECT provenance_actor FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1) WHERE entry_id=$2")
+        .bind(&tenant)
+    .bind(wallet.event_id_for(&hold.hold_key).as_uuid())
     .fetch_one(db.pool())
     .await
     .unwrap();
@@ -484,9 +483,8 @@ async fn metering_operation_identity_survives_application_credential_rotation() 
             .unwrap();
     assert_eq!(frozen["source_credential"], credential.to_string());
     assert_eq!(frozen["source_name"], "metering fixture");
-    let description: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT description FROM ledger_{tenant}.entries WHERE entry_id=$1"
-    )))
+    let description: String = sqlx::query_scalar("SELECT description FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1) WHERE entry_id=$2")
+        .bind(&tenant)
     .bind(settled.settlement_id)
     .fetch_one(db.pool())
     .await

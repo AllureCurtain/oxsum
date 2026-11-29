@@ -127,7 +127,11 @@ pub(super) fn compare(customer: &mut Customer<'_>) -> Result<(), WalletError> {
             })
             .map(|period| period.id("authorization_ref"))
             .transpose()?;
-        let prepay = crate::entry_id_for(&format!("plan-journal/{journal}/prepay-settle"));
+        let prepay = crate::EntryId::from_uuid(
+            customer
+                .ledger
+                .event_id(&format!("plan-journal/{journal}/prepay-settle")),
+        );
         if ids.contains(prepay.as_uuid()) {
             let applied = customer
                 .ledger
@@ -206,7 +210,9 @@ pub(super) fn compare(customer: &mut Customer<'_>) -> Result<(), WalletError> {
                 &owner,
             );
             valid &= correction.id("original_entry_id")?
-                == *crate::entry_id_for(&format!("plan-journal/{journal}/accrual")).as_uuid();
+                == customer
+                    .ledger
+                    .event_id(&format!("plan-journal/{journal}/accrual"));
             valid &= corrections::verify(customer, journal, &correction, &header)?;
             let singleton = BTreeSet::from([entry]);
             customer.compare_amount(
@@ -249,13 +255,14 @@ pub(super) fn compare(customer: &mut Customer<'_>) -> Result<(), WalletError> {
         if let Some(generation) = &generation {
             if generation.amount("fee_minor")? > 0 {
                 let key = format!("invoice-correction/{journal}/accrual");
-                let entry = *crate::entry_id_for(&key).as_uuid();
+                let entry = customer.ledger.event_id(&key);
                 valid &= customer.require_entry("invoice_journals", journal, entry, &key, &owner);
                 ids.insert(entry);
             }
         } else if charged {
-            let accrual =
-                *crate::entry_id_for(&format!("plan-journal/{journal}/accrual")).as_uuid();
+            let accrual = customer
+                .ledger
+                .event_id(&format!("plan-journal/{journal}/accrual"));
             valid &= customer.require_entry(
                 "invoice_journals",
                 journal,

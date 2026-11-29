@@ -12,8 +12,8 @@ const folder = process.env.OXSUM_VERIFY_WASM_DIR ? pathToFileURL(resolve(process
 const wasm = await import(new URL("verify_wasm.js", folder).href) as HeadVerifier & { default: (options: unknown) => Promise<unknown> };
 await wasm.default({ module_or_path: await readFile(new URL("verify_wasm_bg.wasm", folder)) });
 const digest = (...bytes: Buffer[]) => createHash("sha256").update(Buffer.concat(bytes)).digest();
-const identity = { site: "https://billing.example", organizationId: "org-a", tenantId: "customer-a" };
-const origin = `oxsum/ledgers/${identity.tenantId}`;
+const identity = { site: "https://billing.example", organizationId: "org-a", tenantId: "customer-a", origin: "oxsum/accounting/deployment/business/customer/1" };
+const origin = identity.origin;
 const { privateKey, publicKey } = generateKeyPairSync("ed25519");
 const publicBytes = publicKey.export({ type: "spki", format: "der" }).subarray(-32);
 const keyName = "oxsum/test";
@@ -46,7 +46,7 @@ test("actual WASM rejects a valid HTTP response with altered old root, proof pat
     { ...response, proof: { ...response.proof, path: ["cd".repeat(32)] } },
     { ...response, note: response.note.replace("— ", "— other/") },
   ]) await assert.rejects(checkHead(held, next, wasm, async () => changed));
-  await assert.rejects(retainHead(identity, { ...old, note: old.note.replace("customer-a", "customer-b") }, wasm));
+  await assert.rejects(retainHead(identity, { ...old, note: old.note.replace("/customer/", "/other-customer/") }, wasm));
   await assert.rejects(checkHead({ ...held, head: { ...held.head, root: "ef".repeat(32) } }, next, wasm, async () => response));
   await assert.rejects(retainHead(identity, { ...old, publicKey: "ab".repeat(32) }, wasm));
 });

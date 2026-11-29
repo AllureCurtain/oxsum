@@ -390,7 +390,7 @@ pub(in crate::financial_reconciliation) fn payment_sources_for(
                 ledger::RECEIVABLE,
             )
         };
-        let source = BTreeSet::from([*crate::entry_id_for(&key).as_uuid()]);
+        let source = BTreeSet::from([ledger.event_id(&key)]);
         expected.insert(Some(order), types::sub(0, ledger.net(&source, path)?)?);
     }
     let suffix = format!("/journal/{id}");

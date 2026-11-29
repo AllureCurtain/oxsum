@@ -855,33 +855,19 @@ impl Db {
         if keys.is_empty() {
             return Ok(Vec::new());
         }
-        // The tenant's ledger name and its three drawable pools, resolved by path like the
-        // settle-time forecast does. A tenant with no ledger yet reads back empty.
-        let ledger = {
-            let tenant: String = sqlx::query_scalar(
-                "SELECT tenant_id FROM oxsum.organizations WHERE organization_id = $1",
-            )
-            .bind(organization_id)
-            .fetch_one(self.pool())
-            .await?;
-            format!("ledger_{}", tenant.replace('"', "\"\""))
-        };
-        let has_ledger = sqlx::query_scalar::<_, Option<String>>("SELECT to_regclass($1)::text")
-            .bind(format!("\"{ledger}\".accounts"))
-            .fetch_one(self.pool())
-            .await?
-            .is_some();
-        if !has_ledger {
-            return Ok(Vec::new());
-        }
-        let pools: Vec<i32> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT account_index FROM \"{ledger}\".accounts WHERE path = ANY($1)",
-        )))
+        let tenant: String = sqlx::query_scalar(
+            "SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1",
+        )
+        .bind(organization_id)
+        .fetch_one(self.pool())
+        .await?;
+        let pools: Vec<i32> = sqlx::query_scalar("SELECT account_index FROM (SELECT * FROM oxsum.accounting_account_rows WHERE tenant_id=$2) WHERE path = ANY($1)")
         .bind(vec![
             WALLET.to_owned(),
             BONUS.to_owned(),
             CREDIT_LINE.to_owned(),
         ])
+        .bind(&tenant)
         .fetch_all(self.pool())
         .await?;
         if pools.is_empty() {
@@ -892,18 +878,17 @@ impl Db {
         for (key_id, limit, duration) in keys {
             let duration = BudgetDuration::parse(&duration)?;
             let window_start = duration.period_start(today);
-            let committed: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
+            let committed: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
                                       ELSE -p.amount_minor END), 0)::bigint \
-                 FROM \"{ledger}\".postings p \
-                 JOIN \"{ledger}\".entries e ON e.entry_id = p.entry_id \
+                 FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$4) p \
+                 JOIN (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$4) e ON e.entry_id = p.entry_id \
                  WHERE p.account_index = ANY($1) AND e.provenance_actor = $2 \
-                   AND (p.layer = 'pending' OR e.booking_date >= $3)",
-            )))
+                   AND (p.layer = 'pending' OR e.booking_date >= $3)")
             .bind(&pools)
             .bind(key_id.as_simple().to_string())
             .bind(window_start)
-            .fetch_one(self.pool())
+            .bind(&tenant)
+        .fetch_one(self.pool())
             .await?;
             if let Some(mut forecast) = crate::webhooks::forecast_exhaustion(
                 duration,

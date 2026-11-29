@@ -160,7 +160,7 @@ impl Db {
         // Wallet initialization cannot retain a business transaction connection;
         // all authority, identity and replay checks run again before any effect.
         let wallet = tenants.get(&tenant).await?;
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         let (business, actor, _, state) = authorize(&mut tx, token, customer).await?;
         if let Some(id) = authority::replay(&mut tx, business, actor, key, action, &detail).await? {
             return result_in(&mut tx, id).await;

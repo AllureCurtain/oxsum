@@ -133,7 +133,7 @@ pub(crate) async fn original_payable_in(
 ) -> Result<i64, WalletError> {
     let key = format!("plan-journal/{journal}/void");
     if wallet
-        .verified_source_hash_in(tx.connection(), *crate::entry_id_for(&key).as_uuid())
+        .verified_source_hash_in(tx.connection(), *wallet.event_id_for(&key).as_uuid())
         .await?
         .is_none()
     {

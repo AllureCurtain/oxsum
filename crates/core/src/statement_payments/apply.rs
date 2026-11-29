@@ -15,7 +15,7 @@ pub(crate) async fn fulfill(
     wallet: &Wallet,
     on: Date,
 ) -> Result<PaymentFulfillment, WalletError> {
-    let mut tx = crate::FinancialOp::begin(db.pool()).await?;
+    let mut tx = wallet.begin_financial().await?;
     let scope=sqlx::query("SELECT p.organization_id,o.tenant_id FROM oxsum.payment_orders p JOIN oxsum.organizations o USING(organization_id) WHERE p.order_id=$1")
         .bind(order_id).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("unknown statement payment".into()))?;
     if scope.try_get::<String, _>("tenant_id")? != wallet.tenant_id() {

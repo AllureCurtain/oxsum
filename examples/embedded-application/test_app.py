@@ -143,9 +143,9 @@ finally:a.close()
 
     def test_store_binding_trust_and_lossless_envelope(self):
         self.signup()
-        r = {"action": "trust", "customer": "alice", "organizationId": self.org, "origin": "oxsum/ledgers/fixture", "key": {"keyName": "fixture", "publicKey": "a"*64, "keyHash": "a"*8}}
+        r = {"action": "trust", "customer": "alice", "organizationId": self.org, "origin": f"oxsum/accounting/{self.org}/{self.org}/{self.org}/1", "key": {"keyName": "fixture", "publicKey": "a"*64, "keyHash": "a"*8}}
         self.app.execute(r)
-        with self.assertRaises(ValueError): self.app.execute({**r, "origin": "oxsum/ledgers/other"})
+        with self.assertRaises(ValueError): self.app.execute({**r, "origin": f"oxsum/accounting/{self.org}/{self.org}/{self.org}/2"})
         with self.assertRaises(ValueError): self.app.execute({**r, "organizationId": str(uuid.uuid4())})
         self.assertEqual(data_bytes(b'{ "data" : {"big": 9223372036854775807} }'), b'{"big": 9223372036854775807}')
         with self.assertRaises(ValueError): Application(self.path, "http://127.0.0.1:3001", self.app_id, "oxs-int-test")

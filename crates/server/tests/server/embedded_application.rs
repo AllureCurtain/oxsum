@@ -316,7 +316,7 @@ async fn external_application_persists_scope_checkout_receipt_and_lost_response_
     );
     let key = oxsum_core::KeyPublication::of(&oxsum_core::signing_key([97; 32]).unwrap());
     let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    client.ok(json!({"action":"trust","customer":"alice","organizationId":org,"origin":format!("oxsum/ledgers/{tenant}"),"key":{"keyName":key.name,"publicKey":hex(&key.public_key),"keyHash":hex(&key.key_hash)}})).await;
+    client.ok(json!({"action":"trust","customer":"alice","organizationId":org,"origin":wallet.evidence_origin().unwrap().as_str(),"key":{"keyName":key.name,"publicKey":hex(&key.public_key),"keyHash":hex(&key.key_hash)}})).await;
     let exported = directory.join("receipt");
     client.ok(json!({"action":"receipt","customer":"alice","askOperation":"alice-question","directory":exported})).await;
     let raw = std::fs::read_to_string(exported.join("settlement-bundle.json")).unwrap();
@@ -400,7 +400,7 @@ async fn external_application_persists_scope_checkout_receipt_and_lost_response_
     let trusted = oxsum_verify::PublishedKey::new(&key.name, &public_hex, &hash_hex);
     oxsum_verify::verify_evidence_bundle(
         &evidence_raw,
-        &format!("oxsum/ledgers/{tenant}"),
+        wallet.evidence_origin().unwrap().as_str(),
         &org.to_string(),
         Some(&trusted),
     )

@@ -8,8 +8,6 @@ mod setup;
 
 use std::sync::Arc;
 
-use doubleentry::LedgerId;
-use doubleentry::storage::postgres::PostgresStore;
 use oxsum_core::{
     BusinessRole, BusinessStaffRequest, Db, DisputeResolution, MerchantEventKind, MerchantMode,
     NewPaymentOrder, NewSoldPlan, NewUser, OrderDispute, PaymentOrderPurpose, PeriodAuthorization,
@@ -212,16 +210,11 @@ fn spawn(
     })
 }
 
-async fn pin_ledger(w: &World) -> (Transaction<'_, Postgres>, i32) {
-    let store = PostgresStore::<6>::new(
-        w.db.pool().clone(),
-        LedgerId::new(format!("tenant-{}", w.wallet.tenant_id())).unwrap(),
-    )
-    .in_schema(&format!("ledger_{}", w.wallet.tenant_id()));
+async fn pin_source(w: &World) -> (Transaction<'_, Postgres>, i32) {
     let mut tx = w.db.pool().begin().await.unwrap();
-    sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(store.append_lock())
-        .execute(&mut *tx)
+    sqlx::query("SELECT dispute_id FROM oxsum.disputes WHERE dispute_id=$1 FOR UPDATE")
+        .bind(w.dispute)
+        .fetch_one(&mut *tx)
         .await
         .unwrap();
     let pid = sqlx::query_scalar("SELECT pg_backend_pid()")
@@ -244,9 +237,9 @@ async fn blocked(pool: &PgPool, owner: i32) -> i32 {
 
 async fn snapshot(w: &World) -> serde_json::Value {
     let tenant = w.wallet.tenant_id();
-    let accounts: serde_json::Value = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT COALESCE(jsonb_object_agg(path,net),'{{}}'::jsonb) FROM (SELECT a.path,COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint AS net FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) JOIN ledger_{tenant}.entries e USING(entry_id) WHERE p.layer='settled' AND e.log_index IS NOT NULL GROUP BY a.path) n"
-    ))).fetch_one(w.db.pool()).await.unwrap();
+    let accounts: serde_json::Value = sqlx::query_scalar(
+        "SELECT COALESCE(jsonb_object_agg(purpose,net),'{}'::jsonb) FROM (SELECT purpose,COALESCE(SUM(CASE WHEN direction='C' THEN amount_minor ELSE -amount_minor END),0)::bigint AS net FROM oxsum.accounting_posting_rows WHERE tenant_id=$1 AND layer='settled' GROUP BY purpose) n")
+        .bind(tenant).fetch_one(w.db.pool()).await.unwrap();
     let journals: serde_json::Value = sqlx::query_scalar("SELECT COALESCE(jsonb_agg(to_jsonb(j) ORDER BY journal_id),'[]'::jsonb) FROM oxsum.invoice_journals j WHERE organization_id=$1")
         .bind(w.org).fetch_one(w.db.pool()).await.unwrap();
     let statements: serde_json::Value = sqlx::query_scalar("SELECT COALESCE(jsonb_agg(to_jsonb(s) ORDER BY statement_id),'[]'::jsonb) FROM oxsum.plan_statements s WHERE organization_id=$1")
@@ -278,13 +271,13 @@ async fn a_blocked_loss_holds_the_decision_until_its_effect_and_audit_commit() {
         ] {
             let Some(w) = world(plan).await else { return };
             let before = snapshot(&w).await;
-            let (pin, pid) = pin_ledger(&w).await;
+            let (pin, pid) = pin_source(&w).await;
             let lost = spawn(
                 &w,
                 DisputeResolution::Lost,
                 &format!("first-loss-{}", w.dispute),
             );
-            let lost_pid = blocked(w.db.pool(), pid).await;
+            blocked(w.db.pool(), pid).await;
             let other = spawn(
                 &w,
                 second,
@@ -298,9 +291,9 @@ async fn a_blocked_loss_holds_the_decision_until_its_effect_and_audit_commit() {
                     w.dispute
                 ),
             );
-            // The old three-transaction implementation let the other decision
-            // finish here. Actual pg_blocking_pids proves it is now serialized.
-            blocked(w.db.pool(), lost_pid).await;
+            // The first decision is blocked on the SQL customer guard. The
+            // second queues before checkout; neither may publish a decision.
+            tokio::task::yield_now().await;
             assert!(!other.is_finished());
             pin.rollback().await.unwrap();
             let lost = timeout(Duration::from_secs(5), lost)

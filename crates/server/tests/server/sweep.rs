@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use oxsum_core::{
     BillLine, Db, OpenHold, Settlement, SettlementKind, Tenants, UsageRecord, Wallet, WalletError,
-    entry_id_for, hold_description, settlement_key_for, sweep_stale_holds,
+    hold_description, settlement_key_for, sweep_stale_holds,
 };
 use serde_json::Value;
 use sqlx::{PgPool, Row};
@@ -20,12 +20,6 @@ use time::macros::date;
 
 /// The posting date of the test writes, like the server's `today()`.
 const D: time::Date = date!(2026 - 10 - 03);
-
-/// Each test uses a tenant name with a random suffix, so tests never interfere and reruns never
-/// collide.
-fn fresh(name: &str) -> String {
-    format!("{name}_{}", &uuid::Uuid::new_v4().simple().to_string()[..8])
-}
 
 /// A funded wallet behind one pool, or an early return when there is no database.
 macro_rules! world {
@@ -52,7 +46,9 @@ async fn world_for(url: &str, top_up: i64) -> World {
     let db = Db::from_pool(pool.clone());
     db.migrate().await.expect("migrates");
     let tenants = Tenants::new(pool);
-    let tenant = fresh("sweep");
+    let tenant = uuid::Uuid::new_v4().simple().to_string();
+    sqlx::query("INSERT INTO oxsum.organizations(organization_id,name,tenant_id,kind) VALUES($1,'Sweep fixture',$2,'personal')")
+        .bind(uuid::Uuid::parse_str(&tenant).unwrap()).bind(&tenant).execute(db.pool()).await.unwrap();
     let wallet = tenants.get(&tenant).await.expect("opens the ledger");
     wallet
         .top_up("top-1", top_up, D)
@@ -116,7 +112,7 @@ async fn take_hold(world: &World, hold_key: &str, request_id: &str, watch: &Open
 /// The settlement entry's description for a hold, verbatim — the bytes
 /// `verify_charge` recomputes.
 async fn settlement_description(wallet: &Arc<Wallet>, hold_key: &str) -> Option<String> {
-    let entry_id = entry_id_for(&settlement_key_for(hold_key));
+    let entry_id = wallet.event_id_for(&settlement_key_for(hold_key));
     let bundle = wallet
         .receipt_proof(entry_id, None)
         .await
@@ -280,9 +276,8 @@ async fn a_stale_hold_is_swept_at_zero_and_recorded_as_an_anomaly() {
         .expect("the sweep wrote a settlement");
     assert_eq!(record["kind"], "swept");
     assert_eq!(record["charged"], 0);
-    // Zero usage writes no dimensions: the sparse usage object is empty, and the
-    // priced lines count zero units.
-    assert_eq!(record["usage"], serde_json::json!({}));
+    // Zero token dimensions retain the original service-tier attribution.
+    assert_eq!(record["usage"], serde_json::json!({"serviceTier":"flex"}));
     assert_eq!(record["lines"][0][1], 0);
     assert_eq!(record["lines"][1][1], 0);
     assert_eq!(record["freeze"], freeze);
@@ -328,7 +323,10 @@ async fn a_stale_hold_is_swept_at_zero_and_recorded_as_an_anomaly() {
     );
     assert_eq!(
         row.get::<uuid::Uuid, _>("entry_id"),
-        *entry_id_for(&settlement_key_for(&hold_key)).as_uuid()
+        *world
+            .wallet
+            .event_id_for(&settlement_key_for(&hold_key))
+            .as_uuid()
     );
     assert_eq!(row.get::<Option<i64>, _>("upstream_cost_minor"), None);
     unlock_sweeper(sweeper).await;

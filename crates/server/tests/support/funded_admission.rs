@@ -339,8 +339,7 @@ async fn a_genuinely_free_call_records_a_proof_without_wallet_or_quota() {
     let wallet = world.wallet().await;
     assert_eq!(wallet.available().await.unwrap(), 0);
     assert_eq!(wallet.reserved().await.unwrap(), 0);
-    let entry =
-        oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&format!("req-{id}:hold")));
+    let entry = wallet.event_id_for(&oxsum_core::settlement_key_for(&format!("req-{id}:hold")));
     let proof = wallet.receipt_proof(entry, None).await.unwrap().unwrap();
     let hash = proof.entry.content_hash();
     assert!(oxsum_core::verify_bundle(&serde_json::to_string(&proof).unwrap(), &hash).unwrap());
@@ -480,10 +479,13 @@ async fn a_funded_cache_hit_rechecks_organization_restrictions() {
         .await
         .unwrap();
     let served = complete(&world).await;
-    let source = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&format!(
-        "req-{}:hold",
-        served["request"].as_str().unwrap()
-    )));
+    let source = world
+        .wallet()
+        .await
+        .event_id_for(&oxsum_core::settlement_key_for(&format!(
+            "req-{}:hold",
+            served["request"].as_str().unwrap()
+        )));
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             let cached: bool = sqlx::query_scalar(
@@ -635,7 +637,7 @@ async fn crash_recovery_of_funded_and_free_calls_is_atomic_and_replay_safe_with_
         cover(&world).await;
         let input = reservation(&world, amount).await;
         let pool = sqlx::postgres::PgPoolOptions::new()
-            .max_connections(1)
+            .max_connections(3) // Two LISTEN slots and one caller connection.
             .acquire_timeout(Duration::from_secs(2))
             .connect(&database_url)
             .await
@@ -721,8 +723,7 @@ async fn crash_recovery_of_funded_and_free_calls_is_atomic_and_replay_safe_with_
             .unwrap()
             .unwrap();
         assert_eq!(operation.state, oxsum_core::OperationState::TimedOut);
-        let entry =
-            oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&input.watch.hold_key));
+        let entry = wallet.event_id_for(&oxsum_core::settlement_key_for(&input.watch.hold_key));
         let proof = wallet.receipt_proof(entry, None).await.unwrap().unwrap();
         assert!(
             oxsum_core::verify_bundle(
@@ -774,6 +775,13 @@ async fn cancellation_and_recovery_choose_one_complete_funded_outcome() {
             assert!(body.frame().await.unwrap().is_ok());
             let (_, key) = world.db.authenticate(&world.key).await.unwrap().unwrap();
             let wallet = world.wallet().await;
+            let sweep_pool = sqlx::postgres::PgPoolOptions::new()
+                .max_connections(4)
+                .connect_with((*world.pool.connect_options()).clone())
+                .await
+                .unwrap();
+            let sweep_db = oxsum_core::Db::from_pool(sweep_pool.clone());
+            sweep_db.start_accounting().await.unwrap();
             let mut blocker = world.pool.begin().await.unwrap();
             let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
                 .fetch_one(&mut *blocker)
@@ -785,8 +793,8 @@ async fn cancellation_and_recovery_choose_one_complete_funded_outcome() {
                 .await
                 .unwrap();
             let now = OffsetDateTime::now_utc();
-            let db = world.db.clone();
-            let tenants = world.tenants.clone();
+            let db = sweep_db.clone();
+            let tenants = oxsum_core::Tenants::for_database(&db);
             let sweep = async move {
                 oxsum_core::sweep_stale_holds(
                     &db,
@@ -806,6 +814,8 @@ async fn cancellation_and_recovery_choose_one_complete_funded_outcome() {
                 wait_for_blocked(&world, pid, 1).await;
                 tokio::spawn(sweep)
             };
+            // Independent process queues let both contenders reach the key
+            // guard; the first observed waiter deterministically owns closure.
             wait_for_blocked(&world, pid, 2).await;
             blocker.commit().await.unwrap();
             let report = tokio::time::timeout(Duration::from_secs(3), job)
@@ -855,9 +865,8 @@ async fn cancellation_and_recovery_choose_one_complete_funded_outcome() {
             .await
             .unwrap();
             assert_eq!(usage, vec![(kind.to_owned(), charged)]);
-            let entry = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&format!(
-                "req-{id}:hold"
-            )));
+            let entry =
+                wallet.event_id_for(&oxsum_core::settlement_key_for(&format!("req-{id}:hold")));
             let proof = wallet.receipt_proof(entry, None).await.unwrap().unwrap();
             assert!(
                 oxsum_core::verify_bundle(
@@ -867,6 +876,9 @@ async fn cancellation_and_recovery_choose_one_complete_funded_outcome() {
                 .unwrap()
             );
             no_reservations(&world).await;
+            sweep_db.stop_accounting().await.unwrap();
+            drop(sweep_db);
+            sweep_pool.close().await;
         }
     }
 }
@@ -890,7 +902,7 @@ async fn one_connection_also_admits_and_recovers_a_real_wallet_reservation() {
     let world = world(&database_url, 100).await;
     let input = reservation(&world, 40).await;
     let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
+        .max_connections(3) // Two LISTEN slots and one caller connection.
         .acquire_timeout(Duration::from_secs(2))
         .connect(&database_url)
         .await
@@ -1148,13 +1160,23 @@ async fn legacy_wallet_and_funded_admissions_wait_for_append_before_key_rows() {
     let (_, legacy) = world.db.authenticate(&second_key).await.unwrap().unwrap();
     let legacy_id = legacy.key_id;
     let wallet = world.wallet().await;
-    let store = doubleentry::storage::postgres::PostgresStore::<{ oxsum_core::SCALE }>::new(
-        world.pool.clone(),
-        doubleentry::LedgerId::new(format!("tenant-{}", world.tenant_id)).unwrap(),
-    );
+    use sha2::{Digest, Sha256};
+    let customer: Uuid = world.organization_id.parse().unwrap();
+    let business: Uuid = sqlx::query_scalar(
+        "SELECT business_id FROM oxsum.customer_profiles WHERE organization_id=$1",
+    )
+    .bind(customer)
+    .fetch_one(&world.pool)
+    .await
+    .unwrap();
+    let mut hash = Sha256::new();
+    hash.update(b"oxsum/customer-financial-lock/v1");
+    hash.update(business.as_bytes());
+    hash.update(customer.as_bytes());
+    let guard = i64::from_le_bytes(hash.finalize()[..8].try_into().unwrap());
     let mut blocker = world.pool.begin().await.unwrap();
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(store.append_lock())
+        .bind(guard)
         .execute(&mut *blocker)
         .await
         .unwrap();
@@ -1179,11 +1201,11 @@ async fn legacy_wallet_and_funded_admissions_wait_for_append_before_key_rows() {
         loop {
             let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory'")
                 .fetch_one(&world.pool).await.unwrap();
-            if waiting >= 2 { break; }
+            if waiting >= 1 { break; }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }).await.unwrap();
-    // Neither waiter may own a key row while waiting on the append owner.
+    // The active waiter owns no key row; the other caller queues off-pool.
     sqlx::query("SET LOCAL lock_timeout='200ms'")
         .execute(&mut *blocker)
         .await
@@ -1220,7 +1242,7 @@ async fn independent_keys_do_not_exhaust_a_small_pool_while_waiting_to_reserve()
         inputs.push(reservation(&world, 40).await);
     }
     let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(2)
+        .max_connections(4) // Two listeners plus two caller slots.
         .acquire_timeout(Duration::from_secs(2))
         .connect(&database_url)
         .await
@@ -1403,7 +1425,7 @@ async fn lazy_plan_boundary_reuses_the_admissions_only_connection() {
     sqlx::query("UPDATE oxsum.plan_periods SET period_end=now()-interval '1 second' WHERE customer_plan_id=$1 AND state='active'").bind(plan.customer_plan_id).execute(&world.pool).await.unwrap();
     let input = reservation(&world, 40).await;
     let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
+        .max_connections(3) // Two LISTEN slots and one caller connection.
         .acquire_timeout(Duration::from_secs(2))
         .connect(&database_url)
         .await
@@ -1552,6 +1574,20 @@ async fn a_cancelled_boundary_refusal_rolls_back_every_admission_effect() {
 async fn both_cancelled_boundary_winners_preserve_old_draws_and_charge_new_calls() {
     for worker_first in [false, true] {
         let world = world_or_skip!(100);
+        // Independent process pools bypass the local queue and exercise the
+        // authoritative SQL locks. One caller pool needs two LISTEN slots.
+        let worker_pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(4)
+            .connect_with((*world.pool.connect_options()).clone())
+            .await
+            .unwrap();
+        let worker_db = oxsum_core::Db::from_pool(worker_pool.clone());
+        worker_db.start_accounting().await.unwrap();
+        let settlement_pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with((*world.pool.connect_options()).clone())
+            .await
+            .unwrap();
         let organization = world.organization_id.parse().unwrap();
         let plan = sold_quota(&world, 60, true).await;
         let old_key = format!("old-boundary-draw-{}", Uuid::new_v4());
@@ -1602,7 +1638,7 @@ async fn both_cancelled_boundary_winners_preserve_old_draws_and_charge_new_calls
             .await
             .unwrap();
         let launch_worker = || {
-            let db = world.db.clone();
+            let db = worker_db.clone();
             tokio::spawn(async move { db.rollover_due_subscriptions().await })
         };
         let launch_request = || {
@@ -1633,7 +1669,7 @@ async fn both_cancelled_boundary_winners_preserve_old_draws_and_charge_new_calls
         } else {
             worker = Some(launch_worker());
         }
-        let db = world.db.clone();
+        let db = oxsum_core::Db::from_pool(settlement_pool.clone());
         let settle_key = old_key.clone();
         let settlement =
             tokio::spawn(async move { db.settle_subscription_draw(&settle_key, 20).await });
@@ -1687,6 +1723,10 @@ async fn both_cancelled_boundary_winners_preserve_old_draws_and_charge_new_calls
         .execute(&world.pool)
         .await
         .unwrap();
+        worker_db.stop_accounting().await.unwrap();
+        drop(worker_db);
+        worker_pool.close().await;
+        settlement_pool.close().await;
     }
 }
 

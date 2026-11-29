@@ -175,19 +175,8 @@ async fn statements(db: &Db, organization_id: Uuid) -> Vec<oxsum_core::PlanState
 /// credits positive, debits negative, the same convention `settled_net_in`
 /// uses for the wallet's own reads.
 async fn ledger_net(pool: &PgPool, tenant: &str, path: &str) -> i64 {
-    let sql = format!(
-        "SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor \
-                 ELSE -p.amount_minor END),0)::bigint \
-         FROM ledger_{tenant}.postings p \
-         JOIN ledger_{tenant}.accounts a ON a.account_index=p.account_index \
-         JOIN ledger_{tenant}.entries e ON e.entry_id=p.entry_id \
-         WHERE a.path=$1 AND p.layer='settled' AND e.log_index IS NOT NULL"
-    );
-    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
-        .bind(path)
-        .fetch_one(pool)
-        .await
-        .expect("the account net reads")
+    sqlx::query_scalar("SELECT COALESCE(SUM(CASE WHEN direction='C' THEN amount_minor ELSE -amount_minor END),0)::bigint FROM oxsum.accounting_posting_rows WHERE tenant_id=$1 AND purpose=$2 AND layer='settled'")
+        .bind(tenant).bind(path).fetch_one(pool).await.expect("the scoped account net reads")
 }
 
 /// A real wallet hold and settlement, with its actual entry linked to usage.

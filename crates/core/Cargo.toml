@@ -7,6 +7,11 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+# Deliberately malformed/source-incomplete effects for aggregate integration tests.
+# Production binaries must not enable this feature.
+test-fixtures = []
+
 [dependencies]
 cala-ledger.workspace = true
 rust_decimal.workspace = true
@@ -42,6 +47,8 @@ uuid.workspace = true
 workspace = true
 
 [dev-dependencies]
+oxsum-core = { path = ".", features = ["test-fixtures"] }
+doubleentry = { workspace = true, features = ["postgres"] }
 dotenvy.workspace = true
 # Per-suite scratch databases for integration tests (issue #226).
 oxsum-testkit.workspace = true

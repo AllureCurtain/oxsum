@@ -69,14 +69,13 @@ at nine seconds. Wait for every old serving replica and worker to exit before
 running the new migrator. `up -d` then creates `oxsum` on the new image against
 the migrated application schema.
 
-Ledger schemas still migrate lazily on first wallet use. Each successful engine
-migration records the complete canonical schema revision with its DDL in one
-transaction. A second wallet instance on the same revision checks ownership
-and skips DDL, so reopening it cannot replace triggers underneath a settlement.
-A missing or changed revision still performs a real ledger upgrade. Stop/drain
-is required for that transition: the application migration lock does not fence
-an old writer, and mixed-version rolling upgrades are unsupported. This marker
-does not certify manual schema changes or compatibility with an older binary.
+Cala and oxsum shared tables migrate only in the one-shot command, never on
+wallet open. Reapply runtime grants after migration, then start the matching
+binary with the separate runtime role. Startup refuses a mismatched schema,
+layout/unit or template definition. Stop/drain every old writer first; mixed
+versions are unsupported. This candidate adopts a fresh database and has no
+legacy history conversion. Switching to the old database after candidate writes
+is not rollback; see [Cala operations](cala-integration/operations.md).
 
 Verify:
 

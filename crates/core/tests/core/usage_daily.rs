@@ -378,10 +378,8 @@ async fn day_row(f: &Fixture, end_user: &str, day: Date) -> Option<(i64, Vec<u8>
 async fn expected_root(f: &Fixture, entry_ids: &[Uuid]) -> Vec<u8> {
     let mut accumulator = oxsum_core::MerkleAccumulator::new();
     for entry_id in entry_ids {
-        let hash: Vec<u8> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT content_hash FROM ledger_{}.entries WHERE entry_id = $1",
-            f.org.tenant_id
-        )))
+        let hash: Vec<u8> = sqlx::query_scalar("SELECT content_hash FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1) WHERE entry_id = $2")
+        .bind(&f.org.tenant_id)
         .bind(entry_id)
         .fetch_one(f.db.pool())
         .await
@@ -512,10 +510,8 @@ async fn the_anchor_pass_commits_the_map_root_once() {
     assert_eq!(map_root, expected.as_bytes().to_vec());
 
     // The anchor entry sequenced in the organization's log.
-    let log_index: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT log_index FROM ledger_{}.entries WHERE entry_id = $1",
-        f.org.tenant_id
-    )))
+    let log_index: Option<i64> = sqlx::query_scalar("SELECT log_index FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1) WHERE entry_id = $2")
+        .bind(&f.org.tenant_id)
     .bind(entry_id)
     .fetch_one(f.db.pool())
     .await
@@ -723,14 +719,12 @@ async fn the_anchor_waits_for_an_in_flight_leaf_write() {
     // The lock here stands in for that write's critical section: the point is
     // the ordering the shared locks enforce, not the write's internals.
     let mut holder = f.db.pool().begin().await.expect("the lock holder");
-    sqlx::query(
-        "SELECT pg_advisory_xact_lock(hashtextextended('oxsum/usage-anchor/v1' || $1 || ':' || $2, 0))",
-    )
-    .bind(&f.org.tenant_id)
-    .bind(ANCHOR_DAY.to_string())
-    .execute(&mut *holder)
-    .await
-    .expect("the day lock lands");
+    let guard = crate::accounting_fixture::customer_guard(f.db.pool(), f.org.id).await;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(guard)
+        .execute(&mut *holder)
+        .await
+        .expect("the customer guard lands");
 
     let db = f.db.clone();
     let anchor = tokio::spawn(async move { db.anchor_usage_days(ANCHOR_DAY).await });

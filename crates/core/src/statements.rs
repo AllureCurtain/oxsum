@@ -305,16 +305,15 @@ pub(crate) const STATEMENT_COLS: &str = "statement_id, organization_id, period, 
 /// ledger time — `booking_date`, the same basis a month closes on — rather than to
 /// `settled_at`, the instant the row landed. The schema name is assembled from the
 /// tenant id, which `Wallet::open` already validated to `[a-z0-9_]`.
-fn period_join(tenant_id: &str) -> String {
+fn period_join(_tenant_id: &str) -> String {
     // The tenant filter on `u` is load-bearing: an entry id is derived from the
     // hold key, and the same key names the same id in every tenant's ledger —
     // without it, another tenant's usage rows join this ledger's entries.
-    format!(
-        "FROM oxsum.usage_records u \
-         JOIN ledger_{tenant_id}.entries e ON e.entry_id = u.entry_id \
+    "FROM oxsum.usage_records u \
+         JOIN oxsum.financial_event_rows e ON e.entry_id = u.entry_id AND e.tenant_id=u.tenant_id \
          WHERE u.tenant_id = $3 \
            AND e.booking_date >= $1 AND e.booking_date <= $2"
-    )
+        .to_owned()
 }
 
 impl Db {
@@ -469,7 +468,7 @@ impl Db {
         wallet: &Wallet,
         period: &StatementPeriod,
     ) -> Result<Option<Statement>, WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         let result = self
             .generate_statement_in(&mut tx, organization.id, wallet, period)
             .await?;
@@ -781,7 +780,7 @@ impl Db {
         wallet: &Wallet,
         on: Date,
     ) -> Result<Statement, WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         let result = self
             .finalize_statement_in(&mut tx, statement_id, wallet, on)
             .await?;
@@ -1017,7 +1016,7 @@ impl Db {
         wallet: &Wallet,
         today: Date,
     ) -> Result<(), WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         self.reconcile_statements_in(&mut tx, organization_id, wallet, today)
             .await?;
         tx.commit().await?;
@@ -1032,8 +1031,8 @@ impl Db {
         wallet: &Wallet,
         today: Date,
     ) -> Result<(), WalletError> {
-        self.lock_monthly_statement_in(tx, organization_id, wallet)
-            .await?;
+        wallet.require_customer(organization_id)?;
+        wallet.lock_append_in(tx).await?;
         let open = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATEMENT_COLS} FROM oxsum.statements \
              WHERE organization_id = $1 AND status = 'finalized' \

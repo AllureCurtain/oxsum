@@ -2324,3 +2324,18 @@ The receipt lists any valid reported components charged under the accepted polic
 unknown components waived and unused funds released. A closed receipt cannot gain
 another automatic debit. Retry with the same idempotency key to inspect the same
 operation without starting another paid inference; a new key starts a new call.
+
+## Retaining evidence after the Cala integration
+
+New bill exports identify `oxsum/accounting-evidence/v1`. Keep the original JSON,
+customer identity, expected content hash and trusted operator key/head. A fresh
+database has a distinct origin; a newly served root is not proof that it extends
+an older history. Unsigned identity discovery remains available, but it does not
+provide an operator signature.
+
+Owners/admins can export account-wide period seals and paginated complete
+accounting history through the [accounting API](api.md#cala-accounting-event-and-complete-history-exports).
+Verify every page at the same head to recompute balances, including funding and
+grants. Checking a seal without the covered history verifies an attestation only.
+Zero-cost/quota-covered calls still have evidence events with no money legs.
+For exact claims and limitations see [proofs](proofs.md).

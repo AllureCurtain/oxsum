@@ -251,6 +251,31 @@ fn entry_from_row(row: &sqlx::postgres::PgRow) -> Result<AuditEntry, WalletError
 }
 
 impl Db {
+    /// Record a deployment-authorized adjustment and its audit in one financial commit.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn adjust_customer_wallet(
+        &self,
+        _authority: crate::FundingAuthority,
+        wallet: &crate::Wallet,
+        organization: Uuid,
+        key: &str,
+        reason: &str,
+        minor: i64,
+        on: time::Date,
+    ) -> Result<crate::Receipt, WalletError> {
+        wallet.require_customer(organization)?;
+        let mut op = wallet.begin_financial().await?;
+        let receipt = wallet.adjust_in(&mut op, key, reason, minor, on).await?;
+        sqlx::query("INSERT INTO oxsum.admin_audit(action,target,detail,idempotency_key) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING")
+            .bind(action::ORGANIZATION_ADJUST).bind(organization.to_string())
+            .bind(serde_json::json!({"amountMinor":minor,"reason":reason,"entryId":receipt.entry_id})).bind(key)
+            .execute(op.connection()).await?;
+        op.commit().await?;
+        Ok(receipt)
+    }
+}
+
+impl Db {
     /// Appends one audit row. Called by the admin route after the mutation it
     /// describes has committed — never before, so the log cannot describe a
     /// change that failed to happen.

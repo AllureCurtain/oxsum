@@ -39,7 +39,7 @@ pub(crate) struct MintBody {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReportEntryRes {
-    entry: oxsum_core::Entry<oxsum_core::Balanced, { oxsum_core::SCALE }>,
+    entry: oxsum_core::EventView,
     content_hash: String,
     proof: oxsum_core::InclusionProof,
 }
@@ -165,7 +165,8 @@ async fn report_res(
     // The witness half (issue #328): the public pinset and the cosignatures
     // stored for this bundle's head. A head the witness pass has not anchored
     // yet answers an empty note list — the reader says so.
-    let witness_origin = oxsum_core::origin_for(&organization.tenant_id)
+    let witness_origin = w
+        .evidence_origin()
         .ok()
         .map(|origin| origin.as_str().to_owned());
     let witness_keys: Vec<WitnessPinRes> = state

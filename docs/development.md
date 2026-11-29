@@ -279,27 +279,15 @@ psql -d postgres -f scripts/drop-test-scratch.sql
 docker exec -i oxsum-postgres-1 psql -U postgres -d postgres -f - < scripts/drop-test-scratch.sql
 ```
 
-### Test residue in the development database
+### Retained development fixtures
 
-The section above describes the current per-suite isolation. What follows is
-kept for the development database itself: if you ever point the tests at a
-database by hand, or write fixtures outside the suites, the residue rules
-still apply. Every test organization leaves a user, an organization and a
-`ledger_<tenant_id>` schema behind, and channels sealed with the tests' own
-key block `cargo run -p oxsum-server` at startup by design (a deployment that
-cannot open a stored credential fails fast instead of failing a request
-mid-relay).
-
-Run the reset script any time the development database has accumulated
-fixtures outside the test suites:
-
-```bash
-psql "$DATABASE_URL" -f scripts/reset-dev-database.sql
-# or against the Compose database directly:
-docker exec -i oxsum-postgres-1 psql -U postgres -d oxsum -f - < scripts/reset-dev-database.sql
-```
-
-(`DATABASE_URL` comes from `.env` or the shell, as for the tests.) The script drops every `ledger_*` schema and truncates every mutable `oxsum` table, leaving `oxsum._migrations` — and therefore the schema version — untouched. It is a development-database reset: on a database holding anything worth keeping, dump it first. `TRUNCATE` is what the append-only triggers leave open: they refuse row rewrites, not a table reset, so this does not weaken the audit guarantees.
+Cala integration uses fresh isolated databases. Customer fixtures add shared
+account, effect and evidence rows, never customer schemas. Preserve databases
+and experiment records when a task requires retention; set
+`OXSUM_TEST_RETAIN_DATABASES=1` for the aggregate test harness. Existing databases
+are not reset or silently converted by this candidate. The legacy
+`reset-dev-database.sql` now refuses a Cala database before any destructive SQL.
+Choose a new database for a clean run and explicitly run `--migrate-only`.
 
 `crates/doubleentry` Postgres tests run against throwaway containers by default, started by testcontainers — but only when neither `DOUBLEENTRY_DATABASE_URL` nor `DATABASE_URL` is set (in the environment or `.env`; the suite loads `.env` itself since #277). With the local `.env` carrying `DATABASE_URL` this path is already skipped in day-to-day work. When the container path does run, an interrupted run or a Docker restart can leave the container behind — Ryuk's removal is best-effort — so `scripts/clean-testcontainers.sh` sweeps `org.testcontainers.managed-by` containers older than an hour (`MIN_AGE_MINUTES` to tighten, `--drop` to act; issue #277). The suite's deferred-sequencing tests still prefer a dedicated container even when `DATABASE_URL` points at a shared cluster — a neighbour's open transaction stalls the sequencing watermark and the conformance suite can read wrong, not just slow — so the shared-cluster path is the Docker-less fallback, never the default when Docker answers. External-mode residue is collected by the same external sweep the workspace suites use (issue #271): `scripts/drop-test-scratch.sql` drops `de_*` databases by name pattern, and the CI step runs it before every suite — no in-process sweep serializes teardown.
 
@@ -513,14 +501,14 @@ Copy `.env.example` to `.env` and the server and the tests pick it up automatica
 
 | Variable | Notes |
 | --- | --- |
-| `DATABASE_URL` | Each organization gets a `ledger_<tenant_id>` schema in this database, plus the shared `oxsum` schema for users, organizations and keys. Tests read it too; without it, oxsum's database tests skip automatically |
+| `DATABASE_URL` | One database contains shared Cala tables in `public` and domain/evidence tables in `oxsum`. Customer identity resolves through scoped mappings. Tests read it too; without it, oxsum's database tests skip automatically |
 | `OXSUM_SIGNUP` | Legacy parsed `invite`/`open` value retained for configuration compatibility. It never overrides business policy. Fresh/upgraded installations are invite-only until the initialized owner sets `open` through `/api/v1/business/registration`. |
 | `OXSUM_SIGNUP_BONUS_MINOR` | Optional; credits a new organization's wallet starts with, in minor units, default 0. Booked at self-registration as an adjustment carrying "signup bonus" as its reason; an invited account joins an existing organization and is granted nothing |
 | `OXSUM_DB_MAX_CONNECTIONS` | Optional; size of the one pool every tenant shares (default 20). Each connection is a PostgreSQL backend process, so this is the process's whole budget rather than a per-tenant allowance. Stay below the database's own `max_connections` (PostgreSQL's default is 100); size it at roughly twice the expected number of concurrent gateway requests, floor 10 — saturation answers 429 `POOL_BUSY` with `Retry-After`, never a 500 |
 | `OXSUM_ADDR` | Optional listen address; defaults to `127.0.0.1:3000` |
 | `OXSUM_UPSTREAM_BASE_URL`, `OXSUM_UPSTREAM_API_KEY`, `OXSUM_MODELS` | The bootstrap channel for a database that has none, set together or not at all. With none of them a fresh deployment serves the wallet only. `OXSUM_MODELS` is JSON: each model maps to `inputPricePerMillion`, `outputPricePerMillion` and `maxOutputTokens`, in minor units per million tokens. `maxOutputTokens` is the ceiling for a request that asks for none and the freeze is computed from it, so it must be the model's real limit rather than a safe guess. A malformed value, or a base URL that is not an http(s) URL, refuses to boot rather than serving a price it had to guess |
 | `OXSUM_SECRET_KEY` | 32 bytes, base64, sealing the upstream credentials stored in `oxsum.channel_credentials` (a channel's key pool, issue #444) and the webhook signing secrets in `oxsum.webhook_endpoints` (AES-256-GCM). Required as soon as a channel exists — including one seeded from the environment, which is why setting `OXSUM_MODELS` means setting this too — and for the webhook sender to run at all: without it `POST /api/v1/webhooks` is refused and no worker is spawned. The server refuses to start when it cannot open a stored credential, rather than failing a request that has already been relayed. Generate one with `openssl rand -base64 32`. Losing it means re-entering every upstream credential and rotating every webhook secret |
-| `OXSUM_HEAD_SIGNING_KEY` | Optional; 32 bytes, base64, the seed of the Ed25519 key the operator signs tree heads and price-catalog checkpoints with (`openssl rand -base64 32` generates one). Unset means the `/api/v1/log` endpoints answer 503 and proof bundles carry no `price` link; the wallet is served without them. A bad value refuses to boot. Rotating it is restarting with a new seed — heads and price checkpoints are signed on demand, so nothing is stored to migrate; old signatures stop verifying, which is what a rotation means |
+| `OXSUM_HEAD_SIGNING_KEY` | Optional; 32 bytes, base64, the seed of the Ed25519 key the operator signs tree heads and price-catalog checkpoints with (`openssl rand -base64 32` generates one). Unset means signed `/api/v1/log` endpoints answer 503; authenticated `/api/v1/log/identity` still returns the actual origin and proof bundles carry no `price` link; the wallet is served without them. A bad value refuses to boot. Rotating it is restarting with a new seed — heads and price checkpoints are signed on demand, so nothing is stored to migrate; old signatures stop verifying, which is what a rotation means |
 | `OXSUM_WITNESS_URLS` | Optional; comma-separated base URLs of external C2SP `tlog-witness` endpoints the hourly `witness-checkpoints` job publishes each organization's signed head to (`/add-checkpoint`; issue #231). Requires `OXSUM_HEAD_SIGNING_KEY` — the pass only schedules when both exist. The cosigned notes land in `oxsum.witness_cosignatures` and are served at `GET /api/v1/log/checkpoint`; unset means no anchoring and the endpoint answers `data: null` |
 | `OXSUM_WITNESS_KEYS` | Optional; the deployment's pinned witness keyset, a JSON array of `{"url","keyName","publicKey","keyHash"}` — one entry per `OXSUM_WITNESS_URLS` witness, where `keyHash` is the cosignature/v1 selector `SHA-256(keyName ‖ '\n' ‖ 0x04 ‖ publicKey)`'s first four bytes (issue #259). Served on `GET /api/v1/log/checkpoint` as `witnessKeys` so a reader can verify each cosignature line itself. A `url` that is not in `OXSUM_WITNESS_URLS`, a bad key name, a non-Ed25519 `publicKey`, or a `keyHash` that does not match the recomputed selector refuses to boot. Unset serves `witnessKeys: []`; a verifier holding its own pinset can still check the notes |
 | `OXSUM_WITNESS_SIGNING_KEY` | Optional; 32 bytes, base64, the seed of the Ed25519 key this deployment's own tlog-witness cosigns foreign checkpoints under at `POST /add-checkpoint` (issue #260). Set together with `OXSUM_WITNESS_TRUST`, a subset is a startup error; unset means `/add-checkpoint` is not mounted and answers 404 like every unknown path |
@@ -894,7 +882,7 @@ modes and snapshot isolation in two disposable containers, retaining private
 measured evidence. Old October 22 same-cluster drill measurements do not certify
 the current artifact or a representative capacity dataset.
 
-A snapshot includes `oxsum` and every ledger schema; never back up only `oxsum`.
+A Cala snapshot includes `oxsum`, the official shared engine, event, balance, velocity, job and outbox tables in `public`; never back up only `oxsum`. The backup helper also inventories retained legacy layouts explicitly.
 The helper's repeatable-read snapshot also binds its inventory counts. Retain
 sealing/signing keys and runtime image identity separately from the database.
 WAL/PITR remains separate operator tooling. Measure your dataset's duration and
@@ -917,31 +905,26 @@ not final-candidate evidence.
 
 ### Migration ordering
 
-There is one ordering rule: **the newest binary migrates**. oxsum's own tables
-migrate inside `Db::migrate` at startup — `crates/core/migrations/` applied in
-file order, each file in one transaction with its `oxsum._migrations` row, under
-a database-wide advisory lock so two booting processes cannot race. Ledger
-schemas are lazier: doubleentry's `migrate` creates `ledger_<tenant_id>` the
-first time a wallet is opened — including at restore time, when a wallet opens
-on a schema that is already there. A matching full canonical revision skips
-DDL. A missing or different revision reapplies it atomically with the revision
-stamp. The marker records applied bytes; it is not an audit of arbitrary
-manual database changes, which remain unsupported. An old binary does not
-understand this new skip rule.
+The selected binary runs `--migrate-only` with the migration role before any
+serving process starts. `Db::migrate` applies the pinned official Cala chain and
+oxsum migrations under a database advisory lock held on a dedicated connection.
+Serving uses runtime credentials and only checks exact layout, engine, unit and
+template compatibility; customer provisioning creates shared rows, never DDL.
+A legacy monetary layout is refused. This adoption initializes a fresh isolated
+candidate database and does not migrate historical customer ledgers.
 
-For an upgrade, that means: stop and drain every old binary and worker before
-starting any newer migrator or server, then watch the log for the
-migration lines. A migration that fails refuses the boot and rolls its
-transaction back, so a bad migration file cannot leave a half-applied schema —
-but it does leave the service down; test upgrades on a restored dump first.
-The application migration lock does not drain serving traffic, and a real
-ledger upgrade must not overlap an older writer's active settlement.
+For later compatible upgrades, drain every writer before the selected migrator
+runs and test on a new restored copy first. The migration lock coordinates
+migrators, not active serving traffic. A failed migration prevents serving; it
+never authorizes an automatic reset or fallback to another accounting engine.
 
 ### Upgrade and rollback
 
-Upgrade is pull the image, stop, start: migrations run, the pool opens, the
-server serves. The contract `openapi.yaml` versions additively, so a client that
-worked against release N works against N+1.
+Upgrade is an explicit migration followed by runtime startup from the selected
+artifact. This Cala generation changes the proof wire format: consumers must
+use the versioned EvidenceEvent contract. An older decoder cannot interpret new
+records as legacy ledger entries. Switching to the old database after candidate
+writes is a stale-history switch, not financial rollback.
 
 "Stop" is the first of the signals the server drains on: `SIGTERM` (what
 `docker stop` and systemd send), `CTRL_C` on an interactive console, or
@@ -967,9 +950,9 @@ refuses unmanaged containers and drift, and never guesses an automatic rollback
 after a failed migration. Follow `docs/self-hosted-upgrade.md` for maintenance,
 legacy adoption, failure recovery and same-schema versus restored rollback.
 
-The CI gate builds and smoke-tests the image on every pull request, so a release
-that cannot boot never reaches the registry; what it cannot smoke-test is your
-traffic — the dump before the upgrade is the answer to that.
+Pull requests run the fast required tier. Release acceptance separately requires
+the full CI and image smoke gates on the exact candidate SHA, plus the documented
+capacity and external-provider certification. Local screening is not promotion.
 
 ### Key rotation
 
@@ -1841,3 +1824,54 @@ For the P2 adapter contracts use the same runner with `--adapter`. It creates
 a fresh retained P2 database and sets `OXSUM_CALA_ADAPTER_TEST_DATABASE_URL` for
 the filtered tests. Missing test URLs are reported as not executed; an ordinary
 lib test run without this environment is not database acceptance evidence.
+
+## Cala migration and process lifecycle
+
+The direct graph pins Cala 0.37.0 and SQLx 0.9.1. Credits use the custom
+`OXSUM_CREDIT_MINOR` unit: one engine unit equals one integer minor unit.
+Read [the integration operations guide](cala-integration/operations.md) before
+starting a fresh candidate. Serving performs compatibility checks and starts
+one Accounting/Jobs runtime; only `oxsum --migrate-only` executes DDL.
+
+`OXSUM_DB_MAX_CONNECTIONS` budgets the shared application pool, including two
+persistent LISTEN connections. Cala Jobs owns a separate pool capped at four.
+A minimal test caller therefore needs three application slots. Customer queues
+admit at most 256 contenders, wait at most five seconds and retain their permit
+through the final financial COMMIT. PostgreSQL guards remain authoritative
+across processes. No helper checks out another connection while holding a
+financial operation's locks.
+
+`OXSUM_CALA_TEST_DATABASE_URL` and `OXSUM_CALA_ADAPTER_TEST_DATABASE_URL` select
+fresh retained PostgreSQL foundation/adapter fixtures. Missing URLs mean skipped
+database execution, not a successful accounting gate. The optional
+`OXSUM_CALA_CONSUMER_FIXTURE_DIR` and `OXSUM_CALA_EVIDENCE_FIXTURE_DIR` capture real
+bill/evidence exports with create-new file semantics for the offline consumer.
+`BASELINE_DATABASE_URL`, `OXSUM_BASELINE_EVENTS` and `OXSUM_BASELINE_PAUSE_STAGE`
+are local harness controls; leave them unset for ordinary serving. Phase capture
+writes UUIDs and stage names; a configured fault pause deliberately blocks its
+selected boundary until the supervising test kills the process.
+
+## Cala process acceptance tools
+
+Build `cargo build -p oxsum-server --bin oxsum --example cala_integration` in the
+shared target before rehearsal. The example accepts an explicit JSON workload
+and `seed`, `run`, `fault` or `processes`; it creates a new
+`oxsum_cala_integration_*` database and refuses reuse. `seed` records complete
+catalog snapshots at 10/100/1,000 fully funded customers. The private credentials
+file contains synthetic keys and must stay outside Git.
+
+Run each command under `python3 scripts/cala-guard.py --output <new-run-dir>
+--container oxsum-postgres-1 --wall-seconds <finite-bound> -- <runner> <command>
+<workload.json>`. The independent supervisor samples every three seconds and
+stops its owned process group at the agreed VM/cgroup/disk/OOM/missed-sample
+bounds. A stop retains the database and every artifact. No build runs alongside
+measurement. The runner's additional SQL/metrics samples are observations, not
+the safety authority. Production 30-minute hold expiry, 60-second operation lease
+and accepted 900-second provider evidence window are preserved.
+
+A bare raw Wallet hold without priced request/model facts expires as an explicit
+`raw-hold-expiry` source event with zero charge. It does not invent a served
+request or usage row. Priced gateway/metering recovery retains pinned facts and
+its existing policy. Migration alone opens one additional dedicated lock session;
+serving budgets two Cala LISTEN slots in the application pool plus the separate
+Jobs pool (maximum four connections).

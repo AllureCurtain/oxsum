@@ -78,11 +78,8 @@ impl Db {
         // Account identities are immutable. Opening the registry reads only;
         // every balance/authority/sale fact below uses the one transaction.
         // Open before borrowing its connection so one-connection pools work.
-        let initialized: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-            .bind(format!(
-                "\"ledger_{}\".entries",
-                organization.tenant_id.replace('"', "\"\"")
-            ))
+        let initialized: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.accounting_accounts a JOIN oxsum.organizations o ON o.organization_id=a.customer_id WHERE o.tenant_id=$1)")
+            .bind(&organization.tenant_id)
             .fetch_one(self.pool())
             .await?;
         let wallet = if initialized {

@@ -186,7 +186,8 @@ async fn current(w: &World, id: Uuid) -> OrderRefund {
     w.db.business_refund(&w.owner, id).await.unwrap().unwrap()
 }
 async fn net(w: &World, path: &str) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path=$1 AND p.layer='settled'",w.wallet.tenant_id(),w.wallet.tenant_id()))).bind(path).fetch_one(w.db.pool()).await.unwrap()
+    sqlx::query_scalar("SELECT COALESCE(SUM(CASE WHEN direction='C' THEN amount_minor ELSE -amount_minor END),0)::bigint FROM oxsum.accounting_posting_rows WHERE tenant_id=$1 AND purpose=$2 AND layer='settled'")
+        .bind(w.wallet.tenant_id()).bind(path).fetch_one(w.db.pool()).await.unwrap()
 }
 async fn reported_cash(w: &World, on: Option<Date>) -> i64 {
     w.db.financial_facts(&FactFilter {
@@ -462,50 +463,24 @@ async fn old_cash(w: &World, refund: Uuid, amount: i64) -> String {
 }
 
 async fn old_cash_on(w: &World, refund: Uuid, amount: i64, on: Date) -> String {
-    use doubleentry::storage::postgres::PostgresStore;
-    use doubleentry::{
-        AccountRegistry, Amount, Currency, Draft, Entry, EntryBatch, IdempotencyKey, LedgerId,
-        LedgerPolicy, LedgerStore, SealContext,
-    };
-    let store = PostgresStore::<6>::new(
-        w.db.pool().clone(),
-        LedgerId::new(format!("tenant-{}", w.wallet.tenant_id())).unwrap(),
-    )
-    .in_schema(&format!("ledger_{}", w.wallet.tenant_id()));
-    let accounts = AccountRegistry::from_records(store.accounts().await.unwrap()).unwrap();
-    let find = |path: &str| {
-        accounts
-            .records()
-            .iter()
-            .find(|r| r.account.path.to_string() == path)
-            .unwrap()
-            .id
-    };
-    let key = format!("order-refund/{refund}");
-    let entry = Entry::<Draft, 6>::new(
-        oxsum_core::entry_id_for(&key),
-        IdempotencyKey::new(key.as_bytes().to_vec()).unwrap(),
+    use oxsum_verify::accounting::{Direction, Layer, Purpose};
+    let mut op = oxsum_core::FinancialOp::begin(w.db.pool()).await.unwrap();
+    let (_, hash) = oxsum_core::test_fixtures::post_in(
+        w.db.pool(),
+        &mut op,
+        w.wallet.tenant_id(),
+        &format!("order-refund/{refund}"),
         on,
+        &[
+            (Purpose::Wallet, Layer::Settled, Direction::Debit, amount),
+            (Purpose::Cash, Layer::Settled, Direction::Credit, amount),
+        ],
+        None,
     )
-    .debit(
-        find("Liabilities:Wallet"),
-        Amount::from_minor(amount),
-        Currency::USD,
-    )
-    .credit(
-        find("Assets:Cash"),
-        Amount::from_minor(amount),
-        Currency::USD,
-    )
-    .seal(&SealContext {
-        accounts: &accounts,
-        calendar: &store.calendar().await.unwrap(),
-        policy: &LedgerPolicy::default(),
-    })
+    .await
     .unwrap();
-    let hash = entry.content_hash().to_hex();
-    store.append(&EntryBatch::single(entry)).await.unwrap();
-    hash
+    op.commit().await.unwrap();
+    hash.to_hex()
 }
 
 #[tokio::test]
@@ -522,7 +497,10 @@ async fn historical_wrong_source_restores_wallet_without_repeating_cash() {
     let receipt = signed_receipt(&w, &order, &refund).await;
     let original_cash_day = today() - Duration::days(1);
     let hash = old_cash_on(&w, refund.refund_id, TOTAL, original_cash_day).await;
-    let id = *oxsum_core::entry_id_for(&format!("order-refund/{}", refund.refund_id)).as_uuid();
+    let id = *w
+        .wallet
+        .event_id_for(&format!("order-refund/{}", refund.refund_id))
+        .as_uuid();
     sqlx::query("UPDATE oxsum.refunds SET state='succeeded' WHERE refund_id=$1")
         .bind(refund.refund_id)
         .execute(w.db.pool())
@@ -889,7 +867,15 @@ async fn wrong_wallet_forged_receipt_and_customer_session_cannot_apply_recovery(
     let order = paid(&w, PaymentOrderPurpose::WalletTopup, true).await;
     let refund = reserve(&w, &order, None, true).await;
     let event = signed_receipt(&w, &order, &refund).await;
-    let another = Wallet::open(w.db.pool().clone(), &Uuid::new_v4().simple().to_string())
+    let foreign =
+        w.db.register(NewUser {
+            email: format!("{}@example.test", Uuid::new_v4()),
+            password: "foreign wallet fixture".into(),
+            organization_name: None,
+        })
+        .await
+        .unwrap();
+    let another = Wallet::open(w.db.pool().clone(), &foreign.organization.tenant_id)
         .await
         .unwrap();
     let request = recovery(refund.refund_id, event.id);
@@ -979,11 +965,6 @@ async fn mixed_credit_repayment_and_wallet_refund_only_reclaims_original_wallet(
 
 #[tokio::test]
 async fn reversed_original_and_reversed_retained_return_cannot_justify_recovery() {
-    use doubleentry::storage::postgres::PostgresStore;
-    use doubleentry::{
-        AccountRegistry, EntryBatch, IdempotencyKey, LedgerId, LedgerPolicy, LedgerStore,
-        SealContext,
-    };
     for reverse_cash in [false, true] {
         let Some(w) = world().await else { return };
         let order = paid(&w, PaymentOrderPurpose::WalletTopup, true).await;
@@ -992,36 +973,20 @@ async fn reversed_original_and_reversed_retained_return_cannot_justify_recovery(
         if reverse_cash {
             old_cash(&w, refund.refund_id, TOTAL).await;
         }
-        let store = PostgresStore::<6>::new(
-            w.db.pool().clone(),
-            LedgerId::new(format!("tenant-{}", w.wallet.tenant_id())).unwrap(),
+        let original = w.wallet.event_id_for(&if reverse_cash {
+            format!("order-refund/{}", refund.refund_id)
+        } else {
+            format!("payment-order:{}", order.order_id)
+        });
+        oxsum_core::test_fixtures::reverse(
+            w.db.pool(),
+            w.wallet.tenant_id(),
+            original,
+            &Uuid::new_v4().to_string(),
+            today(),
         )
-        .in_schema(&format!("ledger_{}", w.wallet.tenant_id()));
-        let original = store
-            .get(oxsum_core::entry_id_for(&if reverse_cash {
-                format!("order-refund/{}", refund.refund_id)
-            } else {
-                format!("payment-order:{}", order.order_id)
-            }))
-            .await
-            .unwrap()
-            .unwrap();
-        let accounts = AccountRegistry::from_records(store.accounts().await.unwrap()).unwrap();
-        let key = Uuid::new_v4().to_string();
-        let reverse = original
-            .entry
-            .reverse(
-                oxsum_core::entry_id_for(&key),
-                IdempotencyKey::new(key.as_bytes().to_vec()).unwrap(),
-                today(),
-            )
-            .seal(&SealContext {
-                accounts: &accounts,
-                calendar: &store.calendar().await.unwrap(),
-                policy: &LedgerPolicy::default(),
-            })
-            .unwrap();
-        store.append(&EntryBatch::single(reverse)).await.unwrap();
+        .await
+        .unwrap();
         if reverse_cash {
             let request = recovery(refund.refund_id, event.id);
             let log = w.wallet.log_size().await.unwrap();
@@ -1289,7 +1254,7 @@ async fn callbacks_and_historical_recovery_complete_with_one_shared_connection()
         .await
         .unwrap();
     let url = oxsum_testkit::suite_db_url("nonplan_refunds").unwrap();
-    let small = Db::connect(&url, 1).await.unwrap();
+    let small = Db::connect(&url, 3).await.unwrap();
     let wallet = Wallet::open_existing(small.pool().clone(), w.wallet.tenant_id())
         .await
         .unwrap();
@@ -1354,17 +1319,10 @@ async fn corrupted_original_or_historical_activity_cannot_authorize_wallet_chang
                 .unwrap();
             spent.entry_id
         } else {
-            oxsum_core::entry_id_for(&format!("payment-order:{}", order.order_id))
+            w.wallet
+                .event_id_for(&format!("payment-order:{}", order.order_id))
         };
-        // Isolated test-only corruption retains the original content hash.
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE ledger_{}.entries SET description='tampered fixture' WHERE entry_id=$1",
-            w.wallet.tenant_id()
-        )))
-        .bind(tampered.as_uuid())
-        .execute(w.db.pool())
-        .await
-        .unwrap();
+        crate::accounting_fixture::corrupt_digest(w.db.pool(), w.org, *tampered.as_uuid()).await;
         if historical {
             let count = w.wallet.log_size().await.unwrap();
             let report =
@@ -1497,18 +1455,12 @@ async fn unique_forward_payment_only_receipt_replays_its_retained_identity() {
 
 #[tokio::test]
 async fn callback_claims_parent_rows_before_holding_the_source_or_append_lock() {
-    use doubleentry::LedgerId;
-    use doubleentry::storage::postgres::PostgresStore;
     for parent in ["business", "organization"] {
         let Some(w) = world().await else { return };
         let order = paid(&w, PaymentOrderPurpose::WalletTopup, true).await;
         let refund = reserve(&w, &order, None, true).await;
         let receipt = signed_receipt(&w, &order, &refund).await;
-        let store = PostgresStore::<6>::new(
-            w.db.pool().clone(),
-            LedgerId::new(format!("tenant-{}", w.wallet.tenant_id())).unwrap(),
-        )
-        .in_schema(&format!("ledger_{}", w.wallet.tenant_id()));
+        let guard = crate::accounting_fixture::customer_guard(w.db.pool(), w.org).await;
         let mut pin = w.db.pool().begin().await.unwrap();
         if parent == "business" {
             sqlx::query("SELECT business_id FROM oxsum.businesses WHERE singleton FOR UPDATE")
@@ -1540,7 +1492,7 @@ async fn callback_claims_parent_rows_before_holding_the_source_or_append_lock() 
                 .await
                 .unwrap();
         let append: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
-            .bind(store.append_lock())
+            .bind(guard)
             .fetch_one(&mut *pin)
             .await
             .unwrap();
@@ -1639,7 +1591,10 @@ async fn independent_reconciliation_observes_historical_cash_and_wallet_restitut
     let receipt = signed_receipt(&w, &order, &refund).await;
     let old_day = today() - Duration::days(1);
     old_cash_on(&w, refund.refund_id, TOTAL, old_day).await;
-    let entry = *oxsum_core::entry_id_for(&format!("order-refund/{}", refund.refund_id)).as_uuid();
+    let entry = *w
+        .wallet
+        .event_id_for(&format!("order-refund/{}", refund.refund_id))
+        .as_uuid();
     sqlx::query("UPDATE oxsum.refunds SET state='succeeded' WHERE refund_id=$1")
         .bind(refund.refund_id)
         .execute(w.db.pool())

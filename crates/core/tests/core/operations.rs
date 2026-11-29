@@ -474,3 +474,70 @@ async fn a_lapsed_operation_sweeps_its_bound_hold() {
     assert_eq!(row.outcome_kind.as_deref(), Some("swept"));
     assert_eq!(wallet.reserved().await.unwrap(), 0);
 }
+
+#[tokio::test]
+async fn stale_owner_cannot_close_after_another_worker_claims_the_lease() {
+    let url = db_or_skip!();
+    let (db, org, _, _) = world(&url, 0).await;
+    let (operation, _) = db
+        .insert_operation(&new_operation(org, &fingerprint(), 100))
+        .await
+        .unwrap();
+    db.bind_hold(operation.operation_id, "lease-cas-hold", "original-worker")
+        .await
+        .unwrap();
+    assert_eq!(
+        db.settle_operation(
+            operation.operation_id,
+            "other-worker",
+            OperationState::Succeeded,
+            100,
+            "usage"
+        )
+        .await
+        .unwrap(),
+        OperationSettle::LeaseLost
+    );
+    sqlx::query("UPDATE oxsum.request_operations SET leased_until=now()-interval '1 second' WHERE operation_id=$1")
+        .bind(operation.operation_id).execute(db.pool()).await.unwrap();
+    assert!(
+        db.claim_operation(operation.operation_id, "replacement-worker", 60)
+            .await
+            .unwrap()
+    );
+    let mut tx = oxsum_core::FinancialOp::begin(db.pool()).await.unwrap();
+    assert_eq!(
+        db.settle_operation_in(
+            &mut tx,
+            operation.operation_id,
+            "original-worker",
+            OperationState::Succeeded,
+            100,
+            "usage"
+        )
+        .await
+        .unwrap(),
+        OperationSettle::LeaseLost
+    );
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        db.settle_operation(
+            operation.operation_id,
+            "replacement-worker",
+            OperationState::Failed,
+            0,
+            "swept"
+        )
+        .await
+        .unwrap(),
+        OperationSettle::Settled
+    );
+    assert_eq!(
+        db.operation(org, operation.operation_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .charged_minor,
+        Some(0)
+    );
+}

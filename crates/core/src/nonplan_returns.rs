@@ -1,13 +1,10 @@
 //! Original-source evidence and serialization for non-plan cash returns.
 
-use std::time::Duration;
-
-use doubleentry::storage::postgres::PostgresError;
+use crate::error::StorageError;
 use doubleentry::{Direction, Layer};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
-use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::{VerifiedMerchantEvent, Wallet, WalletError};
@@ -22,6 +19,12 @@ pub(crate) async fn lock_source_in(
     tx: &mut crate::FinancialOp,
     order: Uuid,
 ) -> Result<(), WalletError> {
+    let organization: Uuid =
+        sqlx::query_scalar("SELECT organization_id FROM oxsum.payment_orders WHERE order_id=$1")
+            .bind(order)
+            .fetch_one(tx.connection())
+            .await?;
+    tx.lock_organization(organization).await?;
     let claimed: bool =
         sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))")
             .bind(format!("oxsum.nonplan-return:{order}"))
@@ -31,33 +34,6 @@ pub(crate) async fn lock_source_in(
         Ok(())
     } else {
         Err(WalletError::PoolBusy)
-    }
-}
-
-/// A fulfillment may wait off the pool, within the same five-second pool budget.
-pub(crate) async fn fulfillment_guard(
-    db: &crate::Db,
-    order: Uuid,
-) -> Result<crate::FinancialOp, WalletError> {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        if Instant::now() >= deadline {
-            return Err(WalletError::PoolBusy);
-        }
-        let mut tx = tokio::time::timeout_at(deadline, crate::FinancialOp::begin(db.pool()))
-            .await
-            .map_err(|_| WalletError::PoolBusy)??;
-        match tokio::time::timeout_at(deadline, lock_source_in(&mut tx, order))
-            .await
-            .map_err(|_| WalletError::PoolBusy)?
-        {
-            Ok(()) => return Ok(tx),
-            Err(WalletError::PoolBusy) => {
-                tx.rollback().await?;
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-            Err(error) => return Err(error),
-        }
     }
 }
 
@@ -247,7 +223,7 @@ async fn inspect_source_in(
         return Ok(proof.uncertain("originalFulfillmentUnproven"));
     }
     let key = format!("payment-order:{order}");
-    let id = *crate::entry_id_for(&key).as_uuid();
+    let id = *wallet.event_id_for(&key).as_uuid();
     let payload: serde_json::Value = row.try_get("purpose_payload")?;
     let amount_field = if purpose == "invoice_repayment" {
         "repaidMinor"
@@ -261,8 +237,9 @@ async fn inspect_source_in(
         return Ok(proof.uncertain("originalFulfillmentUnproven"));
     }
     let tenant = wallet.tenant_id();
-    let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT entry_id,idempotency_key,encode(content_hash,'hex') AS hash,reverses,log_index FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2")))
-        .bind(id).bind(key.as_bytes()).fetch_all(tx.connection()).await?;
+    let rows = sqlx::query("SELECT entry_id,idempotency_key,encode(content_hash,'hex') AS hash,reverses,log_index FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$3) WHERE entry_id=$1 OR idempotency_key=$2")
+        .bind(id).bind(key.as_bytes()).bind(tenant)
+        .fetch_all(tx.connection()).await?;
     if rows.len() != 1
         || rows[0].try_get::<Uuid, _>("entry_id")? != id
         || rows[0].try_get::<Vec<u8>, _>("idempotency_key")? != key.as_bytes()
@@ -282,17 +259,17 @@ async fn inspect_source_in(
         return Ok(proof.uncertain("originalEntryHashUnproven"));
     }
     proof.content_hash = Some(hash);
-    let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)"
-    )))
+    let reversed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$2) WHERE reverses=$1)")
     .bind(id)
-    .fetch_one(tx.connection())
+    .bind(tenant)
+        .fetch_one(tx.connection())
     .await?;
     if reversed {
         return Ok(proof.uncertain("originalEntryReversed"));
     }
-    let postings = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1")))
-        .bind(id).fetch_all(tx.connection()).await?;
+    let postings = sqlx::query("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$2) p JOIN (SELECT * FROM oxsum.accounting_account_rows WHERE tenant_id=$2) a USING(account_index) WHERE p.entry_id=$1")
+        .bind(id).bind(tenant)
+        .fetch_all(tx.connection()).await?;
     let mut cash = 0i64;
     for posting in postings {
         let minor: i64 = posting.try_get("amount_minor")?;
@@ -307,7 +284,7 @@ async fn inspect_source_in(
             return Ok(proof.uncertain("originalAccountIdentityUnproven"));
         }
         if minor <= 0
-            || posting.try_get::<String, _>("currency")? != "USD"
+            || posting.try_get::<String, _>("currency")? != oxsum_verify::accounting::UNIT
             || posting.try_get::<String, _>("layer")? != "settled"
         {
             return Ok(proof.uncertain("originalEntryShapeUnproven"));
@@ -342,11 +319,10 @@ async fn inspect_source_in(
         let id: Uuid = previous.try_get("refund_id")?;
         // A later return cannot consume source at the old return's boundary,
         // regardless of its later allocation or recovery state.
-        let return_id = *crate::entry_id_for(&format!("order-refund/{id}")).as_uuid();
-        let position: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT log_index FROM ledger_{tenant}.entries WHERE entry_id=$1"
-        )))
+        let return_id = *wallet.event_id_for(&format!("order-refund/{id}")).as_uuid();
+        let position: Option<i64> = sqlx::query_scalar("SELECT log_index FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$2) WHERE entry_id=$1")
         .bind(return_id)
+        .bind(tenant)
         .fetch_optional(tx.connection())
         .await?
         .flatten();
@@ -392,10 +368,9 @@ async fn inspect_source_in(
             }
             return Ok(proof.uncertain("priorRefundHistory"));
         };
-        let position: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT log_index FROM ledger_{tenant}.entries WHERE entry_id=$1"
-        )))
+        let position: i64 = sqlx::query_scalar("SELECT log_index FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$2) WHERE entry_id=$1")
         .bind(effect.cash_entry_id)
+        .bind(tenant)
         .fetch_one(tx.connection())
         .await?;
         if before.is_none_or(|upper| position < upper) {
@@ -444,13 +419,15 @@ async fn inspect_source_in(
     if before.is_some_and(|upper| position >= upper) {
         return Ok(proof.uncertain("originalEntryAfterReturn"));
     }
-    proof.ledger_boundary=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT MAX(log_index) FROM ledger_{tenant}.entries WHERE $1::bigint IS NULL OR log_index<$1")))
-        .bind(before).fetch_one(tx.connection()).await?;
+    proof.ledger_boundary=sqlx::query_scalar("SELECT MAX(log_index) FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$2) WHERE $1::bigint IS NULL OR log_index<$1")
+        .bind(before).bind(tenant)
+        .fetch_one(tx.connection()).await?;
     let wallet_account = wallet.source_account("Liabilities:Wallet")?;
     // Verify every entry before the boundary: selecting only current Wallet
     // postings would miss a corrupted posting whose account ID was changed.
-    let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT e.entry_id FROM ledger_{tenant}.entries e WHERE e.log_index IS NOT NULL AND ($1::bigint IS NULL OR e.log_index<$1) ORDER BY e.log_index LIMIT $2")))
-        .bind(before).bind((ACTIVITY_LIMIT + 1) as i64).fetch_all(tx.connection()).await?;
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT e.entry_id FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$3) e WHERE e.log_index IS NOT NULL AND ($1::bigint IS NULL OR e.log_index<$1) ORDER BY e.log_index LIMIT $2")
+        .bind(before).bind((ACTIVITY_LIMIT + 1) as i64).bind(tenant)
+        .fetch_all(tx.connection()).await?;
     if ids.len() > ACTIVITY_LIMIT {
         return Ok(proof.uncertain("walletActivityReviewLimit"));
     }
@@ -459,7 +436,7 @@ async fn inspect_source_in(
     for chunk in ids.chunks(ACTIVITY_LIMIT) {
         let entries = match crate::ledger_source::entries_in(tx.connection(), tenant, chunk).await {
             Ok(entries) => entries,
-            Err(PostgresError::Integrity(_) | PostgresError::Malformed(_)) => {
+            Err(StorageError::Integrity(_) | StorageError::Malformed(_)) => {
                 return Ok(proof.uncertain("walletActivityUnproven"));
             }
             Err(error) => return Err(error.into()),
@@ -470,7 +447,7 @@ async fn inspect_source_in(
         for source in entries {
             let stored = match source.verification {
                 Ok(stored) => stored,
-                Err(PostgresError::Integrity(_) | PostgresError::Malformed(_)) => {
+                Err(StorageError::Integrity(_) | StorageError::Malformed(_)) => {
                     return Ok(proof.uncertain("walletActivityUnproven"));
                 }
                 Err(error) => return Err(error.into()),
@@ -486,7 +463,7 @@ async fn inspect_source_in(
                     continue;
                 }
                 let amount = posting.amount.to_minor();
-                if amount <= 0 || posting.currency.code() != "USD" {
+                if amount <= 0 || posting.currency != oxsum_verify::accounting::UNIT {
                     return Ok(proof.uncertain("walletActivityUnproven"));
                 }
                 if posting.layer == Layer::Settled
@@ -567,11 +544,9 @@ async fn prior_cash_in(
         Err(error) => return Err(error),
     };
     if let Some(effect) = correction {
-        let position: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT log_index FROM ledger_{}.entries WHERE entry_id=$1",
-            wallet.tenant_id()
-        )))
+        let position: Option<i64> = sqlx::query_scalar("SELECT log_index FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$2) WHERE entry_id=$1")
         .bind(effect.original_entry_id)
+        .bind(wallet.tenant_id())
         .fetch_one(tx.connection())
         .await?;
         return Ok((effect.actual_loss_minor == expected).then_some(PriorCash {
@@ -581,9 +556,10 @@ async fn prior_cash_in(
     }
     let tenant = wallet.tenant_id();
     let key = format!("dispute-recharge/{dispute}");
-    let id = *crate::entry_id_for(&key).as_uuid();
-    let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT entry_id,idempotency_key,reverses,log_index FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2")))
-        .bind(id).bind(key.as_bytes()).fetch_all(tx.connection()).await?;
+    let id = *wallet.event_id_for(&key).as_uuid();
+    let rows = sqlx::query("SELECT entry_id,idempotency_key,reverses,log_index FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$3) WHERE entry_id=$1 OR idempotency_key=$2")
+        .bind(id).bind(key.as_bytes()).bind(tenant)
+        .fetch_all(tx.connection()).await?;
     if rows.is_empty() {
         return Ok(Some(PriorCash {
             cash: 0,
@@ -604,17 +580,17 @@ async fn prior_cash_in(
         return Ok(None);
     }
     let rows_position: Option<i64> = rows[0].try_get("log_index")?;
-    let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)"
-    )))
+    let reversed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$2) WHERE reverses=$1)")
     .bind(id)
-    .fetch_one(tx.connection())
+    .bind(tenant)
+        .fetch_one(tx.connection())
     .await?;
     if reversed {
         return Ok(None);
     }
-    let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1")))
-        .bind(id).fetch_all(tx.connection()).await?;
+    let rows=sqlx::query("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$2) p JOIN (SELECT * FROM oxsum.accounting_account_rows WHERE tenant_id=$2) a USING(account_index) WHERE p.entry_id=$1")
+        .bind(id).bind(tenant)
+        .fetch_all(tx.connection()).await?;
     let mut cash = 0i64;
     let mut allocated = 0i64;
     for row in rows {
@@ -630,7 +606,7 @@ async fn prior_cash_in(
         }
         let minor: i64 = row.try_get("amount_minor")?;
         if minor <= 0
-            || row.try_get::<String, _>("currency")? != "USD"
+            || row.try_get::<String, _>("currency")? != oxsum_verify::accounting::UNIT
             || row.try_get::<String, _>("layer")? != "settled"
         {
             return Ok(None);

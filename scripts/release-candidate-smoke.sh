@@ -93,11 +93,13 @@ fi
 
 # --- throwaway env ---------------------------------------------------------
 POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+RUNTIME_PASSWORD="$(openssl rand -hex 32)"
 OXSUM_ADMIN_TOKEN="$(openssl rand -hex 24)"
 OXSUM_SECRET_KEY="$(openssl rand -base64 32)"
 OWNER_PASS="smoke-owner-$RANDOM$RANDOM"
 cat > "$DEPLOY_ENV" <<EOF
 POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+OXSUM_RUNTIME_DATABASE_URL=postgres://oxsum_runtime:${RUNTIME_PASSWORD}@postgres:5432/oxsum
 OXSUM_ADMIN_TOKEN=${OXSUM_ADMIN_TOKEN}
 OXSUM_SECRET_KEY=${OXSUM_SECRET_KEY}
 OXSUM_BIND=127.0.0.1
@@ -116,6 +118,13 @@ compose run --rm --no-deps oxsum --check-config || die "--check-config"
 step "2. postgres up + oxsum --migrate-only"
 compose up -d postgres >/dev/null || die "postgres up"
 compose run --rm oxsum-migrate || die "--migrate-only"
+printf "CREATE ROLE oxsum_runtime LOGIN PASSWORD '%s' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;\n" "$RUNTIME_PASSWORD" \
+    | compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d oxsum >/dev/null \
+    || die "runtime role provisioning"
+compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d oxsum \
+    -v runtime_role=oxsum_runtime -f - < scripts/accounting-runtime-role.sql >/dev/null \
+    || die "runtime role grants"
+
 
 # --- 3. serve + probes -----------------------------------------------------
 step "3. oxsum up, /readyz + /healthz + /api/v1/version"

@@ -484,3 +484,20 @@ owned model/merchant stubs and separate consumer processes with a clean installe
 verifier tarball. Local verified-event fixtures remain distinct from PSP/provider
 certification, browser acceptance and exact-candidate J18. No new runtime billing
 or owner authority is implied by the example.
+
+## Cala evidence consumer compatibility
+
+Integrations retain their existing scoped operations and financial policies.
+Receipt `entryId` identifies a customer evidence event, while the explicit
+`entry.record.transactions` list carries actual Cala identities. Zero events
+have no transaction. Use `entry.facts.description` for the existing commercial
+payload and the current packed SDK for protocol-aware checks. Do not synthesize
+IDs from bare replay keys or deserialize a new event as a legacy doubleentry
+Entry. Preserve JSON integer tokens through offline verification.
+
+`examples/verify-consumer/fixtures/cala` contains real server/core exports and
+retained origin/key inputs; `scripts/check-verify-consumer.sh` builds the package,
+installs it in a clean consumer and exercises offline verification/tamper cases.
+Account-wide accounting history is an owner/admin surface; scoped application
+credentials keep their narrower `evidenceRead` grant. The integration does not
+expand authority, prove provider token truth or attest external payment finality.

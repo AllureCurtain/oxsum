@@ -59,7 +59,7 @@ as `OXSUM_SECRET_KEY`, `OXSUM_HEAD_SIGNING_KEY`, `OXSUM_ADMIN_TOKEN`, provider
 configuration and the selected image/candidate identity require separate private
 retention; they are not recovered from a database dump.
 
-The strict version-2 manifest stores a relative adjacent dump filename, byte
+For a retained legacy layout, the strict version-2 manifest stores a relative adjacent dump filename, byte
 size, SHA-256, PostgreSQL numeric version, schema version, five aggregate counts,
 dump duration and database size/lock/pool/shared-buffer observations. It stores
 no connection URL, user or password. Counts cover organizations, ledger schemas,
@@ -68,6 +68,24 @@ of financial conservation. Settings/physical database size are observed during
 the snapshot, not transactional logical contents. Copy the pair together to
 another directory or host without editing paths. A hash binds the pair's bytes;
 it is not a signature or protection against an attacker replacing both files.
+
+For Cala, version 3 additionally records `accounting.layout` as
+`cala/0.37.0/shared-v1` and requires zero legacy ledger schemas. Its relation
+counts cover account bindings, effects/entry links, engine transactions/entries,
+current balances and balance/velocity history, evidence streams/records/facts/
+nodes/seals, operations, holds, payment orders, task submissions, x402 attempts,
+jobs/events/executions and persistent outbox events/checkpoints. Eight ordered
+SHA-256 aggregates cover runtime identity, balances, source effects, evidence
+roots, canonical records, period seals, operation states and pending holds.
+`CALA_TABLES` and `HASH_TABLES` in `scripts/backup_restore.py` define the exact
+count/hash fields. Restore requires them to match the exported snapshot.
+
+The dump still includes all tables, including engine event history and source
+links beyond the count summary. These inventory hashes detect restore drift;
+they do not replace customer proof verification. The Cala lifecycle rehearsal
+restores a pending hold/operation, compares exact balances and a byte-identical
+period export, then closes only the restored copy and verifies the original is
+unchanged. Version 2 remains readable without converting its historical ledger.
 
 ## Restore into a fresh target
 
@@ -87,7 +105,7 @@ manifest, freezes the adjacent nonsymlink private dump and checks size/hash
 before database operations. A bare `.dump`, old unversioned manifest, missing
 checksum, path traversal or extra field is refused. Existing backups remain
 valuable: keep them intact and use a separately reviewed manual restoration
-procedure, or create a new version-2 backup from the still-available source. Do
+procedure, or create a new matching-layout backup from the still-available source. Do
 not invent new manifest assertions for unknown old bytes.
 
 The target PostgreSQL major cannot be older than the source. Prefer the same

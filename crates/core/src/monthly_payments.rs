@@ -84,7 +84,7 @@ impl Db {
                 "amountMinor must be positive".into(),
             ));
         }
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         // Admin audit keys are global for this action, unlike tenant ledger keys.
         // Claim their namespace first so a cross-tenant retry cannot race its audit.
         sqlx::query(

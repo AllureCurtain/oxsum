@@ -272,10 +272,7 @@ pub fn verify_sale_head(json: &str) -> Result<(), SaleError> {
         sale: Option<SaleLink>,
     }
     let wire: Wire = serde_json::from_str(json).map_err(|e| SaleError::Malformed(e.to_string()))?;
-    let description = wire
-        .entry
-        .get("description")
-        .and_then(serde_json::Value::as_str)
+    let description = crate::entry_source::description(&wire.entry)
         .ok_or_else(|| SaleError::Malformed("the bundle's entry has no description".into()))?;
     let committed = named_sale(description)?.ok_or(SaleError::NotSalePriced)?;
     let link = wire.sale.ok_or(SaleError::Absent)?;

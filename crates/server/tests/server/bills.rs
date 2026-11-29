@@ -412,12 +412,12 @@ async fn seed_request(
         BillLine {
             item: "input".to_owned(),
             units: usage.input_tokens,
-            price_per_m: 1_000,
+            price_per_m: 0,
         },
         BillLine {
             item: "output".to_owned(),
             units: usage.output_tokens,
-            price_per_m: 2_000,
+            price_per_m: charged * 10_000,
         },
     ];
     let record = Settlement {

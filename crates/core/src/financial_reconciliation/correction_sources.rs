@@ -93,7 +93,9 @@ pub(super) fn payable_at(
         .get("invoice_journals", journal)
         .ok_or_else(|| error::invalid("invoice payable source is missing"))?;
     let mut entries = BTreeSet::new();
-    let void = *crate::entry_id_for(&format!("plan-journal/{journal}/void")).as_uuid();
+    let void = customer
+        .ledger
+        .event_id(&format!("plan-journal/{journal}/void"));
     if customer.ledger.entries.contains_key(&void) {
         entries.insert(void);
     } else if header.amount("settled_minor")? != 0 {

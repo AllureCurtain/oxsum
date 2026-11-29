@@ -7,11 +7,6 @@ mod payment;
 #[path = "../support/integration.rs"]
 mod setup;
 
-use doubleentry::storage::postgres::PostgresStore;
-use doubleentry::{
-    AccountRegistry, Amount, Currency, Draft, Entry, EntryBatch, IdempotencyKey, LedgerId,
-    LedgerPolicy, LedgerStore, SealContext,
-};
 use oxsum_core::{
     BusinessRole, BusinessStaffRequest, Db, NewRefundRequest, NewSoldPlan, NewUser,
     PeriodAuthorization, PeriodKind, PlanUsageCorrection, PlanUsageCorrectionRequest,
@@ -207,34 +202,24 @@ async fn world(collected: i64) -> Option<World> {
 }
 
 async fn append(db: &Db, tenant: &str, key: &str, debit: &str, credit: &str, amount: i64) {
-    let store = PostgresStore::<6>::new(
-        db.pool().clone(),
-        LedgerId::new(format!("tenant-{tenant}")).unwrap(),
-    )
-    .in_schema(&format!("ledger_{tenant}"));
-    let registry = AccountRegistry::from_records(store.accounts().await.unwrap()).unwrap();
-    let account = |path: &str| {
-        registry
-            .records()
-            .iter()
-            .find(|r| r.account.path.to_string() == path)
-            .unwrap()
-            .id
-    };
-    let sealed = Entry::<Draft, 6>::new(
-        oxsum_core::entry_id_for(key),
-        IdempotencyKey::new(key.as_bytes().to_vec()).unwrap(),
+    use oxsum_verify::accounting::{Direction, Layer, Purpose};
+    let purpose = |code: &str| serde_json::from_value::<Purpose>(serde_json::json!(code)).unwrap();
+    let mut op = oxsum_core::FinancialOp::begin(db.pool()).await.unwrap();
+    oxsum_core::test_fixtures::post_in(
+        db.pool(),
+        &mut op,
+        tenant,
+        key,
         OffsetDateTime::now_utc().date(),
+        &[
+            (purpose(debit), Layer::Settled, Direction::Debit, amount),
+            (purpose(credit), Layer::Settled, Direction::Credit, amount),
+        ],
+        None,
     )
-    .debit(account(debit), Amount::from_minor(amount), Currency::USD)
-    .credit(account(credit), Amount::from_minor(amount), Currency::USD)
-    .seal(&SealContext {
-        accounts: &registry,
-        calendar: &store.calendar().await.unwrap(),
-        policy: &LedgerPolicy::default(),
-    })
+    .await
     .unwrap();
-    store.append(&EntryBatch::single(sealed)).await.unwrap();
+    op.commit().await.unwrap();
 }
 async fn payment_line(db: &Db, statement: Uuid, order: Uuid, amount: i64) {
     sqlx::query("INSERT INTO oxsum.plan_statement_lines(line_id,statement_id,kind,amount_minor,description,source_ref) VALUES($1,$2,'payment_applied',$3,'Historical payment allocation',$4)")
@@ -259,7 +244,8 @@ async fn run(w: &World, apply: bool) -> PlanUsageCorrection {
     .unwrap()
 }
 async fn net(w: &World, path: &str) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path=$1 AND p.layer='settled'",w.tenant,w.tenant))).bind(path).fetch_one(w.db.pool()).await.unwrap()
+    sqlx::query_scalar("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$1) p JOIN (SELECT * FROM oxsum.accounting_account_rows WHERE tenant_id=$1) a USING(account_index) WHERE a.path=$2 AND p.layer='settled'")
+        .bind(&w.tenant).bind(path).fetch_one(w.db.pool()).await.unwrap()
 }
 async fn effects(w: &World) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM oxsum.plan_usage_corrections WHERE journal_id=$1")
@@ -533,9 +519,10 @@ async fn void_refund_and_dispute_histories_refuse_combined_repair() {
 #[tokio::test]
 async fn owner_finance_and_customer_scope_are_live_authority() {
     let Some(w) = world(FEE).await else { return };
-    let other = Wallet::open(w.db.pool().clone(), &Uuid::new_v4().simple().to_string())
-        .await
-        .unwrap();
+    let foreign = Uuid::new_v4();
+    let tenant = foreign.simple().to_string();
+    sqlx::query("INSERT INTO oxsum.organizations(organization_id,name,tenant_id,kind) VALUES($1,'Foreign fixture',$2,'personal')").bind(foreign).bind(&tenant).execute(w.db.pool()).await.unwrap();
+    let other = Wallet::open(w.db.pool().clone(), &tenant).await.unwrap();
     let on = OffsetDateTime::now_utc().date();
     assert!(
         w.db.correct_legacy_plan_usage(&w.owner, &other, &request(&w), true, on)

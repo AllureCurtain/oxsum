@@ -163,12 +163,12 @@ impl World {
     /// The settlement entry's description for a request, verbatim.
     async fn settlement_description(&self, request_id: &str) -> Option<String> {
         let hold_key = format!("req-{request_id}:hold");
-        let entry_id = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&hold_key));
         let wallet = self
             .tenants
             .get(&self.tenant_id)
             .await
             .expect("the organization's ledger opens");
+        let entry_id = wallet.event_id_for(&oxsum_core::settlement_key_for(&hold_key));
         let bundle = wallet
             .receipt_proof(entry_id, None)
             .await

@@ -115,8 +115,14 @@ impl Db {
         .bind(period.id)
         .fetch_one(tx.connection())
         .await?;
+        let scope = crate::accounting::AccountingScope::resolve_in(
+            tx.connection(),
+            journal.business_id,
+            journal.organization_id,
+        )
+        .await?;
         let entry = (journal.total_minor > 0)
-            .then(|| *crate::entry_id_for(&format!("payment-order/{order}/prepay")).as_uuid());
+            .then(|| scope.event_id(&format!("payment-order/{order}/prepay")));
         effect_in(
             tx,
             &period,
@@ -146,6 +152,7 @@ impl Db {
         cutoff: OffsetDateTime,
         booked_on: Date,
     ) -> Result<usize, WalletError> {
+        wallet.lock_append_in(tx).await?;
         let Some(period) = period_in(tx, journal).await? else {
             return Ok(0);
         };
@@ -154,7 +161,6 @@ impl Db {
         if journal.try_get::<String, _>("state")? == "void" {
             return Ok(0);
         }
-        wallet.lock_append_in(tx).await?;
         let mut totals = totals_in(tx, &period).await?;
         if totals.billed < 0
             || totals.billed > period.fee
@@ -238,31 +244,44 @@ impl Db {
         if !(1..=1000).contains(&limit) {
             return Err(error::invalid("recognition limit must be 1..1000"));
         }
+        self.start_accounting().await?;
         let mut cursor = Uuid::nil();
         let mut count = 0;
-        for _ in 0..limit {
-            let mut tx = crate::FinancialOp::begin(self.pool()).await?;
-            // Lock ownership before LIMIT: a busy prefix cannot starve later
-            // customers. One candidate per transaction bounds each pass to
-            // limit attempts and at most 32 completed day effects per period.
-            let row=sqlx::query("SELECT a.plan_period_id,a.journal_id FROM oxsum.plan_recognition_generations a JOIN oxsum.invoice_journals j USING(journal_id) JOIN oxsum.customer_plans cp ON cp.customer_plan_id=a.customer_plan_id CROSS JOIN LATERAL (SELECT CASE WHEN a.service_end<=now() THEN a.service_end ELSE date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' END AS cutoff) c WHERE a.journal_id>$1 AND j.state<>'void' AND c.cutoff>a.recognition_from AND NOT EXISTS(SELECT 1 FROM oxsum.plan_accounting_effects e WHERE e.plan_period_id=a.plan_period_id AND e.journal_id IS NOT DISTINCT FROM a.effect_journal_id AND e.kind='recognition' AND e.service_day=((c.cutoff-interval '1 microsecond') AT TIME ZONE 'UTC')::date) ORDER BY a.journal_id LIMIT 1 FOR UPDATE OF cp SKIP LOCKED")
-                .bind(cursor).fetch_optional(tx.connection()).await?;
+        let mut processed = 0;
+        // Bound scanning separately so a busy prefix cannot consume every
+        // processing slot while an independent customer is ready behind it.
+        for _ in 0..limit.saturating_mul(8) {
+            // Discover without row locks, queue the customer off-pool, then
+            // recheck lifecycle ownership. The cursor advances past contention.
+            let row=sqlx::query("SELECT a.plan_period_id,a.journal_id,cp.organization_id,cp.customer_plan_id FROM oxsum.plan_recognition_generations a JOIN oxsum.invoice_journals j USING(journal_id) JOIN oxsum.customer_plans cp ON cp.customer_plan_id=a.customer_plan_id CROSS JOIN LATERAL (SELECT CASE WHEN a.service_end<=now() THEN a.service_end ELSE date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' END AS cutoff) c WHERE a.journal_id>$1 AND j.state<>'void' AND c.cutoff>a.recognition_from AND NOT EXISTS(SELECT 1 FROM oxsum.plan_accounting_effects e WHERE e.plan_period_id=a.plan_period_id AND e.journal_id IS NOT DISTINCT FROM a.effect_journal_id AND e.kind='recognition' AND e.service_day=((c.cutoff-interval '1 microsecond') AT TIME ZONE 'UTC')::date) ORDER BY a.journal_id LIMIT 1")
+                .bind(cursor).fetch_optional(self.pool()).await?;
             let Some(row) = row else {
-                tx.rollback().await?;
                 break;
             };
             cursor = row.try_get("journal_id")?;
             let journal: Uuid = row.try_get("journal_id")?;
+            let organization: Uuid = row.try_get("organization_id")?;
+            let customer_plan: Uuid = row.try_get("customer_plan_id")?;
+            let Some(mut tx) =
+                crate::FinancialOp::try_for_customer(self.pool(), organization).await?
+            else {
+                continue;
+            };
+            if !tx.try_lock_organization(organization).await? {
+                continue;
+            }
+            let locked: Option<Uuid> = sqlx::query_scalar("SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 AND organization_id=$2 FOR UPDATE SKIP LOCKED")
+                .bind(customer_plan).bind(organization).fetch_optional(tx.connection()).await?;
+            if locked.is_none() {
+                continue;
+            }
             let period = period_in(&mut tx, journal)
                 .await?
                 .ok_or_else(|| error::invalid("recognition period disappeared"))?;
-            let tenant: String = sqlx::query_scalar(
-                "SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1",
-            )
-            .bind(period.organization)
-            .fetch_one(tx.connection())
-            .await?;
-            let wallet = Wallet::open_existing(self.pool().clone(), &tenant).await?;
+            if period.organization != organization {
+                return Err(error::invalid("recognition customer changed"));
+            }
+            let wallet = self.journal_wallet(&mut tx, organization).await?;
             let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
                 .fetch_one(tx.connection())
                 .await?;
@@ -270,6 +289,10 @@ impl Db {
                 .recognize_plan_period_in(&mut tx, &wallet, journal, now, now.date())
                 .await?;
             tx.commit().await?;
+            processed += 1;
+            if processed >= limit {
+                break;
+            }
         }
         Ok(count)
     }

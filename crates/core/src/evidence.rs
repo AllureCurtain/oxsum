@@ -11,8 +11,8 @@
 //! days they booked on.
 //!
 //! The shape follows the usage report's: a marker entry
-//! (`oxsum/evidence-bundle/v1`, a self-balancing 1-minor
-//! `Equity:Adjustments` round-trip) commits the *manifest digest* into the
+//! (`oxsum/evidence-bundle/v1`, with no Cala transaction or money legs)
+//! commits the *manifest digest* into the
 //! tenant's ledger — `H(oxsum/evidence-manifest/v1)` over the canonical
 //! manifest, which lists every artifact's own digest. One marker per
 //! `(organization, kind, scope)`, ever: the marker's idempotency key and the
@@ -52,9 +52,7 @@ use uuid::Uuid;
 use crate::db::Db;
 use crate::error::WalletError;
 use crate::wallet::Wallet;
-use doubleentry::{Entry, EntryId, Hash};
-
-use crate::wallet::SCALE;
+use doubleentry::{EntryId, Hash};
 
 fn invalid(message: &str) -> WalletError {
     WalletError::InvalidInput(message.into())
@@ -284,8 +282,8 @@ pub struct EvidenceScope {
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EvidenceEntryBundle {
-    /// The entry, balanced — serialized as doubleentry's wire encoding.
-    pub entry: Entry<doubleentry::Balanced, { SCALE }>,
+    /// The versioned event with its complete actual accounting effects.
+    pub entry: oxsum_verify::accounting::EventView,
     /// The content hash the Merkle log commits, lowercase hex.
     pub content_hash: String,
     /// The entry's inclusion proof into `head`.
@@ -523,25 +521,25 @@ impl Db {
             .execute(tx.connection())
             .await?;
         if collector.bounded {
-            let sizes:Vec<i64>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT octet_length(to_jsonb(u)::text)::bigint FROM oxsum.usage_records u JOIN ledger_{tenant_id}.entries e ON e.entry_id=u.entry_id WHERE u.tenant_id=$1 AND e.booking_date >= $2 AND e.booking_date <= $3 AND u.status='settled' ORDER BY e.log_index LIMIT 1001")))
-                .bind(tenant_id).bind(from).bind(to).fetch_all(tx.connection()).await?;
+            let sizes:Vec<i64>=sqlx::query_scalar("SELECT octet_length(to_jsonb(u)::text)::bigint FROM oxsum.usage_records u JOIN (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$4) e ON e.entry_id=u.entry_id WHERE u.tenant_id=$1 AND e.booking_date >= $2 AND e.booking_date <= $3 AND u.status='settled' ORDER BY e.log_index LIMIT 1001")
+                .bind(tenant_id).bind(from).bind(to).bind(tenant_id)
+        .fetch_all(tx.connection()).await?;
             application_publication::check_sizes(&sizes)?;
         }
-        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT u.request_id, u.entry_id, u.model, u.channel, u.price_version, u.kind, \
+        let rows = sqlx::query("SELECT u.request_id, u.entry_id, u.model, u.channel, u.price_version, u.kind, \
                     u.charged_minor, u.freeze_minor, u.input_tokens, u.output_tokens, \
                     u.cached_tokens, u.reasoning_tokens, u.end_user, u.service_tier, \
                     u.event_type, u.cost_basis, u.upstream_cost_minor, u.status, u.settled_at \
              FROM oxsum.usage_records u \
-             JOIN ledger_{tenant_id}.entries e ON e.entry_id = u.entry_id \
+             JOIN (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$5) e ON e.entry_id = u.entry_id \
              WHERE u.tenant_id = $1 AND e.booking_date >= $2 AND e.booking_date <= $3 \
                AND u.status = 'settled' \
-             ORDER BY e.log_index LIMIT $4"
-        )))
+             ORDER BY e.log_index LIMIT $4")
         .bind(tenant_id)
         .bind(from)
         .bind(to)
         .bind(collector.row_limit())
+        .bind(tenant_id)
         .fetch_all(tx.connection())
         .await?;
         tx.commit().await?;
@@ -1148,7 +1146,9 @@ impl Db {
                 statement_id.ok_or_else(|| invalid("a statement kind names its id"))?
             ),
         };
-        let bundle_id = *crate::entry_id_for(&format!("evidence-bundle/{scope_key}")).as_uuid();
+        let bundle_id = *wallet
+            .event_id_for(&format!("evidence-bundle/{scope_key}"))
+            .as_uuid();
         // Atomic insert chooses one immutable source snapshot. It commits
         // before any marker write; no pooled connection is held across Wallet
         // calls. Concurrent publishers therefore all anchor identical inputs.

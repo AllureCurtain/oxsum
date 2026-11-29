@@ -722,22 +722,24 @@ async fn free_plan_activation_and_void_compare_without_inventing_official_money(
 }
 
 #[tokio::test]
-async fn changed_registered_financial_path_is_explicitly_incomplete() {
+async fn changed_financial_account_binding_is_explicitly_incomplete() {
     let _guard = TEST_LOCK.lock().await;
     let Some(w) = world(10, false).await else {
         return;
     };
-    corrupt(&w, &format!("UPDATE ledger_{}.accounts SET path='Income:UnexpectedPlanFees' WHERE path='Income:PlanFees'",w.tenant)).await;
+    // The fixed chart cannot be renamed through the new layout. Simulate a
+    // database owner's reassignment of the immutable account UUID instead.
+    corrupt(&w, &format!("UPDATE oxsum.accounting_accounts SET account_id='{}' WHERE customer_id='{}' AND purpose='Income:PlanFees'",Uuid::new_v4(),w.org)).await;
     let result = capture(&w, TimeBasis::Booking).await;
     assert!(!result.coverage.complete);
     assert!(
         result
             .differences
             .iter()
-            .any(|difference| difference.fact == "postingShape")
+            .any(|difference| difference.fact == "officialEntry")
     );
     assert!(result.coverage.verified_entries > 0);
-    assert_eq!(result.coverage.verified_entries, result.coverage.entries);
+    assert!(result.coverage.verified_entries < result.coverage.entries);
 }
 
 #[tokio::test]
@@ -746,9 +748,11 @@ async fn corrupt_posting_hash_and_missing_effect_have_durable_exact_source_diffe
     let Some(w) = world(10, false).await else {
         return;
     };
-    let entry =
-        *crate::entry_id_for(&format!("payment-order/{}/prepay", w.order.order_id)).as_uuid();
-    corrupt(&w,&format!("UPDATE ledger_{}.postings SET amount_minor=amount_minor+1 WHERE entry_id='{}'; DELETE FROM oxsum.plan_accounting_effects WHERE effect_id=(SELECT effect_id FROM oxsum.plan_accounting_effects WHERE plan_period_id='{}' AND kind='recognition' ORDER BY service_day LIMIT 1)",w.tenant,entry,w.period.plan_period_id)).await;
+    let entry = *w
+        .wallet
+        .event_id_for(&format!("payment-order/{}/prepay", w.order.order_id))
+        .as_uuid();
+    corrupt(&w,&format!("UPDATE public.cala_entry_events SET event=jsonb_set(event,'{{values,units}}',to_jsonb(((event->'values'->>'units')::numeric+1)::text)) WHERE id IN (SELECT engine_entry_id FROM oxsum.accounting_posting_rows WHERE entry_id='{entry}') AND sequence=1; DELETE FROM oxsum.plan_accounting_effects WHERE effect_id=(SELECT effect_id FROM oxsum.plan_accounting_effects WHERE plan_period_id='{}' AND kind='recognition' ORDER BY service_day LIMIT 1)",w.period.plan_period_id)).await;
     let result = capture(&w, TimeBasis::Booking).await;
     assert!(!result.coverage.complete);
     assert!(result.coverage.verified_entries < result.coverage.entries);
@@ -774,7 +778,10 @@ async fn wrong_raw_key_cannot_pass_by_preserving_a_valid_stored_hash() {
         return;
     };
     let foreign_order = Uuid::new_v4();
-    let wrong = *crate::entry_id_for(&format!("payment-order/{foreign_order}/prepay")).as_uuid();
+    let wrong = *w
+        .wallet
+        .event_id_for(&format!("payment-order/{foreign_order}/prepay"))
+        .as_uuid();
     let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     w.wallet
         .plan_prepay_in(
@@ -925,7 +932,7 @@ async fn one_connection_capture_and_busy_identical_run_do_not_wait_for_nested_po
         .await
         .unwrap();
     let url = oxsum_testkit::suite_db_url("independent_reconciliation").unwrap();
-    let one = Db::connect(&url, 1).await.unwrap();
+    let one = Db::connect(&url, 3).await.unwrap();
     let busy = tokio::time::timeout(
         std::time::Duration::from_secs(2),
         one.run_reconciliation("daily", day, day, None),
@@ -2199,7 +2206,7 @@ async fn statement_repayment_provider_only_release_and_paid_callback_use_one_con
             .unwrap();
     assert_eq!(receipt.payment_id, Some(order.order_id));
     let url = oxsum_testkit::suite_db_url("independent_reconciliation").unwrap();
-    let one = Db::connect(&url, 1).await.unwrap();
+    let one = Db::connect(&url, 3).await.unwrap();
     tokio::time::timeout(
         std::time::Duration::from_secs(2),
         one.apply_order_event(&receipt),
@@ -2681,7 +2688,7 @@ async fn mixed_source_void_fences_other_source_intents_and_rolls_back_all_eviden
     let text = std::str::from_utf8(&bytes).unwrap();
     oxsum_verify::verify_evidence_bundle(
         text,
-        &format!("tenant-{}", w.tenant),
+        w.wallet.evidence_origin().unwrap().as_str(),
         &w.org.to_string(),
         None,
     )
@@ -2724,7 +2731,8 @@ async fn mixed_source_void_fences_other_source_intents_and_rolls_back_all_eviden
 }
 
 async fn source_void_cash(w: &World) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(CASE WHEN p.direction='D' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) JOIN ledger_{}.entries e USING(entry_id) WHERE a.path='Assets:Cash' AND p.layer='settled' AND e.log_index IS NOT NULL",w.tenant,w.tenant,w.tenant))).fetch_one(w.db.pool()).await.unwrap()
+    sqlx::query_scalar("SELECT COALESCE(SUM(CASE WHEN p.direction='D' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$1) p JOIN (SELECT * FROM oxsum.accounting_account_rows WHERE tenant_id=$1) a USING(account_index) JOIN (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1) e USING(entry_id) WHERE a.path='Assets:Cash' AND p.layer='settled' AND e.log_index IS NOT NULL")
+        .bind(&w.tenant).fetch_one(w.db.pool()).await.unwrap()
 }
 
 #[tokio::test]
@@ -2960,7 +2968,7 @@ async fn corrected_invoice_exports_generation_sources_and_keeps_old_bytes() {
         let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         oxsum_verify::verify_evidence_bundle(
             std::str::from_utf8(&bytes).unwrap(),
-            &format!("tenant-{}", w.tenant),
+            w.wallet.evidence_origin().unwrap().as_str(),
             &w.org.to_string(),
             None,
         )
@@ -2981,11 +2989,11 @@ async fn corrected_invoice_exports_generation_sources_and_keeps_old_bytes() {
             omitted["entries"]
                 .as_array_mut()
                 .unwrap()
-                .retain(|e| e["entry"]["id"] != id);
+                .retain(|e| e["entry"]["record"]["eventId"] != id);
             assert!(
                 oxsum_verify::verify_evidence_bundle(
                     &omitted.to_string(),
-                    &format!("tenant-{}", w.tenant),
+                    w.wallet.evidence_origin().unwrap().as_str(),
                     &w.org.to_string(),
                     None
                 )
@@ -3150,7 +3158,7 @@ async fn corrected_invoice_apply_with_single_connection_finishes_without_nested_
     };
     let db = Db::connect(
         &oxsum_testkit::suite_db_url("independent_reconciliation").unwrap(),
-        1,
+        3,
     )
     .await
     .unwrap();

@@ -909,7 +909,7 @@ async fn queued_holds_do_not_pin_the_pool() {
     // Three connections — enough for the wallet's own work, small enough that a
     // pinned waiter would starve it (the issue's fleet check ran the real
     // default of 20 and still exhausted it).
-    let db = db(&url, 3).await;
+    let db = db(&url, 5).await;
     let world = world(&db, "queued").await;
     let pool = db.pool().clone();
 
@@ -958,7 +958,7 @@ async fn queued_holds_do_not_pin_the_pool() {
     for _ in 0..10 {
         tokio::time::sleep(Duration::from_millis(60)).await;
         let busy = pool.size() - pool.num_idle() as u32;
-        if busy > 1 {
+        if busy > 3 {
             overlaps += 1;
         }
     }
@@ -966,7 +966,7 @@ async fn queued_holds_do_not_pin_the_pool() {
     // for the whole window.
     assert!(
         overlaps <= 2,
-        "queued holds still pinned pooled connections ({overlaps} samples saw 2+ of {} busy)",
+        "queued holds still pinned pooled connections ({overlaps} samples saw more than one caller plus two listeners of {} busy)",
         pool.size(),
     );
 

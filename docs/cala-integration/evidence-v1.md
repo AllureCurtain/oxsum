@@ -1,7 +1,7 @@
 # Accounting evidence v1 encoding
 
-Status: P1 contract foundation. The gateway still serves its existing protocol
-until P2/P3 conversion; the schema is not an adoption claim. OpenAPI defines
+Current Cala gateway and exports use this protocol. Integration acceptance is
+tracked separately; a wire contract is not a readiness claim. OpenAPI defines
 `AccountingEvidenceRecord` and `AccountingEvidenceProof`. No old Entry decoder
 may interpret this record as a doubleentry accounting entry.
 
@@ -69,7 +69,7 @@ The independent Python zero-closure vector is retained under
 `crates/verify/tests/fixtures/accounting/`: 268 canonical bytes, SHA-256
 `3b866df4b91d800106210f834e99ced3044310babba82c49c3e5fea2509ac89f`.
 Native tests compare exact bytes and digest; WASM exports the identical pure
-verification function. Browser execution remains a separate P3 acceptance gate.
+verification function. Browser and packed-consumer execution are recorded in the integration validation evidence.
 
 The independent settlement vector exercises both pending and settled layers,
 six actual entries, two original pool references under one hold and one
@@ -93,3 +93,21 @@ A document hash requires its identifier; a reversal requires its original day.
 The record commits this entire digest. Billing descriptions retain their
 existing versioned arithmetic and attribution. Verification compares the actual
 settled Usage amount to the billed monetary share after subscription coverage.
+
+## Complete history and period exports
+
+Authenticated owner/admin account-wide routes export `/org/accounting-periods`,
+`/org/accounting-periods/{period}` and bounded `/org/accounting-events` pages.
+A page fixes `size`, begins at `start` and contains at most 256 full events with
+inclusion proofs at one head. Consumers check continuity, exact origin, dense
+positions and all pages through the fixed head. Scoped application credentials
+cannot use these account-wide routes to enumerate unrelated evidence.
+
+A `PeriodExport` binds the original seal, its evidence-only marker, a consistency
+proof from the covered prefix and the later committed head. `verifyAccountingPeriod`
+without history verifies an attested checkpoint only. With every covered record
+from genesis, or an independently trusted prior checkpoint plus the exact
+continuation, it recomputes per-account/layer balances and checks the seal.
+Funding, grants and zero events belong to that history. Selected bill proofs
+cannot establish a complete balance. Unknown protocol versions fail closed;
+legacy artifacts are decoded only by the explicit isolated legacy decoder.

@@ -16,14 +16,15 @@ crates/server/src/admin/      The operator-token admin surface, split the same w
 crates/server/src/auth.rs     Auth middleware
 crates/server/src/error.rs    WalletError → HTTP error code mapping
 crates/core/src/              Business logic (Wallet, Tenants, proofs)
-crates/doubleentry/           Ledger engine and storage
+crates/core/src/accounting/  Cala adapter, single financial commit and scoped reads
+crates/core/src/financial_evidence/ Shared actual-effect records and Merkle history
 ```
 
 ## Conventions
 
 - Request bodies are deserialized with serde; fields are camelCase throughout. Business rules (positive amounts, tenant id format, etc.) are validated in core, not re-checked in the route layer.
 - Errors are uniformly mapped to the format defined in docs/api.md. Storage-layer error details go to tracing logs only and never appear in responses.
-- SQL must be parameterized. Schema names are only ever assembled by `Wallet::open` from a validated tenant id.
-- Every write operation carries an `idempotencyKey`; the EntryId is derived deterministically from it.
+- SQL must bind values and use qualified shared table names. Cala uses one fixed trusted `public, pg_catalog` search path; no customer-dependent schema names.
+- Every financial write carries a stable source identity. Event and transaction IDs bind deployment, Business, customer and generation; a bare idempotency key is never a global accounting identity. Evidence-only events have no engine transaction.
 - Every endpoint has at least one integration test in `crates/server/tests/`.
 - The posting date is always the server's current UTC date; client-supplied dates are not accepted.

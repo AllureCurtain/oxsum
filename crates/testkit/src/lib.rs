@@ -143,6 +143,10 @@ pub fn suite_db_url(slug: &str) -> Option<String> {
 #[dtor::dtor(unsafe)]
 #[allow(clippy::expect_used)]
 fn teardown_suite_db() {
+    if std::env::var("OXSUM_TEST_RETAIN_DATABASES").as_deref() == Ok("1") {
+        eprintln!("oxsum-testkit: retaining scratch databases by request");
+        return;
+    }
     let dbs: Vec<SuiteDb> = {
         let mut guard = SUITE_DBS.lock().expect("suite-db map is not poisoned");
         guard

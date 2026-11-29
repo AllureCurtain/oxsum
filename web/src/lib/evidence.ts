@@ -6,7 +6,7 @@ import { readArchive, type HeadVerifier, type LedgerIdentity, type PublishedKey,
 export type EvidenceBundle = components["schemas"]["EvidenceBundle"];
 export type EvidenceSummary = components["schemas"]["EvidenceBundleSummary"];
 export interface EvidenceVerifier extends HeadVerifier {
-  verifyEvidenceBundle(json: string, organizationId: string, key?: string | null): string | Promise<string>;
+  verifyEvidenceBundle(json: string, organizationId: string, key?: string | null, origin?: string | null): string | Promise<string>;
 }
 export interface EvidenceExpected {
   organizationId: string;
@@ -34,7 +34,7 @@ export function evidencePeriod(from: string, to: string, now = Date.now()): { fr
 }
 
 export function expectedEvidence(identity: LedgerIdentity, selected: Pick<EvidenceSummary, "bundleId" | "manifestDigest">): EvidenceExpected {
-  return { organizationId: identity.organizationId, origin: `oxsum/ledgers/${identity.tenantId}`, bundleId: selected.bundleId, manifestDigest: selected.manifestDigest };
+  return { organizationId: identity.organizationId, origin: identity.origin, bundleId: selected.bundleId, manifestDigest: selected.manifestDigest };
 }
 
 /** List/mint metadata is the user's selected scope. Its dates are not implied by
@@ -52,7 +52,7 @@ function passed(json: string): void {
 
 export async function verifyEvidence(json: string, expected: EvidenceExpected, identity: LedgerIdentity, retained: RetainedHead | null, verifier: EvidenceVerifier): Promise<EvidenceResult> {
   const bundle = JSON.parse(json) as EvidenceBundle;
-  if (bundle.version !== 2 || bundle.organizationId !== identity.organizationId || expected.organizationId !== identity.organizationId || expected.origin !== `oxsum/ledgers/${identity.tenantId}` || bundle.bundleId !== expected.bundleId || bundle.manifestDigest !== expected.manifestDigest) throw new Error("The evidence differs from the selected customer or retained manifest.");
+  if (bundle.version !== 2 || bundle.organizationId !== identity.organizationId || expected.organizationId !== identity.organizationId || expected.origin !== identity.origin || bundle.bundleId !== expected.bundleId || bundle.manifestDigest !== expected.manifestDigest) throw new Error("The evidence differs from the selected customer or retained manifest.");
   const stored = retained ? readArchive(JSON.stringify(retained), identity) : null;
   const note = bundle.note;
   if (note !== undefined && note !== null && (typeof note !== "string" || note.length === 0)) throw new Error("The evidence signature is malformed.");
@@ -64,12 +64,11 @@ export async function verifyEvidence(json: string, expected: EvidenceExpected, i
       key = { keyName: bundle.keyName, publicKey: bundle.publicKey, keyHash: bundle.keyHash };
     }
     if (stored) passed(await verifier.verifySignedHead(stored.note, JSON.stringify(stored.head), stored.origin, JSON.stringify(stored.key)));
-    // The WASM evidence wrapper derives its origin from the note itself. Bind
-    // this separately to the authenticated customer's ledger identity.
+    // Authenticate this exact generation using the retained origin and key.
     passed(await verifier.verifySignedHead(note, JSON.stringify(bundle.head), expected.origin, JSON.stringify(key)));
     signature = stored ? "retainedKey" : "suppliedKey";
   }
-  passed(await verifier.verifyEvidenceBundle(json, identity.organizationId, key ? JSON.stringify(key) : null));
+  passed(await verifier.verifyEvidenceBundle(json, identity.organizationId, key ? JSON.stringify(key) : null, expected.origin));
   return { signature, expected: { ...expected }, key };
 }
 

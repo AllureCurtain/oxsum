@@ -1278,28 +1278,31 @@ impl Db {
     /// Fulfills a `paid` order: runs the one grant its purpose allows, records
     /// the fulfillment and its outbox row, and moves the order to `fulfilled` —
     /// using deterministic effect identities across recovery. The fulfillment
-    /// record and its dispatch commit together after all grant legs complete.
+    /// record, all grant legs and dispatch commit together.
     ///
     /// The purpose is re-read off the locked order row and dispatched
-    /// exhaustively by [`Self::grant_order`], so no order may both grant quota
+    /// exhaustively by [`Self::grant_order_in`], so no order may both grant quota
     /// and wallet cash. Replaying a fulfilled order returns its standing
     /// record; a `needs_attention` or not-yet-paid order is refused — the
     /// discrepancy is a human's, not a retry's, to resolve.
     ///
     /// `wallet` is the order organization's ledger, resolved by the caller.
-    /// The grant itself is idempotent under the order-derived ledger key: a
-    /// crash after the grant commits but before the fulfillment row lands
-    /// leaves a `paid` order the sweep re-runs, and the grant replays rather
-    /// than granting twice.
+    /// Money, source fulfillment and outbox share one commit. Recovery reuses
+    /// the original order identity; no partial grant is externally observable.
     pub async fn fulfill_payment_order(
         &self,
         order_id: Uuid,
         wallet: &crate::Wallet,
         on: time::Date,
     ) -> Result<PaymentFulfillment, WalletError> {
-        // The non-plan source guard spans independent, replayable grants and
-        // the final fulfillment record. A loss either sees the complete source
-        // or fences a grant that has not begun. Plans retain their owner locks.
+        // Queue before checkout; every effect and its source/outbox use one op.
+        let _permit = tokio::time::timeout(
+            Duration::from_secs(5),
+            self.fulfillment_queue.clone().acquire_owned(),
+        )
+        .await
+        .map_err(|_| WalletError::PoolBusy)?
+        .map_err(|_| WalletError::PoolBusy)?;
         let purpose: Option<String> =
             sqlx::query_scalar("SELECT purpose FROM oxsum.payment_orders WHERE order_id=$1")
                 .bind(order_id)
@@ -1308,98 +1311,29 @@ impl Db {
         if purpose.as_deref() == Some("statement_repayment") {
             return crate::statement_payments::fulfill(self, order_id, wallet, on).await;
         }
-        let nonplan = purpose.as_deref().is_some_and(|p| p != "plan_period");
-        let _permit = if nonplan {
-            if self.pool().options().get_max_connections() < 3 {
-                return Err(WalletError::PoolBusy);
-            }
-            Some(
-                tokio::time::timeout(
-                    Duration::from_secs(5),
-                    self.fulfillment_queue.clone().acquire_owned(),
-                )
-                .await
-                .map_err(|_| WalletError::PoolBusy)?
-                .map_err(|_| WalletError::PoolBusy)?,
-            )
-        } else {
-            None
-        };
-        let mut source_guard = if nonplan {
-            Some(crate::nonplan_returns::fulfillment_guard(self, order_id).await?)
-        } else {
-            None
-        };
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
-        // Serialize the status read; replayable effects survive releasing this
-        // transaction before their independent ledger transactions.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(format!("payment-order-fulfill:{order_id}"))
-            .execute(tx.connection())
-            .await?;
-        let Some(existing) = order_in(&mut tx, order_id).await? else {
-            return Err(WalletError::NotFound("unknown payment order".into()));
-        };
-        if existing.status == "fulfilled" {
-            let standing = fulfillment_in(&mut tx, order_id)
-                .await?
-                .ok_or_else(|| WalletError::Storage(sqlx::Error::RowNotFound.into()))?;
-            tx.commit().await?;
-            if let Some(guard) = source_guard.take() {
-                guard.rollback().await?;
-            }
-            return Ok(standing);
-        }
-        if let Some(guard) = source_guard.as_mut() {
-            crate::nonplan_returns::guard_grant_in(guard, order_id).await?;
-        }
-        if existing.status != "paid" {
-            return Err(WalletError::Conflict(format!(
-                "a {} payment order cannot fulfill",
-                existing.status
-            )));
-        }
-        let tenant: String = sqlx::query_scalar(
-            "SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1",
-        )
-        .bind(existing.organization_id)
-        .fetch_one(tx.connection())
-        .await?;
-        if tenant != wallet.tenant_id() {
-            return Err(WalletError::Forbidden(
-                "order and wallet belong to different customers".into(),
-            ));
-        }
-        // Committing releases the advisory lock. Racing grants converge through
-        // their deterministic ledger and lot identities; the second transaction
-        // serializes the single fulfillment/outbox record.
-        tx.commit().await?;
-        let payload = self.grant_order(&existing, wallet, on).await?;
-
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(format!("payment-order-fulfill:{order_id}"))
-            .execute(tx.connection())
-            .await?;
+        let mut tx = wallet.begin_financial().await?;
+        wallet.lock_append_in(&mut tx).await?;
         let current = order_in(&mut tx, order_id)
             .await?
             .ok_or_else(|| WalletError::NotFound("unknown payment order".into()))?;
+        wallet.require_customer(current.organization_id)?;
         if current.status == "fulfilled" {
             let standing = fulfillment_in(&mut tx, order_id)
                 .await?
-                .ok_or_else(|| WalletError::Storage(sqlx::Error::RowNotFound.into()))?;
+                .ok_or_else(|| invalid("fulfilled order has no fulfillment record"))?;
             tx.commit().await?;
-            if let Some(guard) = source_guard.take() {
-                guard.rollback().await?;
-            }
             return Ok(standing);
         }
-        if current.status != "paid" {
+        if current.status != "paid" || current.paid_at.is_none() {
             return Err(WalletError::Conflict(format!(
                 "a {} payment order cannot fulfill",
                 current.status
             )));
         }
+        if current.purpose != PaymentOrderPurpose::PlanPeriod {
+            crate::nonplan_returns::guard_grant_in(&mut tx, order_id).await?;
+        }
+        let payload = self.grant_order_in(&mut tx, &current, wallet, on).await?;
         let outbox_id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO oxsum.payment_outbox(outbox_id,order_id,event_type,payload) \
@@ -1438,11 +1372,6 @@ impl Db {
             .await?
             .ok_or_else(|| WalletError::Storage(sqlx::Error::RowNotFound.into()))?;
         tx.commit().await?;
-        // Drop queues rollback without awaiting PostgreSQL. A successful grant
-        // must release source ownership before an immediate refund may try it.
-        if let Some(guard) = source_guard.take() {
-            guard.rollback().await?;
-        }
         Ok(standing)
     }
 
@@ -1466,8 +1395,9 @@ impl Db {
     /// `wallet` is the order organization's ledger; bundle quantities and expiry
     /// come only from its authoritative snapshot. The returned value is the
     /// `purpose_payload` the fulfillment records — what was granted, as audit.
-    pub(crate) async fn grant_order(
+    pub(crate) async fn grant_order_in(
         &self,
+        tx: &mut crate::FinancialOp,
         order: &PaymentOrder,
         wallet: &crate::Wallet,
         on: time::Date,
@@ -1478,8 +1408,8 @@ impl Db {
         let key = format!("payment-order:{}", order.order_id);
         match order.purpose {
             PaymentOrderPurpose::WalletTopup => {
-                let receipt = wallet.top_up(&key, order.amount_minor, on).await?;
-                self.reconcile_statements(order.organization_id, wallet, on)
+                let receipt = wallet.top_up_in(tx, &key, order.amount_minor, on).await?;
+                self.reconcile_statements_in(tx, order.organization_id, wallet, on)
                     .await?;
                 Ok(json!({
                     "arm": "wallet_topup",
@@ -1517,7 +1447,7 @@ impl Db {
                     .map(|value| value.ok_or_else(|| invalid("bundle expiry overflows")))
                     .transpose()?;
                 let promo_minor = offer.terms.promo_minor;
-                let purchased = wallet.top_up(&key, order.amount_minor, on).await?;
+                let purchased = wallet.top_up_in(tx, &key, order.amount_minor, on).await?;
                 // The promo leg is a lot, not an anonymous bonus grant: the
                 // `bundle_promo` row names the fulfillment that issued it and
                 // carries the refund/cancellation semantics a bare adjustment
@@ -1531,11 +1461,11 @@ impl Db {
                     // The sold lifetime begins at the immutable paid instant;
                     // retries cannot grant a fresh promotional lifetime.
                     promo_lot = Some(
-                        self.grant_bundle_promotion(wallet, order, expires_at, on)
+                        self.grant_bundle_promotion_in(tx, wallet, order, expires_at, on)
                             .await?,
                     );
                 }
-                self.reconcile_statements(order.organization_id, wallet, on)
+                self.reconcile_statements_in(tx, order.organization_id, wallet, on)
                     .await?;
                 Ok(json!({
                     "arm": "bundle",
@@ -1550,7 +1480,7 @@ impl Db {
                     .purpose_ref
                     .ok_or_else(|| invalid("a plan period order carries no customer plan"))?;
                 let plan = self
-                    .activate_plan_period(order.order_id, customer_plan)
+                    .activate_plan_period_in(tx, wallet, order.order_id, customer_plan, None)
                     .await?;
                 Ok(json!({
                     "arm": "plan_period",
@@ -1563,8 +1493,10 @@ impl Db {
                 Err(invalid("statement payment requires atomic fulfillment"))
             }
             PaymentOrderPurpose::InvoiceRepayment => {
-                let receipt = wallet.repay_credit(&key, order.amount_minor, on).await?;
-                self.reconcile_statements(order.organization_id, wallet, on)
+                let receipt = wallet
+                    .repay_credit_in(tx, &key, order.amount_minor, on)
+                    .await?;
+                self.reconcile_statements_in(tx, order.organization_id, wallet, on)
                     .await?;
                 Ok(json!({
                     "arm": "invoice_repayment",

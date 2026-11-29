@@ -20,7 +20,7 @@ oxsum-web = { path = "crates/web" }
 # The `witness` feature enables doubleentry's witness module (tree-head notes and Ed25519
 # signing), which the operator uses to sign ledger heads. The module is used as a dependency;
 # `crates/doubleentry` itself is not modified.
-doubleentry = { path = "crates/doubleentry", features = ["postgres", "serde", "witness"] }
+doubleentry = { path = "crates/doubleentry", default-features = false, features = ["serde", "witness"] }
 
 axum = "0.8"
 # Per-suite scratch databases for integration tests (issue #226): created on
@@ -102,6 +102,7 @@ async-stream = "0.3"
 # Local token estimation, on the interruption path only; the vocabulary is built in.
 tiktoken-rs = "0.12"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "signal", "net"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }

@@ -40,15 +40,14 @@ async fn retained_effect(
     plan: bool,
 ) -> Result<Allocation, WalletError> {
     let key = format!("dispute-recharge/{}", dispute.dispute_id);
-    let id = *crate::entry_id_for(&key).as_uuid();
+    let id = *wallet.event_id_for(&key).as_uuid();
     let tenant = wallet.tenant_id();
-    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT entry_id,idempotency_key,reverses,log_index FROM ledger_{tenant}.entries \
-         WHERE entry_id=$1 OR idempotency_key=$2"
-    )))
+    let rows = sqlx::query("SELECT entry_id,idempotency_key,reverses,log_index FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$3) \
+         WHERE entry_id=$1 OR idempotency_key=$2")
     .bind(id)
     .bind(key.as_bytes())
-    .fetch_all(tx.connection())
+    .bind(tenant)
+        .fetch_all(tx.connection())
     .await?;
     if rows.is_empty() {
         return Ok(Allocation::default());
@@ -62,10 +61,9 @@ async fn retained_effect(
         return Err(review());
     }
     if !plan {
-        let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)"
-        )))
+        let reversed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$2) WHERE reverses=$1)")
         .bind(id)
+        .bind(tenant)
         .fetch_one(tx.connection())
         .await?;
         if reversed
@@ -77,12 +75,11 @@ async fn retained_effect(
             return Err(review());
         }
     }
-    let postings = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p \
-         JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1"
-    )))
+    let postings = sqlx::query("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$2) p \
+         JOIN (SELECT * FROM oxsum.accounting_account_rows WHERE tenant_id=$2) a USING(account_index) WHERE p.entry_id=$1")
     .bind(id)
-    .fetch_all(tx.connection())
+    .bind(tenant)
+        .fetch_all(tx.connection())
     .await?;
     let mut cash = 0i64;
     let mut debt = 0i64;
@@ -103,7 +100,7 @@ async fn retained_effect(
         }
         let minor: i64 = row.try_get("amount_minor")?;
         if minor <= 0
-            || row.try_get::<String, _>("currency")? != "USD"
+            || row.try_get::<String, _>("currency")? != oxsum_verify::accounting::UNIT
             || row.try_get::<String, _>("layer")? != "settled"
         {
             return Err(review());
@@ -229,7 +226,7 @@ impl Db {
     ) -> Result<OrderDispute, WalletError> {
         authority::validate(idempotency_key, reason)?;
         let reason = reason.map(str::trim);
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -254,6 +251,8 @@ impl Db {
                 "dispute wallet or order ownership differs".into(),
             ));
         }
+        wallet.require_customer(organization)?;
+        wallet.try_lock_append_in(&mut tx).await?;
         if scope.try_get::<String, _>("purpose")? == "statement_repayment" {
             crate::statement_payments::lock_owner_in(&mut tx, organization, self.pool()).await?;
             crate::nonplan_returns::lock_source_in(&mut tx, scope.try_get("order_id")?).await?;

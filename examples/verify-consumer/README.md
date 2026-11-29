@@ -147,3 +147,20 @@ shows that the underlying evidence wrapper accepts its self-declared origin,
 while this consumer rejects it against the separately retained expected origin.
 The large-integer transport test uses a recording adapter; it proves unchanged
 bytes, not a valid signature over an invented high-value ledger entry.
+
+## Cala evidence protocol
+
+`fixtures/cala` contains actual production-adapter exports: a bill, signed heads,
+consistency path, immutable evidence bundle and full accounting history/period
+fixtures. New events carry the explicit accounting protocol and a scoped
+`oxsum/accounting/...` origin; `entry.record.eventId` identifies the event.
+The package keeps the historical pure decoder separately for the root fixtures.
+No database, Cala runtime or server is required by either verifier.
+
+`bash scripts/check-verify-consumer.sh` builds and packs the SDK once, installs
+the tarball in a clean temporary project, and exercises both fixture sets with
+network fetch disabled. `accounting.test.mjs` checks full-history balances and
+period seals, including omissions, changed effects, foreign origins and unknown
+protocol versions. Inclusion of selected entries alone never establishes a
+complete balance history. A retained checkpoint is an explicit trust input.
+Set `VERIFY_CONSUMER_OUTPUT` to a new directory to retain the exact tested tarball.

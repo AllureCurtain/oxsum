@@ -203,9 +203,13 @@ impl RailVerifier for X402FacilitatorVerifier {
                     &payment.context["paymentRequirements"],
                 )
                 .await
-                .map_err(|error| oxsum_core::SettleRefusal { reason: error.0 })?;
+                .map_err(|error| oxsum_core::SettleRefusal {
+                    reason: error.0,
+                    may_have_settled: true,
+                })?;
             if !response.success {
                 return Err(oxsum_core::SettleRefusal {
+                    may_have_settled: false,
                     reason: response
                         .error_reason
                         .unwrap_or_else(|| "the facilitator refused the settlement".to_owned()),

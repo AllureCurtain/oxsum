@@ -75,11 +75,9 @@ impl Db {
             .map(|row| {
                 let channels: Vec<GroupChannel> = serde_json::from_value(row.try_get("channels")?)
                     .map_err(|error| {
-                        WalletError::Storage(
-                            doubleentry::storage::postgres::PostgresError::Malformed(format!(
-                                "invalid group channel data: {error}"
-                            )),
-                        )
+                        WalletError::Storage(crate::error::StorageError::Malformed(format!(
+                            "invalid group channel data: {error}"
+                        )))
                     })?;
                 Ok(Group {
                     id: row.try_get("id")?,

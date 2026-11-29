@@ -515,7 +515,7 @@ impl Db {
         on: time::Date,
     ) -> Result<InvoiceJournalDetail, WalletError> {
         authority::validate(idempotency_key, Some(reason))?;
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -1466,7 +1466,9 @@ impl Db {
             )
             .await?;
         if let Some(period) = crate::plan_recognition::period_in(tx, journal.journal_id).await? {
-            let entry = *crate::entry_id_for(&format!("dispute-recharge/{dispute_id}")).as_uuid();
+            let entry = *wallet
+                .event_id_for(&format!("dispute-recharge/{dispute_id}"))
+                .as_uuid();
             crate::plan_recognition::effect_in(
                 tx,
                 &period,
@@ -1511,7 +1513,7 @@ impl Db {
         _reason: &str,
         on: time::Date,
     ) -> Result<Option<Uuid>, WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         let matches:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.refunds r JOIN oxsum.credit_notes n ON n.refund_id=r.refund_id WHERE r.refund_id=$1 AND r.order_id=$2 AND n.credit_note_id=$3 AND r.amount_minor=$4)")
             .bind(refund_id).bind(order_id).bind(credit_note_id).bind(amount_minor).fetch_one(tx.connection()).await?;
         if !matches {
@@ -1539,7 +1541,7 @@ impl Db {
         amount_minor: i64,
         on: time::Date,
     ) -> Result<Option<Uuid>, WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         let restored = self
             .recharge_journal_dispute_in(&mut tx, wallet, order_id, dispute_id, amount_minor, on)
             .await?;

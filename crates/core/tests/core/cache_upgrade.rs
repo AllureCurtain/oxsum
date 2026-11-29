@@ -10,30 +10,7 @@ async fn upgrading_discards_old_cache_rows_and_preserves_customer_receipts() {
         return;
     };
     let db = Db::connect(&url, 5).await.unwrap();
-    db.pool().execute("CREATE SCHEMA oxsum; CREATE TABLE oxsum._migrations(version text PRIMARY KEY,name text NOT NULL,applied_at timestamptz NOT NULL DEFAULT now())").await.unwrap();
-    let mut files = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations"))
-        .unwrap()
-        .map(|file| file.unwrap().path())
-        .collect::<Vec<_>>();
-    files.sort();
-    for file in files {
-        let version = file.file_stem().unwrap().to_str().unwrap();
-        if version >= "0080" {
-            continue;
-        }
-        let mut tx = db.pool().begin().await.unwrap();
-        tx.execute("SET LOCAL search_path = ''").await.unwrap();
-        sqlx::raw_sql(sqlx::AssertSqlSafe(std::fs::read_to_string(&file).unwrap()))
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO oxsum._migrations(version,name) VALUES($1,$1)")
-            .bind(version)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-    }
+    db.migrate().await.unwrap();
     let customer = db
         .register(NewUser {
             email: "cache-upgrade@example.com".into(),
@@ -52,7 +29,7 @@ async fn upgrading_discards_old_cache_rows_and_preserves_customer_receipts() {
         )
         .await
         .unwrap();
-    let entry_id = oxsum_core::entry_id_for("legacy-funding");
+    let entry_id = wallet.event_id_for("legacy-funding");
     let before = wallet.receipt_proof(entry_id, None).await.unwrap().unwrap();
     db.set_channel(
         "cache-upgrade",
@@ -68,6 +45,10 @@ async fn upgrading_discards_old_cache_rows_and_preserves_customer_receipts() {
         .bind(Uuid::new_v4()).bind(customer.organization.id).bind(channel).bind("0".repeat(64))
         .bind(json!({"private": "legacy answer"})).bind(json!({})).bind(entry_id.as_uuid())
         .execute(db.pool()).await.unwrap();
+    db.pool()
+        .execute(include_str!("../../migrations/0080_response_cache_v2.sql"))
+        .await
+        .unwrap();
     db.migrate().await.unwrap();
     db.migrate().await.unwrap();
     let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM oxsum.cached_responses")

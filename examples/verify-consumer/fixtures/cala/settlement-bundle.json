@@ -1,0 +1,120 @@
+{
+  "entry": {
+    "facts": {
+      "description": "{\"v\":13,\"request\":\"r4-fixture\",\"channel\":\"mock\",\"model\":\"mock-a\",\"servedModel\":\"mock-a\",\"priceVersion\":1,\"kind\":\"usage\",\"usage\":{\"inputTokens\":116,\"outputTokens\":100},\"lines\":[[\"input\",116,1000000],[\"output\",100,2000000]],\"upstreamAttempts\":1,\"charged\":316,\"freeze\":3000}",
+      "sourceKey": "settle:9485bbf766325639817089c50322426b",
+      "version": 1
+    },
+    "protocol": "oxsum/accounting-evidence/v1",
+    "record": {
+      "bookingDay": 20727,
+      "businessId": "69dc2611-ff99-41a1-aa1e-70e63c61a738",
+      "customerId": "8590fa95-600f-489c-b24d-91f6f95fb5c6",
+      "deploymentId": "43eaecf0-3f1c-4bba-b33c-c2a90ce56915",
+      "eventId": "f5afb984-2d23-5995-9099-3a75ad2c41a9",
+      "eventKind": "financial",
+      "generation": 1,
+      "payload": {
+        "digest": "e94ae8c84fe0959e4e8399a211a4691de4817366a1287f7b226b7f8529ef489e",
+        "schema": "settlement",
+        "version": 13
+      },
+      "position": 2,
+      "protocol": "oxsum/accounting-evidence/v1",
+      "recordedMicros": 1795950627256440,
+      "references": [
+        {
+          "chargedMinor": 316,
+          "digest": "a1fb75486688665e1bc21ccc948021d1c8366baf885a5887b60fed821d3f6d73",
+          "id": "6ed7d7da-7a79-5368-9771-fab73528b0a6",
+          "kind": "hold",
+          "purpose": "Liabilities:Wallet",
+          "releasedMinor": 3000,
+          "reservedMinor": 3000
+        }
+      ],
+      "source": {
+        "action": "settle",
+        "fingerprint": "e5454aca813059334e8c4bf9e4136c00df1b32651be0cd8bfca910c80ccc8c9b",
+        "id": "1985772f-5d3c-540d-80e1-c8e93662ef18",
+        "kind": "wallet",
+        "revision": 0
+      },
+      "transactions": [
+        {
+          "entries": [
+            {
+              "accountId": "19e93bc5-be22-594e-8e3a-5f8c6c3751b2",
+              "direction": "debit",
+              "entryId": "01a226ff-c9c2-751f-bb10-d49fa449f2c6",
+              "layer": "pending",
+              "minor": 3000,
+              "ordinal": 1,
+              "owner": "business",
+              "purpose": "Income:Usage",
+              "unit": "OXSUM_CREDIT_MINOR"
+            },
+            {
+              "accountId": "b67ac108-90cd-5297-a3c2-0146876127f3",
+              "direction": "credit",
+              "entryId": "01a226ff-c9c2-751f-bb10-d4a075ee3171",
+              "layer": "pending",
+              "minor": 3000,
+              "ordinal": 2,
+              "owner": "customer",
+              "purpose": "Liabilities:Wallet",
+              "unit": "OXSUM_CREDIT_MINOR"
+            },
+            {
+              "accountId": "b67ac108-90cd-5297-a3c2-0146876127f3",
+              "direction": "debit",
+              "entryId": "01a226ff-c9c2-751f-bb10-d4a19246af04",
+              "layer": "settled",
+              "minor": 316,
+              "ordinal": 3,
+              "owner": "customer",
+              "purpose": "Liabilities:Wallet",
+              "unit": "OXSUM_CREDIT_MINOR"
+            },
+            {
+              "accountId": "19e93bc5-be22-594e-8e3a-5f8c6c3751b2",
+              "direction": "credit",
+              "entryId": "01a226ff-c9c2-751f-bb10-d4a2ae5a2837",
+              "layer": "settled",
+              "minor": 316,
+              "ordinal": 4,
+              "owner": "business",
+              "purpose": "Income:Usage",
+              "unit": "OXSUM_CREDIT_MINOR"
+            }
+          ],
+          "journalId": "484dc5fd-f813-52df-b617-1e8274513f89",
+          "templateCode": "oxsum/settle/v1",
+          "templateDigest": "5d20109737a373a5bb0cbfa63291341b2a1fe44d1ae46518abb190f2c01ec376",
+          "transactionId": "9a23dfdb-18e4-52f6-9891-e53ebc8429d0"
+        }
+      ]
+    }
+  },
+  "head": {
+    "root": "229b5be0ea70cdd72dffd5a905a0e60bcb994317f9cbce15e170bad20a8b06da",
+    "size": 3
+  },
+  "price": {
+    "channel": "mock",
+    "keyHash": "cd38c389",
+    "keyName": "oxsum/tree-heads",
+    "model": "mock-a",
+    "note": "oxsum/price-catalog/mock\n1\nVISlAX2qY4/G0LQS2MljYSZj5VrvzIX7kEvWi+rwjps=\n\n— oxsum/tree-heads zTjDiZTYez9psrXIDbrKKW0cYFMsK6oliHs1WN7MuAwP5fO8qGl7yXvrJ5t+Jt7aRd8I44z1grbA66eX5A4oOUi2/Qg=\n",
+    "publicKey": "197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61",
+    "row": "{\"v\":1,\"channel\":\"mock\",\"model\":\"mock-a\",\"version\":1,\"weight\":100,\"price\":{\"inputPricePerMillion\":1000000,\"outputPricePerMillion\":2000000,\"maxOutputTokens\":8000,\"mode\":\"chat\"}}",
+    "version": 1
+  },
+  "proof": {
+    "leaf_index": 2,
+    "path": [
+      "4691c79e698b17a7260866b970ab110f522f377f874bc22de9f77839bb7dace0"
+    ],
+    "tree_size": 3
+  }
+}

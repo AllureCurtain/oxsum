@@ -501,3 +501,76 @@ pub(crate) async fn entries(
         next_cursor: page.next_cursor,
     })
 }
+
+/// List complete account checkpoints; restricted to customer owners and admins.
+pub(crate) async fn accounting_periods(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+) -> ApiResult<Vec<oxsum_core::PeriodSeal>> {
+    principal.require_customer(oxsum_core::CustomerCapability::AccountManage)?;
+    ok(wallet(&state.tenants, principal.organization())
+        .await?
+        .seals()
+        .await?)
+}
+
+/// Export a seal and its marker without asserting trust in the supplied head.
+pub(crate) async fn accounting_period(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Path(period): Path<String>,
+) -> ApiResult<oxsum_core::PeriodExport> {
+    principal.require_customer(oxsum_core::CustomerCapability::AccountManage)?;
+    let export = wallet(&state.tenants, principal.organization())
+        .await?
+        .period_export(&period)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    ok(export)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AccountingPageQuery {
+    size: u64,
+    #[serde(default)]
+    start: u64,
+    #[serde(default = "accounting_page_limit")]
+    limit: u32,
+}
+fn accounting_page_limit() -> u32 {
+    100
+}
+
+/// Read every event at one fixed prefix, preserving account-wide authority.
+pub(crate) async fn accounting_events(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    ApiQuery(query): ApiQuery<AccountingPageQuery>,
+) -> ApiResult<oxsum_core::AccountingEventPage> {
+    principal.require_customer(oxsum_core::CustomerCapability::AccountManage)?;
+    ok(wallet(&state.tenants, principal.organization())
+        .await?
+        .accounting_event_page(query.size, query.start, query.limit)
+        .await?)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AccountingIdentity {
+    protocol: &'static str,
+    organization_id: Uuid,
+    origin: String,
+}
+/// Expose the generation identity independently of optional head signing.
+pub(crate) async fn accounting_identity(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+) -> ApiResult<AccountingIdentity> {
+    let w = wallet(&state.tenants, principal.organization()).await?;
+    ok(AccountingIdentity {
+        protocol: oxsum_core::ACCOUNTING_EVIDENCE_PROTOCOL,
+        organization_id: principal.organization().id,
+        origin: w.evidence_origin()?.as_str().to_owned(),
+    })
+}

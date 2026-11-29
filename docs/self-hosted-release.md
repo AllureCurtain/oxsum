@@ -249,3 +249,13 @@ registry/tag identity. It neither publishes the image nor deploys the service.
 The full token/relay/partial-failure runbook and local real-npm rehearsal commands
 are in [the development guide](development.md#publishing-verify-oxsum-bill-to-npm).
 No public publication is implied by locally successful fixtures or tooling CI.
+
+## Cala candidate boundary
+
+Cala integration requires the complete P1–P4 correctness/proof gates and retained
+bounded screening results before replacement readiness. This development branch
+is fresh-database only; it is not a legacy financial migration. Migration and
+serving use separate roles as documented in [Cala operations](cala-integration/operations.md).
+A green fast PR tier or local screening does not replace this runbook's exact-SHA
+full CI, engine conformance, built-image and later capacity/endurance evidence.
+No merge, deployment or promotion is implied by the integration's draft PRs.

@@ -27,7 +27,7 @@
 //! 6. On a signing deployment the head's note verifies under the published
 //!    key — the same check `verify_signed_head` runs.
 
-use doubleentry::{Balanced, Draft, Entry, Hash, InclusionProof, TreeHead};
+use doubleentry::{Hash, InclusionProof, TreeHead};
 
 use crate::{HeadError, PublishedKey, verify_signed_head};
 
@@ -215,7 +215,7 @@ struct ScopeWire {
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct EntryWire {
-    entry: Entry<Draft, { crate::SCALE }>,
+    entry: crate::entry_source::Source,
     content_hash: String,
     proof: InclusionProof,
     #[allow(dead_code)]
@@ -227,7 +227,7 @@ struct EntryWire {
 impl EntryWire {
     /// Recomputes the entry's content hash and binds it to the recorded one —
     /// a tampered entry fails adoption before its proof is ever asked.
-    fn adopt(&self, index: usize) -> Result<Entry<Balanced, { crate::SCALE }>, EvidenceError> {
+    fn adopt(&self, index: usize) -> Result<crate::entry_source::Verified, EvidenceError> {
         let recorded = Hash::parse_hex(&self.content_hash)
             .map_err(|_| EvidenceError::Malformed("a content hash is not hex".into()))?;
         self.entry
@@ -388,14 +388,18 @@ pub fn verify_evidence_bundle(
     if document.id.as_str() != EVIDENCE_BUNDLE_DOCUMENT || bound != wire.manifest_digest {
         return Err(EvidenceError::MarkerMismatch);
     }
-    if !marker_wire.proof.verify(&marker.content_hash(), &wire.head) {
+    if !marker.includes(&marker_wire.proof, &wire.head)
+        || !marker.matches_scope(expected_origin, Some(expected_organization))
+    {
         return Err(EvidenceError::Inclusion { index: 0 });
     }
 
     // Every other entry: adopt-verify and include against the same head.
     for (index, row) in wire.entries.iter().enumerate().skip(1) {
         let entry = row.adopt(index)?;
-        if !row.proof.verify(&entry.content_hash(), &wire.head) {
+        if !entry.includes(&row.proof, &wire.head)
+            || !entry.matches_scope(expected_origin, Some(expected_organization))
+        {
             return Err(EvidenceError::Inclusion { index });
         }
     }

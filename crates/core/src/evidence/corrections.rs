@@ -52,14 +52,14 @@ pub(super) async fn capture_in(
         .as_str()
         .ok_or_else(|| error::invalid("correction predecessor is missing"))?;
     let void_key = format!("plan-journal/{predecessor}/void");
-    let void_id = *crate::entry_id_for(&void_key).as_uuid();
     // A zero net total can still have gross legacy reversal postings. Resolve
     // the actual official entry instead of inferring its existence from the net.
     let tenant: String = sqlx::query_scalar("SELECT o.tenant_id FROM oxsum.invoice_journals j JOIN oxsum.organizations o USING(organization_id) WHERE j.journal_id=$1")
         .bind(journal).fetch_one(tx.connection()).await?;
-    crate::wallet::validate_tenant_id(&tenant)?;
-    let exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE entry_id=$1 AND log_index IS NOT NULL)")))
-        .bind(void_id).fetch_one(tx.connection()).await?;
+    let scope = crate::accounting::AccountingScope::for_tenant_in(tx.connection(), &tenant).await?;
+    let void_id = scope.event_id(&void_key);
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.financial_event_rows WHERE entry_id=$1 AND tenant_id=$2)")
+        .bind(void_id).bind(&tenant).fetch_one(tx.connection()).await?;
     if !exists && context["predecessor"]["total_minor"].as_i64().unwrap_or(0) > 0 {
         return Err(error::invalid(
             "correction predecessor void entry is missing",

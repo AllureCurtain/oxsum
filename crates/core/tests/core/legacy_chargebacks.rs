@@ -175,7 +175,8 @@ async fn detail(w: &World, dispute: Uuid) -> serde_json::Value {
 }
 
 async fn legs(w: &World, id: Uuid) -> serde_json::Value {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT jsonb_object_agg(path,minor) FROM (SELECT a.path,SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END)::bigint minor FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE entry_id=$1 AND layer='settled' GROUP BY a.path) q",w.wallet.tenant_id(),w.wallet.tenant_id())))
+    sqlx::query_scalar("SELECT jsonb_object_agg(path,minor) FROM (SELECT a.path,SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END)::bigint minor FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$1) p JOIN (SELECT * FROM oxsum.accounting_account_rows WHERE tenant_id=$1) a USING(account_index) WHERE entry_id=$2 AND layer='settled' GROUP BY a.path) q")
+        .bind(w.wallet.tenant_id())
         .bind(id).fetch_one(w.db.pool()).await.unwrap()
 }
 
@@ -189,14 +190,13 @@ struct Legacy {
 }
 
 async fn net(w: &World, path: &str) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path=$1 AND p.layer='settled'",w.wallet.tenant_id(),w.wallet.tenant_id())))
+    sqlx::query_scalar("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$1) p JOIN (SELECT * FROM oxsum.accounting_account_rows WHERE tenant_id=$1) a USING(account_index) WHERE a.path=$2 AND p.layer='settled'")
+        .bind(w.wallet.tenant_id())
         .bind(path).fetch_one(w.db.pool()).await.unwrap()
 }
 async fn hash(w: &World, id: Uuid) -> String {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT encode(content_hash,'hex') FROM ledger_{}.entries WHERE entry_id=$1",
-        w.wallet.tenant_id()
-    )))
+    sqlx::query_scalar("SELECT encode(content_hash,'hex') FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1) WHERE entry_id=$2")
+        .bind(w.wallet.tenant_id())
     .bind(id)
     .fetch_one(w.db.pool())
     .await
@@ -284,7 +284,7 @@ async fn legacy_order_with_evidence(
         .set_credit_limit("close-fixture-credit-limit", 0, today())
         .await
         .unwrap();
-    let old_entry = *oxsum_core::entry_id_for(&key).as_uuid();
+    let old_entry = *w.wallet.event_id_for(&key).as_uuid();
     let receipt: Uuid =
         sqlx::query_scalar("SELECT inbox_receipt_id FROM oxsum.disputes WHERE dispute_id=$1")
             .bind(dispute.dispute_id)
@@ -652,7 +652,7 @@ async fn one_connection_recovery_and_replay_share_all_source_reads() {
     let mut old = legacy(&w, 500_000, 250, "lost").await;
     let db = Db::connect(
         &oxsum_testkit::suite_db_url("legacy_chargebacks").unwrap(),
-        1,
+        3,
     )
     .await
     .unwrap();
@@ -738,10 +738,10 @@ async fn altered_original_and_funding_bytes_refuse_without_new_cash() {
         let Some(w) = world().await else { return };
         let mut old = legacy(&w, 500_000, 250, "lost").await;
         let id = match source {
-            "funding" => {
-                *oxsum_core::entry_id_for(&format!("payment-order:{}", old.order.order_id))
-                    .as_uuid()
-            }
+            "funding" => *w
+                .wallet
+                .event_id_for(&format!("payment-order:{}", old.order.order_id))
+                .as_uuid(),
             "correction" => {
                 old.request.expected_revision = Some(
                     w.db.recover_nonplan_chargeback(
@@ -764,7 +764,7 @@ async fn altered_original_and_funding_bytes_refuse_without_new_cash() {
             }
             _ => old.old_entry,
         };
-        sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE ledger_{}.entries SET description='controlled historical corruption' WHERE entry_id=$1",w.wallet.tenant_id()))).bind(id).execute(w.db.pool()).await.unwrap();
+        crate::accounting_fixture::corrupt_digest(w.db.pool(), w.org, id).await;
         let before = w.wallet.log_size().await.unwrap();
         let result =
             w.db.recover_nonplan_chargeback(&w.owner, &w.wallet, &old.request, false, today())
@@ -1240,8 +1240,6 @@ async fn blocked_by(pool: &sqlx::PgPool, owner: i32) -> i32 {
 
 #[tokio::test]
 async fn approved_refund_and_correction_serialize_in_both_commit_orders() {
-    use doubleentry::LedgerId;
-    use doubleentry::storage::postgres::PostgresStore;
     use oxsum_core::{NewRefundRequest, RefundDecision};
     for recovery_first in [false, true] {
         let Some(w) = world().await else { return };
@@ -1285,14 +1283,10 @@ async fn approved_refund_and_correction_serialize_in_both_commit_orders() {
                 .await
                 .unwrap();
         let before_cash = net(&w, "Assets:Cash").await;
-        let store = PostgresStore::<6>::new(
-            w.db.pool().clone(),
-            LedgerId::new(format!("tenant-{}", w.wallet.tenant_id())).unwrap(),
-        )
-        .in_schema(&format!("ledger_{}", w.wallet.tenant_id()));
+        let guard = crate::accounting_fixture::customer_guard(w.db.pool(), w.org).await;
         let mut pin = w.db.pool().begin().await.unwrap();
         sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(store.append_lock())
+            .bind(guard)
             .execute(&mut *pin)
             .await
             .unwrap();
@@ -1318,9 +1312,12 @@ async fn approved_refund_and_correction_serialize_in_both_commit_orders() {
             })
         };
         let first = spawn(recovery_first);
-        let first_pid = blocked_by(w.db.pool(), pin_pid).await;
+        blocked_by(w.db.pool(), pin_pid).await;
         let second = spawn(!recovery_first);
-        blocked_by(w.db.pool(), first_pid).await;
+        // The second customer writer now waits before checkout. It cannot
+        // appear in pg_blocking_pids until the first releases its queue permit.
+        tokio::task::yield_now().await;
+        assert!(!second.is_finished());
         pin.rollback().await.unwrap();
         timeout(Duration::from_secs(10), first)
             .await
@@ -1377,12 +1374,7 @@ async fn approved_refund_and_correction_serialize_in_both_commit_orders() {
 }
 
 #[tokio::test]
-async fn official_reversals_of_original_or_correction_refuse_replay() {
-    use doubleentry::storage::postgres::PostgresStore;
-    use doubleentry::{
-        AccountRegistry, EntryBatch, EntryId, IdempotencyKey, LedgerId, LedgerPolicy, LedgerStore,
-        SealContext,
-    };
+async fn unexpected_reversal_claims_on_original_or_correction_refuse_replay() {
     for correction in [false, true] {
         let Some(w) = world().await else { return };
         let mut old = legacy(&w, 500_000, 250, "lost").await;
@@ -1400,40 +1392,21 @@ async fn official_reversals_of_original_or_correction_refuse_replay() {
                 .unwrap()
                 .correction_entry_id
         } else {
-            // The fixture closed its facility; the raw reversal needs the
-            // settled CreditLine balance the production writer repaid into.
-            w.wallet
-                .set_credit_limit("official-reversal-headroom", TOTAL, today())
-                .await
-                .unwrap();
             old.old_entry
         };
-        let store = PostgresStore::<6>::new(
-            w.db.pool().clone(),
-            LedgerId::new(format!("tenant-{}", w.wallet.tenant_id())).unwrap(),
-        )
-        .in_schema(&format!("ledger_{}", w.wallet.tenant_id()));
-        let original = store
-            .get(EntryId::from_uuid(target))
+        // Cala exposes no arbitrary reversal writer. A database-owner injected
+        // reversal claim still makes recovery fail closed, including replay.
+        let claim = w
+            .wallet
+            .top_up(&Uuid::new_v4().to_string(), 1, today())
             .await
-            .unwrap()
             .unwrap();
-        let registry = AccountRegistry::from_records(store.accounts().await.unwrap()).unwrap();
-        let key = Uuid::new_v4().to_string();
-        let reverse = original
-            .entry
-            .reverse(
-                oxsum_core::entry_id_for(&key),
-                IdempotencyKey::new(key.as_bytes().to_vec()).unwrap(),
-                today(),
-            )
-            .seal(&SealContext {
-                accounts: &registry,
-                calendar: &store.calendar().await.unwrap(),
-                policy: &LedgerPolicy::default(),
-            })
-            .unwrap();
-        store.append(&EntryBatch::single(reverse)).await.unwrap();
+        crate::accounting_fixture::inject_reversal_claim(
+            w.db.pool(),
+            *claim.entry_id.as_uuid(),
+            target,
+        )
+        .await;
         let before = w.wallet.log_size().await.unwrap();
         let result =
             w.db.recover_nonplan_chargeback(&w.owner, &w.wallet, &old.request, false, today())

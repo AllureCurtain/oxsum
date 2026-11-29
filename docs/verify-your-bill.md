@@ -228,3 +228,23 @@ further than you did.
 - What to tell a customer: "Open the link, press Verify this bill, and compare the key fingerprint
   with the one we publish. The check proves the rows are in our ledger; it does not prove we
   captured every row — your own request log is the cross-check."
+
+## New Cala exports and retained legacy bills
+
+The current verifier/SDK dispatches explicitly on the accounting protocol. In a
+new bill the commercial description is `entry.facts.description`; the actual
+Cala effects are `entry.record.transactions`. Use the verifier's public methods
+rather than translating this into a legacy Entry. Unknown protocols fail closed.
+Retained legacy bill bytes continue to verify under their original algorithm.
+
+`verifyAccountingEventPage` checks one dense page at the customer head you retained.
+`verifyAccountingPeriod` checks a period seal and its marker; supply all covered
+records from genesis or an independently trusted checkpoint plus exact continuation
+to recompute balances. Its result explicitly distinguishes checkpoint attestation
+from complete-history recomputation. A missing funding record, changed source,
+foreign origin, omitted page or altered amount cannot be silently accepted.
+
+The packed offline consumer includes real Cala bill, complete evidence and period
+fixtures, alongside legacy fixtures. It disables network fetch during validation.
+Preserve original JSON integer tokens: JavaScript Number cannot represent every
+64-bit amount/timestamp. See [the consumer example](../examples/verify-consumer/README.md).

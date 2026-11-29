@@ -27,6 +27,7 @@ crate-type = ["cdylib", "rlib"]
 wasm = ["dep:wasm-bindgen"]
 
 [dependencies]
+time.workspace = true
 uuid.workspace = true
 # Path + version: the workspace builds against the local tree, and crates.io
 # resolves the published version (the path is stripped on publish). The
@@ -42,10 +43,7 @@ sha2.workspace = true
 wasm-bindgen = { version = "0.2", optional = true }
 
 [dev-dependencies]
-# The evidence tests seal real entries: `Entry::new` takes a `time::Date` and
-# an `EntryId` built from a `uuid::Uuid`, both workspace-versioned so the test
-# fixture agrees with doubleentry's own encoding.
-time.workspace = true
+# The fixture identifiers use the workspace UUID type.
 uuid.workspace = true
 
 [lints]

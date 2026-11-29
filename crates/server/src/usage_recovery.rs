@@ -12,8 +12,13 @@ pub async fn recover_due(
     secret: Option<&SecretKey>,
 ) -> Result<(), WalletError> {
     for operation in db.due_usage_recovery(16).await? {
-        if let Err(error) = recover_one(db, tenants, operation, secret).await {
-            tracing::warn!(%error,%operation,"usage recovery remains pending");
+        crate::baseline::record("background_recovery_attempt", &operation.to_string(), None);
+        match recover_one(db, tenants, operation, secret).await {
+            Ok(Some(_)) => {
+                crate::baseline::record("background_recovery", &operation.to_string(), None)
+            }
+            Ok(None) => {}
+            Err(error) => tracing::warn!(%error,%operation,"usage recovery remains pending"),
         }
     }
     Ok(())

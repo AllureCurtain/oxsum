@@ -105,7 +105,7 @@ impl Customer<'_> {
                 entry.stored.as_ref().is_ok_and(|stored| {
                     stored.entry.postings().iter().all(|posting| {
                         posting.layer == doubleentry::Layer::Settled
-                            && posting.currency == doubleentry::Currency::USD
+                            && posting.currency == oxsum_verify::accounting::UNIT
                             && posting.amount.to_minor() > 0
                             && accounts.contains(&posting.account)
                     })

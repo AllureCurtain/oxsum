@@ -6,9 +6,9 @@ export type SignedHead = components["schemas"]["SignedTreeHead"];
 export type TreeHead = components["schemas"]["TreeHead"];
 export type PublishedKey = components["schemas"]["VerifyingKey"];
 export type Consistency = paths["/api/v1/log/consistency"]["get"]["responses"][200]["content"]["application/json"]["data"];
-export interface LedgerIdentity { site: string; organizationId: string; tenantId: string }
+export interface LedgerIdentity { site: string; organizationId: string; tenantId: string; origin: string }
 export interface RetainedHead {
-  version: 1;
+  version: 2;
   identity: LedgerIdentity;
   origin: string;
   key: PublishedKey;
@@ -28,11 +28,11 @@ export interface HeadCheck {
 }
 
 export function archiveKey(identity: LedgerIdentity): string {
-  return `oxsum.retained-head.v1:${encodeURIComponent(identity.site)}:${encodeURIComponent(identity.organizationId)}:${encodeURIComponent(identity.tenantId)}`;
+  return `oxsum.retained-head.v2:${encodeURIComponent(identity.site)}:${encodeURIComponent(identity.organizationId)}:${encodeURIComponent(identity.tenantId)}:${encodeURIComponent(identity.origin)}`;
 }
 
 function originFor(identity: LedgerIdentity): string {
-  return `oxsum/ledgers/${identity.tenantId}`;
+  return identity.origin;
 }
 
 function tree(value: TreeHead): TreeHead {
@@ -60,7 +60,7 @@ function passed(json: string): void {
 export function readArchive(raw: string | null, identity: LedgerIdentity): RetainedHead | null {
   if (raw === null) return null;
   const value = JSON.parse(raw) as RetainedHead;
-  if (value?.version !== 1 || value.identity?.site !== identity.site || value.identity?.organizationId !== identity.organizationId || value.identity?.tenantId !== identity.tenantId || value.origin !== originFor(identity) || value.trust !== "server-first-observation" || typeof value.note !== "string" || typeof value.retainedAt !== "string" || !Number.isFinite(Date.parse(value.retainedAt))) throw new Error("The retained trust record is invalid or belongs to another customer.");
+  if (value?.version !== 2 || value.identity?.site !== identity.site || value.identity?.organizationId !== identity.organizationId || value.identity?.tenantId !== identity.tenantId || value.identity?.origin !== identity.origin || value.origin !== originFor(identity) || value.trust !== "server-first-observation" || typeof value.note !== "string" || typeof value.retainedAt !== "string" || !Number.isFinite(Date.parse(value.retainedAt))) throw new Error("The retained trust record is invalid or belongs to another customer.");
   return { ...value, key: keyOf(value.key), head: tree(value.head) };
 }
 
@@ -69,7 +69,7 @@ export async function retainHead(identity: LedgerIdentity, served: SignedHead, v
   const head = tree(served);
   const key = keyOf(served);
   passed(await verifier.verifySignedHead(served.note, JSON.stringify(head), originFor(identity), JSON.stringify(key)));
-  return { version: 1, identity: { ...identity }, origin: originFor(identity), key, head, note: served.note, retainedAt: new Date().toISOString(), trust: "server-first-observation" };
+  return { version: 2, identity: { ...identity }, origin: originFor(identity), key, head, note: served.note, retainedAt: new Date().toISOString(), trust: "server-first-observation" };
 }
 
 /** Always authenticate with the original retained key and origin. A fresh response

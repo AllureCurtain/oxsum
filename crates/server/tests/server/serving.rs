@@ -356,7 +356,10 @@ impl World {
     /// The settlement entry's description for a request id, parsed.
     async fn settlement(&self, request_id: &str) -> Option<Value> {
         let hold_key = format!("req-{request_id}:hold");
-        let entry_id = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&hold_key));
+        let entry_id = self
+            .wallet()
+            .await
+            .event_id_for(&oxsum_core::settlement_key_for(&hold_key));
         let text = self
             .wallet()
             .await

@@ -265,9 +265,13 @@ async fn own_evidence_is_readable_and_replay_cannot_cross_key_or_surface() {
     assert_eq!(status, StatusCode::OK, "{first}");
     assert!(headers.get("x-oxsum-balance-minor").is_none());
     let request_id = headers["x-oxsum-request-id"].to_str().unwrap();
-    let entry = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&format!(
-        "req-{request_id}:hold"
-    )));
+    let entry = Tenants::for_database(&w.db)
+        .get(&w.reg.organization.tenant_id)
+        .await
+        .unwrap()
+        .event_id_for(&oxsum_core::settlement_key_for(&format!(
+            "req-{request_id}:hold"
+        )));
     let proof_path = format!("/api/v1/entries/{entry}/proof");
     assert_eq!(
         request(&w.app, "GET", &proof_path, key, None, &[]).await.0,
@@ -588,7 +592,11 @@ async fn member_reads_proofs_exports_and_history_only_within_current_scope() {
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let id = headers["x-oxsum-request-id"].to_str().unwrap();
-        oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&format!("req-{id}:hold")))
+        Tenants::for_database(&w.db)
+            .get(&w.reg.organization.tenant_id)
+            .await
+            .unwrap()
+            .event_id_for(&oxsum_core::settlement_key_for(&format!("req-{id}:hold")))
             .to_string()
     }
     let own_entry = turn(&w, &own.secret).await;

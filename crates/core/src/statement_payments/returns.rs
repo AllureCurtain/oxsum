@@ -191,7 +191,7 @@ pub(crate) async fn refund(
     receipt: &MerchantEventReceipt,
     on: Date,
 ) -> Result<(), WalletError> {
-    let mut tx = crate::FinancialOp::begin(db.pool()).await?;
+    let mut tx = wallet.begin_financial().await?;
     let event = crate::merchant_events::data_in(&mut tx, receipt.id)
         .await?
         .ok_or_else(|| error::invalid("refund event is missing"))?;

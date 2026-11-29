@@ -1,5 +1,4 @@
-//! Authorized out-of-band receipts. Persist immutable terms and audit before
-//! any ledger effect; retries recover using the intent UUID's stable ledger key.
+//! Authorized out-of-band receipts: terms, audit, funds and fulfillment commit together.
 
 use serde::Deserialize;
 use sqlx::Row;
@@ -74,7 +73,10 @@ impl Db {
             ));
         }
         let org = self.organization_by_id(organization_id).await?;
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let wallet = tenants.get(&org.tenant_id).await?;
+        let mut tx = wallet.begin_financial().await?;
+        wallet.require_customer(organization_id)?;
+        wallet.lock_append_in(&mut tx).await?;
         sqlx::query(
             "INSERT INTO oxsum.manual_receipts \
              (receipt_id, organization_id, idempotency_key, reference, reason, amount_minor) \
@@ -121,20 +123,23 @@ impl Db {
         .bind(MANUAL_RECEIPT_AUTHORIZED)
         .execute(tx.connection())
         .await?;
-        tx.commit().await?;
-        let wallet = tenants.get(&org.tenant_id).await?;
         let today = time::OffsetDateTime::now_utc().date();
-        let receipt = wallet.top_up(&key, request.amount_minor, today).await?;
-        self.record_manual_deposit(
+        let receipt = wallet
+            .top_up_in(&mut tx, &key, request.amount_minor, today)
+            .await?;
+        let available = wallet.available_in(tx.connection()).await?;
+        self.record_manual_deposit_in(
+            &mut tx,
             organization_id,
             &key,
             request.amount_minor,
             *receipt.entry_id.as_uuid(),
-            wallet.available().await.ok(),
+            Some(available),
         )
         .await?;
-        self.reconcile_statements(organization_id, &wallet, today)
+        self.reconcile_statements_in(&mut tx, organization_id, &wallet, today)
             .await?;
+        tx.commit().await?;
         Ok(receipt)
     }
 }

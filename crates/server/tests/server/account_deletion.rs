@@ -11,7 +11,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use oxsum_core::{
     ActingKey, BillLine, Db, SecretKey, Settlement, SettlementKind, Tenants, UsageRecord, UsageRow,
-    entry_id_for, hold_description, settlement_key_for,
+    hold_description, settlement_key_for,
 };
 use oxsum_server::{Config, Signup};
 use serde_json::{Value, json};
@@ -215,12 +215,12 @@ async fn settle_request(
         BillLine {
             item: "input".to_owned(),
             units: usage.input_tokens,
-            price_per_m: 1_000,
+            price_per_m: 200_000,
         },
         BillLine {
             item: "output".to_owned(),
             units: usage.output_tokens,
-            price_per_m: 2_000,
+            price_per_m: 0,
         },
     ];
     let record = Settlement {
@@ -268,7 +268,9 @@ async fn settle_request(
         channel: "mock".to_owned(),
         price_version: 1,
         kind: SettlementKind::Usage,
-        entry_id: *entry_id_for(&settlement_key_for(&hold_key)).as_uuid(),
+        entry_id: *wallet
+            .event_id_for(&settlement_key_for(&hold_key))
+            .as_uuid(),
         status: "settled".to_owned(),
         failure_reason: None,
         usage: usage.clone(),
@@ -621,8 +623,8 @@ async fn the_usage_attribution_is_pseudonymized_and_the_bill_still_verifies() {
     // gate — recomputes and links exactly as it did before. The entry id is
     // derived from the request's hold key the way the gateway's own links do
     // (`settle_request` builds the hold key as `req-<request>:hold`).
-    let entry_id = entry_id_for(&settlement_key_for("req-req-attr:hold"));
     let wallet = tenants.get(&tenant_id).await.expect("the ledger opens");
+    let entry_id = wallet.event_id_for(&settlement_key_for("req-req-attr:hold"));
     let bundle = wallet
         .receipt_proof(entry_id, None)
         .await

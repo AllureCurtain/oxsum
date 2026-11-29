@@ -8,7 +8,7 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::evidence_json;
-use crate::{ActingService, Db, IntegrationScope, WalletError, heads, integration_credentials};
+use crate::{ActingService, Db, IntegrationScope, WalletError, integration_credentials};
 
 const MAX_BYTES: i32 = 16 * 1024 * 1024;
 
@@ -104,7 +104,7 @@ fn validate(
     bytes: &[u8],
     descriptor: &ApplicationEvidenceSummary,
     org: Uuid,
-    tenant: &str,
+    origin: &str,
 ) -> Result<(), WalletError> {
     let text = std::str::from_utf8(bytes).map_err(|_| unavailable())?;
     let value = evidence_json::parse(text).map_err(|_| unavailable())?;
@@ -153,7 +153,8 @@ fn validate(
     let entries = value["entries"].as_array().ok_or_else(unavailable)?;
     if i64::try_from(entries.len()).ok() != Some(descriptor.entry_count)
         || entries.first().is_none_or(|entry| {
-            entry["entry"]["id"] != descriptor.bundle_id.to_string()
+            entry["entry"]["protocol"] != oxsum_verify::accounting::PROTOCOL
+                || entry["entry"]["record"]["eventId"] != descriptor.bundle_id.to_string()
                 || entry["proof"]["leaf_index"] != descriptor.anchor_log_index
         })
     {
@@ -199,10 +200,9 @@ fn validate(
         }
         _ => return Err(unavailable()),
     };
-    let origin = heads::origin_for(tenant).map_err(|_| unavailable())?;
     // The retained key establishes internal consistency only. Consumers still
     // verify the original bytes against independently retained trust inputs.
-    oxsum_verify::verify_evidence_bundle(text, origin.as_str(), &org.to_string(), key.as_ref())
+    oxsum_verify::verify_evidence_bundle(text, origin, &org.to_string(), key.as_ref())
         .map_err(|_| unavailable())
 }
 impl Db {
@@ -268,6 +268,11 @@ pub(super) async fn safe_bytes_in(
                 .into(),
         )
     })?;
-    validate(&bytes, &summary(&row)?, org, row.try_get("tenant_id")?)?;
+    let scope = crate::accounting::AccountingScope::for_tenant_in(
+        tx.connection(),
+        row.try_get("tenant_id")?,
+    )
+    .await?;
+    validate(&bytes, &summary(&row)?, org, &scope.origin())?;
     Ok(bytes)
 }

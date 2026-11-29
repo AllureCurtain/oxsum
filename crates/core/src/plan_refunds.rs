@@ -86,7 +86,7 @@ impl Db {
         apply: bool,
         on: Date,
     ) -> Result<PlanRefundRecovery, WalletError> {
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor =
             authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)
@@ -129,6 +129,7 @@ impl Db {
         apply: bool,
         on: Date,
     ) -> Result<PlanRefundRecovery, WalletError> {
+        wallet.lock_append_in(tx).await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
             .bind(format!("order-refund:{refund_id}"))
             .execute(tx.connection())
@@ -181,7 +182,9 @@ impl Db {
             .await?;
         if let Some(old) = &old
             && (old.entry_id
-                != *crate::entry_id_for(&format!("order-refund-plan/{refund_id}")).as_uuid()
+                != *wallet
+                    .event_id_for(&format!("order-refund-plan/{refund_id}"))
+                    .as_uuid()
                 || old.discount > source.amount)
         {
             return Err(WalletError::Conflict(

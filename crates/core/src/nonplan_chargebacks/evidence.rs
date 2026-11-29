@@ -76,10 +76,11 @@ pub(super) async fn entry_in(
             "dispute-recharge"
         }
     );
-    let id = *crate::entry_id_for(&key).as_uuid();
+    let id = *wallet.event_id_for(&key).as_uuid();
     let tenant = wallet.tenant_id();
-    let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT entry_id,idempotency_key,reverses,log_index,booking_date FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2")))
-        .bind(id).bind(key.as_bytes()).fetch_all(tx.connection()).await?;
+    let rows = sqlx::query("SELECT entry_id,idempotency_key,reverses,log_index,booking_date FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$3) WHERE entry_id=$1 OR idempotency_key=$2")
+        .bind(id).bind(key.as_bytes()).bind(tenant)
+        .fetch_all(tx.connection()).await?;
     if rows.is_empty() {
         return Ok(None);
     }
@@ -91,11 +92,10 @@ pub(super) async fn entry_in(
     {
         return Err(review("entry identity, raw key or sequencing differs"));
     }
-    let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)"
-    )))
+    let reversed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$2) WHERE reverses=$1)")
     .bind(id)
-    .fetch_one(tx.connection())
+    .bind(tenant)
+        .fetch_one(tx.connection())
     .await?;
     let hash = wallet.verified_source_hash_in(tx.connection(), id).await?;
     if reversed || hash.is_none() {
@@ -111,8 +111,9 @@ pub(super) async fn entry_in(
         suspense: 0,
         credit: 0,
     };
-    let postings=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1")))
-        .bind(id).fetch_all(tx.connection()).await?;
+    let postings=sqlx::query("SELECT a.path,p.account_index,p.direction,SUM(p.amount_minor)::bigint AS amount_minor,p.currency,p.layer FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$2) p JOIN (SELECT * FROM oxsum.accounting_account_rows WHERE tenant_id=$2) a USING(account_index) WHERE p.entry_id=$1 GROUP BY a.path,p.account_index,p.direction,p.currency,p.layer")
+        .bind(id).bind(tenant)
+        .fetch_all(tx.connection()).await?;
     if (!correction && postings.len() != 2) || (correction && !(2..=3).contains(&postings.len())) {
         return Err(review("entry posting count differs"));
     }
@@ -120,7 +121,7 @@ pub(super) async fn entry_in(
         let path: String = posting.try_get("path")?;
         let minor: i64 = posting.try_get("amount_minor")?;
         if minor <= 0
-            || posting.try_get::<String, _>("currency")? != "USD"
+            || posting.try_get::<String, _>("currency")? != oxsum_verify::accounting::UNIT
             || posting.try_get::<String, _>("layer")? != "settled"
             || wallet
                 .source_account(&path)

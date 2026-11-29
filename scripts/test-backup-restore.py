@@ -187,6 +187,48 @@ class BackupRestoreTest(unittest.TestCase):
         self.assertEqual(receipt.read_bytes(), before)
         self.assertEqual(list(self.root.glob(".oxsum-json-*")), [])
 
+    def test_cala_manifest_requires_all_shared_counts_and_digests(self):
+        manifest = copy.deepcopy(self.manifest)
+        manifest["formatVersion"] = 3
+        manifest["counts"] = {key: 0 for key in backup.CALA_COUNTS}
+        manifest["accounting"] = {"layout": "cala/0.37.0/shared-v1", **{key: "a"*64 for key in backup.HASH_TABLES}}
+        self.assertEqual(backup.validate_manifest(manifest), manifest)
+        for mutate in [lambda m: m["counts"].pop("engineEntries"),
+                       lambda m: m["accounting"].pop("evidenceRootsSha256"),
+                       lambda m: m["accounting"].update(balancesSha256="invalid"),
+                       lambda m: m["counts"].update(ledgerSchemas=1)]:
+            bad = copy.deepcopy(manifest)
+            mutate(bad)
+            with self.assertRaises(ValueError):
+                backup.validate_manifest(bad)
+
+    def test_cala_restore_refuses_changed_proof_root_or_operation_even_with_equal_counts(self):
+        manifest = copy.deepcopy(self.manifest)
+        manifest["formatVersion"] = 3
+        manifest["counts"] = {key: 0 for key in backup.CALA_COUNTS}
+        manifest["accounting"] = {"layout": "cala/0.37.0/shared-v1", **{key: "a"*64 for key in backup.HASH_TABLES}}
+        path = self.root / "cala.manifest.json"
+        backup.private_json(path, manifest)
+        for changed in [None, "evidenceRootsSha256", "operationStatesSha256", "balancesSha256"]:
+            observed = {key: copy.deepcopy(manifest[key]) for key in ["postgresVersionNum", "schemaVersion", "counts", "observations", "accounting"]}
+            if changed:
+                observed["accounting"][changed] = "b"*64
+            class CalaConnection(FakeConnection):
+                def sql(self, sql, **kwargs):
+                    if "BEGIN ISOLATION" in sql:
+                        self.calls.append((sql, kwargs.get("database"), None))
+                        return json.dumps(observed)
+                    return super().sql(sql, **kwargs)
+            connection = CalaConnection()
+            receipt = self.root / f"cala-{changed}.json"
+            if changed:
+                with self.assertRaisesRegex(ValueError, "accounting"):
+                    backup.restore(connection, path, "fresh-cala", receipt)
+            else:
+                backup.restore(connection, path, "fresh-cala", receipt)
+            self.assertEqual(json.loads(receipt.read_text())["status"], "failed" if changed else "success")
+            self.assertNotIn("DROP DATABASE", str(connection.calls))
+
     def test_partial_snapshot_line_cannot_block_past_deadline(self):
         reader, writer = os.pipe()
         try:

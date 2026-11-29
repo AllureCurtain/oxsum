@@ -1013,7 +1013,9 @@ impl Db {
         if refund.state == "declined" {
             return Ok(());
         }
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
+        wallet.require_customer(refund.organization_id)?;
+        wallet.lock_append_in(&mut tx).await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
             .bind(format!("order-refund:{}", refund.refund_id))
             .execute(tx.connection())
@@ -1194,6 +1196,13 @@ impl Db {
                 "dispute differs from its accepted receipt".into(),
             ));
         }
+        let organization: Uuid = sqlx::query_scalar(
+            "SELECT organization_id FROM oxsum.payment_orders WHERE order_id=$1",
+        )
+        .bind(order_id)
+        .fetch_one(tx.connection())
+        .await?;
+        tx.lock_organization(organization).await?;
         let provider_dispute_id = retained
             .refund_id
             .as_deref()
