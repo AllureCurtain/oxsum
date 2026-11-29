@@ -125,7 +125,7 @@ index 40a9c46a..007d21fd 100644
 +        crate::baseline::record(stage, &plan.request, None);
 +        Ok(())
      }
- 
+
      /// Stamps upstream's own request id onto the winning attempt row — the
 @@ -872,6 +880,7 @@ impl Plan {
          charge: Charge,
@@ -192,7 +192,7 @@ index 6e7dfcb0..9b03b5f6 100644
 +    };
 +    (router, billing, metrics)
  }
- 
+
  /// Prepares a database for serving: seed the first channel, and make sure the configured key opens
 diff --git a/crates/server/src/main.rs b/crates/server/src/main.rs
 index 038d4074..e0c89862 100644
@@ -201,7 +201,7 @@ index 038d4074..e0c89862 100644
 @@ -55,6 +55,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
          return Ok(());
      }
- 
+
 +    oxsum_server::baseline::init()?;
      let database_url = required_env("DATABASE_URL")?;
      // Mutable while the boot's mint audit fills the whitelist's on-chain

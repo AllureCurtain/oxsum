@@ -51,3 +51,7 @@ The first `cala-evidence/final-summary.json` outside the repository was an initi
 post-processing output; `final-summary-reviewed.json` corrects its completed-run
 count and prevents an interrupted window from being represented as a full-window
 error rate. Both remain retained. No workload or recorded response was changed.
+
+The checked-in control diff is a display copy with trailing whitespace stripped
+from blank context lines. The byte-exact original is retained in the raw directory
+and archive; use that original if applying the patch.
