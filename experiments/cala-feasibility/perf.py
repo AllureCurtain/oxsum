@@ -94,6 +94,14 @@ async def measure(cfg,output):
                 for a in accounts:
                     if a['balance']!=1000000000-expected[a['id']] or a['pending']!=0:issues.append(a)
                 totals=json.loads(sql(database,"SELECT json_build_object('operations',(SELECT count(*) FROM cf_operations),'closed',(SELECT count(*) FROM cf_operations WHERE state='closed'),'correct_charges',(SELECT count(*) FROM cf_operations WHERE charge=192),'usage',(SELECT count(*) FROM cf_usage WHERE quantity=192 AND charge=192 AND kind='usage'),'provider',(SELECT count(*) FROM cf_provider_receipts),'outbox',(SELECT count(*) FROM cf_outbox WHERE delivered_at IS NOT NULL),'evidence',(SELECT count(*) FROM cf_evidence),'recovery',(SELECT count(*) FROM cf_usage WHERE kind!='usage'),'database_bytes',pg_database_size(current_database()),'unbalanced',(SELECT count(*) FROM (SELECT e.transaction_id,v.event->'values'->>'layer' FROM cala_entries e JOIN cala_entry_events v ON e.id=v.id GROUP BY e.transaction_id,v.event->'values'->>'layer' HAVING sum((v.event->'values'->>'units')::numeric*CASE WHEN v.event->'values'->>'direction'='credit' THEN 1 ELSE -1 END)!=0) q))"))
+                identities=json.loads(sql(database,"SELECT coalesce(json_agg(t),'[]') FROM (SELECT o.id,o.customer,o.key,o.state,o.charge,(SELECT count(*) FROM cf_provider_receipts p WHERE p.operation=o.id) AS provider,(SELECT count(*) FROM cf_usage u WHERE u.operation=o.id AND u.quantity=192 AND u.charge=192 AND u.kind='usage') AS usage,(SELECT count(*) FROM cf_evidence e WHERE e.operation=o.id) AS evidence FROM cf_operations o) t"))
+                by_id={o['id']:o for o in identities}
+                for row in rows:
+                    if 'customer' not in row:continue
+                    customer=identity(f"customer/{row['customer']}");operation=identity(f"operation/{customer}/{row['request_id']}")
+                    actual=by_id.get(operation)
+                    if actual is None or actual['customer']!=customer or actual['key']!=row['request_id'] or actual['state']!='closed' or actual['charge']!=192 or actual['provider']!=1 or actual['usage']!=1 or actual['evidence']!=2:issues.append({'operation':operation,'actual':actual})
+                (output/'operations.json').write_text(json.dumps(identities))
                 count=(cfg['warmup_secs']*10+cfg['duration_secs']*cfg['rate'])
                 passed=not issues and len(accounts)==1000 and all(totals[k]==count for k in ['operations','closed','correct_charges','usage','provider','outbox']) and totals['evidence']==2*count and totals['recovery']==totals['unbalanced']==0
                 (output/'oracle.json').write_text(json.dumps({'passed':passed,'expected_charge_each':192,'expected_operations':count,'totals':totals,'account_mismatches':issues},indent=2))
