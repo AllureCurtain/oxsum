@@ -236,6 +236,11 @@ pub async fn run(cfg: Settings) -> Result<()> {
         && other.available().await? == support::FUNDING - 192
         && other.reserved().await? == 0;
     let maintenance = concurrent::run(&db, &cfg, &second, &accounts).await?;
+    if oracle::observed_balances(&db, &accounts[..5]).await?
+        != oracle::balances(&db, &accounts[..5]).await?
+    {
+        return Err("independent observer differs from Wallet balances".into());
+    }
     support::write_json(
         &cfg.output.join("summary.json"),
         &json!({"passed":passed,

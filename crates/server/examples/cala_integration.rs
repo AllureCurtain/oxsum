@@ -65,7 +65,6 @@ async fn main() -> Result<()> {
 async fn run(cfg: Settings) -> Result<()> {
     dataset::create_database(&cfg.database, Some(&cfg.template)).await?;
     let db = Db::connect(&support::database_url(&cfg.database)?, 4).await?;
-    db.start_accounting().await?;
     let accounts: Vec<dataset::Account> =
         serde_json::from_slice(&std::fs::read(&cfg.credentials)?)?;
     if accounts.len() != cfg.customers || accounts.iter().any(|a| a.keys.len() != cfg.keys_each) {
@@ -110,7 +109,7 @@ async fn run(cfg: Settings) -> Result<()> {
     let warmup_drain = Instant::now();
     oracle::wait_drain(&db).await?;
     let warmup_settlement_drain = warmup_drain.elapsed().as_secs_f64();
-    let initial = oracle::balances(&db, &accounts).await?;
+    let initial = oracle::observed_balances(&db, &accounts).await?;
     support::write_json(&cfg.output.join("measurement-start.json"), &initial)?;
     storage::snapshot(&db, &cfg, "measurement-start").await?;
     let measured = load::generate(
@@ -134,6 +133,9 @@ async fn run(cfg: Settings) -> Result<()> {
     let mut rows = warm;
     rows.extend(measured);
     load::correlate(&cfg, &mut rows)?;
+    // Start the proof reader runtime only after timed windows; only the actual
+    // server owns Cala workers while arrivals are being measured.
+    db.start_accounting().await?;
     let audit = oracle::audit(&db, &accounts, &cfg, &rows, &initial).await?;
     server.stop()?;
     sampler.abort();

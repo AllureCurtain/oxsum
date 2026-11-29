@@ -20,6 +20,40 @@ pub async fn wait_drain(db: &Db) -> Result<()> {
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
 }
+/// Read existing engine snapshots without creating another Cala jobs runtime.
+pub async fn observed_balances(db: &Db, accounts: &[Account]) -> Result<Vec<Value>> {
+    let mut rows = Vec::with_capacity(accounts.len());
+    for account in accounts {
+        let snapshots: Vec<Option<Value>> = sqlx::query_scalar(
+            "SELECT b.latest_values FROM oxsum.accounting_accounts a LEFT JOIN public.cala_current_balances b ON b.account_id=a.account_id AND b.journal_id=a.journal_id AND b.currency=a.unit WHERE a.customer_id=$1 AND a.unit='OXSUM_CREDIT_MINOR' AND a.purpose IN ('Liabilities:Wallet','Equity:Bonus','Equity:Promo','Liabilities:CreditLine') ORDER BY a.purpose"
+        ).bind(account.id).fetch_all(db.pool()).await?;
+        if snapshots.len() != 4 {
+            return Err("observer missing spendable bindings".into());
+        }
+        let mut settled = 0i64;
+        let mut reserved = 0i64;
+        for value in snapshots.into_iter().flatten() {
+            let integer = |layer: &str, direction: &str| -> Result<i64> {
+                let text = value[layer][direction]
+                    .as_str()
+                    .ok_or("missing engine balance")?;
+                // The custom unit is scale-zero; reject fractions/overflow.
+                Ok(text.parse::<i64>()?)
+            };
+            settled = settled
+                .checked_add(integer("settled", "cr_balance")?)
+                .and_then(|v| v.checked_sub(integer("settled", "dr_balance").ok()?))
+                .ok_or("settled overflow")?;
+            reserved = reserved
+                .checked_add(integer("pending", "dr_balance")?)
+                .and_then(|v| v.checked_sub(integer("pending", "cr_balance").ok()?))
+                .ok_or("pending overflow")?;
+        }
+        rows.push(json!({"customer_id":account.id,"available":settled.checked_sub(reserved).ok_or("available overflow")?,"reserved":reserved}));
+    }
+    Ok(rows)
+}
+
 pub async fn balances(db: &Db, accounts: &[Account]) -> Result<Vec<Value>> {
     let mut rows = Vec::new();
     for account in accounts {

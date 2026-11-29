@@ -33,7 +33,8 @@ pub async fn worker(cfg: &Settings) -> Result<()> {
     let previous = on
         .replace_day(1)?
         .previous_day()
-        .ok_or("previous month missing")?;
+        .ok_or("previous month missing")?
+        .replace_day(1)?;
     let seal = wallet.close_month(previous).await?;
     support::write_json(
         &cfg.output.join("maintenance-result.json"),
@@ -165,7 +166,8 @@ pub async fn run(
         && other.reserved().await? == 0
         && wallet.available().await? == support::FUNDING + 50
         && other.available().await? == support::FUNDING - 192
-        && lot.closed_at.is_some();
+        && lot.closed_at.is_some()
+        && maintenance["rollover"]["rolled"] == 1;
     let result = json!({"passed":passed,"maintenance":maintenance,"reserved_during_maintenance":pending,
         "customer_available":wallet.available().await?,"other_available":other.available().await?,
         "revoked_key_status":denied,"sse_terminal_success":[a.contains("[DONE]"),b.contains("[DONE]")],
