@@ -256,6 +256,7 @@ pub(super) async fn gateway(
         .as_ref()
         .map(|(_, id)| id.clone())
         .unwrap_or(minted_id);
+    crate::baseline::record("identified", &request_id, idem_key.as_deref());
     let body = match serde_json::from_slice::<Value>(&body) {
         Ok(body) => body,
         Err(error) => {
@@ -1393,6 +1394,7 @@ async fn run(
     let hold_key = format!("req-{request_id}:hold");
     let description = hold_description(request_id, &request.model, freeze)?;
     // Authority, quota, wallet and recovery identity are one admission commit.
+    crate::baseline::record("admission_transaction_begin", request_id, None);
     let admission = reserve_turn(
         state,
         &wallet,
@@ -1410,6 +1412,7 @@ async fn run(
         &billing_terms,
     )
     .await?;
+    crate::baseline::record("admitted", request_id, None);
     let wallet_held = admission.wallet_minor > 0;
     let subscription = admission.subscription;
     let operation = Some((admission.operation, true));
@@ -1594,7 +1597,9 @@ async fn run(
         let mut forwarded_request = request.clone();
         forwarded_request.model = routes.model.clone();
         forwarded_request.upstream_model = routes.upstream_model.clone();
+        crate::baseline::record("transformation_begin", request_id, None);
         let forwarded = forwarded_request.forwarded(output_bound);
+        crate::baseline::record("transformation_end", request_id, None);
         // The credential goes upstream in the protocol's own spelling:
         // `Authorization: Bearer` for OpenAI, `x-api-key` for Anthropic — which
         // also wants its version header, forwarded when the caller sent one —
@@ -1659,8 +1664,14 @@ async fn run(
         if billing_terms.provider_reported() {
             call = call.timeout(Duration::from_secs(300));
         }
+        crate::baseline::record(
+            "dispatched",
+            request_id,
+            attempt_id.as_ref().map(uuid::Uuid::to_string).as_deref(),
+        );
         match call.send().await {
             Ok(response) if response.status().is_success() => {
+                crate::baseline::record("upstream_headers", request_id, None);
                 crate::metrics::upstream_response(
                     &state.metrics,
                     "ok",
@@ -2156,6 +2167,7 @@ async fn serve_cache_hit(
     billing_terms.ceiling_minor = freeze;
     let description = hold_description(request_id, &request.model, freeze)?;
     // Authority, quota, wallet and recovery identity are one admission commit.
+    crate::baseline::record("admission_transaction_begin", request_id, None);
     let admission = reserve_turn(
         state,
         &wallet,
@@ -2173,6 +2185,7 @@ async fn serve_cache_hit(
         &billing_terms,
     )
     .await?;
+    crate::baseline::record("admitted", request_id, None);
     let wallet_held = admission.wallet_minor > 0;
     let subscription = admission.subscription;
     let operation = Some((admission.operation, true));

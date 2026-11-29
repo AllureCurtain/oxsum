@@ -3,6 +3,7 @@
 mod admin;
 pub mod application_notifications;
 mod auth;
+pub mod baseline;
 mod billing;
 mod bills;
 mod config;
@@ -155,7 +156,13 @@ pub fn app_with_billing(
         instance_id: uuid::Uuid::new_v4().to_string(),
         guardrails: Arc::new(tokio::sync::RwLock::new(guardrail::GuardrailCache::new())),
     };
-    (routes::router(state), billing, metrics)
+    let router = routes::router(state);
+    let router = if baseline::enabled() {
+        router.layer(axum::middleware::from_fn(baseline::ingress))
+    } else {
+        router
+    };
+    (router, billing, metrics)
 }
 
 /// Prepares a database for serving: seed the first channel, and make sure the configured key opens

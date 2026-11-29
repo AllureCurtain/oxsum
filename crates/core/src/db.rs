@@ -85,6 +85,13 @@ impl Db {
         let pool = PgPoolOptions::new()
             .max_connections(max_connections)
             .acquire_slow_threshold(Duration::from_secs(10))
+            // The opt-in baseline observes pool acquisition without changing its
+            // limits, timeout or checkout behavior. SQLx logs timing only here.
+            .acquire_time_level(if std::env::var_os("OXSUM_BASELINE_EVENTS").is_some() {
+                log::LevelFilter::Info
+            } else {
+                log::LevelFilter::Off
+            })
             // Bound how long a checkout may wait for a free connection: under
             // load the pool fills and requests must fail fast (surfacing as a
             // pool-timeout error the gateway maps) instead of queueing behind
