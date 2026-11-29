@@ -29,6 +29,12 @@ pub(crate) async fn run(s: &Service) -> Result<()> {
         x.is_ok() != y.is_ok(),
         "two 80 holds against 100: {x:?} {y:?}"
     );
+    crate::recover(s).await?;
+    let admitted: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM cf_operations WHERE state='admitted'")
+            .fetch_one(s.ledger.pool())
+            .await?;
+    ensure!(admitted == 1, "worker prematurely closed fresh admission");
     let winner = if x.is_ok() { &a } else { &b };
     let result = s.execute(winner).await?;
     ensure!(result.charge == Some(30 * engine::SCALE), "charge");

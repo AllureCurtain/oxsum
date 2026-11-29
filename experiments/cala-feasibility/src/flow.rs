@@ -63,7 +63,7 @@ impl Service {
                 charge: row.get("charge"),
             });
         }
-        sqlx::query("INSERT INTO cf_operations (customer,key,id,fingerprint,hold,price,state,request) VALUES ($1,$2,$3,$4,$5,$6,'admitted',$7)")
+        sqlx::query("INSERT INTO cf_operations (customer,key,id,fingerprint,hold,price,state,request,lease_until) VALUES ($1,$2,$3,$4,$5,$6,'admitted',$7,now()+interval '10 seconds')")
             .bind(r.customer).bind(&r.key).bind(r.id()).bind(r.fingerprint()?).bind(r.hold).bind(r.price).bind(serde_json::to_value(r)?).execute(op.as_executor()).await?;
         let tx = engine::id(&format!("reserve/{}", r.id()));
         engine::post(
