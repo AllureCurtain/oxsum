@@ -5465,3 +5465,18 @@ claim a historical financial conversion. No existing database is reset or delete
 P1 and intermediate commits remain nondeployable. Correctness/proof execution,
 bounded initial screening and exact-SHA release certification are separate
 reported gates; local rehearsal is not release certification or a speedup claim.
+
+## 2026-11-29 — Cala release dependency and container boundary (#1273)
+
+Copy the pinned vendor sources into both Docker dependency stages, including the
+standalone WASM stage: the workspace patch table is resolved there even though
+the pure verifier has no runtime dependency on Cala. Keep the shared PostgreSQL
+fault proxy helper in P3 because its product tests use the matching-query gate.
+
+Update cookie to 0.18.3 for RUSTSEC-2026-0594; apply the same security-only lockfile
+change to the measurement control. The rkyv 0.7 archive dependency is retained
+only as an inactive rust_decimal option. RUSTSEC-2026-0235 is excluded only with
+the all-target normal/build release dependency guard, which now rejects rkyv as
+well as SQLite. This does not declare rkyv 0.7 safe or supported. Re-evaluate the
+exception on dependency/feature changes; the patched supported upstream line is
+0.8.17 or newer. Upstream advisory records were checked on 2026-11-29.
