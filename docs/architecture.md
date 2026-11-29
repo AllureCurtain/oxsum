@@ -1341,3 +1341,14 @@ closes each funding source and usage once; v2 permits known components on an
 interrupted stream while retaining a failed operation. Generic compatible-provider
 IDs are evidence identifiers, not lookup authorization: only safe `chatcmpl-` IDs
 with explicit storage and pinned canonical OpenAI capability can be retrieved.
+
+## Cala integration branch foundation (#1271)
+
+The accepted replacement architecture is documented in
+[cala-integration/final-plan.md](cala-integration/final-plan.md). `core::accounting`
+coordinates one hook-capable Cala operation and scoped account/effect mappings;
+`core::financial_evidence` stores customer-local canonical records and Merkle
+nodes in shared tables. `verify::accounting` is pure Rust/WASM and has no Cala or
+SQLx dependency. P1 does not activate the replacement; the existing Wallet stays
+in place until every writer, reader, policy and proof consumer has been converted
+and tested. The integration branch is nondeployable during that transition.

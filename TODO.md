@@ -24,3 +24,6 @@ Open GitHub issues are the queue. This file is only the index. One row per open 
 | [#1251](https://github.com/AllureCurtain/oxsum/issues/1251) | docs: clarify the gateway model onboarding workflow |
 | [#1267](https://github.com/AllureCurtain/oxsum/issues/1267) | ci: allow database test shards to finish within a bounded budget |
 | [#1262](https://github.com/AllureCurtain/oxsum/issues/1262) | fix: require durable financial closure before gateway success |
+| [#1272](https://github.com/AllureCurtain/oxsum/issues/1272) | feat: execute wallet operations with Cala and customer evidence |
+| [#1273](https://github.com/AllureCurtain/oxsum/issues/1273) | feat: complete shared Cala accounting across oxsum |
+| [#1274](https://github.com/AllureCurtain/oxsum/issues/1274) | test: validate complete Cala integration and bounded screening |

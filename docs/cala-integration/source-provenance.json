@@ -1,0 +1,26 @@
+[
+  {
+    "path": "/Users/yao/.codex/visualizations/2026/11/28/01a220f3-504d-72d2-80ee-ac458cb8efb5/oxsum-cala-final-plan.md",
+    "sha256": "9f2f0fa4a8715bba24538208a3ebe0031a7be49eb7c951bdfcc117efbd871a6e"
+  },
+  {
+    "path": "/Users/yao/.codex/visualizations/2026/11/28/01a220f3-504d-72d2-80ee-ac458cb8efb5/oxsum-cala-implementation-prompt.md",
+    "sha256": "edf58a726cb8f752ccc63b515a82ffcffcde9695d55d61454c5e1da0c30d440e"
+  },
+  {
+    "path": "/Users/yao/dev/projects/oxsum/.worktrees/cala-feasibility/docs/benchmarks/cala-feasibility/report.md",
+    "sha256": "b906ee4614a805775f25965cde026897f057973fcc64cf4caed5b6840396b85e"
+  },
+  {
+    "path": "/Users/yao/dev/projects/oxsum/.worktrees/cala-feasibility/docs/benchmarks/cala-feasibility/design.md",
+    "sha256": "c0aab0f86d5ae675f1dbfc8c552654019910dcc67054e2c4aaf80dec964ccc20"
+  },
+  {
+    "path": "/Users/yao/dev/projects/oxsum/.worktrees/shared-ledger-design/docs/shared-ledger-storage-design.md",
+    "sha256": "5f03df21506d5a2e5f5c65e08916f682c4e3f20a01086e0c776496200b19b5be"
+  },
+  {
+    "path": "/Users/yao/dev/projects/oxsum/.worktrees/gateway-baseline/docs/benchmarks/gateway-diagnosis-2026-11-28.md",
+    "sha256": "c553b7a1f92eb64f6c733659c470065d720be0c13313911af9c36434b1a44b5f"
+  }
+]

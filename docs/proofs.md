@@ -168,3 +168,13 @@ origin, organization ownership, completeness of provider usage or invoice finali
 Daily Costs aggregates cannot prove request-by-request correspondence. Unknown
 attempt costs and mapping gaps remain outside completeness claims, including when
 totals agree. These documents do not modify or extend customer bill-proof scope.
+
+### Cala branch protocol foundation (#1271)
+
+The integration branch defines `oxsum/accounting-evidence/v1` separately from
+legacy entries. Its pure encoder commits scoped actual-effect facts and immutable
+business-artifact digests, and its verifier checks retained identity/hash and
+Merkle inclusion. See [the encoding](cala-integration/evidence-v1.md). This P1
+addition does not assert that the existing bill, report, statement or browser
+flows have switched; complete parity is a later required integration gate. A
+record's inclusion alone is not complete balance history or provider truth.
