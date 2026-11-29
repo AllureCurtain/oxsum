@@ -317,7 +317,7 @@ pub(crate) async fn append_receipt(
             wallet: engine::account(r.customer, "wallet"),
             revenue: engine::account(r.customer, "revenue"),
             operation: r.id(),
-            transaction: tx,
+            transaction: if lines.is_empty() { None } else { Some(tx) },
             fingerprint: r.fingerprint()?,
             kind: kind.into(),
             quantity,

@@ -28,7 +28,7 @@ pub(crate) struct Body {
     pub wallet: Uuid,
     pub revenue: Uuid,
     pub operation: Uuid,
-    pub transaction: Uuid,
+    pub transaction: Option<Uuid>,
     pub fingerprint: String,
     pub kind: String,
     pub quantity: Option<i64>,
@@ -104,7 +104,7 @@ pub(crate) fn verify(receipt: &Receipt, trust: &Trust, retained_hash: &str) -> R
         ensure!(ids.insert(line.entry), "duplicate entry");
         ensure!(
             line.journal == b.journal
-                && line.transaction == b.transaction
+                && Some(line.transaction) == b.transaction
                 && [b.wallet, b.revenue].contains(&line.account),
             "foreign posting"
         );
