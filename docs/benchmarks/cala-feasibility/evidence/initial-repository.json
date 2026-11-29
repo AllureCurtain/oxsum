@@ -1,0 +1,12 @@
+{
+  "main": "59a878ed00555e78f76fa9a4061e4b1348971f28",
+  "candidate": "5308b9b978944e00704db47bf54abd879477fec9",
+  "issue": 1269,
+  "shared_storage_pr": 1266,
+  "baseline": {
+    "completed": 26,
+    "resource_stopped": 1,
+    "unexecuted": 11
+  },
+  "main_merged": false
+}

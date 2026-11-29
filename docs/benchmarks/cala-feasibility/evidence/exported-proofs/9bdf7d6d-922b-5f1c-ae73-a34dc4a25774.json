@@ -1,0 +1,157 @@
+[
+  {
+    "body": {
+      "version": 1,
+      "business": "5b21f174-5abd-58fc-a664-0612b94efe60",
+      "customer": "9bdf7d6d-922b-5f1c-ae73-a34dc4a25774",
+      "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+      "wallet": "b570fb61-18eb-501b-a71a-0e7879c3a840",
+      "revenue": "f8805bf7-5fbb-5444-880b-29f1a3582243",
+      "operation": "54784c31-3199-5431-8303-c77ff9cea9c5",
+      "transaction": "c02807b5-6fc5-54f2-8308-ae1f21f6814a",
+      "fingerprint": "172c87141ead40984e9c51ec534c752a8f3246def84f436efe6457eb470ade5a",
+      "kind": "reserve",
+      "quantity": null,
+      "price": 1000000,
+      "hold": 80000000,
+      "charge": 0,
+      "released": 0,
+      "lines": [
+        {
+          "entry": "01a224d7-7cd0-75a5-b14a-8cadc83943ee",
+          "transaction": "c02807b5-6fc5-54f2-8308-ae1f21f6814a",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "b570fb61-18eb-501b-a71a-0e7879c3a840",
+          "currency": "XTS",
+          "layer": "pending",
+          "direction": "debit",
+          "minor": 80000000
+        },
+        {
+          "entry": "01a224d7-7cd0-75a5-b14a-8caefdecc86e",
+          "transaction": "c02807b5-6fc5-54f2-8308-ae1f21f6814a",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "f8805bf7-5fbb-5444-880b-29f1a3582243",
+          "currency": "XTS",
+          "layer": "pending",
+          "direction": "credit",
+          "minor": 80000000
+        }
+      ],
+      "sequence": 1,
+      "previous": ""
+    },
+    "hash": "1449b8817f841fea74af11c9c90c638cb0fe83f0c50ec67d7091d17d1e72ecdb",
+    "signature": "aeaba9575caf8d7745ef547fb1f70d674a7a99f67b9823a7489a06ed374229ce1d75b725031efeb415a5570bb8b5dd862bc78fc31dc3d6dce9b432e6d77a5501"
+  },
+  {
+    "body": {
+      "version": 1,
+      "business": "5b21f174-5abd-58fc-a664-0612b94efe60",
+      "customer": "9bdf7d6d-922b-5f1c-ae73-a34dc4a25774",
+      "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+      "wallet": "b570fb61-18eb-501b-a71a-0e7879c3a840",
+      "revenue": "f8805bf7-5fbb-5444-880b-29f1a3582243",
+      "operation": "54784c31-3199-5431-8303-c77ff9cea9c5",
+      "transaction": "9eb8ffde-6c53-5696-a9d0-98b8215acdb0",
+      "fingerprint": "172c87141ead40984e9c51ec534c752a8f3246def84f436efe6457eb470ade5a",
+      "kind": "usage",
+      "quantity": 30,
+      "price": 1000000,
+      "hold": 80000000,
+      "charge": 30000000,
+      "released": 80000000,
+      "lines": [
+        {
+          "entry": "01a224d7-7ce1-7719-9c6c-886513f8ef26",
+          "transaction": "9eb8ffde-6c53-5696-a9d0-98b8215acdb0",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "f8805bf7-5fbb-5444-880b-29f1a3582243",
+          "currency": "XTS",
+          "layer": "pending",
+          "direction": "debit",
+          "minor": 80000000
+        },
+        {
+          "entry": "01a224d7-7ce1-7719-9c6c-8866a418c62e",
+          "transaction": "9eb8ffde-6c53-5696-a9d0-98b8215acdb0",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "b570fb61-18eb-501b-a71a-0e7879c3a840",
+          "currency": "XTS",
+          "layer": "pending",
+          "direction": "credit",
+          "minor": 80000000
+        },
+        {
+          "entry": "01a224d7-7ce1-7719-9c6c-8867183e142e",
+          "transaction": "9eb8ffde-6c53-5696-a9d0-98b8215acdb0",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "b570fb61-18eb-501b-a71a-0e7879c3a840",
+          "currency": "XTS",
+          "layer": "settled",
+          "direction": "debit",
+          "minor": 30000000
+        },
+        {
+          "entry": "01a224d7-7ce1-7719-9c6c-886865ecf381",
+          "transaction": "9eb8ffde-6c53-5696-a9d0-98b8215acdb0",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "f8805bf7-5fbb-5444-880b-29f1a3582243",
+          "currency": "XTS",
+          "layer": "settled",
+          "direction": "credit",
+          "minor": 30000000
+        }
+      ],
+      "sequence": 2,
+      "previous": "1449b8817f841fea74af11c9c90c638cb0fe83f0c50ec67d7091d17d1e72ecdb"
+    },
+    "hash": "bcbe3a61cf6c9a764fc892d3a3e7384825bb66162bd0ff106866a352aa9dda4f",
+    "signature": "9ded2e3dfade910e510193874b1843d4e2d58450f03c674848a0beb2cc32fc72dc7e1bb86eec5c828161e8b94d9bed7b4967d82ff2093582294551643fa3a60d"
+  },
+  {
+    "body": {
+      "version": 1,
+      "business": "5b21f174-5abd-58fc-a664-0612b94efe60",
+      "customer": "9bdf7d6d-922b-5f1c-ae73-a34dc4a25774",
+      "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+      "wallet": "b570fb61-18eb-501b-a71a-0e7879c3a840",
+      "revenue": "f8805bf7-5fbb-5444-880b-29f1a3582243",
+      "operation": "54784c31-3199-5431-8303-c77ff9cea9c5",
+      "transaction": "4d8892b4-4465-5c2a-855d-fe81e568a90d",
+      "fingerprint": "172c87141ead40984e9c51ec534c752a8f3246def84f436efe6457eb470ade5a",
+      "kind": "refund",
+      "quantity": null,
+      "price": 1000000,
+      "hold": 80000000,
+      "charge": 10000000,
+      "released": 0,
+      "lines": [
+        {
+          "entry": "01a224d7-7cf0-7022-bc5f-dc9a6a311047",
+          "transaction": "4d8892b4-4465-5c2a-855d-fe81e568a90d",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "f8805bf7-5fbb-5444-880b-29f1a3582243",
+          "currency": "XTS",
+          "layer": "settled",
+          "direction": "debit",
+          "minor": 10000000
+        },
+        {
+          "entry": "01a224d7-7cf0-7022-bc5f-dc9b3e820f81",
+          "transaction": "4d8892b4-4465-5c2a-855d-fe81e568a90d",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "b570fb61-18eb-501b-a71a-0e7879c3a840",
+          "currency": "XTS",
+          "layer": "settled",
+          "direction": "credit",
+          "minor": 10000000
+        }
+      ],
+      "sequence": 3,
+      "previous": "bcbe3a61cf6c9a764fc892d3a3e7384825bb66162bd0ff106866a352aa9dda4f"
+    },
+    "hash": "0e5152cebcf9ed36224eef91bde8de8ff33e5f6cdc0a76c295ed49d864bffb44",
+    "signature": "964669e32b2a647d248adcaf8ee8df010aa4a647b264e39508f8b1b0b28cd0afc27603e5d52cea31bddfe5106be883c4cc95643f6355421520cab1b9ef9d5000"
+  }
+]

@@ -1,0 +1,62 @@
+[
+  {
+    "path": "/Users/yao/dev/projects/oxsum/AGENTS.md",
+    "bytes": 18827,
+    "sha256": "2c5713d3c88547b2f75d480f52d4c99d4d499a502e28ffcf85f12e054da18b56"
+  },
+  {
+    "path": "/Users/yao/dev/projects/oxsum/TODO.md",
+    "bytes": 2312,
+    "sha256": "0d14e77c3cf4990cd002224ad465e9a0dd1fc45b8eb4e3289789d887fb604940"
+  },
+  {
+    "path": "/Users/yao/dev/projects/oxsum/docs/decisions.md",
+    "bytes": 833515,
+    "sha256": "2efb9c7077ef44a2839f0bea0e3fc8f3305e6f88150c0dc1baaad9351081b6de"
+  },
+  {
+    "path": "/Users/yao/dev/projects/oxsum/docs/architecture.md",
+    "bytes": 199729,
+    "sha256": "419ba3da0fd61ae6f3481876cb60116ab7765e42716fd577df98b9342b14cdd6"
+  },
+  {
+    "path": "/Users/yao/dev/projects/oxsum/docs/product.md",
+    "bytes": 213957,
+    "sha256": "5602d184580b7bfaeced21b10822482b5dd6e69188e0ca152b3f8aeb310e958c"
+  },
+  {
+    "path": "/Users/yao/dev/projects/oxsum/docs/proofs.md",
+    "bytes": 19448,
+    "sha256": "bfa3a441e30512aa3df27bd669485f398a7c40e61fa73617ffb39e397f701bbb"
+  },
+  {
+    "path": "/Users/yao/dev/projects/oxsum/.worktrees/gateway-baseline/docs/benchmarks/gateway-diagnosis-2026-11-28.md",
+    "bytes": 22015,
+    "sha256": "c553b7a1f92eb64f6c733659c470065d720be0c13313911af9c36434b1a44b5f"
+  },
+  {
+    "path": "/Users/yao/dev/projects/oxsum/.worktrees/shared-ledger-design/docs/shared-ledger-storage-design.md",
+    "bytes": 8709,
+    "sha256": "5f03df21506d5a2e5f5c65e08916f682c4e3f20a01086e0c776496200b19b5be"
+  },
+  {
+    "path": "/Users/yao/.codex/visualizations/2026/11/28/01a220f3-504d-72d2-80ee-ac458cb8efb5/oxsum-ledger-selection-development-stage.md",
+    "bytes": 20660,
+    "sha256": "718198cd3d69b0bbb261521e57c40cf21f8391de45787435d3ee5b549f4c520b"
+  },
+  {
+    "path": "/Users/yao/.codex/visualizations/2026/11/28/01a220f3-504d-72d2-80ee-ac458cb8efb5/oxsum-ledger-open-source-review.md",
+    "bytes": 22217,
+    "sha256": "da7f3d1796c7f1f3400cb8205180b8ea905d775ae542b4075e52bcc90920e2f9"
+  },
+  {
+    "path": "/Users/yao/.codex/visualizations/2026/11/28/01a220f3-504d-72d2-80ee-ac458cb8efb5/oxsum-baseline-v1.md",
+    "bytes": 21035,
+    "sha256": "81ab95cda0ff353036cd870b0ff5ce9f1aa7e63ae3b84134a0680714eb043235"
+  },
+  {
+    "path": "/Users/yao/.codex/visualizations/2026/11/28/01a220f3-504d-72d2-80ee-ac458cb8efb5/oxsum-open-source-evaluation-backlog.md",
+    "bytes": 16188,
+    "sha256": "1ae35d3cd42dce6ccdc79f280d7fc424dde32b9d0d8e340a76bd3b17da0c7dfb"
+  }
+]

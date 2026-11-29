@@ -1,0 +1,283 @@
+[
+  {
+    "gate": "SIGKILL",
+    "stage": "reserve_uncommitted",
+    "database": "oxsum_cala_fault_31f8f9bef5_reserve_uncommitted",
+    "before": {
+      "operations": 0,
+      "closed": 0,
+      "charge": 0,
+      "usage": 0,
+      "evidence": 0,
+      "outbox": 0,
+      "provider": 0,
+      "pending": 0
+    },
+    "after": {
+      "operations": 0,
+      "closed": 0,
+      "charge": 0,
+      "usage": 0,
+      "evidence": 0,
+      "outbox": 0,
+      "provider": 0,
+      "pending": 0
+    },
+    "passed": true
+  },
+  {
+    "gate": "SIGKILL",
+    "stage": "admitted",
+    "database": "oxsum_cala_fault_31f8f9bef5_admitted",
+    "before": {
+      "operations": 1,
+      "closed": 0,
+      "charge": 0,
+      "usage": 0,
+      "evidence": 1,
+      "outbox": 0,
+      "provider": 0,
+      "pending": -80000000
+    },
+    "after": {
+      "operations": 1,
+      "closed": 1,
+      "charge": 0,
+      "usage": 1,
+      "evidence": 2,
+      "outbox": 1,
+      "provider": 0,
+      "pending": 0
+    },
+    "passed": true
+  },
+  {
+    "gate": "SIGKILL",
+    "stage": "dispatched",
+    "database": "oxsum_cala_fault_31f8f9bef5_dispatched",
+    "before": {
+      "operations": 1,
+      "closed": 0,
+      "charge": 0,
+      "usage": 0,
+      "evidence": 1,
+      "outbox": 0,
+      "provider": 0,
+      "pending": -80000000
+    },
+    "after": {
+      "operations": 1,
+      "closed": 1,
+      "charge": 0,
+      "usage": 1,
+      "evidence": 2,
+      "outbox": 1,
+      "provider": 0,
+      "pending": 0
+    },
+    "passed": true
+  },
+  {
+    "gate": "SIGKILL",
+    "stage": "provider",
+    "database": "oxsum_cala_fault_31f8f9bef5_provider",
+    "before": {
+      "operations": 1,
+      "closed": 0,
+      "charge": 0,
+      "usage": 0,
+      "evidence": 1,
+      "outbox": 0,
+      "provider": 1,
+      "pending": -80000000
+    },
+    "after": {
+      "operations": 1,
+      "closed": 1,
+      "charge": 0,
+      "usage": 1,
+      "evidence": 2,
+      "outbox": 1,
+      "provider": 1,
+      "pending": 0
+    },
+    "passed": true
+  },
+  {
+    "gate": "SIGKILL",
+    "stage": "checkpoint",
+    "database": "oxsum_cala_fault_31f8f9bef5_checkpoint",
+    "before": {
+      "operations": 1,
+      "closed": 0,
+      "charge": 0,
+      "usage": 0,
+      "evidence": 1,
+      "outbox": 0,
+      "provider": 1,
+      "pending": -80000000
+    },
+    "after": {
+      "operations": 1,
+      "closed": 1,
+      "charge": 30000000,
+      "usage": 1,
+      "evidence": 2,
+      "outbox": 1,
+      "provider": 1,
+      "pending": 0
+    },
+    "passed": true
+  },
+  {
+    "gate": "SIGKILL",
+    "stage": "posted_uncommitted",
+    "database": "oxsum_cala_fault_31f8f9bef5_posted_uncommitted",
+    "before": {
+      "operations": 1,
+      "closed": 0,
+      "charge": 0,
+      "usage": 0,
+      "evidence": 1,
+      "outbox": 0,
+      "provider": 1,
+      "pending": -80000000
+    },
+    "after": {
+      "operations": 1,
+      "closed": 1,
+      "charge": 30000000,
+      "usage": 1,
+      "evidence": 2,
+      "outbox": 1,
+      "provider": 1,
+      "pending": 0
+    },
+    "passed": true
+  },
+  {
+    "gate": "SIGKILL",
+    "stage": "closure_uncommitted",
+    "database": "oxsum_cala_fault_31f8f9bef5_closure_uncommitted",
+    "before": {
+      "operations": 1,
+      "closed": 0,
+      "charge": 0,
+      "usage": 0,
+      "evidence": 1,
+      "outbox": 0,
+      "provider": 1,
+      "pending": -80000000
+    },
+    "after": {
+      "operations": 1,
+      "closed": 1,
+      "charge": 30000000,
+      "usage": 1,
+      "evidence": 2,
+      "outbox": 1,
+      "provider": 1,
+      "pending": 0
+    },
+    "passed": true
+  },
+  {
+    "gate": "SIGKILL",
+    "stage": "closed",
+    "database": "oxsum_cala_fault_31f8f9bef5_closed",
+    "before": {
+      "operations": 1,
+      "closed": 1,
+      "charge": 30000000,
+      "usage": 1,
+      "evidence": 2,
+      "outbox": 1,
+      "provider": 1,
+      "pending": 0
+    },
+    "after": {
+      "operations": 1,
+      "closed": 1,
+      "charge": 30000000,
+      "usage": 1,
+      "evidence": 2,
+      "outbox": 1,
+      "provider": 1,
+      "pending": 0
+    },
+    "passed": true
+  },
+  {
+    "gate": "reserve_rollback",
+    "database": "oxsum_cala_fault_31f8f9bef5_reserve_rollback",
+    "snapshot": {
+      "operations": 0,
+      "closed": 0,
+      "charge": 0,
+      "usage": 0,
+      "evidence": 0,
+      "outbox": 0,
+      "provider": 0,
+      "pending": 0
+    },
+    "passed": true
+  },
+  {
+    "gate": "close_rollback",
+    "database": "oxsum_cala_fault_31f8f9bef5_close_rollback",
+    "snapshot": {
+      "operations": 1,
+      "closed": 0,
+      "charge": 0,
+      "usage": 0,
+      "evidence": 1,
+      "outbox": 0,
+      "provider": 1,
+      "pending": -80000000
+    },
+    "passed": true
+  },
+  {
+    "gate": "commit_ack",
+    "mode": "after",
+    "database": "oxsum_cala_fault_31f8f9bef5_commit_after",
+    "events": [
+      {
+        "fault": "lost_actual_commit_ack",
+        "server_command_complete": "COMMIT"
+      }
+    ],
+    "snapshot": {
+      "operations": 1,
+      "closed": 1,
+      "charge": 30000000,
+      "usage": 1,
+      "evidence": 2,
+      "outbox": 1,
+      "provider": 1,
+      "pending": 0
+    },
+    "passed": true
+  },
+  {
+    "gate": "commit_ack",
+    "mode": "before",
+    "database": "oxsum_cala_fault_31f8f9bef5_commit_before",
+    "events": [
+      {
+        "fault": "closed_before_commit_forward"
+      }
+    ],
+    "snapshot": {
+      "operations": 1,
+      "closed": 0,
+      "charge": 0,
+      "usage": 0,
+      "evidence": 1,
+      "outbox": 0,
+      "provider": 1,
+      "pending": -80000000
+    },
+    "passed": true
+  }
+]

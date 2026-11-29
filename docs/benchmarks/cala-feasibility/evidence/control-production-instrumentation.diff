@@ -1,0 +1,230 @@
+diff --git a/crates/core/src/db.rs b/crates/core/src/db.rs
+index 26e2f8c8..3d65c50e 100644
+--- a/crates/core/src/db.rs
++++ b/crates/core/src/db.rs
+@@ -85,6 +85,13 @@ impl Db {
+         let pool = PgPoolOptions::new()
+             .max_connections(max_connections)
+             .acquire_slow_threshold(Duration::from_secs(10))
++            // The opt-in baseline observes pool acquisition without changing its
++            // limits, timeout or checkout behavior. SQLx logs timing only here.
++            .acquire_time_level(if std::env::var_os("OXSUM_BASELINE_EVENTS").is_some() {
++                log::LevelFilter::Info
++            } else {
++                log::LevelFilter::Off
++            })
+             // Bound how long a checkout may wait for a free connection: under
+             // load the pool fills and requests must fail fast (surfacing as a
+             // pool-timeout error the gateway maps) instead of queueing behind
+diff --git a/crates/core/src/wallet.rs b/crates/core/src/wallet.rs
+index 194debfb..7c981b14 100644
+--- a/crates/core/src/wallet.rs
++++ b/crates/core/src/wallet.rs
+@@ -298,6 +298,10 @@ impl Wallet {
+     ///
+     /// The schema name is derived server-side from the validated tenant id and is never taken from external input.
+     pub async fn open(pool: PgPool, tenant_id: &str) -> Result<Self, WalletError> {
++        if std::env::var_os("OXSUM_BASELINE_EVENTS").is_some() {
++            tracing::info!(target: "oxsum::baseline", tenant_id, baseline.wallet_open = true,
++                "baseline wallet open attempt");
++        }
+         validate_tenant_id(tenant_id)?;
+         let ledger = LedgerId::new(format!("tenant-{tenant_id}")).map_err(invalid)?;
+         let schema = format!("ledger_{tenant_id}");
+diff --git a/crates/server/src/gateway/pipeline/mod.rs b/crates/server/src/gateway/pipeline/mod.rs
+index dff45755..af432b79 100644
+--- a/crates/server/src/gateway/pipeline/mod.rs
++++ b/crates/server/src/gateway/pipeline/mod.rs
+@@ -256,6 +256,7 @@ pub(super) async fn gateway(
+         .as_ref()
+         .map(|(_, id)| id.clone())
+         .unwrap_or(minted_id);
++    crate::baseline::record("identified", &request_id, idem_key.as_deref());
+     let body = match serde_json::from_slice::<Value>(&body) {
+         Ok(body) => body,
+         Err(error) => {
+@@ -1393,6 +1394,7 @@ async fn run(
+     let hold_key = format!("req-{request_id}:hold");
+     let description = hold_description(request_id, &request.model, freeze)?;
+     // Authority, quota, wallet and recovery identity are one admission commit.
++    crate::baseline::record("admission_transaction_begin", request_id, None);
+     let admission = reserve_turn(
+         state,
+         &wallet,
+@@ -1410,6 +1412,7 @@ async fn run(
+         &billing_terms,
+     )
+     .await?;
++    crate::baseline::record("admitted", request_id, None);
+     let wallet_held = admission.wallet_minor > 0;
+     let subscription = admission.subscription;
+     let operation = Some((admission.operation, true));
+@@ -1594,7 +1597,9 @@ async fn run(
+         let mut forwarded_request = request.clone();
+         forwarded_request.model = routes.model.clone();
+         forwarded_request.upstream_model = routes.upstream_model.clone();
++        crate::baseline::record("transformation_begin", request_id, None);
+         let forwarded = forwarded_request.forwarded(output_bound);
++        crate::baseline::record("transformation_end", request_id, None);
+         // The credential goes upstream in the protocol's own spelling:
+         // `Authorization: Bearer` for OpenAI, `x-api-key` for Anthropic — which
+         // also wants its version header, forwarded when the caller sent one —
+@@ -1659,8 +1664,14 @@ async fn run(
+         if billing_terms.provider_reported() {
+             call = call.timeout(Duration::from_secs(300));
+         }
++        crate::baseline::record(
++            "dispatched",
++            request_id,
++            attempt_id.as_ref().map(uuid::Uuid::to_string).as_deref(),
++        );
+         match call.send().await {
+             Ok(response) if response.status().is_success() => {
++                crate::baseline::record("upstream_headers", request_id, None);
+                 crate::metrics::upstream_response(
+                     &state.metrics,
+                     "ok",
+@@ -2156,6 +2167,7 @@ async fn serve_cache_hit(
+     billing_terms.ceiling_minor = freeze;
+     let description = hold_description(request_id, &request.model, freeze)?;
+     // Authority, quota, wallet and recovery identity are one admission commit.
++    crate::baseline::record("admission_transaction_begin", request_id, None);
+     let admission = reserve_turn(
+         state,
+         &wallet,
+@@ -2173,6 +2185,7 @@ async fn serve_cache_hit(
+         &billing_terms,
+     )
+     .await?;
++    crate::baseline::record("admitted", request_id, None);
+     let wallet_held = admission.wallet_minor > 0;
+     let subscription = admission.subscription;
+     let operation = Some((admission.operation, true));
+diff --git a/crates/server/src/gateway/relay.rs b/crates/server/src/gateway/relay.rs
+index 40a9c46a..007d21fd 100644
+--- a/crates/server/src/gateway/relay.rs
++++ b/crates/server/src/gateway/relay.rs
+@@ -576,13 +576,21 @@ impl Turn {
+             .ok_or_else(|| WalletError::Misconfigured("missing stream operation".into()))?;
+         // Retain the observation in Drop too if this future is cancelled mid-write.
+         plan.observed = observed.clone();
++        crate::baseline::record("checkpoint_begin", &plan.request, None);
+         plan.db
+             .checkpoint_recovery_observation(
+                 operation.operation_id,
+                 &operation.lease_owner,
+                 observed,
+             )
+-            .await
++            .await?;
++        let stage = if observed.input.is_some() || observed.output.is_some() {
++            "usage_checkpoint"
++        } else {
++            "identity_checkpoint"
++        };
++        crate::baseline::record(stage, &plan.request, None);
++        Ok(())
+     }
+ 
+     /// Stamps upstream's own request id onto the winning attempt row — the
+@@ -872,6 +880,7 @@ impl Plan {
+         charge: Charge,
+         reason: Option<String>,
+     ) -> Result<Option<i64>, WalletError> {
++        crate::baseline::record("settlement_begin", &self.request, None);
+         if self.provider_reported {
+             let operation = self.operation.as_ref().ok_or_else(|| {
+                 WalletError::Misconfigured("provider policy has no operation".into())
+@@ -896,6 +905,15 @@ impl Plan {
+                     &self.guardrails,
+                 )
+                 .await?;
++            crate::baseline::record(
++                if self.provider_stream {
++                    "terminal_checkpoint"
++                } else {
++                    "usage_checkpoint"
++                },
++                &self.request,
++                None,
++            );
+             let charged = crate::usage_recovery::recover_one(
+                 &self.db,
+                 &self.tenants,
+@@ -904,6 +922,7 @@ impl Plan {
+             )
+             .await?;
+             if let Some(charged) = charged {
++                crate::baseline::record("settled", &self.request, None);
+                 let terminal = self
+                     .db
+                     .operation(self.organization_id, operation.operation_id)
+@@ -1465,6 +1484,7 @@ impl Plan {
+             }
+         };
+         if settled {
++            crate::baseline::record("settled", &self.request, None);
+             // The request-log row (issue #505): the operational record a
+             // billing dispute reads. Post-settlement and non-blocking — a
+             // logging failure is traced and dropped, never a failed
+diff --git a/crates/server/src/lib.rs b/crates/server/src/lib.rs
+index 6e7dfcb0..9b03b5f6 100644
+--- a/crates/server/src/lib.rs
++++ b/crates/server/src/lib.rs
+@@ -3,6 +3,7 @@
+ mod admin;
+ pub mod application_notifications;
+ mod auth;
++pub mod baseline;
+ mod billing;
+ mod bills;
+ mod config;
+@@ -155,7 +156,13 @@ pub fn app_with_billing(
+         instance_id: uuid::Uuid::new_v4().to_string(),
+         guardrails: Arc::new(tokio::sync::RwLock::new(guardrail::GuardrailCache::new())),
+     };
+-    (routes::router(state), billing, metrics)
++    let router = routes::router(state);
++    let router = if baseline::enabled() {
++        router.layer(axum::middleware::from_fn(baseline::ingress))
++    } else {
++        router
++    };
++    (router, billing, metrics)
+ }
+ 
+ /// Prepares a database for serving: seed the first channel, and make sure the configured key opens
+diff --git a/crates/server/src/main.rs b/crates/server/src/main.rs
+index 038d4074..e0c89862 100644
+--- a/crates/server/src/main.rs
++++ b/crates/server/src/main.rs
+@@ -55,6 +55,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
+         return Ok(());
+     }
+ 
++    oxsum_server::baseline::init()?;
+     let database_url = required_env("DATABASE_URL")?;
+     // Mutable while the boot's mint audit fills the whitelist's on-chain
+     // decimals into the rail's terms — nothing else shares the `Arc` yet.
+diff --git a/crates/server/src/usage_recovery.rs b/crates/server/src/usage_recovery.rs
+index 51b9bf41..cd2eb273 100644
+--- a/crates/server/src/usage_recovery.rs
++++ b/crates/server/src/usage_recovery.rs
+@@ -12,8 +12,15 @@ pub async fn recover_due(
+     secret: Option<&SecretKey>,
+ ) -> Result<(), WalletError> {
+     for operation in db.due_usage_recovery(16).await? {
+-        if let Err(error) = recover_one(db, tenants, operation, secret).await {
+-            tracing::warn!(%error,%operation,"usage recovery remains pending");
++        crate::baseline::record("background_recovery_attempt", &operation.to_string(), None);
++        match recover_one(db, tenants, operation, secret).await {
++            Ok(Some(_)) => {
++                crate::baseline::record("background_recovery", &operation.to_string(), None);
++            }
++            Ok(None) => {}
++            Err(error) => {
++                tracing::warn!(%error,%operation,"usage recovery remains pending");
++            }
+         }
+     }
+     Ok(())

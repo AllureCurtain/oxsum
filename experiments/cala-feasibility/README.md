@@ -57,3 +57,19 @@ host process lists are excluded from the published evidence package.
 
 The minimal HTTP contract is `openapi.yaml`, separate from production
 `crates/server/openapi.yaml`, whose routes and fields do not change.
+
+Completed measurements, acceptance boundaries and module replacement work are
+recorded in `docs/benchmarks/cala-feasibility/report.md`. The later reporting
+helpers do not alter the frozen candidate binary:
+
+```sh
+python3 experiments/cala-feasibility/observer.py --matrix /ABS/MATRIX
+# Run these after the matrix has finished; output paths must be new.
+python3 experiments/cala-feasibility/snapshot.py /ABS/MATRIX /ABS/NEW_SNAPSHOT.json
+python3 experiments/cala-feasibility/summarize.py /ABS/MATRIX /ABS/NEW_SUMMARY.json
+```
+
+The observer must run alongside the matrix and can stop after its ten configured
+runs; it has a 6,000-second upper bound. Its as-run source is preserved with the
+report. A three-second sampler cannot establish absence of short lock waits.
+The candidate's pool-acquisition latency distribution is not instrumented.

@@ -1,0 +1,7 @@
+{"gate":"reserve_settle_refund_replay","status":"passed"}
+{"gate":"zero_and_release","status":"passed"}
+{"gate":"scope_and_customer_independence","status":"passed"}
+{"a":"Ok(())","b":"Err(rejected: Velocity limit exceeded\n\nCaused by:\n    0: Velocity limit exceeded\n    1: Velocity limit exceeded\n    2: Velocity limit exceeded\n    3: Velocity limit exceeded)","gate":"native_engine_overspend_without_customer_lock","status":"passed"}
+{"gate":"savepoint_rollback_release","status":"passed"}
+{"gate":"precommit_hook_failure_outbox_atomicity","status":"passed"}
+{"gate":"independent_receipts_tamper_customer_substitution","receipts":11,"status":"passed"}

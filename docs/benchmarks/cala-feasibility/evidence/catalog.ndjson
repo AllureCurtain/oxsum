@@ -1,0 +1,4 @@
+{"gate":"catalog","population":0,"snapshot":{"customers":0,"database_bytes":10229427,"funded":0,"indexes":98,"partition_indexes":4,"partitions":2,"relation_bytes":1482752,"schemas":1,"sequences":2,"tables":54,"triggers":153}}
+{"gate":"catalog","population":10,"snapshot":{"customers":10,"database_bytes":10950323,"funded":10,"indexes":98,"partition_indexes":4,"partitions":2,"relation_bytes":2203648,"schemas":1,"sequences":2,"tables":54,"triggers":153},"status":"passed"}
+{"gate":"catalog","population":100,"snapshot":{"customers":100,"database_bytes":13186739,"funded":100,"indexes":98,"partition_indexes":4,"partitions":2,"relation_bytes":4440064,"schemas":1,"sequences":2,"tables":54,"triggers":153},"status":"passed"}
+{"gate":"catalog","population":1000,"snapshot":{"customers":1000,"database_bytes":31987379,"funded":1000,"indexes":98,"partition_indexes":4,"partitions":2,"relation_bytes":23240704,"schemas":1,"sequences":2,"tables":54,"triggers":153},"status":"passed"}

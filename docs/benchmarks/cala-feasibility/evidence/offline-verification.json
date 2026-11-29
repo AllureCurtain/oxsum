@@ -1,0 +1,54 @@
+[
+  {
+    "customer": "24c27b95-5c21-5d49-a5ee-16c3ee48dfae",
+    "command": [
+      "/Users/yao/dev/projects/oxsum/.worktrees/cala-evidence/artifacts-final/oxsum-cala-feasibility",
+      "verify",
+      "/Users/yao/dev/projects/oxsum/.worktrees/cala-evidence/exported-proofs/24c27b95-5c21-5d49-a5ee-16c3ee48dfae.json",
+      "24c27b95-5c21-5d49-a5ee-16c3ee48dfae",
+      "197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61",
+      "c272200c9241954345069302376f0d7cc6393fe2561ab4ec3f6be9be7ed9f607"
+    ],
+    "returncode": 0,
+    "output": "verified 2 receipts without a database\n"
+  },
+  {
+    "customer": "80686ee8-4758-57ed-bed2-5176329c17d3",
+    "command": [
+      "/Users/yao/dev/projects/oxsum/.worktrees/cala-evidence/artifacts-final/oxsum-cala-feasibility",
+      "verify",
+      "/Users/yao/dev/projects/oxsum/.worktrees/cala-evidence/exported-proofs/80686ee8-4758-57ed-bed2-5176329c17d3.json",
+      "80686ee8-4758-57ed-bed2-5176329c17d3",
+      "197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61",
+      "15f15262d0de4733762f1d0e95d5b220a8460f76be2f087f03f72c7dcaff1e5a"
+    ],
+    "returncode": 0,
+    "output": "verified 4 receipts without a database\n"
+  },
+  {
+    "customer": "9bdf7d6d-922b-5f1c-ae73-a34dc4a25774",
+    "command": [
+      "/Users/yao/dev/projects/oxsum/.worktrees/cala-evidence/artifacts-final/oxsum-cala-feasibility",
+      "verify",
+      "/Users/yao/dev/projects/oxsum/.worktrees/cala-evidence/exported-proofs/9bdf7d6d-922b-5f1c-ae73-a34dc4a25774.json",
+      "9bdf7d6d-922b-5f1c-ae73-a34dc4a25774",
+      "197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61",
+      "0e5152cebcf9ed36224eef91bde8de8ff33e5f6cdc0a76c295ed49d864bffb44"
+    ],
+    "returncode": 0,
+    "output": "verified 3 receipts without a database\n"
+  },
+  {
+    "customer": "d43269af-5463-5a0d-9fc8-52efd56d61d2",
+    "command": [
+      "/Users/yao/dev/projects/oxsum/.worktrees/cala-evidence/artifacts-final/oxsum-cala-feasibility",
+      "verify",
+      "/Users/yao/dev/projects/oxsum/.worktrees/cala-evidence/exported-proofs/d43269af-5463-5a0d-9fc8-52efd56d61d2.json",
+      "d43269af-5463-5a0d-9fc8-52efd56d61d2",
+      "197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61",
+      "b031b4f07753007da17276616251c0ce17623740a5850def3a28dbb9b26a1fa6"
+    ],
+    "returncode": 0,
+    "output": "verified 2 receipts without a database\n"
+  }
+]

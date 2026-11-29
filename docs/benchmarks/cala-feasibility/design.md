@@ -67,8 +67,9 @@ Production least-privilege roles/RLS and every existing caller remain a later ga
 
 ## Evidence contract v1 (bounded experimental replacement)
 
-Read actual Cala entries and balances on the same transaction connection after
-posting. Canonical typed receipts bind version, Business, customer, operation,
+Read actual Cala entries on the same transaction connection after posting.
+Balance assertions are tested against Cala; the receipt does not prove the
+opening funding or a sealed balance. Canonical typed receipts bind version, Business, customer, operation,
 journal, account-purpose binding, transaction/entry identities, integer effects,
 request fingerprint, usage, pinned price, charge and released amount. Persist a
 per-customer signed hash-chain head and receipt in shared tables in that commit.

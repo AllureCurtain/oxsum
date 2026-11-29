@@ -1,0 +1,92 @@
+[
+  {
+    "body": {
+      "version": 1,
+      "business": "5b21f174-5abd-58fc-a664-0612b94efe60",
+      "customer": "d43269af-5463-5a0d-9fc8-52efd56d61d2",
+      "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+      "wallet": "3728e346-8e55-593f-9a2c-ab232847c5f2",
+      "revenue": "4aeaf417-b7b5-575b-b8ff-ca07b198e917",
+      "operation": "dc383d2e-5ac1-57d8-ae08-9005cf16f563",
+      "transaction": "a1ca2cfb-4d92-5073-8c4c-18418dcaa0d2",
+      "fingerprint": "e41baa3cbe0abb4af1a9381c8c07523f372762427a0e306421cd404cea096321",
+      "kind": "reserve",
+      "quantity": null,
+      "price": 1000000,
+      "hold": 80000000,
+      "charge": 0,
+      "released": 0,
+      "lines": [
+        {
+          "entry": "01a224d7-7d15-70de-b0f0-d5e5ab2b5916",
+          "transaction": "a1ca2cfb-4d92-5073-8c4c-18418dcaa0d2",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "3728e346-8e55-593f-9a2c-ab232847c5f2",
+          "currency": "XTS",
+          "layer": "pending",
+          "direction": "debit",
+          "minor": 80000000
+        },
+        {
+          "entry": "01a224d7-7d15-70de-b0f0-d5e60bee1148",
+          "transaction": "a1ca2cfb-4d92-5073-8c4c-18418dcaa0d2",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "4aeaf417-b7b5-575b-b8ff-ca07b198e917",
+          "currency": "XTS",
+          "layer": "pending",
+          "direction": "credit",
+          "minor": 80000000
+        }
+      ],
+      "sequence": 1,
+      "previous": ""
+    },
+    "hash": "eb2c2b79e87a85274de3b9bb0d545fd243c7488a7816fe9663c2bcd2a72082a0",
+    "signature": "963745835b07f129317d817d0b6763f4cb3648a916f6577de94bb2d9c8abe29418190a880599cb75333c6563b87a2fd22f1e42e691bb9e100ca173ae31f79d09"
+  },
+  {
+    "body": {
+      "version": 1,
+      "business": "5b21f174-5abd-58fc-a664-0612b94efe60",
+      "customer": "d43269af-5463-5a0d-9fc8-52efd56d61d2",
+      "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+      "wallet": "3728e346-8e55-593f-9a2c-ab232847c5f2",
+      "revenue": "4aeaf417-b7b5-575b-b8ff-ca07b198e917",
+      "operation": "dc383d2e-5ac1-57d8-ae08-9005cf16f563",
+      "transaction": "9a28bb2c-651d-5977-b7f9-95bcb55400ff",
+      "fingerprint": "e41baa3cbe0abb4af1a9381c8c07523f372762427a0e306421cd404cea096321",
+      "kind": "release",
+      "quantity": null,
+      "price": 1000000,
+      "hold": 80000000,
+      "charge": 0,
+      "released": 80000000,
+      "lines": [
+        {
+          "entry": "01a224d7-7d1a-720f-8229-ad98bca4d1fe",
+          "transaction": "9a28bb2c-651d-5977-b7f9-95bcb55400ff",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "4aeaf417-b7b5-575b-b8ff-ca07b198e917",
+          "currency": "XTS",
+          "layer": "pending",
+          "direction": "debit",
+          "minor": 80000000
+        },
+        {
+          "entry": "01a224d7-7d1a-720f-8229-ad99accf1ffd",
+          "transaction": "9a28bb2c-651d-5977-b7f9-95bcb55400ff",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "3728e346-8e55-593f-9a2c-ab232847c5f2",
+          "currency": "XTS",
+          "layer": "pending",
+          "direction": "credit",
+          "minor": 80000000
+        }
+      ],
+      "sequence": 2,
+      "previous": "eb2c2b79e87a85274de3b9bb0d545fd243c7488a7816fe9663c2bcd2a72082a0"
+    },
+    "hash": "b031b4f07753007da17276616251c0ce17623740a5850def3a28dbb9b26a1fa6",
+    "signature": "00054515dbfcdd191a5f52d94ca482323b936ac928094e8e3cf0e31e8b7a169bedba46030f5643cc2ebc1737327bbf981eb589af95804c5fc44ae4aaa5ef0109"
+  }
+]

@@ -1,0 +1,22 @@
+Running 01-control-whole-5-uniform
+Running 01-candidate-whole-5-uniform
+Running 02-candidate-whole-20-uniform
+Running 02-control-whole-20-uniform
+Running 03-control-sse-5-uniform
+Running 03-candidate-sse-5-uniform
+Running 04-candidate-sse-20-uniform
+Running 04-control-sse-20-uniform
+Traceback (most recent call last):
+  File "/Users/yao/dev/projects/oxsum/.worktrees/cala-feasibility/experiments/cala-feasibility/run_matrix.py", line 52, in <module>
+    if __name__=='__main__':main()
+                            ~~~~^^
+  File "/Users/yao/dev/projects/oxsum/.worktrees/cala-feasibility/experiments/cala-feasibility/run_matrix.py", line 46, in main
+    command(guard,a.output/f'{name}-driver.log')
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/yao/dev/projects/oxsum/.worktrees/cala-feasibility/experiments/cala-feasibility/run_matrix.py", line 16, in command
+    with log.open('x') as out:subprocess.run([str(a) for a in args],check=True,stdout=out,stderr=subprocess.STDOUT,env=env)
+                              ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/subprocess.py", line 692, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command ['/Users/yao/dev/projects/oxsum/.worktrees/cala-evidence/venv/bin/python', '/Users/yao/dev/projects/oxsum/.worktrees/cala-feasibility/experiments/cala-feasibility/guard.py', '--output', '/Users/yao/dev/projects/oxsum/.worktrees/cala-evidence/matrix-final/04-control-sse-20-uniform-guard', '--seconds', '900', '/Users/yao/dev/projects/oxsum/.worktrees/baseline-evidence/artifacts-control/gateway_baseline', 'run', '/Users/yao/dev/projects/oxsum/.worktrees/cala-evidence/matrix-final/04-control-sse-20-uniform.json'] returned non-zero exit status 1.

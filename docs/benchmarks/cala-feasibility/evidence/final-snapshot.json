@@ -1,0 +1,1356 @@
+{
+  "collected_unix": 1795918473.235316,
+  "phase": "after the workload; no database mutations",
+  "databases": {
+    "candidate_seed": {
+      "database": "oxsum_cala_perf_e98c9503_seed",
+      "catalog": {
+        "schemas": 1,
+        "tables": 54,
+        "indexes": 98,
+        "triggers": 153,
+        "sequences": 2,
+        "table_partitions": 2,
+        "partition_indexes": 4,
+        "database_bytes": 32331443,
+        "relation_bytes": 23363584,
+        "largest_relations": [
+          {
+            "nspname": "public",
+            "relname": "cala_persistent_outbox_events_p0",
+            "bytes": 3579904
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_current_balances",
+            "bytes": 2957312
+          },
+          {
+            "nspname": "public",
+            "relname": "cf_api_keys",
+            "bytes": 2506752
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_balance_history",
+            "bytes": 2220032
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_accounts",
+            "bytes": 1785856
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_account_events",
+            "bytes": 1769472
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_velocity_current_balances",
+            "bytes": 1572864
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_entry_events",
+            "bytes": 1253376
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_velocity_balance_history",
+            "bytes": 1245184
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_entries",
+            "bytes": 1007616
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_transaction_events",
+            "bytes": 811008
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_velocity_account_controls",
+            "bytes": 737280
+          }
+        ],
+        "stats": {
+          "datid": "23239645",
+          "datname": "oxsum_cala_perf_e98c9503_seed",
+          "blks_hit": 759831,
+          "sessions": 9,
+          "blks_read": 5429,
+          "conflicts": 0,
+          "deadlocks": 0,
+          "temp_bytes": 0,
+          "temp_files": 0,
+          "active_time": 2049.205,
+          "numbackends": 1,
+          "stats_reset": null,
+          "tup_deleted": 2,
+          "tup_fetched": 83190,
+          "tup_updated": 3368,
+          "xact_commit": 3975,
+          "session_time": 52742.242,
+          "tup_inserted": 39383,
+          "tup_returned": 4204964,
+          "blk_read_time": 0,
+          "xact_rollback": 1,
+          "blk_write_time": 0,
+          "sessions_fatal": 0,
+          "sessions_killed": 0,
+          "checksum_failures": null,
+          "sessions_abandoned": 8,
+          "checksum_last_failure": null,
+          "idle_in_transaction_time": 6277.681
+        }
+      },
+      "queues": {
+        "outbox_pending": 0,
+        "nonterminal": 0,
+        "events": 6005,
+        "max_event": 6005,
+        "jobs": [
+          {
+            "id": "01a224d9-01e9-7220-98d7-7cdc9de0fb13",
+            "state": "pending",
+            "alive_at": "2026-11-29T01:08:51.32637+00:00",
+            "job_type": "cala.calculation_rollup",
+            "queue_id": null,
+            "woken_at": null,
+            "created_at": "2026-11-29T01:08:51.304325+00:00",
+            "execute_at": "2026-11-29T01:08:57.926511+00:00",
+            "unique_key": null,
+            "retry_clock": "app",
+            "attempt_index": 1,
+            "poller_instance_id": null
+          },
+          {
+            "id": "01a224d9-01e3-76d7-a8a6-1e66aae7cb16",
+            "state": "pending",
+            "alive_at": "2026-11-29T01:08:51.32637+00:00",
+            "job_type": "cala.ec_balance_rollup",
+            "queue_id": null,
+            "woken_at": null,
+            "created_at": "2026-11-29T01:08:51.298877+00:00",
+            "execute_at": "2026-11-29T01:08:57.926513+00:00",
+            "unique_key": null,
+            "retry_clock": "app",
+            "attempt_index": 1,
+            "poller_instance_id": null
+          }
+        ],
+        "states": [
+          {
+            "id": "01a224d9-01e9-7220-98d7-7cdc9de0fb13",
+            "execution_state_json": {
+              "sequence": 6005
+            }
+          },
+          {
+            "id": "01a224d9-01e3-76d7-a8a6-1e66aae7cb16",
+            "execution_state_json": {
+              "sequence": 6005
+            }
+          }
+        ],
+        "tips": [
+          {
+            "checkpoint": 6005,
+            "updated_at": "2026-11-29T01:08:57.922812+00:00",
+            "subscriber_type": "cala.calculation_rollup"
+          }
+        ],
+        "subscriptions": null
+      }
+    },
+    "control_seed": {
+      "database": "oxsum_baseline_238d1864e2_reported",
+      "catalog": {
+        "schemas": 1002,
+        "tables": 11161,
+        "indexes": 26392,
+        "triggers": 31291,
+        "sequences": 0,
+        "table_partitions": 0,
+        "partition_indexes": 0,
+        "database_bytes": 645838515,
+        "relation_bytes": 447266816,
+        "largest_relations": [
+          {
+            "nspname": "oxsum",
+            "relname": "api_keys",
+            "bytes": 4399104
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "admin_audit",
+            "bytes": 1630208
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "business_mutations",
+            "bytes": 1056768
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "customer_profiles",
+            "bytes": 499712
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "billing_policy_acceptances",
+            "bytes": 434176
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "organizations",
+            "bytes": 335872
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "memberships",
+            "bytes": 212992
+          },
+          {
+            "nspname": "ledger_b01bc8294f6941bbb5230be84db2f84a",
+            "relname": "entries",
+            "bytes": 131072
+          },
+          {
+            "nspname": "ledger_43ad7f7174824078af139a384e62eef1",
+            "relname": "entries",
+            "bytes": 131072
+          },
+          {
+            "nspname": "ledger_70beac7e0b6243c29ce34f3d3e0e54a4",
+            "relname": "entries",
+            "bytes": 131072
+          },
+          {
+            "nspname": "ledger_aff2f0c1490143d79e3174d9424485c2",
+            "relname": "entries",
+            "bytes": 131072
+          },
+          {
+            "nspname": "ledger_fe81196439b645b687bbd0cbbe41d577",
+            "relname": "entries",
+            "bytes": 131072
+          }
+        ],
+        "stats": {
+          "datid": "23046806",
+          "datname": "oxsum_baseline_238d1864e2_reported",
+          "blks_hit": 14047142,
+          "sessions": 4,
+          "blks_read": 1169299,
+          "conflicts": 0,
+          "deadlocks": 0,
+          "temp_bytes": 0,
+          "temp_files": 0,
+          "active_time": 38612.682,
+          "numbackends": 1,
+          "stats_reset": null,
+          "tup_deleted": 260,
+          "tup_fetched": 7283702,
+          "tup_updated": 49674,
+          "xact_commit": 48774,
+          "session_time": 172247.958,
+          "tup_inserted": 844935,
+          "tup_returned": 103776466,
+          "blk_read_time": 0,
+          "xact_rollback": 4000,
+          "blk_write_time": 0,
+          "sessions_fatal": 0,
+          "sessions_killed": 0,
+          "checksum_failures": null,
+          "sessions_abandoned": 0,
+          "checksum_last_failure": null,
+          "idle_in_transaction_time": 26455.73
+        }
+      }
+    },
+    "01-candidate-whole-5-uniform": {
+      "database": "oxsum_cala_perf_e98c9503_0",
+      "catalog": {
+        "schemas": 1,
+        "tables": 54,
+        "indexes": 98,
+        "triggers": 153,
+        "sequences": 2,
+        "table_partitions": 2,
+        "partition_indexes": 4,
+        "database_bytes": 109041331,
+        "relation_bytes": 99753984,
+        "largest_relations": [
+          {
+            "nspname": "public",
+            "relname": "cala_balance_history",
+            "bytes": 19300352
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_persistent_outbox_events_p0",
+            "bytes": 17113088
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_entry_events",
+            "bytes": 10788864
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_velocity_balance_history",
+            "bytes": 10600448
+          },
+          {
+            "nspname": "public",
+            "relname": "cf_evidence",
+            "bytes": 9945088
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_entries",
+            "bytes": 7897088
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_transaction_events",
+            "bytes": 4759552
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_current_balances",
+            "bytes": 4685824
+          },
+          {
+            "nspname": "public",
+            "relname": "cf_api_keys",
+            "bytes": 2506752
+          },
+          {
+            "nspname": "public",
+            "relname": "cf_operations",
+            "bytes": 1908736
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_accounts",
+            "bytes": 1785856
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_account_events",
+            "bytes": 1769472
+          }
+        ],
+        "stats": {
+          "datid": "23240598",
+          "datname": "oxsum_cala_perf_e98c9503_0",
+          "blks_hit": 7221882,
+          "sessions": 293,
+          "blks_read": 36805,
+          "conflicts": 0,
+          "deadlocks": 0,
+          "temp_bytes": 0,
+          "temp_files": 0,
+          "active_time": 30899.372,
+          "numbackends": 1,
+          "stats_reset": null,
+          "tup_deleted": 528,
+          "tup_fetched": 476638,
+          "tup_updated": 48390,
+          "xact_commit": 43409,
+          "session_time": 3801249.328,
+          "tup_inserted": 106902,
+          "tup_returned": 41834630,
+          "blk_read_time": 0,
+          "xact_rollback": 6,
+          "blk_write_time": 0,
+          "sessions_fatal": 0,
+          "sessions_killed": 0,
+          "checksum_failures": null,
+          "sessions_abandoned": 14,
+          "checksum_last_failure": null,
+          "idle_in_transaction_time": 51164.799
+        }
+      },
+      "queues": {
+        "outbox_pending": 0,
+        "nonterminal": 0,
+        "events": 27605,
+        "max_event": 27605,
+        "jobs": [
+          {
+            "id": "01a224d9-01e3-76d7-a8a6-1e66aae7cb16",
+            "state": "pending",
+            "alive_at": "2026-11-29T01:23:57.981391+00:00",
+            "job_type": "cala.ec_balance_rollup",
+            "queue_id": null,
+            "woken_at": null,
+            "created_at": "2026-11-29T01:08:51.298877+00:00",
+            "execute_at": "2026-11-29T01:24:45.547405+00:00",
+            "unique_key": null,
+            "retry_clock": "app",
+            "attempt_index": 1,
+            "poller_instance_id": null
+          },
+          {
+            "id": "01a224d9-01e9-7220-98d7-7cdc9de0fb13",
+            "state": "pending",
+            "alive_at": "2026-11-29T01:23:57.981391+00:00",
+            "job_type": "cala.calculation_rollup",
+            "queue_id": null,
+            "woken_at": null,
+            "created_at": "2026-11-29T01:08:51.304325+00:00",
+            "execute_at": "2026-11-29T01:24:45.547455+00:00",
+            "unique_key": null,
+            "retry_clock": "app",
+            "attempt_index": 1,
+            "poller_instance_id": null
+          }
+        ],
+        "states": [
+          {
+            "id": "01a224d9-01e9-7220-98d7-7cdc9de0fb13",
+            "execution_state_json": {
+              "sequence": 27605
+            }
+          },
+          {
+            "id": "01a224d9-01e3-76d7-a8a6-1e66aae7cb16",
+            "execution_state_json": {
+              "sequence": 27605
+            }
+          }
+        ],
+        "tips": [
+          {
+            "checkpoint": 27605,
+            "updated_at": "2026-11-29T01:24:42.895288+00:00",
+            "subscriber_type": "cala.calculation_rollup"
+          }
+        ],
+        "subscriptions": null
+      }
+    },
+    "01-control-whole-5-uniform": {
+      "database": "oxsum_baseline_cala_e98c9503_0",
+      "catalog": {
+        "schemas": 1002,
+        "tables": 11161,
+        "indexes": 26392,
+        "triggers": 31291,
+        "sequences": 0,
+        "table_partitions": 0,
+        "partition_indexes": 0,
+        "database_bytes": 709785267,
+        "relation_bytes": 509321216,
+        "largest_relations": [
+          {
+            "nspname": "oxsum",
+            "relname": "operation_billing_terms",
+            "bytes": 5799936
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_records",
+            "bytes": 4833280
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "api_keys",
+            "bytes": 4399104
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "idempotency_records",
+            "bytes": 2998272
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "request_log",
+            "bytes": 2138112
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "request_operations",
+            "bytes": 2105344
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_recovery",
+            "bytes": 2039808
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "admin_audit",
+            "bytes": 1630208
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_recovery_attempts",
+            "bytes": 1564672
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "request_attempts",
+            "bytes": 1515520
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "business_mutations",
+            "bytes": 1056768
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_daily",
+            "bytes": 655360
+          }
+        ],
+        "stats": {
+          "datid": "23240378",
+          "datname": "oxsum_baseline_cala_e98c9503_0",
+          "blks_hit": 8838658,
+          "sessions": 149,
+          "blks_read": 350206,
+          "conflicts": 0,
+          "deadlocks": 0,
+          "temp_bytes": 5939200,
+          "temp_files": 1,
+          "active_time": 43475.422,
+          "numbackends": 1,
+          "stats_reset": null,
+          "tup_deleted": 4321,
+          "tup_fetched": 4123633,
+          "tup_updated": 100689,
+          "xact_commit": 200353,
+          "session_time": 5927797.095,
+          "tup_inserted": 66663,
+          "tup_returned": 12916056,
+          "blk_read_time": 0,
+          "xact_rollback": 47573,
+          "blk_write_time": 0,
+          "sessions_fatal": 0,
+          "sessions_killed": 0,
+          "checksum_failures": null,
+          "sessions_abandoned": 8,
+          "checksum_last_failure": null,
+          "idle_in_transaction_time": 157524.95
+        }
+      }
+    },
+    "02-candidate-whole-20-uniform": {
+      "database": "oxsum_cala_perf_e98c9503_1",
+      "catalog": {
+        "schemas": 1,
+        "tables": 54,
+        "indexes": 98,
+        "triggers": 153,
+        "sequences": 2,
+        "table_partitions": 2,
+        "partition_indexes": 4,
+        "database_bytes": 231454387,
+        "relation_bytes": 222109696,
+        "largest_relations": [
+          {
+            "nspname": "public",
+            "relname": "cala_balance_history",
+            "bytes": 47579136
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_persistent_outbox_events_p0",
+            "bytes": 39526400
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_entry_events",
+            "bytes": 26599424
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_velocity_balance_history",
+            "bytes": 26288128
+          },
+          {
+            "nspname": "public",
+            "relname": "cf_evidence",
+            "bytes": 26181632
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_entries",
+            "bytes": 19062784
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_transaction_events",
+            "bytes": 11501568
+          },
+          {
+            "nspname": "public",
+            "relname": "cf_operations",
+            "bytes": 4898816
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_current_balances",
+            "bytes": 4685824
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_transactions",
+            "bytes": 3112960
+          },
+          {
+            "nspname": "public",
+            "relname": "cf_api_keys",
+            "bytes": 2506752
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_accounts",
+            "bytes": 1785856
+          }
+        ],
+        "stats": {
+          "datid": "23240735",
+          "datname": "oxsum_cala_perf_e98c9503_1",
+          "blks_hit": 38185754,
+          "sessions": 297,
+          "blks_read": 99196,
+          "conflicts": 0,
+          "deadlocks": 0,
+          "temp_bytes": 22224896,
+          "temp_files": 2,
+          "active_time": 41200.083,
+          "numbackends": 1,
+          "stats_reset": null,
+          "tup_deleted": 546,
+          "tup_fetched": 987891,
+          "tup_updated": 129664,
+          "xact_commit": 106665,
+          "session_time": 4069984.978,
+          "tup_inserted": 282420,
+          "tup_returned": 251181207,
+          "blk_read_time": 0,
+          "xact_rollback": 6,
+          "blk_write_time": 0,
+          "sessions_fatal": 0,
+          "sessions_killed": 0,
+          "checksum_failures": null,
+          "sessions_abandoned": 17,
+          "checksum_last_failure": null,
+          "idle_in_transaction_time": 92511.274
+        }
+      },
+      "queues": {
+        "outbox_pending": 0,
+        "nonterminal": 0,
+        "events": 63605,
+        "max_event": 63605,
+        "jobs": [
+          {
+            "id": "01a224d9-01e3-76d7-a8a6-1e66aae7cb16",
+            "state": "pending",
+            "alive_at": "2026-11-29T01:31:02.011284+00:00",
+            "job_type": "cala.ec_balance_rollup",
+            "queue_id": null,
+            "woken_at": null,
+            "created_at": "2026-11-29T01:08:51.298877+00:00",
+            "execute_at": "2026-11-29T01:31:52.865123+00:00",
+            "unique_key": null,
+            "retry_clock": "app",
+            "attempt_index": 1,
+            "poller_instance_id": null
+          },
+          {
+            "id": "01a224d9-01e9-7220-98d7-7cdc9de0fb13",
+            "state": "pending",
+            "alive_at": "2026-11-29T01:31:02.011284+00:00",
+            "job_type": "cala.calculation_rollup",
+            "queue_id": null,
+            "woken_at": null,
+            "created_at": "2026-11-29T01:08:51.304325+00:00",
+            "execute_at": "2026-11-29T01:31:52.865136+00:00",
+            "unique_key": null,
+            "retry_clock": "app",
+            "attempt_index": 1,
+            "poller_instance_id": null
+          }
+        ],
+        "states": [
+          {
+            "id": "01a224d9-01e9-7220-98d7-7cdc9de0fb13",
+            "execution_state_json": {
+              "sequence": 63605
+            }
+          },
+          {
+            "id": "01a224d9-01e3-76d7-a8a6-1e66aae7cb16",
+            "execution_state_json": {
+              "sequence": 63605
+            }
+          }
+        ],
+        "tips": [
+          {
+            "checkpoint": 63605,
+            "updated_at": "2026-11-29T01:31:47.115346+00:00",
+            "subscriber_type": "cala.calculation_rollup"
+          }
+        ],
+        "subscriptions": null
+      }
+    },
+    "02-control-whole-20-uniform": {
+      "database": "oxsum_baseline_cala_e98c9503_1",
+      "catalog": {
+        "schemas": 1002,
+        "tables": 11161,
+        "indexes": 26392,
+        "triggers": 31291,
+        "sequences": 0,
+        "table_partitions": 0,
+        "partition_indexes": 0,
+        "database_bytes": 747148979,
+        "relation_bytes": 546701312,
+        "largest_relations": [
+          {
+            "nspname": "oxsum",
+            "relname": "operation_billing_terms",
+            "bytes": 15163392
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_records",
+            "bytes": 13475840
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "idempotency_records",
+            "bytes": 6995968
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "request_operations",
+            "bytes": 5251072
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_recovery",
+            "bytes": 5218304
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "request_log",
+            "bytes": 4816896
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "api_keys",
+            "bytes": 4399104
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "request_attempts",
+            "bytes": 3727360
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_recovery_attempts",
+            "bytes": 3686400
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_daily",
+            "bytes": 1998848
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "admin_audit",
+            "bytes": 1630208
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "business_mutations",
+            "bytes": 1056768
+          }
+        ],
+        "stats": {
+          "datid": "23240873",
+          "datname": "oxsum_baseline_cala_e98c9503_1",
+          "blks_hit": 14090375,
+          "sessions": 188,
+          "blks_read": 511203,
+          "conflicts": 0,
+          "deadlocks": 0,
+          "temp_bytes": 26771456,
+          "temp_files": 3,
+          "active_time": 68845.407,
+          "numbackends": 1,
+          "stats_reset": null,
+          "tup_deleted": 8845,
+          "tup_fetched": 5971645,
+          "tup_updated": 168257,
+          "xact_commit": 289097,
+          "session_time": 6681928.412,
+          "tup_inserted": 168906,
+          "tup_returned": 12490494,
+          "blk_read_time": 0,
+          "xact_rollback": 70053,
+          "blk_write_time": 0,
+          "sessions_fatal": 0,
+          "sessions_killed": 0,
+          "checksum_failures": null,
+          "sessions_abandoned": 10,
+          "checksum_last_failure": null,
+          "idle_in_transaction_time": 258718.635
+        }
+      }
+    },
+    "03-candidate-sse-5-uniform": {
+      "database": "oxsum_cala_perf_e98c9503_2",
+      "catalog": {
+        "schemas": 1,
+        "tables": 54,
+        "indexes": 98,
+        "triggers": 153,
+        "sequences": 2,
+        "table_partitions": 2,
+        "partition_indexes": 4,
+        "database_bytes": 109115059,
+        "relation_bytes": 99827712,
+        "largest_relations": [
+          {
+            "nspname": "public",
+            "relname": "cala_balance_history",
+            "bytes": 19283968
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_persistent_outbox_events_p0",
+            "bytes": 17121280
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_entry_events",
+            "bytes": 10780672
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_velocity_balance_history",
+            "bytes": 10649600
+          },
+          {
+            "nspname": "public",
+            "relname": "cf_evidence",
+            "bytes": 9879552
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_entries",
+            "bytes": 7921664
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_transaction_events",
+            "bytes": 4825088
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_current_balances",
+            "bytes": 4464640
+          },
+          {
+            "nspname": "public",
+            "relname": "cf_api_keys",
+            "bytes": 2506752
+          },
+          {
+            "nspname": "public",
+            "relname": "cf_operations",
+            "bytes": 1982464
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_accounts",
+            "bytes": 1785856
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_account_events",
+            "bytes": 1769472
+          }
+        ],
+        "stats": {
+          "datid": "23241275",
+          "datname": "oxsum_cala_perf_e98c9503_2",
+          "blks_hit": 7303234,
+          "sessions": 300,
+          "blks_read": 43425,
+          "conflicts": 0,
+          "deadlocks": 0,
+          "temp_bytes": 0,
+          "temp_files": 0,
+          "active_time": 33269.886,
+          "numbackends": 1,
+          "stats_reset": null,
+          "tup_deleted": 545,
+          "tup_fetched": 526679,
+          "tup_updated": 48429,
+          "xact_commit": 44274,
+          "session_time": 4742043.623,
+          "tup_inserted": 106920,
+          "tup_returned": 42031782,
+          "blk_read_time": 0,
+          "xact_rollback": 6,
+          "blk_write_time": 0,
+          "sessions_fatal": 0,
+          "sessions_killed": 0,
+          "checksum_failures": null,
+          "sessions_abandoned": 16,
+          "checksum_last_failure": null,
+          "idle_in_transaction_time": 54316.433
+        }
+      },
+      "queues": {
+        "outbox_pending": 0,
+        "nonterminal": 0,
+        "events": 27605,
+        "max_event": 27605,
+        "jobs": [
+          {
+            "id": "01a224d9-01e9-7220-98d7-7cdc9de0fb13",
+            "state": "pending",
+            "alive_at": "2026-11-29T01:56:25.466237+00:00",
+            "job_type": "cala.calculation_rollup",
+            "queue_id": null,
+            "woken_at": null,
+            "created_at": "2026-11-29T01:08:51.304325+00:00",
+            "execute_at": "2026-11-29T01:57:22.900101+00:00",
+            "unique_key": null,
+            "retry_clock": "app",
+            "attempt_index": 1,
+            "poller_instance_id": null
+          },
+          {
+            "id": "01a224d9-01e3-76d7-a8a6-1e66aae7cb16",
+            "state": "pending",
+            "alive_at": "2026-11-29T01:56:25.466237+00:00",
+            "job_type": "cala.ec_balance_rollup",
+            "queue_id": null,
+            "woken_at": null,
+            "created_at": "2026-11-29T01:08:51.298877+00:00",
+            "execute_at": "2026-11-29T01:57:22.900096+00:00",
+            "unique_key": null,
+            "retry_clock": "app",
+            "attempt_index": 1,
+            "poller_instance_id": null
+          }
+        ],
+        "states": [
+          {
+            "id": "01a224d9-01e9-7220-98d7-7cdc9de0fb13",
+            "execution_state_json": {
+              "sequence": 27605
+            }
+          },
+          {
+            "id": "01a224d9-01e3-76d7-a8a6-1e66aae7cb16",
+            "execution_state_json": {
+              "sequence": 27605
+            }
+          }
+        ],
+        "tips": [
+          {
+            "checkpoint": 27605,
+            "updated_at": "2026-11-29T01:57:20.440559+00:00",
+            "subscriber_type": "cala.calculation_rollup"
+          }
+        ],
+        "subscriptions": null
+      }
+    },
+    "03-control-sse-5-uniform": {
+      "database": "oxsum_baseline_cala_e98c9503_2",
+      "catalog": {
+        "schemas": 1002,
+        "tables": 11161,
+        "indexes": 26392,
+        "triggers": 31291,
+        "sequences": 0,
+        "table_partitions": 0,
+        "partition_indexes": 0,
+        "database_bytes": 711268019,
+        "relation_bytes": 510910464,
+        "largest_relations": [
+          {
+            "nspname": "oxsum",
+            "relname": "idempotency_records",
+            "bytes": 6176768
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "operation_billing_terms",
+            "bytes": 5840896
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_records",
+            "bytes": 4661248
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "api_keys",
+            "bytes": 4399104
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_recovery",
+            "bytes": 2113536
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "request_operations",
+            "bytes": 2113536
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "request_log",
+            "bytes": 2080768
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "admin_audit",
+            "bytes": 1630208
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_recovery_attempts",
+            "bytes": 1622016
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "request_attempts",
+            "bytes": 1589248
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "business_mutations",
+            "bytes": 1056768
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_daily",
+            "bytes": 606208
+          }
+        ],
+        "stats": {
+          "datid": "23241085",
+          "datname": "oxsum_baseline_cala_e98c9503_2",
+          "blks_hit": 10138085,
+          "sessions": 194,
+          "blks_read": 314121,
+          "conflicts": 0,
+          "deadlocks": 0,
+          "temp_bytes": 5939200,
+          "temp_files": 1,
+          "active_time": 57486.851,
+          "numbackends": 1,
+          "stats_reset": null,
+          "tup_deleted": 4289,
+          "tup_fetched": 4678091,
+          "tup_updated": 113856,
+          "xact_commit": 204826,
+          "session_time": 7995531.008,
+          "tup_inserted": 66601,
+          "tup_returned": 9399971,
+          "blk_read_time": 0,
+          "xact_rollback": 47283,
+          "blk_write_time": 0,
+          "sessions_fatal": 0,
+          "sessions_killed": 0,
+          "checksum_failures": null,
+          "sessions_abandoned": 11,
+          "checksum_last_failure": null,
+          "idle_in_transaction_time": 185147.448
+        }
+      }
+    },
+    "04-candidate-sse-20-uniform": {
+      "database": "oxsum_cala_perf_e98c9503_3",
+      "catalog": {
+        "schemas": 1,
+        "tables": 54,
+        "indexes": 98,
+        "triggers": 153,
+        "sequences": 2,
+        "table_partitions": 2,
+        "partition_indexes": 4,
+        "database_bytes": 231487155,
+        "relation_bytes": 222183424,
+        "largest_relations": [
+          {
+            "nspname": "public",
+            "relname": "cala_balance_history",
+            "bytes": 47620096
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_persistent_outbox_events_p0",
+            "bytes": 39395328
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_entry_events",
+            "bytes": 26656768
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_velocity_balance_history",
+            "bytes": 26271744
+          },
+          {
+            "nspname": "public",
+            "relname": "cf_evidence",
+            "bytes": 25911296
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_entries",
+            "bytes": 19128320
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_transaction_events",
+            "bytes": 11747328
+          },
+          {
+            "nspname": "public",
+            "relname": "cf_operations",
+            "bytes": 5128192
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_current_balances",
+            "bytes": 4448256
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_transactions",
+            "bytes": 3121152
+          },
+          {
+            "nspname": "public",
+            "relname": "cf_api_keys",
+            "bytes": 2506752
+          },
+          {
+            "nspname": "public",
+            "relname": "cala_accounts",
+            "bytes": 1785856
+          }
+        ],
+        "stats": {
+          "datid": "23241412",
+          "datname": "oxsum_cala_perf_e98c9503_3",
+          "blks_hit": 38171530,
+          "sessions": 306,
+          "blks_read": 118184,
+          "conflicts": 0,
+          "deadlocks": 0,
+          "temp_bytes": 22233088,
+          "temp_files": 2,
+          "active_time": 49514.591,
+          "numbackends": 1,
+          "stats_reset": null,
+          "tup_deleted": 563,
+          "tup_fetched": 1163119,
+          "tup_updated": 129834,
+          "xact_commit": 107413,
+          "session_time": 4997884.285,
+          "tup_inserted": 282437,
+          "tup_returned": 252036525,
+          "blk_read_time": 0,
+          "xact_rollback": 6,
+          "blk_write_time": 0,
+          "sessions_fatal": 0,
+          "sessions_killed": 0,
+          "checksum_failures": null,
+          "sessions_abandoned": 20,
+          "checksum_last_failure": null,
+          "idle_in_transaction_time": 101402.247
+        }
+      },
+      "queues": {
+        "outbox_pending": 0,
+        "nonterminal": 0,
+        "events": 63605,
+        "max_event": 63605,
+        "jobs": [
+          {
+            "id": "01a224d9-01e3-76d7-a8a6-1e66aae7cb16",
+            "state": "pending",
+            "alive_at": "2026-11-29T02:03:40.150417+00:00",
+            "job_type": "cala.ec_balance_rollup",
+            "queue_id": null,
+            "woken_at": null,
+            "created_at": "2026-11-29T01:08:51.298877+00:00",
+            "execute_at": "2026-11-29T02:04:41.340407+00:00",
+            "unique_key": null,
+            "retry_clock": "app",
+            "attempt_index": 1,
+            "poller_instance_id": null
+          },
+          {
+            "id": "01a224d9-01e9-7220-98d7-7cdc9de0fb13",
+            "state": "pending",
+            "alive_at": "2026-11-29T02:03:40.150417+00:00",
+            "job_type": "cala.calculation_rollup",
+            "queue_id": null,
+            "woken_at": null,
+            "created_at": "2026-11-29T01:08:51.304325+00:00",
+            "execute_at": "2026-11-29T02:04:41.340405+00:00",
+            "unique_key": null,
+            "retry_clock": "app",
+            "attempt_index": 1,
+            "poller_instance_id": null
+          }
+        ],
+        "states": [
+          {
+            "id": "01a224d9-01e9-7220-98d7-7cdc9de0fb13",
+            "execution_state_json": {
+              "sequence": 63605
+            }
+          },
+          {
+            "id": "01a224d9-01e3-76d7-a8a6-1e66aae7cb16",
+            "execution_state_json": {
+              "sequence": 63605
+            }
+          }
+        ],
+        "tips": [
+          {
+            "checkpoint": 63605,
+            "updated_at": "2026-11-29T02:04:35.264014+00:00",
+            "subscriber_type": "cala.calculation_rollup"
+          }
+        ],
+        "subscriptions": null
+      }
+    },
+    "04-control-sse-20-uniform": {
+      "database": "oxsum_baseline_cala_e98c9503_3",
+      "catalog": {
+        "schemas": 1002,
+        "tables": 11161,
+        "indexes": 26392,
+        "triggers": 31291,
+        "sequences": 0,
+        "table_partitions": 0,
+        "partition_indexes": 0,
+        "database_bytes": 698439347,
+        "relation_bytes": 499679232,
+        "largest_relations": [
+          {
+            "nspname": "oxsum",
+            "relname": "idempotency_records",
+            "bytes": 10059776
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "operation_billing_terms",
+            "bytes": 9617408
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_records",
+            "bytes": 7610368
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "api_keys",
+            "bytes": 4399104
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "request_operations",
+            "bytes": 3637248
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_recovery",
+            "bytes": 3514368
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "request_log",
+            "bytes": 3375104
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "request_attempts",
+            "bytes": 2514944
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_recovery_attempts",
+            "bytes": 2433024
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "admin_audit",
+            "bytes": 1630208
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "usage_daily",
+            "bytes": 1392640
+          },
+          {
+            "nspname": "oxsum",
+            "relname": "business_mutations",
+            "bytes": 1056768
+          }
+        ],
+        "stats": {
+          "datid": "23241553",
+          "datname": "oxsum_baseline_cala_e98c9503_3",
+          "blks_hit": 13540340,
+          "sessions": 141,
+          "blks_read": 326181,
+          "conflicts": 0,
+          "deadlocks": 0,
+          "temp_bytes": 0,
+          "temp_files": 0,
+          "active_time": 64105.153,
+          "numbackends": 1,
+          "stats_reset": null,
+          "tup_deleted": 5942,
+          "tup_fetched": 5697560,
+          "tup_updated": 121490,
+          "xact_commit": 185029,
+          "session_time": 7678877.627,
+          "tup_inserted": 101154,
+          "tup_returned": 7434372,
+          "blk_read_time": 0,
+          "xact_rollback": 36339,
+          "blk_write_time": 0,
+          "sessions_fatal": 0,
+          "sessions_killed": 0,
+          "checksum_failures": null,
+          "sessions_abandoned": 34,
+          "checksum_last_failure": null,
+          "idle_in_transaction_time": 226906.77
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "candidate": {
+    "source": "5308b9b978944e00704db47bf54abd879477fec9",
+    "binary_sha256": "5f8257b9a9d8de4cd9852d05b9b14c21ccc868106ca455c4f7f63b40c09cafa0",
+    "lock_sha256": "2befcfff447e8e62db14845ddca9efc31a63e8e60615bee5eaae5eb6007c0a9d",
+    "build_command": "SQLX_OFFLINE=true cargo build --release --locked --manifest-path experiments/cala-feasibility/Cargo.toml",
+    "toolchain": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: aarch64-apple-darwin\nrelease: 1.99.1\nLLVM version: 23.1.1",
+    "upstream_patch": "obix 0.21.1 src/lib.rs recursion_limit=256 only",
+    "dependencies": {
+      "cala-ledger": "0.37.0",
+      "sqlx": "0.9.1",
+      "es-entity": "0.24.0",
+      "job": "0.21.0",
+      "obix": "0.21.1 (patched)"
+    },
+    "seed": 20261128,
+    "working_tree": ""
+  },
+  "control": {
+    "source": "f98e21700b379719c279921f06dba229af7cd7a6",
+    "base": "ee1750d58adfdd41a6ed03afc268fa460d6dfb69",
+    "previous_experiment": "9945e434fda4fa42699de379749dc2c8384ee2f9",
+    "delta": "Test-only proof exporter opens an existing ledger; production source unchanged. OXSUM_GIT_SHA explicitly pinned for the new build.",
+    "production_fixes": [
+      "PR #1263 merged as 9abad12e",
+      "PR #1265 reviewed production 1425b9e1, CI pending"
+    ],
+    "review": "current-agent review explicitly authorized by user; no independent reviewer",
+    "validation": "Prior full combined validation reused for unchanged production source; new C1 and focused Clippy required for the test helper.",
+    "build_log": "../combined-validation/proof-export-release-build.log",
+    "files": {
+      "oxsum": "6c9459d13cb897889fe5f6ed2bb9120fa241fb9347a09333628bc6e72570ed18",
+      "gateway_baseline": "25541296138c4a0725bb444dbe829609a94130a70a84906c46ce140b59775454"
+    },
+    "working_tree": ""
+  },
+  "control_seed": "oxsum_baseline_238d1864e2_reported",
+  "candidate_seed": "oxsum_cala_perf_e98c9503_seed",
+  "seed": 20261128,
+  "environment": "shared local Mac/Docker; no Linux capacity certification"
+}

@@ -1,0 +1,126 @@
+[
+  {
+    "point": "01-control-whole-5-uniform",
+    "status": "passed",
+    "passed": true,
+    "errors": [],
+    "inconclusive": [],
+    "open_holds": 0,
+    "pending_recovery": 0,
+    "customers_count": 1000,
+    "operations_count": 2700,
+    "proofs_count": 1
+  },
+  {
+    "point": "01-candidate-whole-5-uniform",
+    "status": "completed",
+    "passed": true,
+    "expected_charge_each": 192,
+    "expected_operations": 2700,
+    "totals": {
+      "operations": 2700,
+      "closed": 2700,
+      "correct_charges": 2700,
+      "usage": 2700,
+      "provider": 2700,
+      "outbox": 2700,
+      "evidence": 5400,
+      "recovery": 0,
+      "database_bytes": 108902067,
+      "unbalanced": 0
+    },
+    "account_mismatches": [],
+    "proof_log": "{\"gate\":\"independent_receipts_tamper_customer_substitution\",\"receipts\":5400,\"status\":\"passed\"}\n"
+  },
+  {
+    "point": "02-candidate-whole-20-uniform",
+    "status": "completed",
+    "passed": true,
+    "expected_charge_each": 192,
+    "expected_operations": 7200,
+    "totals": {
+      "operations": 7200,
+      "closed": 7200,
+      "correct_charges": 7200,
+      "usage": 7200,
+      "provider": 7200,
+      "outbox": 7200,
+      "evidence": 14400,
+      "recovery": 0,
+      "database_bytes": 231315123,
+      "unbalanced": 0
+    },
+    "account_mismatches": [],
+    "proof_log": "{\"gate\":\"independent_receipts_tamper_customer_substitution\",\"receipts\":14400,\"status\":\"passed\"}\n"
+  },
+  {
+    "point": "02-control-whole-20-uniform",
+    "status": "passed",
+    "passed": true,
+    "errors": [],
+    "inconclusive": [],
+    "open_holds": 0,
+    "pending_recovery": 0,
+    "customers_count": 1000,
+    "operations_count": 7200,
+    "proofs_count": 1
+  },
+  {
+    "point": "03-control-sse-5-uniform",
+    "status": "passed",
+    "passed": true,
+    "errors": [],
+    "inconclusive": [],
+    "open_holds": 0,
+    "pending_recovery": 0,
+    "customers_count": 1000,
+    "operations_count": 2700,
+    "proofs_count": 1
+  },
+  {
+    "point": "03-candidate-sse-5-uniform",
+    "status": "completed",
+    "passed": true,
+    "expected_charge_each": 192,
+    "expected_operations": 2700,
+    "totals": {
+      "operations": 2700,
+      "closed": 2700,
+      "correct_charges": 2700,
+      "usage": 2700,
+      "provider": 2700,
+      "outbox": 2700,
+      "evidence": 5400,
+      "recovery": 0,
+      "database_bytes": 109115059,
+      "unbalanced": 0
+    },
+    "account_mismatches": [],
+    "proof_log": "{\"gate\":\"independent_receipts_tamper_customer_substitution\",\"receipts\":5400,\"status\":\"passed\"}\n"
+  },
+  {
+    "point": "04-candidate-sse-20-uniform",
+    "status": "completed",
+    "passed": true,
+    "expected_charge_each": 192,
+    "expected_operations": 7200,
+    "totals": {
+      "operations": 7200,
+      "closed": 7200,
+      "correct_charges": 7200,
+      "usage": 7200,
+      "provider": 7200,
+      "outbox": 7200,
+      "evidence": 14400,
+      "recovery": 0,
+      "database_bytes": 231487155,
+      "unbalanced": 0
+    },
+    "account_mismatches": [],
+    "proof_log": "{\"gate\":\"independent_receipts_tamper_customer_substitution\",\"receipts\":14400,\"status\":\"passed\"}\n"
+  },
+  {
+    "point": "04-control-sse-20-uniform",
+    "status": "failed_or_stopped"
+  }
+]

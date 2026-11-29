@@ -1,0 +1,112 @@
+[
+  {
+    "body": {
+      "version": 1,
+      "business": "5b21f174-5abd-58fc-a664-0612b94efe60",
+      "customer": "24c27b95-5c21-5d49-a5ee-16c3ee48dfae",
+      "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+      "wallet": "6d1699c1-61dc-5b42-95cc-64e5680d4475",
+      "revenue": "730ce0a7-42f0-5979-be00-8f5121b686de",
+      "operation": "3fa55400-7e8b-5e63-811c-b52686d3b03c",
+      "transaction": "fd2dc770-7c5f-56e9-9187-61699c275fcf",
+      "fingerprint": "23b670e8b10384a9d38b51008d2869fa8de489c9512e28b7cd24064117966b69",
+      "kind": "reserve",
+      "quantity": null,
+      "price": 1000000,
+      "hold": 80000000,
+      "charge": 0,
+      "released": 0,
+      "lines": [
+        {
+          "entry": "01a224d7-7d22-72c1-b5fc-ab999aab19b5",
+          "transaction": "fd2dc770-7c5f-56e9-9187-61699c275fcf",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "6d1699c1-61dc-5b42-95cc-64e5680d4475",
+          "currency": "XTS",
+          "layer": "pending",
+          "direction": "debit",
+          "minor": 80000000
+        },
+        {
+          "entry": "01a224d7-7d22-72c1-b5fc-ab9a8b6ece3b",
+          "transaction": "fd2dc770-7c5f-56e9-9187-61699c275fcf",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "730ce0a7-42f0-5979-be00-8f5121b686de",
+          "currency": "XTS",
+          "layer": "pending",
+          "direction": "credit",
+          "minor": 80000000
+        }
+      ],
+      "sequence": 1,
+      "previous": ""
+    },
+    "hash": "e7b1c88172693fb316ce832cad0c8a6ea83fcf0744bc8fec8d61e9e3bcad59a4",
+    "signature": "408f1e28e9e69e25954443df2756020f67d621df13f7bbaad2b5a892781c532457e615b81e5fc2fc38632dc2814d13c40a168263aa51f18dd1bf572039084705"
+  },
+  {
+    "body": {
+      "version": 1,
+      "business": "5b21f174-5abd-58fc-a664-0612b94efe60",
+      "customer": "24c27b95-5c21-5d49-a5ee-16c3ee48dfae",
+      "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+      "wallet": "6d1699c1-61dc-5b42-95cc-64e5680d4475",
+      "revenue": "730ce0a7-42f0-5979-be00-8f5121b686de",
+      "operation": "3fa55400-7e8b-5e63-811c-b52686d3b03c",
+      "transaction": "04b83422-27b1-5256-9a42-b6fe1f82cb16",
+      "fingerprint": "23b670e8b10384a9d38b51008d2869fa8de489c9512e28b7cd24064117966b69",
+      "kind": "usage",
+      "quantity": 30,
+      "price": 1000000,
+      "hold": 80000000,
+      "charge": 30000000,
+      "released": 80000000,
+      "lines": [
+        {
+          "entry": "01a224d7-7d2a-75d3-9866-20eb5a34fabc",
+          "transaction": "04b83422-27b1-5256-9a42-b6fe1f82cb16",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "730ce0a7-42f0-5979-be00-8f5121b686de",
+          "currency": "XTS",
+          "layer": "pending",
+          "direction": "debit",
+          "minor": 80000000
+        },
+        {
+          "entry": "01a224d7-7d2a-75d3-9866-20eca30aab31",
+          "transaction": "04b83422-27b1-5256-9a42-b6fe1f82cb16",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "6d1699c1-61dc-5b42-95cc-64e5680d4475",
+          "currency": "XTS",
+          "layer": "pending",
+          "direction": "credit",
+          "minor": 80000000
+        },
+        {
+          "entry": "01a224d7-7d2a-75d3-9866-20ed4a987c3f",
+          "transaction": "04b83422-27b1-5256-9a42-b6fe1f82cb16",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "6d1699c1-61dc-5b42-95cc-64e5680d4475",
+          "currency": "XTS",
+          "layer": "settled",
+          "direction": "debit",
+          "minor": 30000000
+        },
+        {
+          "entry": "01a224d7-7d2a-75d3-9866-20ee94873842",
+          "transaction": "04b83422-27b1-5256-9a42-b6fe1f82cb16",
+          "journal": "fa926a63-330e-5a92-8445-e3527ae95811",
+          "account": "730ce0a7-42f0-5979-be00-8f5121b686de",
+          "currency": "XTS",
+          "layer": "settled",
+          "direction": "credit",
+          "minor": 30000000
+        }
+      ],
+      "sequence": 2,
+      "previous": "e7b1c88172693fb316ce832cad0c8a6ea83fcf0744bc8fec8d61e9e3bcad59a4"
+    },
+    "hash": "c272200c9241954345069302376f0d7cc6393fe2561ab4ec3f6be9be7ed9f607",
+    "signature": "f4214d413ab624322a0b3f7c4e3d9b69d632d925fd7a0f8db26fdea90e4d59fd3c683fa1c12fe65b018d60e10fe656c6db27736aa8afeec7fcf80d501dfd9b0f"
+  }
+]

@@ -1,0 +1,172 @@
+[
+  {
+    "stream": false,
+    "fault": "normal",
+    "database": "oxsum_cala_http_8c7ac2ac_0_normal",
+    "status": 200,
+    "terminal_success": true,
+    "snapshot": {
+      "operations": 1,
+      "closed": 1,
+      "charge": 192,
+      "usage": 1,
+      "evidence": 2,
+      "outbox": 1,
+      "provider": 1,
+      "pending": 0
+    },
+    "proxy_events": [],
+    "passed": true
+  },
+  {
+    "stream": false,
+    "fault": "rollback",
+    "database": "oxsum_cala_http_8c7ac2ac_0_rollback",
+    "status": 503,
+    "terminal_success": false,
+    "snapshot": {
+      "operations": 1,
+      "closed": 0,
+      "charge": 0,
+      "usage": 0,
+      "evidence": 1,
+      "outbox": 0,
+      "provider": 1,
+      "pending": -1024
+    },
+    "proxy_events": [],
+    "passed": true
+  },
+  {
+    "stream": false,
+    "fault": "after",
+    "database": "oxsum_cala_http_8c7ac2ac_0_after",
+    "status": 200,
+    "terminal_success": true,
+    "snapshot": {
+      "operations": 1,
+      "closed": 1,
+      "charge": 192,
+      "usage": 1,
+      "evidence": 2,
+      "outbox": 1,
+      "provider": 1,
+      "pending": 0
+    },
+    "proxy_events": [
+      {
+        "fault": "lost_actual_commit_ack",
+        "server_command_complete": "COMMIT"
+      }
+    ],
+    "passed": true
+  },
+  {
+    "stream": false,
+    "fault": "before",
+    "database": "oxsum_cala_http_8c7ac2ac_0_before",
+    "status": 503,
+    "terminal_success": false,
+    "snapshot": {
+      "operations": 1,
+      "closed": 0,
+      "charge": 0,
+      "usage": 0,
+      "evidence": 1,
+      "outbox": 0,
+      "provider": 1,
+      "pending": -1024
+    },
+    "proxy_events": [
+      {
+        "fault": "closed_before_commit_forward"
+      }
+    ],
+    "passed": true
+  },
+  {
+    "stream": true,
+    "fault": "normal",
+    "database": "oxsum_cala_http_8c7ac2ac_1_normal",
+    "status": 200,
+    "terminal_success": true,
+    "snapshot": {
+      "operations": 1,
+      "closed": 1,
+      "charge": 192,
+      "usage": 1,
+      "evidence": 2,
+      "outbox": 1,
+      "provider": 1,
+      "pending": 0
+    },
+    "proxy_events": [],
+    "passed": true
+  },
+  {
+    "stream": true,
+    "fault": "rollback",
+    "database": "oxsum_cala_http_8c7ac2ac_1_rollback",
+    "status": 200,
+    "terminal_success": false,
+    "snapshot": {
+      "operations": 1,
+      "closed": 0,
+      "charge": 0,
+      "usage": 0,
+      "evidence": 1,
+      "outbox": 0,
+      "provider": 1,
+      "pending": -1024
+    },
+    "proxy_events": [],
+    "passed": true
+  },
+  {
+    "stream": true,
+    "fault": "after",
+    "database": "oxsum_cala_http_8c7ac2ac_1_after",
+    "status": 200,
+    "terminal_success": true,
+    "snapshot": {
+      "operations": 1,
+      "closed": 1,
+      "charge": 192,
+      "usage": 1,
+      "evidence": 2,
+      "outbox": 1,
+      "provider": 1,
+      "pending": 0
+    },
+    "proxy_events": [
+      {
+        "fault": "lost_actual_commit_ack",
+        "server_command_complete": "COMMIT"
+      }
+    ],
+    "passed": true
+  },
+  {
+    "stream": true,
+    "fault": "before",
+    "database": "oxsum_cala_http_8c7ac2ac_1_before",
+    "status": 200,
+    "terminal_success": false,
+    "snapshot": {
+      "operations": 1,
+      "closed": 0,
+      "charge": 0,
+      "usage": 0,
+      "evidence": 1,
+      "outbox": 0,
+      "provider": 1,
+      "pending": -1024
+    },
+    "proxy_events": [
+      {
+        "fault": "closed_before_commit_forward"
+      }
+    ],
+    "passed": true
+  }
+]

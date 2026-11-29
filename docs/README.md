@@ -22,6 +22,7 @@ Use this page to pick a document. Longer pages disagree with themselves in place
 | Day-to-day UI | [User guide](user-guide.md) and [DESIGN.md](../DESIGN.md) |
 | Security or support | [SECURITY.md](../SECURITY.md), [SUPPORT.md](../SUPPORT.md) |
 | What is unfinished | [TODO.md](../TODO.md), one row per open issue |
+| Cala accounting experiment and adoption limits | [Feasibility report](benchmarks/cala-feasibility/report.md) and [capability/proof mapping](benchmarks/cala-feasibility/design.md) |
 
 `product-page.md` is the short overview. `product.md` is the long behavior specification. `decisions.md` is the decision record, not a second product spec.
 

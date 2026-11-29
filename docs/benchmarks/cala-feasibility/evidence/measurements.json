@@ -1,0 +1,876 @@
+{
+  "schema_version": 1,
+  "scope": "Exploratory minimum vertical slice, not full oxsum performance parity",
+  "completed_runs": 7,
+  "stopped_or_failed_runs": 1,
+  "unexecuted_runs": 2,
+  "expected_runs": 10,
+  "runs": [
+    {
+      "name": "01-control-whole-5-uniform",
+      "status": "completed",
+      "database": "oxsum_baseline_cala_e98c9503_0",
+      "offered_rate": 5,
+      "stream": false,
+      "hot": false,
+      "scheduled": 1500,
+      "records": 1500,
+      "completed": 1500,
+      "outcomes": {
+        "completed": 1500
+      },
+      "error_rate": 0.0,
+      "partial_records_only": false,
+      "throughput_including_drain": 4.999950258128189,
+      "latency_ms": {
+        "p50": 67.758,
+        "p95": 83.446,
+        "p99": 114.769,
+        "max": 158.447
+      },
+      "overhead_ms": {
+        "p50": 67.758,
+        "p95": 83.446,
+        "p99": 114.769,
+        "max": 158.447
+      },
+      "first_content_ms": {
+        "p50": 67.752,
+        "p95": 83.444,
+        "p99": 114.767,
+        "max": 158.44
+      },
+      "quiet_latency_ms": {
+        "p50": 67.758,
+        "p95": 83.446,
+        "p99": 114.769,
+        "max": 158.447
+      },
+      "dispatch_delay_ms": {
+        "p50": 2.364,
+        "p95": 3.722,
+        "p99": 14.367,
+        "max": 74.871
+      },
+      "slo_goodput_common": 4.923333333333333,
+      "oracle_passed": true,
+      "guard": {
+        "returncode": 0,
+        "stop": null,
+        "elapsed_seconds": 521.8535362919793
+      },
+      "resources": {
+        "guard_samples": 168,
+        "observation_errors": 0,
+        "pg_effective_peak_bytes": 2965225472,
+        "vm_available_min_bytes": 5447335936,
+        "disk_free_min_bytes": 137515425792,
+        "app_rss_peak_bytes": 35274752,
+        "connections_peak_including_observers": 13,
+        "sampled_lock_waiters": {},
+        "external_build_elapsed_seconds": [
+          182.93808933300897,
+          186.04705808288418
+        ],
+        "observer_samples": 136,
+        "database_first_observed_bytes": 660887219,
+        "database_last_observed_bytes": 678688435,
+        "deadlocks_last_observed": 0,
+        "outbox_pending_peak": null,
+        "nonterminal_peak": null,
+        "last_queues": null,
+        "pool_acquire_latency_us": {
+          "count": 95526,
+          "max": 10702,
+          "p50": 192,
+          "p95": 392,
+          "p99": 726
+        },
+        "control_load_system_limited": true,
+        "control_competing_work_samples": 1,
+        "control_mock_schedule_deviation_us": {
+          "count": 0,
+          "p50": null,
+          "p95": null,
+          "p99": null
+        }
+      }
+    },
+    {
+      "name": "01-candidate-whole-5-uniform",
+      "status": "completed",
+      "database": "oxsum_cala_perf_e98c9503_0",
+      "offered_rate": 5,
+      "stream": false,
+      "hot": false,
+      "scheduled": 1500,
+      "records": 1500,
+      "completed": 1500,
+      "outcomes": {
+        "completed": 1500
+      },
+      "error_rate": 0.0,
+      "partial_records_only": false,
+      "throughput_including_drain": 5.0027572988689935,
+      "latency_ms": {
+        "p50": 36.59504186362028,
+        "p95": 44.25400006584823,
+        "p99": 51.03141698054969,
+        "max": 137.19508284702897
+      },
+      "overhead_ms": {
+        "p50": 36.59504186362028,
+        "p95": 44.25400006584823,
+        "p99": 51.03141698054969,
+        "max": 137.19508284702897
+      },
+      "first_content_ms": {
+        "p50": 36.578582832589746,
+        "p95": 44.23466604202986,
+        "p99": 51.020583137869835,
+        "max": 137.17549992725253
+      },
+      "quiet_latency_ms": {
+        "p50": 36.59504186362028,
+        "p95": 44.25400006584823,
+        "p99": 51.03141698054969,
+        "max": 137.19508284702897
+      },
+      "dispatch_delay_ms": {
+        "p50": 1.2762919068336487,
+        "p95": 1.435082871466875,
+        "p99": 1.587333157658577,
+        "max": 3.6701250355690718
+      },
+      "slo_goodput_common": 4.996666666666667,
+      "oracle_passed": true,
+      "guard": {
+        "returncode": 0,
+        "stop": null,
+        "elapsed_seconds": 423.95733008300886
+      },
+      "resources": {
+        "guard_samples": 136,
+        "observation_errors": 0,
+        "pg_effective_peak_bytes": 1201618944,
+        "vm_available_min_bytes": 6965764096,
+        "disk_free_min_bytes": 137410641920,
+        "app_rss_peak_bytes": 26689536,
+        "connections_peak_including_observers": 10,
+        "sampled_lock_waiters": {},
+        "external_build_elapsed_seconds": [],
+        "observer_samples": 136,
+        "database_first_observed_bytes": 33191603,
+        "database_last_observed_bytes": 109041331,
+        "deadlocks_last_observed": 0,
+        "outbox_pending_peak": 3,
+        "nonterminal_peak": 1,
+        "last_queues": {
+          "outbox_pending": 0,
+          "cala_events": 27605,
+          "jobs": [
+            {
+              "job_type": "cala.ec_balance_rollup",
+              "state": "pending",
+              "attempt_index": 1,
+              "heartbeat_age": 48.697713
+            },
+            {
+              "job_type": "cala.calculation_rollup",
+              "state": "pending",
+              "attempt_index": 1,
+              "heartbeat_age": 48.697713
+            }
+          ],
+          "subscriptions": null,
+          "operations": 2700,
+          "nonterminal": 0
+        },
+        "pool_acquire_latency_us": "not instrumented",
+        "control_load_system_limited": null,
+        "control_competing_work_samples": null,
+        "control_mock_schedule_deviation_us": null
+      }
+    },
+    {
+      "name": "02-candidate-whole-20-uniform",
+      "status": "completed",
+      "database": "oxsum_cala_perf_e98c9503_1",
+      "offered_rate": 20,
+      "stream": false,
+      "hot": false,
+      "scheduled": 6000,
+      "records": 6000,
+      "completed": 6000,
+      "outcomes": {
+        "completed": 6000
+      },
+      "error_rate": 0.0,
+      "partial_records_only": false,
+      "throughput_including_drain": 20.00200481762106,
+      "latency_ms": {
+        "p50": 16.00045897066593,
+        "p95": 20.34249994903803,
+        "p99": 30.994500033557415,
+        "max": 152.71487506106496
+      },
+      "overhead_ms": {
+        "p50": 16.00045897066593,
+        "p95": 20.34249994903803,
+        "p99": 30.994500033557415,
+        "max": 152.71487506106496
+      },
+      "first_content_ms": {
+        "p50": 15.987541992217302,
+        "p95": 20.337749971076846,
+        "p99": 30.986833153292537,
+        "max": 152.70779212005436
+      },
+      "quiet_latency_ms": {
+        "p50": 16.00045897066593,
+        "p95": 20.34249994903803,
+        "p99": 30.994500033557415,
+        "max": 152.71487506106496
+      },
+      "dispatch_delay_ms": {
+        "p50": 1.2684999965131283,
+        "p95": 1.4107078313827515,
+        "p99": 1.5345828142017126,
+        "max": 21.454457892104983
+      },
+      "slo_goodput_common": 19.993333333333332,
+      "oracle_passed": true,
+      "guard": {
+        "returncode": 0,
+        "stop": null,
+        "elapsed_seconds": 427.08623024984263
+      },
+      "resources": {
+        "guard_samples": 138,
+        "observation_errors": 0,
+        "pg_effective_peak_bytes": 1374502912,
+        "vm_available_min_bytes": 7029051392,
+        "disk_free_min_bytes": 137291771904,
+        "app_rss_peak_bytes": 31424512,
+        "connections_peak_including_observers": 14,
+        "sampled_lock_waiters": {
+          "LWLock/WALWrite": 1
+        },
+        "external_build_elapsed_seconds": [],
+        "observer_samples": 138,
+        "database_first_observed_bytes": 33232563,
+        "database_last_observed_bytes": 231454387,
+        "deadlocks_last_observed": 0,
+        "outbox_pending_peak": 5,
+        "nonterminal_peak": 1,
+        "last_queues": {
+          "outbox_pending": 0,
+          "cala_events": 63605,
+          "jobs": [
+            {
+              "job_type": "cala.ec_balance_rollup",
+              "state": "pending",
+              "attempt_index": 1,
+              "heartbeat_age": 51.911731
+            },
+            {
+              "job_type": "cala.calculation_rollup",
+              "state": "pending",
+              "attempt_index": 1,
+              "heartbeat_age": 51.911731
+            }
+          ],
+          "subscriptions": null,
+          "operations": 7200,
+          "nonterminal": 0
+        },
+        "pool_acquire_latency_us": "not instrumented",
+        "control_load_system_limited": null,
+        "control_competing_work_samples": null,
+        "control_mock_schedule_deviation_us": null
+      }
+    },
+    {
+      "name": "02-control-whole-20-uniform",
+      "status": "completed",
+      "database": "oxsum_baseline_cala_e98c9503_1",
+      "offered_rate": 20,
+      "stream": false,
+      "hot": false,
+      "scheduled": 6000,
+      "records": 6000,
+      "completed": 6000,
+      "outcomes": {
+        "completed": 6000
+      },
+      "error_rate": 0.0,
+      "partial_records_only": false,
+      "throughput_including_drain": 19.999846417846047,
+      "latency_ms": {
+        "p50": 40.961,
+        "p95": 71.34,
+        "p99": 115.027,
+        "max": 327.816
+      },
+      "overhead_ms": {
+        "p50": 40.961,
+        "p95": 71.34,
+        "p99": 115.027,
+        "max": 327.816
+      },
+      "first_content_ms": {
+        "p50": 40.959,
+        "p95": 71.337,
+        "p99": 115.025,
+        "max": 327.784
+      },
+      "quiet_latency_ms": {
+        "p50": 40.961,
+        "p95": 71.34,
+        "p99": 115.027,
+        "max": 327.816
+      },
+      "dispatch_delay_ms": {
+        "p50": 2.256,
+        "p95": 3.087,
+        "p99": 10.305,
+        "max": 67.91
+      },
+      "slo_goodput_common": 19.713333333333335,
+      "oracle_passed": true,
+      "guard": {
+        "returncode": 0,
+        "stop": null,
+        "elapsed_seconds": 535.4354567499831
+      },
+      "resources": {
+        "guard_samples": 173,
+        "observation_errors": 0,
+        "pg_effective_peak_bytes": 4043223040,
+        "vm_available_min_bytes": 4558991360,
+        "disk_free_min_bytes": 135352102912,
+        "app_rss_peak_bytes": 39403520,
+        "connections_peak_including_observers": 14,
+        "sampled_lock_waiters": {},
+        "external_build_elapsed_seconds": [],
+        "observer_samples": 173,
+        "database_first_observed_bytes": 646174387,
+        "database_last_observed_bytes": 715986611,
+        "deadlocks_last_observed": 0,
+        "outbox_pending_peak": null,
+        "nonterminal_peak": null,
+        "last_queues": null,
+        "pool_acquire_latency_us": {
+          "count": 194494,
+          "max": 20576,
+          "p50": 167,
+          "p95": 263,
+          "p99": 403
+        },
+        "control_load_system_limited": false,
+        "control_competing_work_samples": 0,
+        "control_mock_schedule_deviation_us": {
+          "count": 0,
+          "p50": null,
+          "p95": null,
+          "p99": null
+        }
+      }
+    },
+    {
+      "name": "03-control-sse-5-uniform",
+      "status": "completed",
+      "database": "oxsum_baseline_cala_e98c9503_2",
+      "offered_rate": 5,
+      "stream": true,
+      "hot": false,
+      "scheduled": 1500,
+      "records": 1500,
+      "completed": 1500,
+      "outcomes": {
+        "completed": 1500
+      },
+      "error_rate": 0.0,
+      "partial_records_only": false,
+      "throughput_including_drain": 4.919927511460822,
+      "latency_ms": {
+        "p50": 5071.123,
+        "p95": 5094.102,
+        "p99": 5152.808,
+        "max": 5410.002
+      },
+      "overhead_ms": {
+        "p50": 71.12299999999959,
+        "p95": 94.10199999999986,
+        "p99": 152.808,
+        "max": 410.0020000000004
+      },
+      "first_content_ms": {
+        "p50": 245.104,
+        "p95": 261.351,
+        "p99": 303.804,
+        "max": 583.148
+      },
+      "quiet_latency_ms": {
+        "p50": 5071.123,
+        "p95": 5094.102,
+        "p99": 5152.808,
+        "max": 5410.002
+      },
+      "dispatch_delay_ms": {
+        "p50": 2.457,
+        "p95": 4.777,
+        "p99": 12.782,
+        "max": 60.34
+      },
+      "slo_goodput_common": 4.82,
+      "oracle_passed": true,
+      "guard": {
+        "returncode": 0,
+        "stop": null,
+        "elapsed_seconds": 560.2257749170531
+      },
+      "resources": {
+        "guard_samples": 180,
+        "observation_errors": 0,
+        "pg_effective_peak_bytes": 3631620096,
+        "vm_available_min_bytes": 5037486080,
+        "disk_free_min_bytes": 133900324864,
+        "app_rss_peak_bytes": 115834880,
+        "connections_peak_including_observers": 15,
+        "sampled_lock_waiters": {
+          "LWLock/WALWrite": 1
+        },
+        "external_build_elapsed_seconds": [
+          102.78896295791492,
+          105.91541845793836,
+          109.04402262507938,
+          112.16401558299549,
+          115.27046979195438,
+          118.43855558312498,
+          121.5491676251404,
+          124.65833800006658,
+          127.76922999997623,
+          130.89787574997172,
+          134.0044733749237,
+          137.11681270808913,
+          140.2152553750202,
+          143.34717116691172,
+          146.48281016713008,
+          149.59057383309118,
+          152.700116999913,
+          155.80383104202338,
+          158.94418808305636,
+          162.06902666692622,
+          165.17733829212375,
+          168.27969700004905,
+          171.38512949994765,
+          174.62851812504232,
+          177.83505608304404,
+          181.10172224999405,
+          184.26637608301826,
+          187.40165770798922,
+          190.49324204213917,
+          193.6138527081348,
+          196.6887576249428,
+          199.7999974580016,
+          202.87793154199608,
+          205.99530445807613,
+          209.09196679200977,
+          212.18249616702087,
+          215.28651529201306,
+          218.40757983294316,
+          221.51617220812477,
+          224.61944520799443,
+          264.9984147499781,
+          268.0801751250401,
+          271.19124333304353,
+          274.2980476671364,
+          277.40266237501055,
+          280.5021153751295
+        ],
+        "observer_samples": 178,
+        "database_first_observed_bytes": 646215347,
+        "database_last_observed_bytes": 701830835,
+        "deadlocks_last_observed": 0,
+        "outbox_pending_peak": null,
+        "nonterminal_peak": null,
+        "last_queues": null,
+        "pool_acquire_latency_us": {
+          "count": 100103,
+          "max": 65004,
+          "p50": 207,
+          "p95": 387,
+          "p99": 587
+        },
+        "control_load_system_limited": true,
+        "control_competing_work_samples": 27,
+        "control_mock_schedule_deviation_us": {
+          "count": 153000,
+          "max": 84528,
+          "p50": 1116,
+          "p95": 2053,
+          "p99": 8988
+        }
+      }
+    },
+    {
+      "name": "03-candidate-sse-5-uniform",
+      "status": "completed",
+      "database": "oxsum_cala_perf_e98c9503_2",
+      "offered_rate": 5,
+      "stream": true,
+      "hot": false,
+      "scheduled": 1500,
+      "records": 1500,
+      "completed": 1500,
+      "outcomes": {
+        "completed": 1500
+      },
+      "error_rate": 0.0,
+      "partial_records_only": false,
+      "throughput_including_drain": 4.920130834867186,
+      "latency_ms": {
+        "p50": 5039.184750057757,
+        "p95": 5051.093416055664,
+        "p99": 5060.062874807045,
+        "max": 5115.346415899694
+      },
+      "overhead_ms": {
+        "p50": 39.1847500577569,
+        "p95": 51.09341605566442,
+        "p99": 60.062874807044864,
+        "max": 115.34641589969397
+      },
+      "first_content_ms": {
+        "p50": 222.4222500808537,
+        "p95": 231.06970894150436,
+        "p99": 239.7692920640111,
+        "max": 297.66574990935624
+      },
+      "quiet_latency_ms": {
+        "p50": 5039.184750057757,
+        "p95": 5051.093416055664,
+        "p99": 5060.062874807045,
+        "max": 5115.346415899694
+      },
+      "dispatch_delay_ms": {
+        "p50": 1.0157078504562378,
+        "p95": 1.371124992147088,
+        "p99": 1.7553330399096012,
+        "max": 6.709125125780702
+      },
+      "slo_goodput_common": 4.993333333333333,
+      "oracle_passed": true,
+      "guard": {
+        "returncode": 0,
+        "stop": null,
+        "elapsed_seconds": 434.73817491694354
+      },
+      "resources": {
+        "guard_samples": 139,
+        "observation_errors": 0,
+        "pg_effective_peak_bytes": 1455759360,
+        "vm_available_min_bytes": 6992134144,
+        "disk_free_min_bytes": 133743632384,
+        "app_rss_peak_bytes": 29687808,
+        "connections_peak_including_observers": 13,
+        "sampled_lock_waiters": {},
+        "external_build_elapsed_seconds": [],
+        "observer_samples": 140,
+        "database_first_observed_bytes": 32413363,
+        "database_last_observed_bytes": 109115059,
+        "deadlocks_last_observed": 0,
+        "outbox_pending_peak": 3,
+        "nonterminal_peak": 50,
+        "last_queues": {
+          "outbox_pending": 0,
+          "cala_events": 27605,
+          "jobs": [
+            {
+              "job_type": "cala.calculation_rollup",
+              "state": "pending",
+              "attempt_index": 1,
+              "heartbeat_age": 59.355325
+            },
+            {
+              "job_type": "cala.ec_balance_rollup",
+              "state": "pending",
+              "attempt_index": 1,
+              "heartbeat_age": 59.355325
+            }
+          ],
+          "subscriptions": null,
+          "operations": 2700,
+          "nonterminal": 0
+        },
+        "pool_acquire_latency_us": "not instrumented",
+        "control_load_system_limited": null,
+        "control_competing_work_samples": null,
+        "control_mock_schedule_deviation_us": null
+      }
+    },
+    {
+      "name": "04-candidate-sse-20-uniform",
+      "status": "completed",
+      "database": "oxsum_cala_perf_e98c9503_3",
+      "offered_rate": 20,
+      "stream": true,
+      "hot": false,
+      "scheduled": 6000,
+      "records": 6000,
+      "completed": 6000,
+      "outcomes": {
+        "completed": 6000
+      },
+      "error_rate": 0.0,
+      "partial_records_only": false,
+      "throughput_including_drain": 19.673984778201547,
+      "latency_ms": {
+        "p50": 5017.602333100513,
+        "p95": 5027.091792086139,
+        "p99": 5072.001833003014,
+        "max": 5188.355499878526
+      },
+      "overhead_ms": {
+        "p50": 17.602333100512624,
+        "p95": 27.09179208613932,
+        "p99": 72.00183300301433,
+        "max": 188.35549987852573
+      },
+      "first_content_ms": {
+        "p50": 208.80316710099578,
+        "p95": 213.22875004261732,
+        "p99": 235.5425418354571,
+        "max": 330.03908302634954
+      },
+      "quiet_latency_ms": {
+        "p50": 5017.602333100513,
+        "p95": 5027.091792086139,
+        "p99": 5072.001833003014,
+        "max": 5188.355499878526
+      },
+      "dispatch_delay_ms": {
+        "p50": 0.27941702865064144,
+        "p95": 0.9608750697225332,
+        "p99": 2.3362089414149523,
+        "max": 29.78224982507527
+      },
+      "slo_goodput_common": 19.906666666666666,
+      "oracle_passed": true,
+      "guard": {
+        "returncode": 0,
+        "stop": null,
+        "elapsed_seconds": 437.45830620778725
+      },
+      "resources": {
+        "guard_samples": 141,
+        "observation_errors": 0,
+        "pg_effective_peak_bytes": 1504227328,
+        "vm_available_min_bytes": 6974963712,
+        "disk_free_min_bytes": 131130380288,
+        "app_rss_peak_bytes": 35520512,
+        "connections_peak_including_observers": 16,
+        "sampled_lock_waiters": {
+          "LWLock/WALWrite": 1
+        },
+        "external_build_elapsed_seconds": [
+          335.15772329084575,
+          338.27484474983066,
+          341.3877424998209,
+          344.4831885409076,
+          347.59444379084744,
+          350.70179674983956,
+          353.87336770794354
+        ],
+        "observer_samples": 141,
+        "database_first_observed_bytes": 32806579,
+        "database_last_observed_bytes": 231487155,
+        "deadlocks_last_observed": 0,
+        "outbox_pending_peak": 5,
+        "nonterminal_peak": 101,
+        "last_queues": {
+          "outbox_pending": 0,
+          "cala_events": 63605,
+          "jobs": [
+            {
+              "job_type": "cala.ec_balance_rollup",
+              "state": "pending",
+              "attempt_index": 1,
+              "heartbeat_age": 62.29765
+            },
+            {
+              "job_type": "cala.calculation_rollup",
+              "state": "pending",
+              "attempt_index": 1,
+              "heartbeat_age": 62.29765
+            }
+          ],
+          "subscriptions": null,
+          "operations": 7200,
+          "nonterminal": 0
+        },
+        "pool_acquire_latency_us": "not instrumented",
+        "control_load_system_limited": null,
+        "control_competing_work_samples": null,
+        "control_mock_schedule_deviation_us": null
+      }
+    },
+    {
+      "name": "04-control-sse-20-uniform",
+      "status": "failed_or_stopped",
+      "database": "oxsum_baseline_cala_e98c9503_3",
+      "offered_rate": 20,
+      "stream": true,
+      "hot": false,
+      "scheduled": 6000,
+      "records": 3206,
+      "completed": 3206,
+      "outcomes": {
+        "completed": 3206
+      },
+      "error_rate": null,
+      "partial_records_only": true,
+      "throughput_including_drain": null,
+      "latency_ms": {
+        "p50": 5059.273,
+        "p95": 5120.033,
+        "p99": 5305.712,
+        "max": 5700.457
+      },
+      "overhead_ms": {
+        "p50": 59.27300000000014,
+        "p95": 120.03300000000036,
+        "p99": 305.71200000000044,
+        "max": 700.4570000000003
+      },
+      "first_content_ms": {
+        "p50": 233.111,
+        "p95": 272.11,
+        "p99": 365.58,
+        "max": 763.2
+      },
+      "quiet_latency_ms": {
+        "p50": 5059.273,
+        "p95": 5120.033,
+        "p99": 5305.712,
+        "max": 5700.457
+      },
+      "dispatch_delay_ms": {
+        "p50": 1.872,
+        "p95": 3.445,
+        "p99": 8.234,
+        "max": 53.846
+      },
+      "slo_goodput_common": 9.763333333333334,
+      "oracle_passed": null,
+      "guard": {
+        "returncode": -15,
+        "stop": "PostgreSQL effective memory ceiling",
+        "elapsed_seconds": 330.63796462491155
+      },
+      "resources": {
+        "guard_samples": 107,
+        "observation_errors": 0,
+        "pg_effective_peak_bytes": 6352736256,
+        "vm_available_min_bytes": 4002549760,
+        "disk_free_min_bytes": 128550645760,
+        "app_rss_peak_bytes": 227573760,
+        "connections_peak_including_observers": 33,
+        "sampled_lock_waiters": {},
+        "external_build_elapsed_seconds": [
+          9.506102624814957,
+          12.66969883395359,
+          15.865283124847338,
+          19.07341808383353,
+          159.00017495895736,
+          162.16344187478535,
+          165.2710057089571,
+          249.0789769589901,
+          293.08517733379267,
+          296.2648497498594,
+          299.3755134169478,
+          311.84925349988043
+        ],
+        "observer_samples": 106,
+        "database_first_observed_bytes": 646125235,
+        "database_last_observed_bytes": 698726067,
+        "deadlocks_last_observed": 0,
+        "outbox_pending_peak": null,
+        "nonterminal_peak": null,
+        "last_queues": null,
+        "pool_acquire_latency_us": null,
+        "control_load_system_limited": null,
+        "control_competing_work_samples": null,
+        "control_mock_schedule_deviation_us": null
+      }
+    }
+  ],
+  "comparisons": [
+    {
+      "point": 1,
+      "numerical_checks": {
+        "p95": {
+          "control_ms": 83.446,
+          "candidate_ms": 44.25400006584823,
+          "allowed_increase_ms": 8.3446,
+          "within_numerical_tolerance": true
+        },
+        "p99": {
+          "control_ms": 114.769,
+          "candidate_ms": 51.03141698054969,
+          "allowed_increase_ms": 11.4769,
+          "within_numerical_tolerance": true
+        }
+      },
+      "candidate_p95_under_100ms": true,
+      "formal_adoption_gate": "unverified: missing product/proof parity; one exploratory repetition"
+    },
+    {
+      "point": 2,
+      "numerical_checks": {
+        "p95": {
+          "control_ms": 71.34,
+          "candidate_ms": 20.34249994903803,
+          "allowed_increase_ms": 7.134,
+          "within_numerical_tolerance": true
+        },
+        "p99": {
+          "control_ms": 115.027,
+          "candidate_ms": 30.994500033557415,
+          "allowed_increase_ms": 11.5027,
+          "within_numerical_tolerance": true
+        }
+      },
+      "candidate_p95_under_100ms": true,
+      "formal_adoption_gate": "unverified: missing product/proof parity; one exploratory repetition"
+    },
+    {
+      "point": 3,
+      "numerical_checks": {
+        "p95": {
+          "control_ms": 94.10199999999986,
+          "candidate_ms": 51.09341605566442,
+          "allowed_increase_ms": 9.410199999999987,
+          "within_numerical_tolerance": true
+        },
+        "p99": {
+          "control_ms": 152.808,
+          "candidate_ms": 60.062874807044864,
+          "allowed_increase_ms": 15.2808,
+          "within_numerical_tolerance": true
+        }
+      },
+      "candidate_p95_under_100ms": true,
+      "formal_adoption_gate": "unverified: missing product/proof parity; one exploratory repetition"
+    },
+    {
+      "point": 4,
+      "status": "incomplete"
+    },
+    {
+      "point": 5,
+      "status": "incomplete"
+    }
+  ]
+}

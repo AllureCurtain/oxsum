@@ -1,0 +1,4 @@
+{"blocked_300ms":false,"elapsed_ms":4.591958999999999,"gate":"contention_probe","mapping":"attributed","status":"passed","waits":[]}
+{"blocked_300ms":true,"elapsed_ms":318.117708,"gate":"contention_probe","mapping":"shared_revenue","status":"passed","waits":[{"count":1,"wait_event":"advisory","wait_event_type":"Lock"}]}
+{"blocked_300ms":true,"elapsed_ms":315.310167,"gate":"contention_probe","mapping":"synchronous_aggregate","status":"passed","waits":[{"count":1,"wait_event":"advisory","wait_event_type":"Lock"}]}
+{"elapsed_ms":18.110457999999998,"first_paused_after_precommit":true,"gate":"outbox_insertion_independence","second_committed_before_release":true,"status":"passed"}

@@ -1,0 +1,10 @@
+   Compiling obix v0.21.1 (/Users/yao/dev/projects/oxsum/.worktrees/cala-feasibility/experiments/cala-feasibility/vendor/obix)
+   Compiling cala-ledger v0.37.0
+   Compiling oxsum-cala-feasibility v0.1.0 (/Users/yao/dev/projects/oxsum/.worktrees/cala-feasibility/experiments/cala-feasibility)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 29.78s
+────────────
+ Nextest run ID 7b0cac9b-de3f-450a-a15c-b634c3385cad with nextest profile: default
+    Starting 1 test across 1 binary
+        PASS [   0.581s] (1/1) oxsum-cala-feasibility::bin/oxsum-cala-feasibility suite::tests::real_postgres_vertical_slice
+────────────
+     Summary [   0.582s] 1 test run: 1 passed, 0 skipped
