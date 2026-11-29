@@ -1,13 +1,12 @@
 //! Source-verified purchased-credit corrections on the caller's transaction.
 
-use doubleentry::{Direction, DocumentRef, Draft, Entry, EntryId, Layer, Provenance};
+use crate::accounting::{Action, Intent};
+
+use doubleentry::{Direction, DocumentRef, EntryId, Layer, Provenance};
 use time::Date;
 use uuid::Uuid;
 
-use super::{
-    Credits, Receipt, SCALE, Wallet, currency, description_of, entry_id_for, idem,
-    settlement_key_for,
-};
+use super::{Credits, Receipt, Wallet, currency, description_of, idem, settlement_key_for};
 use crate::{RequestCorrectionInput, RequestCorrectionPreview, SettlementRecord, WalletError};
 
 impl Wallet {
@@ -28,14 +27,12 @@ impl Wallet {
             })?;
         stored.require_index().map_err(crate::error::invalid)?;
         let expected_key = settlement_key_for(&format!("req-{}:hold", record.request));
-        let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT EXISTS (SELECT 1 FROM ledger_{}.entries WHERE reverses=$1)",
-            self.tenant_id
-        )))
+        let reversed: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$2) WHERE reverses=$1)")
         .bind(source)
+        .bind(&self.tenant_id)
         .fetch_one(tx.connection())
         .await?;
-        if stored.entry.id() != entry_id_for(&expected_key)
+        if stored.entry.id() != self.event_id_for(&expected_key)
             || stored.entry.idempotency_key().as_bytes() != expected_key.as_bytes()
             || stored.entry.reverses().is_some()
             || reversed
@@ -103,7 +100,8 @@ impl Wallet {
         }
         let key = format!("request-correction:{correction}");
         let description = serde_json::json!({"kind":"request_credit_correction","v":1,"sourceEntryId":source.source_entry_id,"sourceHash":source.source_hash,"requestId":source.request_id,"amountMinor":request.amount_minor,"actorId":actor,"reason":request.reason}).to_string();
-        let draft = Entry::<Draft, SCALE>::new(entry_id_for(&key), idem(&key)?, on)
+        let draft = Intent::new(self.event_id_for(&key), idem(&key)?, on)
+            .for_action(Action::RequestCorrection)
             .with_description(description_of(&description)?)
             .with_document(
                 DocumentRef::unverified("oxsum/request-credit-correction/v1")

@@ -54,7 +54,7 @@ use uuid::Uuid;
 
 use crate::db::Db;
 use crate::error::WalletError;
-use crate::wallet::{entry_id_for, settlement_key_for};
+use crate::wallet::settlement_key_for;
 
 /// How many identifiers one class carries as a sample; `count` still reports the
 /// full drift when the sample truncates.
@@ -201,10 +201,9 @@ impl Classes {
     }
 }
 
-/// Builds the schema-qualified FROM clause with the tenant id escaped — the
-/// same quoting the rollup applies.
-fn entries(schema: &str) -> String {
-    format!("\"{schema}\".entries")
+/// Scoped shared event projection; only the placeholder number is constructed.
+fn entries(parameter: usize) -> String {
+    format!("(SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=${parameter})")
 }
 
 impl Db {
@@ -338,14 +337,16 @@ impl Db {
         }
 
         for tenant in &tenants {
-            let schema = format!("ledger_{}", tenant.tenant_id.replace('"', "\"\""));
-            let exists: Option<String> = sqlx::query_scalar("SELECT to_regclass($1)::text")
-                .bind(format!("{schema}.entries"))
-                .fetch_one(self.pool())
-                .await?;
-            match exists {
-                Some(_) => self.reconcile_tenant(tenant, &schema, &mut classes).await?,
-                None => self.tenant_without_ledger(tenant, &mut classes).await?,
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM oxsum.accounting_account_rows WHERE tenant_id=$1)",
+            )
+            .bind(&tenant.tenant_id)
+            .fetch_one(self.pool())
+            .await?;
+            if exists {
+                self.reconcile_tenant(tenant, &mut classes).await?;
+            } else {
+                self.tenant_without_ledger(tenant, &mut classes).await?;
             }
         }
 
@@ -389,9 +390,13 @@ impl Db {
     async fn reconcile_tenant(
         &self,
         tenant: &Tenant,
-        schema: &str,
         classes: &mut Classes,
     ) -> Result<(), WalletError> {
+        let scope = crate::accounting::AccountingScope::for_tenant_in(
+            &mut *self.pool().acquire().await?,
+            &tenant.tenant_id,
+        )
+        .await?;
         // A usage row whose settlement entry is not on the books.
         let sql = format!(
             "SELECT request_id AS detail, count(*) OVER() AS total \
@@ -399,11 +404,12 @@ impl Db {
              WHERE u.tenant_id = $1 \
                AND NOT EXISTS (SELECT 1 FROM {e} e WHERE e.entry_id = u.entry_id) \
              ORDER BY u.settled_at DESC LIMIT $2",
-            e = entries(schema)
+            e = entries(3)
         );
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
             .bind(&tenant.tenant_id)
             .bind(SAMPLE_LIMIT)
+            .bind(&tenant.tenant_id)
             .fetch_all(self.pool())
             .await?;
         classes.fold(DriftKind::UsageOrphans, &tenant.name, &rows);
@@ -421,10 +427,11 @@ impl Db {
                  SELECT 1 FROM oxsum.usage_records u \
                  WHERE u.request_id = substring(e.description from '\"request\":\"([^\"]+)\"')) \
              ORDER BY e.recorded_at DESC LIMIT $1",
-            e = entries(schema)
+            e = entries(2)
         );
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
             .bind(SAMPLE_LIMIT)
+            .bind(&tenant.tenant_id)
             .fetch_all(self.pool())
             .await?;
         classes.fold(DriftKind::SettlementsUnrecorded, &tenant.name, &rows);
@@ -441,24 +448,23 @@ impl Db {
                 .bind(&tenant.tenant_id)
                 .fetch_all(self.pool())
                 .await?;
-        let hold_ids: Vec<Uuid> = watch_rows
-            .iter()
-            .map(|k| *entry_id_for(k).as_uuid())
-            .collect();
+        let hold_ids: Vec<Uuid> = watch_rows.iter().map(|k| scope.event_id(k)).collect();
         let settle_ids: Vec<Uuid> = watch_rows
             .iter()
-            .map(|k| *entry_id_for(&settlement_key_for(k)).as_uuid())
+            .map(|k| scope.event_id(&settlement_key_for(k)))
             .collect();
         let sql = format!(
             "SELECT entry_id FROM {e} WHERE entry_id = ANY($1)",
-            e = entries(schema)
+            e = entries(2)
         );
         let present: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(&hold_ids)
+            .bind(&tenant.tenant_id)
             .fetch_all(self.pool())
             .await?;
         let settled: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(&settle_ids)
+            .bind(&tenant.tenant_id)
             .fetch_all(self.pool())
             .await?;
         // A stale watch: no hold behind it, or the hold already released.
@@ -487,21 +493,23 @@ impl Db {
             "SELECT convert_from(e.idempotency_key, 'UTF8') AS hold_key \
              FROM {e} e \
              WHERE convert_from(e.idempotency_key, 'UTF8') LIKE 'req-%:hold'",
-            e = entries(schema)
+            e = entries(1)
         );
         let candidates: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
+            .bind(&tenant.tenant_id)
             .fetch_all(self.pool())
             .await?;
         let settle_ids: Vec<Uuid> = candidates
             .iter()
-            .map(|k| *entry_id_for(&settlement_key_for(k)).as_uuid())
+            .map(|k| scope.event_id(&settlement_key_for(k)))
             .collect();
         let sql = format!(
             "SELECT entry_id FROM {e} WHERE entry_id = ANY($1)",
-            e = entries(schema)
+            e = entries(2)
         );
         let settled: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(&settle_ids)
+            .bind(&tenant.tenant_id)
             .fetch_all(self.pool())
             .await?;
         for (i, key) in candidates.iter().enumerate() {
@@ -526,9 +534,10 @@ impl Db {
                     count(*) FILTER (WHERE log_index IS NULL \
                                      AND recorded_at < now() - interval '1 hour') AS stale \
              FROM {e}",
-            e = entries(schema)
+            e = entries(1)
         );
         let row = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+            .bind(&tenant.tenant_id)
             .fetch_one(self.pool())
             .await?;
         let sequenced: i64 = row.try_get("sequenced")?;
@@ -599,19 +608,7 @@ impl Db {
     ) -> Result<(), WalletError> {
         // Per organization, because the entry lookup is schema-qualified.
         for tenant in tenants {
-            let schema = format!("ledger_{}", tenant.tenant_id.replace('"', "\"\""));
-            let exists: Option<String> = sqlx::query_scalar("SELECT to_regclass($1)::text")
-                .bind(format!("{schema}.entries"))
-                .fetch_one(self.pool())
-                .await?;
-            let missing = match exists {
-                Some(_) => format!(
-                    "d.entry_id IS NULL OR NOT EXISTS \
-                     (SELECT 1 FROM {} e WHERE e.entry_id = d.entry_id)",
-                    entries(&schema)
-                ),
-                None => "TRUE".to_owned(),
-            };
+            let missing = "d.entry_id IS NULL OR NOT EXISTS (SELECT 1 FROM oxsum.financial_event_rows e WHERE e.entry_id=d.entry_id AND e.customer_id=d.organization_id)";
             let sql = format!(
                 "SELECT d.rail || ':' || d.payment_ref AS detail, count(*) OVER() AS total \
                  FROM oxsum.deposits d \

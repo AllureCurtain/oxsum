@@ -36,7 +36,7 @@ use crate::operations::{
 };
 use crate::tenants::Tenants;
 use crate::usage::{CostBasis, CountsProvenance, UsageRecord, UsageRow};
-use crate::wallet::{Wallet, entry_id_for, settlement_key_for};
+use crate::wallet::{Wallet, settlement_key_for};
 
 /// What a metering `hold` or one-shot `settlement` names: the price to resolve
 /// and the usage the event is bounded by — or settled at.
@@ -132,7 +132,8 @@ struct Admission {
 /// Persist original terms before writing the hold. Permissions are read in the
 /// same transaction as the immutable authorization, including on retries.
 async fn authorize_start(
-    db: &Db,
+    tx: &mut crate::FinancialOp,
+    wallet: &Wallet,
     service: &ActingService,
     customer: Uuid,
     key: &str,
@@ -141,14 +142,8 @@ async fn authorize_start(
 ) -> Result<Admission, WalletError> {
     let hold_key = hold_key_for(service, customer, key)?;
     let request = json!({"operation":if once {"settlements"} else {"holds"},"event":event});
-    let mut tx = crate::FinancialOp::begin(db.pool()).await?;
-    require_integration(
-        &mut tx,
-        service,
-        IntegrationScope::MeteringWrite,
-        Some(customer),
-    )
-    .await?;
+    require_integration(tx, service, IntegrationScope::MeteringWrite, Some(customer)).await?;
+    wallet.lock_service_admission_in(tx).await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,638))")
         .bind(&hold_key)
         .execute(tx.connection())
@@ -209,26 +204,20 @@ async fn authorize_start(
     };
     sqlx::query("INSERT INTO oxsum.metering_authorizations (hold_key,business_id,credential_id,organization_id,idempotency_key,request,admission) VALUES ($1,$2,$3,$4,$5,$6,$7)")
         .bind(&admission.hold_key).bind(service.business_id).bind(service.credential_id).bind(customer).bind(key).bind(request).bind(json!(admission)).execute(tx.connection()).await?;
-    tx.commit().await?;
     Ok(admission)
 }
 /// Bind the finalization body before settlement. A committed retry with changed
 /// usage is a conflict, never a read of an unrelated result.
 async fn authorize_finish(
-    db: &Db,
+    tx: &mut crate::FinancialOp,
+    wallet: &Wallet,
     service: &ActingService,
     customer: Uuid,
     hold_key: &str,
     request: Value,
 ) -> Result<Admission, WalletError> {
-    let mut tx = crate::FinancialOp::begin(db.pool()).await?;
-    require_integration(
-        &mut tx,
-        service,
-        IntegrationScope::MeteringWrite,
-        Some(customer),
-    )
-    .await?;
+    require_integration(tx, service, IntegrationScope::MeteringWrite, Some(customer)).await?;
+    wallet.lock_append_in(tx).await?;
     let row=sqlx::query("SELECT request,admission,finalization FROM oxsum.metering_authorizations WHERE hold_key=$1 AND business_id=$2 AND organization_id=$4 AND (($5::uuid IS NULL AND credential_id=$3) OR ($5::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM oxsum.integration_credentials c WHERE c.credential_id=metering_authorizations.credential_id AND c.business_id=$2 AND c.application_id=$5))) FOR UPDATE")
         .bind(hold_key).bind(service.business_id).bind(service.credential_id).bind(customer).bind(service.application_id).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("the hold is not known".into()))?;
     let original: Value = row.try_get("request")?;
@@ -268,7 +257,6 @@ async fn authorize_finish(
             .execute(tx.connection())
             .await?;
     }
-    tx.commit().await?;
     Ok(admission)
 }
 
@@ -323,57 +311,37 @@ async fn metered_wallet(
     Ok((organization.tenant_id, wallet))
 }
 
-/// Writes the settled event's usage row and clears the hold's watch — the same
-/// pair a gateway turn writes; a failed write is drift for the reconciler, not
-/// a reason to retry the charge. The wallet is in hand to read the post-settle
-/// balance `balance.low` thresholds judge against.
-async fn record_metered_usage(db: &Db, wallet: &Wallet, row: &UsageRow, hold_key: &str) {
-    let available = wallet.available().await.ok();
-    if let Err(error) = db.record_usage_balanced(row, available).await {
-        tracing::error!(%error, hold_key, "recording the metered event's usage row failed");
-    }
-    if let Err(error) = db.clear_open_hold(hold_key).await {
-        tracing::error!(%error, hold_key, "clearing the metered hold's watch row failed");
-    }
+/// Persist usage and clear the watch in the financial closure transaction.
+async fn record_metered_usage(
+    db: &Db,
+    tx: &mut crate::FinancialOp,
+    wallet: &Wallet,
+    row: &UsageRow,
+    hold_key: &str,
+) -> Result<(), WalletError> {
+    let available = Some(wallet.available_in(tx.connection()).await?);
+    db.record_usage_in(tx, row, available).await?;
+    db.clear_open_hold_in(tx, hold_key).await?;
+    Ok(())
 }
 
 /// The outcome a committed settlement for `hold_key` recorded — the replay
 /// answer every metering endpoint shares: the entry id derives from the hold's
 /// key, so the read is one probe.
 async fn committed_outcome(
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     hold_key: &str,
 ) -> Result<Option<MeteredOutcome>, WalletError> {
     Ok(wallet
-        .settled_record(hold_key)
+        .settled_record_in(tx, hold_key)
         .await?
         .map(|record| MeteredOutcome {
             charged_minor: record.charged,
             kind: record.kind,
             price_version: record.price_version,
-            settlement_id: *entry_id_for(&settlement_key_for(hold_key)).as_uuid(),
+            settlement_id: *wallet.event_id_for(&settlement_key_for(hold_key)).as_uuid(),
         }))
-}
-
-/// The outcome a settle conflict answers: a committed settlement replays its
-/// record; a conflict without one means the hold is spoken for by a write this
-/// build cannot read, so the watch row is drift to clear and the answer is a
-/// plain conflict.
-async fn settled_outcome(
-    db: &Db,
-    wallet: &Wallet,
-    hold_key: &str,
-    expected: &[SettlementKind],
-) -> Result<MeteredOutcome, WalletError> {
-    if let Some(outcome) = committed_outcome(wallet, hold_key).await? {
-        return if expected.contains(&outcome.kind) {
-            Ok(outcome)
-        } else {
-            Err(WalletError::Conflict("hold already settled".into()))
-        };
-    }
-    let _ = db.clear_open_hold(hold_key).await;
-    Err(WalletError::Conflict("hold already settled".into()))
 }
 
 /// What the watch-row probe a `settle` or `release` makes found.
@@ -389,18 +357,19 @@ enum Watched {
 /// anything else was never this organization's hold.
 async fn watched(
     db: &Db,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     hold_key: &str,
     tenant_id: &str,
 ) -> Result<Watched, WalletError> {
     if let Some(watch) = db
-        .open_hold(hold_key)
+        .open_hold_in(tx, hold_key)
         .await?
         .filter(|hold| hold.tenant_id == tenant_id)
     {
         return Ok(Watched::Live(Box::new(watch)));
     }
-    match committed_outcome(wallet, hold_key).await? {
+    match committed_outcome(tx, wallet, hold_key).await? {
         Some(outcome) => Ok(Watched::Committed(outcome)),
         None => Err(WalletError::NotFound("the hold is not outstanding".into())),
     }
@@ -413,101 +382,87 @@ async fn watched(
 const METERING_OWNER: &str = "metering";
 
 impl Db {
-    /// Writes the metered event's operation row and binds it to the hold the
-    /// intake just took (issue #604): `surface` `metering`, `fingerprint` the
-    /// `hold_key` so the settle names the same row, `hold_key` bound at once
-    /// because the hold already exists. `ON CONFLICT` on the fingerprint makes
-    /// a replayed `holds` idempotent — the existing row comes back, and its
-    /// `bind_hold` is a `created`-only CAS the replay loses cleanly. A failed
-    /// write is logged, never a failed hold: the ledger entry is the bill.
+    /// Persist and bind the source operation beside its monetary reservation.
+    #[allow(clippy::too_many_arguments)]
     async fn note_metered_operation(
         &self,
+        tx: &mut crate::FinancialOp,
         organization_id: Uuid,
         hold_key: &str,
         billable_code: &str,
         channel: &str,
         freeze: i64,
         version: i64,
-    ) {
-        let inserted = self
-            .insert_operation(&NewOperation {
-                operation_id: Uuid::new_v4(),
-                organization_id,
-                key_id: None,
-                surface: METERING_SURFACE.to_owned(),
-                fingerprint: hold_key.to_owned(),
-                bound_minor: freeze,
-                model: billable_code.to_owned(),
-                channel: Some(channel.to_owned()),
-                customer_id: None,
-                terms_version: Some(version),
-            })
-            .await;
-        let operation = match inserted {
-            Ok((operation, _fresh)) => operation,
-            Err(error) => {
-                tracing::error!(%error, hold_key,
-                    "writing the metered event's operation row failed");
-                return;
+    ) -> Result<(), WalletError> {
+        let (operation, fresh) = self
+            .insert_operation_in(
+                tx,
+                &NewOperation {
+                    operation_id: Uuid::new_v4(),
+                    organization_id,
+                    key_id: None,
+                    surface: METERING_SURFACE.to_owned(),
+                    fingerprint: hold_key.to_owned(),
+                    bound_minor: freeze,
+                    model: billable_code.to_owned(),
+                    channel: Some(channel.to_owned()),
+                    customer_id: None,
+                    terms_version: Some(version),
+                },
+            )
+            .await?;
+        if fresh {
+            if !self
+                .bind_hold_in(tx, operation.operation_id, hold_key, METERING_OWNER)
+                .await?
+            {
+                return Err(WalletError::Conflict(
+                    "metered operation could not bind its hold".into(),
+                ));
             }
-        };
-        if let Err(error) = self
-            .bind_hold(operation.operation_id, hold_key, METERING_OWNER)
-            .await
+        } else if operation.surface != METERING_SURFACE
+            || operation.hold_key.as_deref() != Some(hold_key)
+            || operation.bound_minor != freeze
+            || operation.model != billable_code
+            || operation.terms_version != Some(version)
         {
-            tracing::error!(%error, hold_key,
-                "binding the metered operation's hold failed");
+            return Err(WalletError::Conflict(
+                "metered operation differs from reservation".into(),
+            ));
         }
+        Ok(())
     }
 
-    /// Closes the metered event's operation under the `metered` outcome (issue
-    /// #604): the settle names the row the hold wrote by its `hold_key`
-    /// fingerprint, so a cost-allocation read over `request_operations` never
-    /// confuses a privileged internal event with customer-billable usage. A
-    /// missing or raced row is logged, never the settle's failure — the ledger
-    /// entry already decided the event's money.
+    /// Close the retained metering source on the financial owner's connection.
     async fn settle_metered_operation(
         &self,
+        tx: &mut crate::FinancialOp,
         organization_id: Uuid,
         hold_key: &str,
         state: OperationState,
         charged: i64,
-    ) {
-        let operation = match self
-            .operation_by_fingerprint(organization_id, hold_key)
-            .await
-        {
-            Ok(Some(operation)) => operation,
-            Ok(None) => {
-                tracing::warn!(hold_key, "no metered operation row to settle");
-                return;
-            }
-            Err(error) => {
-                tracing::error!(%error, hold_key, "reading the metered operation failed");
-                return;
-            }
-        };
-        match self
-            .settle_operation(
-                operation.operation_id,
+    ) -> Result<(), WalletError> {
+        let operation: Option<Uuid> = sqlx::query_scalar("SELECT operation_id FROM oxsum.request_operations WHERE organization_id=$1 AND fingerprint=$2 AND hold_key=$2 AND surface=$3")
+            .bind(organization_id).bind(hold_key).bind(METERING_SURFACE).fetch_optional(tx.connection()).await?;
+        let operation = operation
+            .ok_or_else(|| WalletError::Conflict("metered operation is missing".into()))?;
+        if self
+            .settle_operation_in(
+                tx,
+                operation,
                 METERING_OWNER,
                 state,
                 charged,
                 METERED_OUTCOME,
             )
-            .await
+            .await?
+            != OperationSettle::Settled
         {
-            Ok(OperationSettle::Settled) => {}
-            Ok(OperationSettle::AlreadySettled) => {
-                tracing::info!(hold_key, "the metered operation was already terminal");
-            }
-            Ok(OperationSettle::LeaseLost) => {
-                tracing::warn!(hold_key, "the metered operation's lease was lost");
-            }
-            Err(error) => {
-                tracing::error!(%error, hold_key, "settling the metered operation failed");
-            }
+            return Err(WalletError::Conflict(
+                "metered operation cannot close".into(),
+            ));
         }
+        Ok(())
     }
 
     /// Freezes `event`'s declared usage — the bound — as a hold in the named
@@ -533,8 +488,11 @@ impl Db {
         event: &MeteredEvent,
         on: Date,
     ) -> Result<MeteredHold, WalletError> {
+        let (tenant_id, wallet) = metered_wallet(self, tenants, organization_id).await?;
+        let mut tx = wallet.begin_financial().await?;
         let admission = authorize_start(
-            self,
+            &mut tx,
+            &wallet,
             service,
             organization_id,
             idempotency_key,
@@ -542,68 +500,55 @@ impl Db {
             false,
         )
         .await?;
-        let (tenant_id, wallet) = metered_wallet(self, tenants, organization_id).await?;
         let freeze = admission.freeze;
         let hold_key = admission.hold_key;
         let request_id = admission.request_id;
-        if committed_outcome(&wallet, &hold_key).await?.is_some() {
+        if committed_outcome(&mut tx, &wallet, &hold_key)
+            .await?
+            .is_some()
+        {
             return Ok(MeteredHold {
                 hold_key,
                 freeze_minor: freeze,
                 price_version: admission.version,
             });
         }
-        self.note_open_hold(&OpenHold {
-            hold_key: hold_key.clone(),
-            tenant_id,
-            request_id: hold_key.clone(),
-            model: event.billable_code.clone(),
-            channel: event.channel.clone(),
-            price_version: admission.version,
-            input_price: admission.price.input_price_per_million,
-            output_price: admission.price.output_price_per_million,
-            freeze_minor: freeze,
-            key_id: None,
-            mandate_id: None,
-            end_user: event.usage.end_user.clone(),
-            service_tier: event.usage.service_tier.clone(),
-            tags: event.usage.tags.clone(),
-            sweep_attempts: 0,
-            last_error: None,
-            dead_at: None,
-        })
+        self.note_open_hold_in(
+            &mut tx,
+            &OpenHold {
+                hold_key: hold_key.clone(),
+                tenant_id,
+                request_id: hold_key.clone(),
+                model: event.billable_code.clone(),
+                channel: event.channel.clone(),
+                price_version: admission.version,
+                input_price: admission.price.input_price_per_million,
+                output_price: admission.price.output_price_per_million,
+                freeze_minor: freeze,
+                key_id: None,
+                mandate_id: None,
+                end_user: event.usage.end_user.clone(),
+                service_tier: event.usage.service_tier.clone(),
+                tags: event.usage.tags.clone(),
+                sweep_attempts: 0,
+                last_error: None,
+                dead_at: None,
+            },
+        )
         .await?;
         let description = hold_description(&request_id, &event.billable_code, freeze)?;
-        if let Err(error) = wallet
-            .hold_for_service(
+        wallet
+            .hold_for_service_in(
+                &mut tx,
                 &admission.source_credential.unwrap_or(service.credential_id),
                 &hold_key,
                 &description,
                 freeze,
                 on,
             )
-            .await
-        {
-            // The hold was refused, so there is nothing for the sweeper to
-            // watch — except on a conflict, where the row belongs to the hold
-            // that won the key and clearing it would unwatch that one.
-            if !matches!(error, WalletError::Conflict(_))
-                && let Err(clear) = self.clear_open_hold(&hold_key).await
-            {
-                tracing::error!(%clear, "clearing a refused metering hold's watch row failed");
-            }
-            return Err(error);
-        }
-        // The metered event's operation row (issue #604): the privileged
-        // service-credential intake produces a durable operation like every
-        // customer surface, marked `metering` and keyed by `hold_key` as its
-        // fingerprint so the settle names the same row — and so a replayed
-        // `holds` call under the same idempotency key re-binds rather than
-        // writing a second operation. `key_id` stays NULL: the caller is a
-        // service credential, not a consumption key. Best-effort like the
-        // usage record — a failed write is a thinner recovery trail, never a
-        // failed hold.
+            .await?;
         self.note_metered_operation(
+            &mut tx,
             organization_id,
             &hold_key,
             &event.billable_code,
@@ -611,18 +556,14 @@ impl Db {
             freeze,
             admission.version,
         )
-        .await;
-        // The version the answer names is the hold's pin, not the version just
-        // resolved: on a replay the price book may have moved on. The watch row
-        // carries it while the hold is open; once it settled, the committed
-        // record does.
-        let pinned = match self.open_hold(&hold_key).await? {
-            Some(watch) => watch.price_version,
-            None => committed_outcome(&wallet, &hold_key)
-                .await?
-                .map(|outcome| outcome.price_version)
-                .unwrap_or(admission.version),
-        };
+        .await?;
+        sqlx::query("UPDATE oxsum.open_holds SET wallet_minor=$2 WHERE hold_key=$1")
+            .bind(&hold_key)
+            .bind(freeze)
+            .execute(tx.connection())
+            .await?;
+        let pinned = admission.version;
+        tx.commit().await?;
         Ok(MeteredHold {
             hold_key,
             freeze_minor: freeze,
@@ -650,16 +591,18 @@ impl Db {
         usage: &UsageRecord,
         on: Date,
     ) -> Result<MeteredOutcome, WalletError> {
+        let (tenant_id, wallet) = metered_wallet(self, tenants, organization_id).await?;
+        let mut tx = wallet.begin_financial().await?;
         let admission = authorize_finish(
-            self,
+            &mut tx,
+            &wallet,
             service,
             organization_id,
             hold_key,
             json!({"operation":"settle","eventId":event_id,"usage":usage}),
         )
         .await?;
-        let (tenant_id, wallet) = metered_wallet(self, tenants, organization_id).await?;
-        let watch = match watched(self, &wallet, hold_key, &tenant_id).await? {
+        let watch = match watched(self, &mut tx, &wallet, hold_key, &tenant_id).await? {
             Watched::Live(watch) => watch,
             // A committed settlement is this call's own retry when it settled
             // the way a settle does; a `released`/`swept` record is another
@@ -710,19 +653,9 @@ impl Db {
             freeze: watch.freeze_minor,
         }
         .description()?;
-        match wallet.settle(hold_key, &description, charged, on).await {
-            Ok(_) => {}
-            Err(WalletError::Conflict(_)) | Err(WalletError::HoldNotFound(_)) => {
-                return settled_outcome(
-                    self,
-                    &wallet,
-                    hold_key,
-                    &[SettlementKind::Usage, SettlementKind::Capped],
-                )
-                .await;
-            }
-            Err(error) => return Err(error),
-        }
+        wallet
+            .settle_in(&mut tx, hold_key, &description, charged, on)
+            .await?;
         let upstream_cost = admission
             .price
             .upstream_cost(usage, true)
@@ -733,6 +666,7 @@ impl Db {
             });
         record_metered_usage(
             self,
+            &mut tx,
             &wallet,
             &UsageRow {
                 request_id: hold_key.to_owned(),
@@ -743,7 +677,7 @@ impl Db {
                 channel: watch.channel.clone(),
                 price_version: watch.price_version,
                 kind,
-                entry_id: *entry_id_for(&settlement_key_for(hold_key)).as_uuid(),
+                entry_id: *wallet.event_id_for(&settlement_key_for(hold_key)).as_uuid(),
                 status: "settled".to_owned(),
                 failure_reason: None,
                 usage: usage.clone(),
@@ -766,19 +700,21 @@ impl Db {
             },
             hold_key,
         )
-        .await;
+        .await?;
         self.settle_metered_operation(
+            &mut tx,
             organization_id,
             hold_key,
             OperationState::Succeeded,
             charged,
         )
-        .await;
+        .await?;
+        tx.commit().await?;
         Ok(MeteredOutcome {
             charged_minor: charged,
             kind,
             price_version: watch.price_version,
-            settlement_id: *entry_id_for(&settlement_key_for(hold_key)).as_uuid(),
+            settlement_id: *wallet.event_id_for(&settlement_key_for(hold_key)).as_uuid(),
         })
     }
 
@@ -798,16 +734,18 @@ impl Db {
         hold_key: &str,
         on: Date,
     ) -> Result<MeteredOutcome, WalletError> {
+        let (tenant_id, wallet) = metered_wallet(self, tenants, organization_id).await?;
+        let mut tx = wallet.begin_financial().await?;
         let admission = authorize_finish(
-            self,
+            &mut tx,
+            &wallet,
             service,
             organization_id,
             hold_key,
             json!({"operation":"release"}),
         )
         .await?;
-        let (tenant_id, wallet) = metered_wallet(self, tenants, organization_id).await?;
-        let watch = match watched(self, &wallet, hold_key, &tenant_id).await? {
+        let watch = match watched(self, &mut tx, &wallet, hold_key, &tenant_id).await? {
             Watched::Live(watch) => watch,
             // Only a `released` record is this call's own replay; a hold that
             // already charged is settled, and settling it again is a conflict.
@@ -851,15 +789,12 @@ impl Db {
             freeze: watch.freeze_minor,
         }
         .description()?;
-        match wallet.settle(hold_key, &description, 0, on).await {
-            Ok(_) => {}
-            Err(WalletError::Conflict(_)) | Err(WalletError::HoldNotFound(_)) => {
-                return settled_outcome(self, &wallet, hold_key, &[SettlementKind::Released]).await;
-            }
-            Err(error) => return Err(error),
-        }
+        wallet
+            .settle_in(&mut tx, hold_key, &description, 0, on)
+            .await?;
         record_metered_usage(
             self,
+            &mut tx,
             &wallet,
             &UsageRow {
                 request_id: hold_key.to_owned(),
@@ -870,7 +805,7 @@ impl Db {
                 channel: watch.channel.clone(),
                 price_version: watch.price_version,
                 kind: SettlementKind::Released,
-                entry_id: *entry_id_for(&settlement_key_for(hold_key)).as_uuid(),
+                entry_id: *wallet.event_id_for(&settlement_key_for(hold_key)).as_uuid(),
                 status: "settled".to_owned(),
                 failure_reason: None,
                 usage: usage.clone(),
@@ -888,17 +823,24 @@ impl Db {
             },
             hold_key,
         )
-        .await;
+        .await?;
         // A released hold ends the operation without serving: `failed`, the
         // same terminal a released customer hold takes, so the metering row
         // reads like a customer turn that billed nothing (issue #604).
-        self.settle_metered_operation(organization_id, hold_key, OperationState::Failed, 0)
-            .await;
+        self.settle_metered_operation(
+            &mut tx,
+            organization_id,
+            hold_key,
+            OperationState::Failed,
+            0,
+        )
+        .await?;
+        tx.commit().await?;
         Ok(MeteredOutcome {
             charged_minor: 0,
             kind: SettlementKind::Released,
             price_version: watch.price_version,
-            settlement_id: *entry_id_for(&settlement_key_for(hold_key)).as_uuid(),
+            settlement_id: *wallet.event_id_for(&settlement_key_for(hold_key)).as_uuid(),
         })
     }
 
@@ -921,18 +863,28 @@ impl Db {
         event: &MeteredEvent,
         on: Date,
     ) -> Result<MeteredOutcome, WalletError> {
-        let admission =
-            authorize_start(self, service, organization_id, idempotency_key, event, true).await?;
+        let (tenant_id, wallet) = metered_wallet(self, tenants, organization_id).await?;
+        let mut tx = wallet.begin_financial().await?;
+        let admission = authorize_start(
+            &mut tx,
+            &wallet,
+            service,
+            organization_id,
+            idempotency_key,
+            event,
+            true,
+        )
+        .await?;
         authorize_finish(
-            self,
+            &mut tx,
+            &wallet,
             service,
             organization_id,
             &admission.hold_key,
             json!({"operation":"settlements","event":event}),
         )
         .await?;
-        let (tenant_id, wallet) = metered_wallet(self, tenants, organization_id).await?;
-        if let Some(outcome) = committed_outcome(&wallet, &admission.hold_key).await? {
+        if let Some(outcome) = committed_outcome(&mut tx, &wallet, &admission.hold_key).await? {
             return if outcome.kind == SettlementKind::Usage {
                 Ok(outcome)
             } else {
@@ -947,52 +899,42 @@ impl Db {
         // A one-shot hold is watched like a held one: a process dying between
         // the hold and the settle would otherwise leave the freeze pinned
         // forever — the sweeper releases it to zero like any orphaned hold.
-        self.note_open_hold(&OpenHold {
-            hold_key: hold_key.clone(),
-            tenant_id: tenant_id.clone(),
-            request_id: hold_key.clone(),
-            model: event.billable_code.clone(),
-            channel: event.channel.clone(),
-            price_version: admission.version,
-            input_price: admission.price.input_price_per_million,
-            output_price: admission.price.output_price_per_million,
-            freeze_minor: charged,
-            key_id: None,
-            mandate_id: None,
-            end_user: event.usage.end_user.clone(),
-            service_tier: event.usage.service_tier.clone(),
-            tags: event.usage.tags.clone(),
-            sweep_attempts: 0,
-            last_error: None,
-            dead_at: None,
-        })
+        self.note_open_hold_in(
+            &mut tx,
+            &OpenHold {
+                hold_key: hold_key.clone(),
+                tenant_id: tenant_id.clone(),
+                request_id: hold_key.clone(),
+                model: event.billable_code.clone(),
+                channel: event.channel.clone(),
+                price_version: admission.version,
+                input_price: admission.price.input_price_per_million,
+                output_price: admission.price.output_price_per_million,
+                freeze_minor: charged,
+                key_id: None,
+                mandate_id: None,
+                end_user: event.usage.end_user.clone(),
+                service_tier: event.usage.service_tier.clone(),
+                tags: event.usage.tags.clone(),
+                sweep_attempts: 0,
+                last_error: None,
+                dead_at: None,
+            },
+        )
         .await?;
         let hold_description = hold_description(&request_id, &event.billable_code, charged)?;
-        if let Err(error) = wallet
-            .hold_for_service(
+        wallet
+            .hold_for_service_in(
+                &mut tx,
                 &admission.source_credential.unwrap_or(service.credential_id),
                 &hold_key,
                 &hold_description,
                 charged,
                 on,
             )
-            .await
-        {
-            // The hold was refused, so there is nothing for the sweeper to
-            // watch — except on a conflict, where the row belongs to the hold
-            // that won the key and clearing it would unwatch that one.
-            if !matches!(error, WalletError::Conflict(_))
-                && let Err(clear) = self.clear_open_hold(&hold_key).await
-            {
-                tracing::error!(%clear, "clearing a refused metering hold's watch row failed");
-            }
-            return Err(error);
-        }
-        // The one-shot event's operation row (issue #604): written between the
-        // hold and the settle, bound under the same `metered` marking a held
-        // event's carries, so the single-call path produces the same durable
-        // parent the two-call path does.
+            .await?;
         self.note_metered_operation(
+            &mut tx,
             organization_id,
             &hold_key,
             &event.billable_code,
@@ -1000,7 +942,7 @@ impl Db {
             charged,
             admission.version,
         )
-        .await;
+        .await?;
         let description = MeteredSettlement {
             request: &request_id,
             service: &admission
@@ -1019,13 +961,9 @@ impl Db {
             freeze: charged,
         }
         .description()?;
-        match wallet.settle(&hold_key, &description, charged, on).await {
-            Ok(_) => {}
-            Err(WalletError::Conflict(_)) | Err(WalletError::HoldNotFound(_)) => {
-                return settled_outcome(self, &wallet, &hold_key, &[SettlementKind::Usage]).await;
-            }
-            Err(error) => return Err(error),
-        }
+        wallet
+            .settle_in(&mut tx, &hold_key, &description, charged, on)
+            .await?;
         let upstream_cost =
             admission
                 .price
@@ -1037,6 +975,7 @@ impl Db {
                 });
         record_metered_usage(
             self,
+            &mut tx,
             &wallet,
             &UsageRow {
                 request_id: hold_key.to_owned(),
@@ -1047,7 +986,9 @@ impl Db {
                 channel: event.channel.clone(),
                 price_version: admission.version,
                 kind: SettlementKind::Usage,
-                entry_id: *entry_id_for(&settlement_key_for(&hold_key)).as_uuid(),
+                entry_id: *wallet
+                    .event_id_for(&settlement_key_for(&hold_key))
+                    .as_uuid(),
                 status: "settled".to_owned(),
                 failure_reason: None,
                 usage: event.usage.clone(),
@@ -1070,19 +1011,23 @@ impl Db {
             },
             &hold_key,
         )
-        .await;
+        .await?;
         self.settle_metered_operation(
+            &mut tx,
             organization_id,
             &hold_key,
             OperationState::Succeeded,
             charged,
         )
-        .await;
+        .await?;
+        tx.commit().await?;
         Ok(MeteredOutcome {
             charged_minor: charged,
             kind: SettlementKind::Usage,
             price_version: admission.version,
-            settlement_id: *entry_id_for(&settlement_key_for(&hold_key)).as_uuid(),
+            settlement_id: *wallet
+                .event_id_for(&settlement_key_for(&hold_key))
+                .as_uuid(),
         })
     }
 }

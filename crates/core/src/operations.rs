@@ -795,8 +795,8 @@ impl Db {
 
     /// The terminal CAS: `UPDATE … SET state = $3, charged_minor = $4,
     /// outcome_kind = $5, completed_at = now()` where the row is still open
-    /// and either this caller still owns the lease or the lease is open to
-    /// claim. `AlreadySettled` is the raced double-settle — `Drop`-settles-once
+    /// and either this caller still owns the lease or the created row has
+    /// never been leased. An expired lease must be claimed before closure. `AlreadySettled` is the raced double-settle — `Drop`-settles-once
     /// and a replayed settle lose here, which is honest, not an error.
     /// `LeaseLost` means a live worker or a sweeper claimed the row first:
     /// the operation's terminal write belongs to whoever holds it now.
@@ -818,7 +818,7 @@ impl Db {
              SET state = $3, charged_minor = $4, outcome_kind = $5, \
                  completed_at = now(), updated_at = now() \
              WHERE operation_id = $1 \
-               AND (lease_owner = $2 OR state IN ('created','leased','running')) \
+               AND (lease_owner = $2 OR (state = 'created' AND lease_owner IS NULL)) \
                AND state NOT IN ('succeeded','failed','cancelled','timed_out') \
              RETURNING operation_id",
         )
@@ -874,7 +874,7 @@ impl Db {
              SET state = $3, charged_minor = $4, outcome_kind = $5, \
                  completed_at = now(), updated_at = now() \
              WHERE operation_id = $1 \
-               AND (lease_owner = $2 OR state IN ('created','leased','running')) \
+               AND (lease_owner = $2 OR (state = 'created' AND lease_owner IS NULL)) \
                AND state NOT IN ('succeeded','failed','cancelled','timed_out') \
              RETURNING operation_id",
         )
@@ -923,7 +923,7 @@ impl Db {
     ) -> Result<Vec<RequestOperation>, WalletError> {
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {OPERATION_COLS} FROM oxsum.request_operations \
-             WHERE surface <> $3 AND NOT EXISTS(SELECT 1 FROM oxsum.usage_recovery r WHERE r.operation_id=request_operations.operation_id) \
+             WHERE surface <> $3 AND surface NOT LIKE 'task:%' AND NOT EXISTS(SELECT 1 FROM oxsum.usage_recovery r WHERE r.operation_id=request_operations.operation_id) \
                AND ((state IN ('leased', 'running') AND leased_until < now()) \
                 OR (state = 'created' AND created_at < now() - ($1 || ' seconds')::interval)) \
              ORDER BY created_at LIMIT $2"

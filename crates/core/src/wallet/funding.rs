@@ -2,15 +2,12 @@
 //! reversals — the entries that move money into or out of the pools outside a
 //! hold's lifecycle — with the replay checks that answer a retried key.
 
-use doubleentry::{
-    AccountId, Description, Direction, Draft, Entry, Layer, LedgerStore, StoredEntry,
-};
+use crate::accounting::{Action, Intent, StoredEvent};
+
+use doubleentry::{AccountId, Description, Direction, Layer};
 use time::Date;
 
-use super::{
-    Credits, POOL_SPLIT_ATTEMPTS, Receipt, SCALE, Wallet, credit_lock_key, currency,
-    description_of, entry_id_for, idem, positive, stored_receipt,
-};
+use super::{Credits, Receipt, Wallet, currency, description_of, idem, positive, stored_receipt};
 use crate::error::WalletError;
 
 impl Wallet {
@@ -30,71 +27,42 @@ impl Wallet {
     /// derived entry id is looked up before anything is sealed: a committed
     /// entry under it answers with its own receipt, whatever shape it took.
     pub async fn top_up(&self, key: &str, minor: i64, on: Date) -> Result<Receipt, WalletError> {
-        let amt = positive(minor)?;
-        let entry_id = entry_id_for(key);
-        if let Some(stored) = self.store.get(entry_id).await? {
+        let mut op =
+            crate::FinancialOp::for_customer(self.store.pool(), self.store.scope.customer).await?;
+        let receipt = self.top_up_in(&mut op, key, minor, on).await?;
+        op.commit().await?;
+        Ok(receipt)
+    }
+
+    /// Funding, including debt-first allocation, on the caller's financial operation.
+    pub(crate) async fn top_up_in(
+        &self,
+        op: &mut crate::FinancialOp,
+        key: &str,
+        minor: i64,
+        on: Date,
+    ) -> Result<Receipt, WalletError> {
+        let amount = positive(minor)?;
+        let identity = idem(key)?;
+        self.lock_append_in(op).await?;
+        if let Some(stored) = self
+            .entry_in(op.connection(), self.event_id_for(key))
+            .await?
+        {
             return self.topup_replay(&stored, minor, key);
         }
-        if self.credit_drawn().await? <= 0 {
-            let receipt = self
-                .append(
-                    Entry::<Draft, SCALE>::new(entry_id, idem(key)?, on)
-                        .debit(self.cash, amt, currency())
-                        .credit(self.wallet, amt, currency()),
-                )
-                .await;
-            return match receipt {
-                // The key was taken between our read and the append — by a
-                // racing copy of this same request, whose repay split may
-                // differ from ours, or by a different request under it.
-                Err(WalletError::Conflict(_)) => match self.store.get(entry_id).await? {
-                    Some(stored) => self.topup_replay(&stored, minor, key),
-                    None => Err(WalletError::Conflict(format!(
-                        "idempotency key {key:?} is already taken"
-                    ))),
-                },
-                other => other,
-            };
-        }
-        let mut tx = crate::FinancialOp::begin(self.store.pool()).await?;
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(credit_lock_key(&self.tenant_id))
-            .execute(tx.connection())
-            .await?;
-        // Re-read under the lock: the figure the split is computed against is the
-        // one serialized with every other write that restores the line.
-        let drawn = self.credit_drawn_in(tx.connection()).await?;
-        let repay = minor.min(drawn.max(0));
-        let mut draft =
-            Entry::<Draft, SCALE>::new(entry_id, idem(key)?, on).debit(self.cash, amt, currency());
+        let drawn = self.credit_drawn_in(op.connection()).await?;
+        let repay = minor.min(drawn);
+        let mut intent = Intent::new(self.event_id_for(key), identity, on)
+            .for_action(Action::Fund)
+            .debit(self.cash, amount, currency());
         if repay > 0 {
-            draft = draft.credit(self.credit_line, Credits::from_minor(repay), currency());
+            intent = intent.credit(self.credit_line, Credits::from_minor(repay), currency());
         }
-        if minor - repay > 0 {
-            draft = draft.credit(self.wallet, Credits::from_minor(minor - repay), currency());
+        if minor > repay {
+            intent = intent.credit(self.wallet, Credits::from_minor(minor - repay), currency());
         }
-        let receipt = self.append_in(&mut tx, draft).await;
-        match receipt {
-            Ok(receipt) => {
-                tx.commit().await?;
-                Ok(receipt)
-            }
-            Err(WalletError::Conflict(_)) => {
-                tx.rollback().await?;
-                // A racing copy committed while this one waited on the lock:
-                // its repay split need not be the shape this draft computed.
-                match self.store.get(entry_id).await? {
-                    Some(stored) => self.topup_replay(&stored, minor, key),
-                    None => Err(WalletError::Conflict(format!(
-                        "idempotency key {key:?} is already taken"
-                    ))),
-                }
-            }
-            Err(error) => {
-                tx.rollback().await?;
-                Err(error)
-            }
-        }
+        self.append_in(op, intent).await
     }
 
     /// Answers for a key that already has a committed top-up entry: the
@@ -107,7 +75,7 @@ impl Wallet {
     /// tells the two apart.
     fn topup_replay(
         &self,
-        stored: &StoredEntry<SCALE>,
+        stored: &StoredEvent,
         minor: i64,
         key: &str,
     ) -> Result<Receipt, WalletError> {
@@ -158,81 +126,69 @@ impl Wallet {
         minor: i64,
         on: Date,
     ) -> Result<Receipt, WalletError> {
-        if reason.trim().is_empty() {
+        let mut op =
+            crate::FinancialOp::for_customer(self.store.pool(), self.store.scope.customer).await?;
+        let receipt = self.adjust_in(&mut op, key, reason, minor, on).await?;
+        op.commit().await?;
+        Ok(receipt)
+    }
+
+    pub(crate) async fn adjust_in(
+        &self,
+        op: &mut crate::FinancialOp,
+        key: &str,
+        reason: &str,
+        minor: i64,
+        on: Date,
+    ) -> Result<Receipt, WalletError> {
+        if reason.trim().is_empty() || minor == 0 {
             return Err(WalletError::InvalidInput(
-                "an adjustment needs a reason".into(),
+                "a nonzero adjustment needs a reason".into(),
             ));
         }
         let amt = Credits::from_minor(
             minor
                 .checked_abs()
-                .ok_or(WalletError::InvalidInput("amount is out of range".into()))?,
+                .ok_or_else(|| crate::error::invalid("amount is out of range"))?,
         );
-        if minor == 0 {
-            return Err(WalletError::InvalidInput("amount must not be zero".into()));
-        }
-        if minor > 0 {
-            let key = key.to_owned();
-            let description = description_of(reason)?;
-            match self
-                .append(
-                    Entry::<Draft, SCALE>::new(entry_id_for(&key), idem(&key)?, on)
-                        .with_description(description.clone())
-                        .debit(self.adjustments, amt, currency())
-                        .credit(self.bonus, amt, currency()),
-                )
-                .await
-            {
-                // The key was taken between the read and the append — most often by
-                // a racing copy of this same grant, whose stored entry answers the
-                // retry rather than a bare conflict.
-                Err(WalletError::Conflict(_)) => {
-                    return match self.store.get(entry_id_for(&key)).await? {
-                        Some(stored) => self.adjust_replay(&stored, &description, minor, &key),
-                        None => Err(WalletError::Conflict(format!(
-                            "idempotency key {key:?} is already taken"
-                        ))),
-                    };
-                }
-                other => return other,
-            }
-        }
+        let identity = idem(key)?;
         let description = description_of(reason)?;
-        let mut last_err = None;
-        for _ in 0..POOL_SPLIT_ATTEMPTS {
-            // The deduction's split is a read-then-write choice: a racing append can
-            // shrink a pool between the read and the write, which the append refuses
-            // — re-read and try the split that fits now.
-            let bonus_take = amt.to_minor().min(self.bonus_settled().await?.max(0));
-            let wallet_take = amt.to_minor() - bonus_take;
-            let mut draft = Entry::<Draft, SCALE>::new(entry_id_for(key), idem(key)?, on)
-                .with_description(description.clone());
-            if bonus_take > 0 {
-                draft = draft.debit(self.bonus, Credits::from_minor(bonus_take), currency());
+        self.lock_append_in(op).await?;
+        if let Some(stored) = self
+            .entry_in(op.connection(), self.event_id_for(key))
+            .await?
+        {
+            return if minor > 0 {
+                self.adjust_replay(&stored, &description, minor, key)
+            } else {
+                self.deduction_replay(&stored, &description, minor, key)
+            };
+        }
+        let mut intent =
+            Intent::new(self.event_id_for(key), identity, on).with_description(description);
+        if minor > 0 {
+            intent = intent
+                .for_action(Action::BonusGrant)
+                .debit(self.adjustments, amt, currency())
+                .credit(self.bonus, amt, currency());
+        } else {
+            let bonus = amt.to_minor().min(
+                self.pool_available_in(op.connection(), self.bonus)
+                    .await?
+                    .max(0),
+            );
+            let purchased = amt.to_minor() - bonus;
+            intent = intent
+                .for_action(Action::Deduct)
+                .credit(self.adjustments, amt, currency());
+            if bonus > 0 {
+                intent = intent.debit(self.bonus, Credits::from_minor(bonus), currency());
             }
-            if wallet_take > 0 {
-                draft = draft.debit(self.wallet, Credits::from_minor(wallet_take), currency());
-            }
-            match self
-                .append(draft.credit(self.adjustments, amt, currency()))
-                .await
-            {
-                Err(error @ WalletError::InsufficientFunds) => last_err = Some(error),
-                // The key was taken between our read and the append — by a
-                // racing copy of this same deduction, whose pool split may
-                // differ from ours, or by a different write under it.
-                Err(WalletError::Conflict(_)) => {
-                    return match self.store.get(entry_id_for(key)).await? {
-                        Some(stored) => self.deduction_replay(&stored, &description, minor, key),
-                        None => Err(WalletError::Conflict(format!(
-                            "idempotency key {key:?} is already taken"
-                        ))),
-                    };
-                }
-                other => return other,
+            if purchased > 0 {
+                intent = intent.debit(self.wallet, Credits::from_minor(purchased), currency());
             }
         }
-        Err(last_err.unwrap_or(WalletError::InsufficientFunds))
+        self.append_in(op, intent).await
     }
 
     /// Issues a credit note: one ledger entry that gives back credit the
@@ -248,8 +204,9 @@ impl Wallet {
     ///
     /// [`WalletError::InvalidInput`] for a non-positive amount, an empty
     /// reason, or a malformed key.
-    pub(crate) async fn credit_note(
+    pub(crate) async fn credit_note_in(
         &self,
+        op: &mut crate::FinancialOp,
         idempotency_key: &str,
         reason: &str,
         minor: i64,
@@ -268,23 +225,23 @@ impl Wallet {
         let key = format!("credit-note/{idempotency_key}");
         let amt = Credits::from_minor(minor);
         let description = description_of(reason)?;
-        match self
-            .append(
-                Entry::<Draft, SCALE>::new(entry_id_for(&key), idem(&key)?, on)
-                    .with_description(description.clone())
-                    .debit(self.revenue, amt, currency())
-                    .credit(self.wallet, amt, currency()),
-            )
-            .await
+        self.lock_append_in(op).await?;
+        if let Some(stored) = self
+            .store
+            .get_in(op.connection(), self.event_id_for(&key))
+            .await?
         {
-            Err(WalletError::Conflict(_)) => match self.store.get(entry_id_for(&key)).await? {
-                Some(stored) => self.credit_note_replay(&stored, &description, minor, &key),
-                None => Err(WalletError::Conflict(format!(
-                    "idempotency key {key:?} is already taken"
-                ))),
-            },
-            other => other,
+            return self.credit_note_replay(&stored, &description, minor, &key);
         }
+        self.append_in(
+            op,
+            Intent::new(self.event_id_for(&key), idem(&key)?, on)
+                .for_action(Action::CreditNote)
+                .with_description(description.clone())
+                .debit(self.revenue, amt, currency())
+                .credit(self.wallet, amt, currency()),
+        )
+        .await
     }
 
     /// Reverses a credited deposit: one ledger entry that takes back purchased
@@ -310,8 +267,9 @@ impl Wallet {
     /// [`WalletError::InvalidInput`] for a non-positive amount, an empty
     /// reason, or a malformed key; [`WalletError::InsufficientFunds`] when the
     /// purchased pool cannot cover the debit.
-    pub(crate) async fn reverse_deposit(
+    pub(crate) async fn reverse_deposit_in(
         &self,
+        op: &mut crate::FinancialOp,
         idempotency_key: &str,
         reason: &str,
         minor: i64,
@@ -325,23 +283,23 @@ impl Wallet {
         let amt = positive(minor)?;
         let key = format!("deposit-reversal/{idempotency_key}");
         let description = description_of(reason)?;
-        match self
-            .append(
-                Entry::<Draft, SCALE>::new(entry_id_for(&key), idem(&key)?, on)
-                    .with_description(description.clone())
-                    .debit(self.wallet, amt, currency())
-                    .credit(self.cash, amt, currency()),
-            )
-            .await
+        self.lock_append_in(op).await?;
+        if let Some(stored) = self
+            .store
+            .get_in(op.connection(), self.event_id_for(&key))
+            .await?
         {
-            Err(WalletError::Conflict(_)) => match self.store.get(entry_id_for(&key)).await? {
-                Some(stored) => self.reverse_deposit_replay(&stored, &description, minor, &key),
-                None => Err(WalletError::Conflict(format!(
-                    "idempotency key {key:?} is already taken"
-                ))),
-            },
-            other => other,
+            return self.reverse_deposit_replay(&stored, &description, minor, &key);
         }
+        self.append_in(
+            op,
+            Intent::new(self.event_id_for(&key), idem(&key)?, on)
+                .for_action(Action::DepositReversal)
+                .with_description(description.clone())
+                .debit(self.wallet, amt, currency())
+                .credit(self.cash, amt, currency()),
+        )
+        .await
     }
 
     /// Answers for a key that already has a committed deduction entry: the
@@ -352,7 +310,7 @@ impl Wallet {
     /// the entry is anything else.
     fn deduction_replay(
         &self,
-        stored: &StoredEntry<SCALE>,
+        stored: &StoredEvent,
         description: &Description,
         minor: i64,
         key: &str,
@@ -400,7 +358,7 @@ impl Wallet {
     /// uses, generalized so every crediting/debiting write replays its own key.
     fn two_leg_replay(
         &self,
-        stored: &StoredEntry<SCALE>,
+        stored: &StoredEvent,
         debit_account: AccountId,
         credit_account: AccountId,
         description: &Description,
@@ -434,7 +392,7 @@ impl Wallet {
     /// Bonus`. The negative `adjust` arm goes through `deduction_replay`.
     fn adjust_replay(
         &self,
-        stored: &StoredEntry<SCALE>,
+        stored: &StoredEvent,
         description: &Description,
         minor: i64,
         key: &str,
@@ -452,7 +410,7 @@ impl Wallet {
     /// Replay for a `credit_note`: `debit Revenue / credit Wallet`.
     fn credit_note_replay(
         &self,
-        stored: &StoredEntry<SCALE>,
+        stored: &StoredEvent,
         description: &Description,
         minor: i64,
         key: &str,
@@ -463,7 +421,7 @@ impl Wallet {
     /// Replay for a `reverse_deposit`: `debit Wallet / credit Cash`.
     fn reverse_deposit_replay(
         &self,
-        stored: &StoredEntry<SCALE>,
+        stored: &StoredEvent,
         description: &Description,
         minor: i64,
         key: &str,

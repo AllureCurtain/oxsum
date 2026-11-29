@@ -174,6 +174,7 @@ pub(crate) async fn append_in(
     Ok(accumulator.head())
 }
 
+#[cfg(test)]
 pub(crate) async fn inclusion_in(
     op: &mut FinancialOp,
     scope: AccountingScope,

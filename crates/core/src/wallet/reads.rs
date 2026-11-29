@@ -1,12 +1,11 @@
 //! The read surface the dashboard lists: entries, transactions, requests, settlements.
 
-use super::{ListPage, SCALE, Wallet, currency};
+use crate::accounting::StoredEvent;
+
+use super::{ListPage, Wallet};
 use crate::billing::{SettlementKind, SettlementRecord};
 use crate::error::{WalletError, invalid};
-use doubleentry::{
-    AccountId, BalanceKey, BalanceQuery, Cursor, Direction, EntryId, Layer, LedgerStore, LogIndex,
-    StoredEntry,
-};
+use doubleentry::{AccountId, Cursor, Direction, EntryId, Layer, LogIndex};
 use time::Date;
 
 /// One ledger entry as the dashboard's transaction log shows it.
@@ -371,7 +370,7 @@ impl Wallet {
     /// credit that releases the reserve, a top-up posts `Assets:Cash`, an adjustment
     /// posts `Equity:Adjustments` — each exactly once, because those are the only
     /// writers these accounts have.
-    fn classify(&self, stored: &StoredEntry<SCALE>) -> Option<TransactionKind> {
+    fn classify(&self, stored: &StoredEvent) -> Option<TransactionKind> {
         let mut pending_credit = false;
         let mut pending_debit = false;
         let mut cash = false;
@@ -431,7 +430,7 @@ impl Wallet {
     /// settled charge negative, and a settlement that charged nothing reads zero —
     /// the pending-layer release it also writes is not a movement of settled money.
     /// The pool reclassification nets to zero across the two accounts.
-    fn settled_effect(&self, stored: &StoredEntry<SCALE>) -> i64 {
+    fn settled_effect(&self, stored: &StoredEvent) -> i64 {
         stored
             .entry
             .postings()
@@ -445,14 +444,14 @@ impl Wallet {
     }
     /// True when the entry settled a hold: the pending-layer credit on a pool account
     /// that [`Wallet::settle`] writes for every settlement, whatever it charges.
-    fn is_settlement(&self, stored: &StoredEntry<SCALE>) -> bool {
+    fn is_settlement(&self, stored: &StoredEvent) -> bool {
         stored.entry.postings().iter().any(|p| {
             self.is_pool(p.account) && p.layer == Layer::Pending && p.direction == Direction::Credit
         })
     }
     /// What the entry charged: the pool accounts' net debit in the settled layer, in
     /// minor units. Nothing at all for a settlement that charged nothing.
-    fn settled_charge(&self, stored: &StoredEntry<SCALE>) -> i64 {
+    fn settled_charge(&self, stored: &StoredEvent) -> i64 {
         stored
             .entry
             .postings()
@@ -468,11 +467,40 @@ impl Wallet {
     /// credit-normal — the wallet and the credit line are liabilities, the
     /// bonus and promo pools equity — so a credit balance is the positive side
     /// on each.
+    pub(super) async fn read_snapshot(&self) -> Result<crate::FinancialOp, WalletError> {
+        let mut tx =
+            crate::FinancialOp::for_customer(self.store.pool(), self.store.scope.customer).await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(tx.connection())
+            .await?;
+        Ok(tx)
+    }
     pub(super) async fn pool_net(&self, layer: Layer) -> Result<i64, WalletError> {
-        Ok(self.account_net(self.wallet, layer).await?
-            + self.account_net(self.bonus, layer).await?
-            + self.account_net(self.promo, layer).await?
-            + self.account_net(self.credit_line, layer).await?)
+        let mut tx = self.read_snapshot().await?;
+        let mut total = 0i64;
+        for account in [self.wallet, self.bonus, self.promo, self.credit_line] {
+            let balance = self
+                .store
+                .accounting
+                .balance_in(
+                    tx.connection(),
+                    self.store.scope,
+                    self.account_purpose(account)?,
+                )
+                .await?;
+            let value = if layer == Layer::Settled {
+                balance.settled
+            } else {
+                balance
+                    .reserved
+                    .checked_neg()
+                    .ok_or_else(|| crate::error::invalid("pending balance overflows"))?
+            };
+            total = total
+                .checked_add(value)
+                .ok_or_else(|| crate::error::invalid("pool total overflows"))?;
+        }
+        Ok(total)
     }
     /// Whether the account is one a hold reserves against and a settlement draws:
     /// the promo pool, the bonus pool, the purchased wallet, or the credit line.
@@ -484,81 +512,50 @@ impl Wallet {
             || account == self.promo
             || account == self.credit_line
     }
-    /// The bonus pool's settled balance: what a deduction may draw before it
-    /// touches purchased credit.
-    pub(super) async fn bonus_settled(&self) -> Result<i64, WalletError> {
-        self.account_net(self.bonus, Layer::Settled).await
-    }
     pub(super) async fn account_net(
         &self,
         account: AccountId,
         layer: Layer,
     ) -> Result<i64, WalletError> {
-        let b = self
+        let mut connection = self.store.pool().acquire().await?;
+        let balance = self
             .store
-            .balance(
-                BalanceKey {
-                    account,
-                    currency: currency(),
-                    layer,
-                },
-                BalanceQuery::all(),
+            .accounting
+            .balance_in(
+                &mut connection,
+                self.store.scope,
+                self.account_purpose(account)?,
             )
             .await?;
-        Ok(b.credits.to_minor() - b.debits.to_minor())
+        Ok(if layer == Layer::Settled {
+            balance.settled
+        } else {
+            -balance.reserved
+        })
     }
-    /// An account's settled balance on the caller's connection — credits minus
-    /// debits — for reads that must agree with what a locked transaction sees.
-    /// [`account_net`](Self::account_net) answers the same figure on its own
-    /// connection; this one exists for the credit paths, whose read has to be
-    /// covered by the advisory lock the caller already holds.
     pub(super) async fn settled_net_in(
         &self,
-        conn: &mut sqlx::PgConnection,
+        connection: &mut sqlx::PgConnection,
         account: AccountId,
     ) -> Result<i64, WalletError> {
-        let sql = format!(
-            "SELECT COALESCE(SUM(CASE \
-                 WHEN p.direction = 'C' THEN p.amount_minor \
-                 ELSE -p.amount_minor END), 0)::bigint AS net \
-             FROM ledger_{schema}.postings p \
-             JOIN ledger_{schema}.entries e ON e.entry_id = p.entry_id \
-             WHERE p.account_index = $1 AND p.layer = 'settled' AND e.log_index IS NOT NULL",
-            schema = self.tenant_id,
-        );
-        let net: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
-            .bind(account.index() as i32)
-            .fetch_one(&mut *conn)
-            .await?;
-        Ok(net)
+        Ok(self
+            .store
+            .accounting
+            .balance_in(connection, self.store.scope, self.account_purpose(account)?)
+            .await?
+            .settled)
     }
-    /// What a pool account can still fund: its settled balance minus the
-    /// reservations pending holds still carry. Pending debits subtract what is
-    /// held, pending credits add back what a settlement released — and
-    /// `FundedReservations` keeps the pending layer's net on the hold side, so
-    /// the figure can never exceed the settled balance.
     pub(super) async fn pool_available_in(
         &self,
-        conn: &mut sqlx::PgConnection,
+        connection: &mut sqlx::PgConnection,
         account: AccountId,
     ) -> Result<i64, WalletError> {
-        let sql = format!(
-            "SELECT COALESCE(SUM(CASE \
-                 WHEN p.layer = 'settled' AND p.direction = 'C' THEN p.amount_minor \
-                 WHEN p.layer = 'settled' AND p.direction = 'D' THEN -p.amount_minor \
-                 WHEN p.layer = 'pending' AND p.direction = 'D' THEN -p.amount_minor \
-                 WHEN p.layer = 'pending' AND p.direction = 'C' THEN p.amount_minor \
-                 ELSE 0 END), 0)::bigint AS available \
-             FROM ledger_{schema}.postings p \
-             JOIN ledger_{schema}.entries e ON e.entry_id = p.entry_id \
-             WHERE p.account_index = $1 AND e.log_index IS NOT NULL",
-            schema = self.tenant_id,
-        );
-        let available: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
-            .bind(account.index() as i32)
-            .fetch_one(&mut *conn)
-            .await?;
-        Ok(available)
+        Ok(self
+            .store
+            .accounting
+            .balance_in(connection, self.store.scope, self.account_purpose(account)?)
+            .await?
+            .available)
     }
     /// The newest gateway requests, newest first, at most `limit`.
     ///
@@ -706,7 +703,7 @@ impl Wallet {
         before: Option<u64>,
         wanted: usize,
         window: usize,
-        keep: &mut impl FnMut(&StoredEntry<SCALE>) -> Option<T>,
+        keep: &mut impl FnMut(&StoredEvent) -> Option<T>,
     ) -> Result<ListPage<T>, WalletError> {
         let size = self.store.head().await?.size;
         let mut end = before.unwrap_or(size).min(size);

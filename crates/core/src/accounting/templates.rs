@@ -31,9 +31,26 @@ pub(crate) enum Action {
     Reserve,
     Settle,
     RequestCorrection,
+    NonplanRefund,
+    NonplanRestitution,
+    NonplanDispute,
+    NonplanChargebackCorrection,
+    PlanAccrual,
+    PlanPrepay,
+    PlanPrepaySettle,
+    PlanRecognition,
+    InvoiceCorrection,
+    PlanDailyVoid,
+    PlanUsageCorrection,
+    PlanDispute,
+    StatementInflow,
+    StatementOutflow,
+    PlanVoidPaid,
+    PlanVoidOpen,
+    PlanRefund,
 }
 
-pub(crate) const ACTIONS: [Action; 13] = [
+pub(crate) const ACTIONS: [Action; 30] = [
     Action::Fund,
     Action::BonusGrant,
     Action::Deduct,
@@ -47,6 +64,23 @@ pub(crate) const ACTIONS: [Action; 13] = [
     Action::Reserve,
     Action::Settle,
     Action::RequestCorrection,
+    Action::NonplanRefund,
+    Action::NonplanRestitution,
+    Action::NonplanDispute,
+    Action::NonplanChargebackCorrection,
+    Action::PlanAccrual,
+    Action::PlanPrepay,
+    Action::PlanPrepaySettle,
+    Action::PlanRecognition,
+    Action::InvoiceCorrection,
+    Action::PlanDailyVoid,
+    Action::PlanUsageCorrection,
+    Action::PlanDispute,
+    Action::StatementInflow,
+    Action::StatementOutflow,
+    Action::PlanVoidPaid,
+    Action::PlanVoidOpen,
+    Action::PlanRefund,
 ];
 
 /// One fixed template leg; its value is a validated, nonnegative minor amount.
@@ -83,6 +117,23 @@ impl Action {
             Self::Reserve => "oxsum/reserve/v1",
             Self::Settle => "oxsum/settle/v1",
             Self::RequestCorrection => "oxsum/request-correction/v1",
+            Self::NonplanRefund => "oxsum/nonplan-refund/v1",
+            Self::NonplanRestitution => "oxsum/nonplan-restitution/v1",
+            Self::NonplanDispute => "oxsum/nonplan-dispute/v1",
+            Self::NonplanChargebackCorrection => "oxsum/nonplan-chargeback-correction/v1",
+            Self::PlanAccrual => "oxsum/plan-accrual/v1",
+            Self::PlanPrepay => "oxsum/plan-prepay/v1",
+            Self::PlanPrepaySettle => "oxsum/plan-prepay-settle/v1",
+            Self::PlanRecognition => "oxsum/plan-recognition/v1",
+            Self::InvoiceCorrection => "oxsum/invoice-correction/v1",
+            Self::PlanDailyVoid => "oxsum/plan-daily-void/v1",
+            Self::PlanUsageCorrection => "oxsum/plan-usage-correction/v1",
+            Self::PlanDispute => "oxsum/plan-dispute/v1",
+            Self::StatementInflow => "oxsum/statement-inflow/v1",
+            Self::StatementOutflow => "oxsum/statement-outflow/v1",
+            Self::PlanVoidPaid => "oxsum/plan-void-paid/v1",
+            Self::PlanVoidOpen => "oxsum/plan-void-open/v1",
+            Self::PlanRefund => "oxsum/plan-refund/v1",
         }
     }
     pub(crate) fn id(self) -> Uuid {
@@ -92,7 +143,8 @@ impl Action {
         use Direction::{Credit, Debit};
         use Layer::{Pending, Settled};
         use Purpose::{
-            Adjustments, Bonus, Cash, CreditLine, Facility, Promo, PromoExpiry, Usage, Wallet,
+            Adjustments, Bonus, Cash, CreditLine, Discounts, Facility, PlanFees, Promo,
+            PromoExpiry, Receivables, RefundPayable, UnearnedPlanFees, Usage, Wallet,
         };
         let pair = |debit, credit, amount| {
             vec![
@@ -101,6 +153,87 @@ impl Action {
             ]
         };
         match self {
+            Self::NonplanRefund => [
+                pair(Wallet, Cash, "wallet"),
+                pair(Adjustments, Cash, "suspense"),
+            ]
+            .concat(),
+            Self::NonplanRestitution => pair(Adjustments, Wallet, "minor"),
+            Self::NonplanDispute => [
+                pair(Wallet, Cash, "wallet"),
+                pair(Adjustments, Cash, "suspense"),
+            ]
+            .concat(),
+            Self::NonplanChargebackCorrection => [
+                pair(Wallet, Cash, "wallet"),
+                pair(Adjustments, Cash, "suspense"),
+            ]
+            .concat(),
+            Self::PlanAccrual => [
+                pair(Receivables, PlanFees, "charge"),
+                pair(Discounts, Receivables, "discount"),
+                pair(Promo, Receivables, "promo"),
+            ]
+            .concat(),
+            Self::PlanPrepay => pair(Cash, UnearnedPlanFees, "minor"),
+            Self::PlanPrepaySettle => pair(UnearnedPlanFees, Receivables, "minor"),
+            Self::PlanRecognition => pair(UnearnedPlanFees, PlanFees, "minor"),
+            Self::InvoiceCorrection => [
+                pair(Receivables, PlanFees, "earned"),
+                pair(Receivables, UnearnedPlanFees, "deferred"),
+            ]
+            .concat(),
+            Self::PlanDailyVoid => vec![
+                leg(Discounts, Settled, Debit, "earned"),
+                leg(UnearnedPlanFees, Settled, Debit, "deferred"),
+                leg(Receivables, Settled, Credit, "receivable"),
+                leg(RefundPayable, Settled, Credit, "collected"),
+            ],
+            Self::PlanUsageCorrection => [
+                pair(PlanFees, Receivables, "receivable"),
+                pair(PlanFees, RefundPayable, "payable"),
+            ]
+            .concat(),
+            Self::PlanDispute => [
+                pair(Receivables, Cash, "receivable"),
+                pair(RefundPayable, Cash, "payable"),
+                pair(Adjustments, Cash, "suspense"),
+            ]
+            .concat(),
+            Self::StatementInflow => [
+                pair(Cash, Receivables, "receivable"),
+                pair(Cash, RefundPayable, "payable"),
+            ]
+            .concat(),
+            Self::StatementOutflow => [
+                pair(Receivables, Cash, "receivable"),
+                pair(RefundPayable, Cash, "payable"),
+                pair(Adjustments, Cash, "suspense"),
+            ]
+            .concat(),
+            Self::PlanVoidPaid => [
+                pair(PlanFees, RefundPayable, "charge"),
+                pair(RefundPayable, Discounts, "discount"),
+                pair(RefundPayable, Promo, "promo"),
+            ]
+            .concat(),
+            Self::PlanVoidOpen => [
+                pair(PlanFees, Receivables, "charge"),
+                pair(Receivables, Discounts, "discount"),
+                pair(Receivables, Promo, "promo"),
+                pair(Receivables, RefundPayable, "collected"),
+            ]
+            .concat(),
+            Self::PlanRefund => vec![
+                leg(UnearnedPlanFees, Settled, Debit, "deferred"),
+                leg(Discounts, Settled, Debit, "discount_debit"),
+                leg(Discounts, Settled, Credit, "discount_credit"),
+                leg(RefundPayable, Settled, Debit, "payable"),
+                leg(Adjustments, Settled, Debit, "suspense"),
+                leg(Receivables, Settled, Debit, "receivable"),
+                leg(Cash, Settled, Credit, "cash_credit"),
+                leg(Cash, Settled, Debit, "cash_debit"),
+            ],
             Self::Fund => [
                 pair(Cash, Wallet, "wallet"),
                 pair(Cash, CreditLine, "credit"),

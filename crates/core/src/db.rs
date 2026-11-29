@@ -1,16 +1,15 @@
 //! The process's database handle: one pool, plus oxsum's own tables.
 //!
-//! Two kinds of tables live in this database. A ledger schema per organization
-//! (`ledger_<tenant_id>`) is created and versioned by doubleentry's `migrate`, which owns
-//! its tables and is never edited by hand. Everything oxsum itself needs — users,
-//! organizations, memberships, API keys — lives in the single `oxsum` schema, created and
-//! versioned here. The two never mix.
+//! Cala owns the shared accounting tables in the fixed public schema. oxsum
+//! owns customer mappings, commercial sources, operations and proof streams in
+//! the shared oxsum schema. Customer registration creates rows only. Migration
+//! credentials initialize both chains; runtime startup validates their versions.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::postgres::PgPoolOptions;
-use sqlx::{Acquire, ConnectOptions, PgConnection, PgPool};
+use sqlx::{ConnectOptions, Connection, PgConnection, PgPool};
 
 use crate::error::WalletError;
 use crate::pools::SharedAffinity;
@@ -41,6 +40,7 @@ const MIGRATION_LOCK: i64 = i64::from_be_bytes(*b"oxsumidn");
 #[derive(Clone)]
 pub struct Db {
     pool: PgPool,
+    pub(crate) accounting: Arc<tokio::sync::OnceCell<Arc<crate::accounting::ProcessAccounting>>>,
     /// The process-local conversation→credential memory (issue #444): a cache
     /// warmer for the pool's pick, `Arc`-shared across `Db`'s cheap clones.
     pub(crate) affinity: SharedAffinity,
@@ -49,7 +49,7 @@ pub struct Db {
     /// across `Db`'s cheap clones so a request's pick and its attempt's sample
     /// meet in the one store.
     pub(crate) route_stats: SharedRouteStats,
-    /// Non-plan grants can hold a source guard plus two nested connections.
+    /// Fulfillment uses one connection and one atomic financial operation.
     /// Queue bursts before checkout; every clone shares this bounded admission.
     pub(crate) fulfillment_queue: Arc<tokio::sync::Semaphore>,
 }
@@ -61,9 +61,9 @@ const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 impl Db {
     /// Connects the one pool this process uses for everything.
     ///
-    /// `max_connections` is the process's whole connection budget, not a per-tenant or
-    /// per-request allowance: each PostgreSQL connection is a backend process. See
-    /// docs/decisions.md, "all tenants share one connection pool".
+    /// `max_connections` bounds the shared application pool, including two Cala
+    /// notification listeners. The job poller additionally owns a fixed pool of at
+    /// most four connections per process. Customers never create separate pools.
     ///
     /// The pool's slow-statement and slow-acquire WARN thresholds are raised from sqlx's
     /// defaults (1s / 2s), which a local Docker or a cold start routinely trips without
@@ -81,10 +81,15 @@ impl Db {
             // bucket a 00:30-UTC settle into the previous billing day and break
             // reconciliation against the UTC-anchored ledger `booking_date`.
             // (`plan_recognition` already spells it `(x AT TIME ZONE 'UTC')::date`.)
-            .options([("timezone", "UTC")]);
+            .options([("timezone", "UTC"), ("search_path", "public,pg_catalog")]);
         let pool = PgPoolOptions::new()
             .max_connections(max_connections)
             .acquire_slow_threshold(Duration::from_secs(10))
+            .acquire_time_level(if std::env::var_os("OXSUM_BASELINE_EVENTS").is_some() {
+                log::LevelFilter::Info
+            } else {
+                log::LevelFilter::Off
+            })
             // Bound how long a checkout may wait for a free connection: under
             // load the pool fills and requests must fail fast (surfacing as a
             // pool-timeout error the gateway maps) instead of queueing behind
@@ -104,9 +109,10 @@ impl Db {
     /// Wraps an already built pool. Tests use this; `connect` is the server's path.
     #[must_use]
     pub fn from_pool(pool: PgPool) -> Self {
-        let width = (pool.options().get_max_connections().saturating_sub(1) / 3).max(1);
+        let width = (pool.options().get_max_connections().saturating_sub(2) / 2).max(1);
         Self {
             pool,
+            accounting: Arc::default(),
             affinity: Default::default(),
             route_stats: Default::default(),
             fulfillment_queue: Arc::new(tokio::sync::Semaphore::new(width as usize)),
@@ -185,20 +191,38 @@ impl Db {
     ///
     /// Idempotent, and safe to run from several processes at once.
     pub async fn migrate(&self) -> Result<(), WalletError> {
-        let mut conn = self.pool.acquire().await?;
+        let db = self.clone();
+        tokio::task::spawn_blocking(move || {
+            tokio::runtime::Handle::current().block_on(db.migrate_inner())
+        })
+        .await
+        .map_err(|error| WalletError::Misconfigured(error.to_string()))?
+    }
+
+    async fn migrate_inner(&self) -> Result<(), WalletError> {
+        // A dedicated migration connection serializes engine initialization too.
+        // Waiting migrators never consume the pool's required listener slots.
+        let mut guard = PgConnection::connect_with(&self.pool.connect_options()).await?;
         sqlx::query("SELECT pg_advisory_lock($1)")
             .bind(MIGRATION_LOCK)
-            .execute(&mut *conn)
+            .execute(&mut guard)
             .await?;
-        let applied = apply_migrations(&mut conn).await;
-        // Unlock before surfacing the migration's own result, so a failed migration does
-        // not hand the connection back to the pool still locked.
-        let unlocked = sqlx::query("SELECT pg_advisory_unlock($1)")
-            .bind(MIGRATION_LOCK)
-            .execute(&mut *conn)
-            .await;
-        applied?;
-        unlocked?;
+        let legacy: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE left(nspname,7)='ledger_')",
+        )
+        .fetch_one(self.pool())
+        .await?;
+        if legacy {
+            return Err(WalletError::Misconfigured(
+                "legacy ledger layout requires a fresh candidate database".into(),
+            ));
+        }
+        crate::accounting::Accounting::migrate_engine(self.pool()).await?;
+        let mut conn = self.pool.acquire().await?;
+        apply_migrations(&mut conn).await?;
+        drop(conn);
+        crate::accounting::Accounting::initialize(self.pool()).await?;
+        guard.close().await?;
         Ok(())
     }
 }

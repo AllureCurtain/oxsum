@@ -1,11 +1,13 @@
 //! Readable customer-safe receipts assembled from immutable ledger evidence.
 
-use doubleentry::{Direction, EntryId, Layer, LedgerStore, StoredEntry};
+use crate::accounting::StoredEvent;
+
+use doubleentry::{Direction, EntryId, Layer};
 use serde::Serialize;
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::{SCALE, Wallet};
+use super::Wallet;
 use crate::{CustomerRecordScope, Db, SettlementRecord, WalletError, wallet};
 
 /// One historical price line, in integer credit minor units per million units.
@@ -221,10 +223,10 @@ impl Wallet {
             .as_ref()
             .and_then(|o| o.hold_key.clone())
             .unwrap_or_else(|| format!("req-{request}:hold"));
-        let hold = self.store.get(wallet::entry_id_for(&hold_key)).await?;
+        let hold = self.store.get(self.event_id_for(&hold_key)).await?;
         let settled = self
             .store
-            .get(wallet::entry_id_for(&wallet::settlement_key_for(&hold_key)))
+            .get(self.event_id_for(&wallet::settlement_key_for(&hold_key)))
             .await?;
         for stored in [hold.as_ref(), settled.as_ref()].into_iter().flatten() {
             if !scope.allows_entry(&stored.entry) {
@@ -261,7 +263,7 @@ impl Wallet {
         }
         let burn = self
             .store
-            .get(wallet::entry_id_for(&format!("{hold_key}:promo-burn")))
+            .get(self.event_id_for(&format!("{hold_key}:promo-burn")))
             .await?;
         if let Some(burn) = &burn {
             ledger.extend(self.receipt_movements(burn)?);
@@ -290,7 +292,7 @@ impl Wallet {
                 let key = format!("request-correction:{id}");
                 if credit.content_hash.to_hex() != content_hash
                     || row.try_get::<String, _>("source_hash")? != source.content_hash.to_hex()
-                    || credit.entry.id() != wallet::entry_id_for(&key)
+                    || credit.entry.id() != self.event_id_for(&key)
                     || credit.entry.idempotency_key().as_bytes() != key.as_bytes()
                 {
                     return Err(WalletError::Misconfigured(
@@ -477,10 +479,7 @@ impl Wallet {
         }))
     }
 
-    fn receipt_movements(
-        &self,
-        stored: &StoredEntry<SCALE>,
-    ) -> Result<Vec<ReceiptMovement>, WalletError> {
+    fn receipt_movements(&self, stored: &StoredEvent) -> Result<Vec<ReceiptMovement>, WalletError> {
         let mut rows = Vec::new();
         for (account, pool) in [
             (self.wallet, "purchased_credit"),
@@ -553,7 +552,7 @@ impl Db {
         let principal = self
             .business_capability(token, crate::BusinessCapability::CustomersRead)
             .await?;
-        let rows = sqlx::query("SELECT o.organization_id, o.name, o.tenant_id FROM oxsum.organizations o JOIN oxsum.customer_profiles c USING (organization_id) WHERE c.business_id=$1 AND EXISTS (SELECT 1 FROM pg_namespace n WHERE n.nspname='ledger_' || o.tenant_id) ORDER BY o.organization_id")
+        let rows = sqlx::query("SELECT o.organization_id, o.name, o.tenant_id FROM oxsum.organizations o JOIN oxsum.customer_profiles c USING (organization_id) WHERE c.business_id=$1 AND EXISTS (SELECT 1 FROM oxsum.financial_evidence_streams s WHERE s.customer_id=o.organization_id AND s.business_id=c.business_id) ORDER BY o.organization_id")
             .bind(principal.business_id).fetch_all(self.pool()).await?;
         let scope = CustomerRecordScope {
             key_ids: None,
@@ -568,20 +567,18 @@ impl Db {
             let mut legacy_candidate = false;
             if !candidate && let Ok(entry) = Uuid::parse_str(identifier) {
                 super::validate_tenant_id(&tenant)?;
-                let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-                    .bind(format!("ledger_{tenant}.entries"))
-                    .fetch_one(self.pool())
-                    .await?;
-                if exists {
-                    let hold = format!("req-{entry}:hold");
-                    let ids = vec![
-                        entry,
-                        *wallet::entry_id_for(&hold).as_uuid(),
-                        *wallet::entry_id_for(&wallet::settlement_key_for(&hold)).as_uuid(),
-                    ];
-                    legacy_candidate = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT EXISTS (SELECT 1 FROM ledger_{tenant}.entries WHERE entry_id=ANY($1))")))
-                        .bind(ids).fetch_one(self.pool()).await?;
-                }
+                let mut connection = self.pool().acquire().await?;
+                let bound =
+                    crate::accounting::AccountingScope::for_tenant_in(&mut connection, &tenant)
+                        .await?;
+                let hold = format!("req-{entry}:hold");
+                let ids = vec![
+                    entry,
+                    bound.event_id(&hold),
+                    bound.event_id(&wallet::settlement_key_for(&hold)),
+                ];
+                legacy_candidate=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.financial_evidence_records WHERE business_id=$1 AND customer_id=$2 AND event_id=ANY($3))")
+                    .bind(bound.business).bind(bound.customer).bind(ids).fetch_one(&mut *connection).await?;
             }
             if !candidate && !legacy_candidate {
                 continue;

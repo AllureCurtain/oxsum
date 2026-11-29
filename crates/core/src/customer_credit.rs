@@ -97,8 +97,8 @@ impl Db {
             .await?;
         let (_, _, tenant, _) =
             authorize(&mut preflight, token, id, BusinessCapability::ReportsRead).await?;
-        let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-            .bind(format!("\"ledger_{tenant}\".entries"))
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.accounting_accounts a JOIN oxsum.organizations o ON o.organization_id=a.customer_id WHERE o.tenant_id=$1)")
+            .bind(&tenant)
             .fetch_one(preflight.connection())
             .await?;
         if !exists {
@@ -183,10 +183,10 @@ impl Db {
             ));
         }
         preflight.commit().await?;
-        // Initial schema creation is outside the business transaction; no credit
+        // Initial account provisioning is outside the business transaction; no credit
         // is granted until authority is rechecked and all financial writes commit.
         let wallet = tenants.get(&tenant).await?;
-        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
         let (business, actor, _, _) =
             authorize(&mut tx, token, id, BusinessCapability::CommercialWrite).await?;
         if let Some(id) = authority::replay(
@@ -206,6 +206,7 @@ impl Db {
             .bind(id.to_string())
             .execute(tx.connection())
             .await?;
+        wallet.lock_append_in(&mut tx).await?;
         let customer = customers::customer(&mut tx, business, id).await?;
         if customer.state != "active" {
             return Err(WalletError::Conflict(

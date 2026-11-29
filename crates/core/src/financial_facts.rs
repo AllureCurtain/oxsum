@@ -445,20 +445,12 @@ impl Db {
         let mut usage_minor = 0_i64;
         let mut all_rated: Vec<RatedRow> = Vec::new();
         for tenant in tenants {
-            let schema = format!("ledger_{}", tenant.replace('"', "\"\""));
-            let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-                .bind(format!("\"{schema}\".entries"))
-                .fetch_one(self.pool())
-                .await?;
-            if !exists {
-                continue;
-            }
             let mut w = Where::new();
             let mut binds: Vec<Bind<'_>> = Vec::new();
             // tenant_id is always bound first on this per-tenant read.
             let mut sql = format!(
                 "SELECT {RATED_COLS} FROM oxsum.usage_records u \
-                 JOIN \"{schema}\".entries e ON e.entry_id = u.entry_id \
+                 JOIN oxsum.financial_event_rows e ON e.entry_id = u.entry_id AND e.tenant_id=u.tenant_id \
                  WHERE u.tenant_id = {} AND u.status = 'settled'",
                 w.clause("?")
             );
@@ -719,19 +711,9 @@ impl Db {
                 .fetch_one(self.pool())
                 .await?;
         for tenant in self.fact_tenants(filter.organization_id).await? {
-            let schema = format!("ledger_{}", tenant.replace('"', "\"\""));
-            let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-                .bind(format!("\"{schema}\".entries"))
-                .fetch_one(self.pool())
-                .await?;
-            if !exists {
-                continue;
-            }
             let mut w = Where::new();
             let mut binds = Vec::new();
-            let mut sql = format!(
-                "SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM \"{schema}\".entries e JOIN \"{schema}\".postings p USING(entry_id) JOIN \"{schema}\".accounts a USING(account_index) WHERE e.log_index IS NOT NULL AND a.path='Assets:Cash' AND p.layer='settled' AND e.entry_id IN (SELECT n.entry_id FROM oxsum.credit_notes n JOIN oxsum.refunds r USING(refund_id) JOIN oxsum.organizations o ON o.organization_id=r.organization_id WHERE o.tenant_id=$1 AND n.entry_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM oxsum.plan_refund_effects f WHERE f.refund_id=r.refund_id) AND NOT EXISTS(SELECT 1 FROM oxsum.nonplan_refund_effects f WHERE f.refund_id=r.refund_id) AND NOT EXISTS(SELECT 1 FROM oxsum.statement_payment_effects f WHERE f.kind='refund' AND f.source_ref=r.refund_id))"
-            );
+            let mut sql = "SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM oxsum.financial_event_rows e JOIN oxsum.accounting_posting_rows p USING(business_id,customer_id,entry_id) JOIN oxsum.accounting_account_rows a USING(business_id,customer_id,account_index) WHERE e.tenant_id=$1 AND e.log_index IS NOT NULL AND a.path='Assets:Cash' AND p.layer='settled' AND e.entry_id IN (SELECT n.entry_id FROM oxsum.credit_notes n JOIN oxsum.refunds r USING(refund_id) JOIN oxsum.organizations o ON o.organization_id=r.organization_id WHERE o.tenant_id=$1 AND n.entry_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM oxsum.plan_refund_effects f WHERE f.refund_id=r.refund_id) AND NOT EXISTS(SELECT 1 FROM oxsum.nonplan_refund_effects f WHERE f.refund_id=r.refund_id) AND NOT EXISTS(SELECT 1 FROM oxsum.statement_payment_effects f WHERE f.kind='refund' AND f.source_ref=r.refund_id))".to_owned();
             binds.push(Bind::Text(&tenant));
             w.next = 2;
             if let Some(from) = filter.from {

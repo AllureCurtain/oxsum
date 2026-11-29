@@ -575,8 +575,7 @@ async fn restart_checks_templates_controls_and_account_bindings() {
     sqlx::query("UPDATE public.cala_tx_template_events SET event=jsonb_set(event,'{values,entries,0,units}',to_jsonb('decimal(99)'::text)) WHERE id=$1")
         .bind(Action::Fund.id()).execute(op.connection()).await.unwrap();
     assert!(
-        accounting
-            .validate_runtime_in(op.connection())
+        Accounting::validate_runtime_in(op.connection())
             .await
             .is_err()
     );
@@ -585,8 +584,7 @@ async fn restart_checks_templates_controls_and_account_bindings() {
     sqlx::query("UPDATE public.cala_velocity_limit_events SET event=jsonb_set(event,'{values,limit,balance,0,amount}',to_jsonb('decimal(99)'::text)) WHERE id=$1")
         .bind(super::runtime::limit_id()).execute(op.connection()).await.unwrap();
     assert!(
-        accounting
-            .validate_runtime_in(op.connection())
+        Accounting::validate_runtime_in(op.connection())
             .await
             .is_err()
     );
@@ -688,7 +686,7 @@ async fn request_corrections_are_source_bounded_and_replay_before_remaining() {
                 ..Default::default()
             },
             date!(2026 - 11 - 29),
-            &payload(1),
+            &payload(2),
             vec![],
         )
         .await
@@ -813,7 +811,7 @@ async fn actual_event_reader_and_historical_proofs_share_the_snapshot() {
                 Action::Fund,
                 &BTreeMap::from([("wallet".into(), amount), ("credit".into(), 0)]),
                 date!(2026 - 11 - 29),
-                &payload(1),
+                &payload(amount as u8),
                 vec![],
             )
             .await
@@ -836,8 +834,7 @@ async fn actual_event_reader_and_historical_proofs_share_the_snapshot() {
                 .unwrap();
         assert!(consistency.verify(&head, &current));
         for position in 0..size {
-            let event = accounting
-                .event_in(&mut connection, scope, ids[position as usize])
+            let event = Accounting::event_in(&mut connection, scope, ids[position as usize])
                 .await
                 .unwrap()
                 .unwrap();
@@ -864,10 +861,139 @@ async fn actual_event_reader_and_historical_proofs_share_the_snapshot() {
     let mut foreign = scope;
     foreign.customer = Uuid::new_v4();
     assert!(
-        accounting
-            .event_in(&mut connection, foreign, ids[0])
+        Accounting::event_in(&mut connection, foreign, ids[0])
             .await
             .unwrap()
             .is_none()
     );
+}
+
+#[tokio::test]
+async fn wallet_facade_posts_real_entries_and_pure_proof() {
+    let Some((db, accounting, scope)) = fixture().await else {
+        return;
+    };
+    let wallet = crate::Wallet::open_with(
+        accounting.clone(),
+        &scope.customer.simple().to_string(),
+        false,
+    )
+    .await
+    .unwrap();
+    let on = date!(2026 - 11 - 29);
+    let funding = wallet.top_up("facade-fund", 100, on).await.unwrap();
+    assert!(funding.is_new);
+    assert_eq!(wallet.available().await.unwrap(), 100);
+    let held = wallet
+        .hold("facade-hold", "facade admission", 70, on)
+        .await
+        .unwrap();
+    assert_eq!(wallet.available().await.unwrap(), 30);
+    let settled = wallet
+        .settle("facade-hold", "facade usage", 40, on)
+        .await
+        .unwrap();
+    assert_eq!(wallet.available().await.unwrap(), 60);
+    assert_eq!(wallet.reserved().await.unwrap(), 0);
+    let proof = wallet
+        .receipt_proof(settled.entry_id, None)
+        .await
+        .unwrap()
+        .unwrap();
+    let json = serde_json::to_string(&proof).unwrap();
+    assert!(oxsum_verify::verify_bundle(&json, &settled.content_hash).unwrap());
+    assert_eq!(
+        proof.entry.event().record.context.customer_id,
+        scope.customer
+    );
+    assert_eq!(
+        proof.entry.event().record.references[0].id,
+        *held.entry_id.as_uuid()
+    );
+    assert!(!wallet.top_up("facade-fund", 100, on).await.unwrap().is_new);
+    assert!(wallet.top_up("facade-fund", 101, on).await.is_err());
+    let mut op = FinancialOp::begin(db.pool()).await.unwrap();
+    let original = super::Intent::new(
+        wallet.event_id_for("zero-hold"),
+        doubleentry::IdempotencyKey::new(b"zero-hold".to_vec()).unwrap(),
+        on,
+    )
+    .for_action(Action::Reserve);
+    accounting
+        .post_intent_in(&mut op, scope, original)
+        .await
+        .unwrap();
+    op.commit().await.unwrap();
+    let zero = wallet
+        .usage_receipt("zero-hold", "quota-only closure", None, None, on)
+        .await
+        .unwrap();
+    let proof = wallet
+        .receipt_proof(zero.entry_id, None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(proof.entry.postings().is_empty());
+    assert_eq!(proof.entry.event().record.references.len(), 1);
+    assert!(
+        oxsum_verify::verify_bundle(&serde_json::to_string(&proof).unwrap(), &zero.content_hash)
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn marker_retry_keeps_original_booking_day_and_rejects_changed_facts() {
+    let Some((db, accounting, scope)) = fixture().await else {
+        return;
+    };
+    let key = "cross-day-marker";
+    let make = |day, description: &str| {
+        super::Intent::new(
+            doubleentry::EntryId::from_uuid(scope.event_id(key)),
+            doubleentry::IdempotencyKey::new(key.as_bytes().to_vec()).unwrap(),
+            day,
+        )
+        .marker(oxsum_verify::accounting::EventKind::ReportMarker)
+        .with_description(doubleentry::Description::new(description).unwrap())
+    };
+    let mut op = FinancialOp::begin(db.pool()).await.unwrap();
+    let original = accounting
+        .post_intent_in(
+            &mut op,
+            scope,
+            make(date!(2026 - 11 - 28), "retained report"),
+        )
+        .await
+        .unwrap();
+    op.commit().await.unwrap();
+    let mut op = FinancialOp::begin(db.pool()).await.unwrap();
+    let replay = accounting
+        .post_intent_in(
+            &mut op,
+            scope,
+            make(date!(2026 - 11 - 29), "retained report"),
+        )
+        .await
+        .unwrap();
+    assert!(!replay.is_new);
+    assert_eq!(replay.record, original.record);
+    assert!(
+        accounting
+            .post_intent_in(
+                &mut op,
+                scope,
+                make(date!(2026 - 11 - 29), "different report")
+            )
+            .await
+            .is_err()
+    );
+    assert!(op.commit().await.is_err());
+    let mut op = FinancialOp::begin(db.pool()).await.unwrap();
+    assert!(
+        accounting
+            .post_intent_in(&mut op, scope, make(date!(2025 - 12 - 31), "too early"))
+            .await
+            .is_err()
+    );
+    assert!(op.commit().await.is_err());
 }

@@ -70,6 +70,7 @@ impl Pools {
 
 impl Accounting {
     /// Resolve current engine availability; the domain still pins lot/quota eligibility.
+    #[cfg(test)]
     pub(crate) async fn split_in(
         &self,
         op: &mut FinancialOp,
@@ -252,6 +253,17 @@ impl Accounting {
                     Some(purpose),
                 ));
             }
+        }
+        if held.total()? == 0 {
+            references.push(Reference::new(
+                ReferenceKind::Hold,
+                original.context.event_id,
+                original.content_hash().map_err(runtime::fault)?,
+                0,
+                0,
+                0,
+                None,
+            ));
         }
         references.sort_by_key(|reference| (reference.kind, reference.id, reference.purpose));
         self.post_checked_in(
