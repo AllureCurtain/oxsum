@@ -609,6 +609,8 @@ jobs:
       # seeds). They stay on cargo test in test-extras, which runs one binary
       # per process.
       - name: Run the workspace test suites (shard ${{ matrix.shard }}/3)
+        env:
+          OXSUM_CALA_TEST_CONTAINER: ${{ job.services.postgres.id }}
         run: >-
           cargo nextest run --archive-file nextest-archive.tar.zst
           --partition count:${{ matrix.shard }}/3

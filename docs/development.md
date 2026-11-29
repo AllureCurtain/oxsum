@@ -1875,3 +1875,8 @@ request or usage row. Priced gateway/metering recovery retains pinned facts and
 its existing policy. Migration alone opens one additional dedicated lock session;
 serving budgets two Cala LISTEN slots in the application pool plus the separate
 Jobs pool (maximum four connections).
+
+Cala lifecycle role and backup/restore tests invoke the PostgreSQL client tools
+inside `OXSUM_CALA_TEST_CONTAINER` (default `oxsum-postgres-1`). CI supplies its
+actual PostgreSQL service container ID. This is test tooling only; the selected
+container must host the isolated database from the test URL.

@@ -12,6 +12,11 @@ use uuid::Uuid;
 use super::{Accounting, AccountingScope, FinancialOp};
 use crate::{Db, Tenants, Wallet, financial_evidence};
 
+// CI service containers have generated IDs, while local Compose has a stable name.
+fn test_container() -> String {
+    std::env::var("OXSUM_CALA_TEST_CONTAINER").unwrap_or_else(|_| "oxsum-postgres-1".into())
+}
+
 async fn head(db: &Db, tenant: &str) -> doubleentry::TreeHead {
     let mut connection = db.pool().acquire().await.unwrap();
     let scope = AccountingScope::for_tenant_in(&mut connection, tenant)
@@ -67,7 +72,7 @@ async fn runtime_role_provisions_posts_reads_and_jobs_without_ddl() {
         .args([
             "exec",
             "-i",
-            "oxsum-postgres-1",
+            &test_container(),
             "psql",
             "-X",
             "-U",
@@ -309,7 +314,7 @@ async fn restore_preserves_actual_balances_sources_pending_holds_and_proof_roots
         .args([
             "drill",
             "--container",
-            "oxsum-postgres-1",
+            &test_container(),
             "--database",
             &source,
         ])
