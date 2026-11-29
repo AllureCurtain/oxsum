@@ -1,0 +1,5 @@
+{"gate":"reserve_settle_refund_replay","status":"passed"}
+{"gate":"zero_and_release","status":"passed"}
+{"gate":"scope_and_customer_independence","status":"passed"}
+{"gate":"savepoint_rollback_release","status":"passed"}
+Error: invalid posting

@@ -1,0 +1,35 @@
+openapi: 3.1.0
+info:
+  title: Isolated Cala feasibility gateway
+  version: 0.1.0
+  description: Synthetic local experiment only. Not the production oxsum API.
+paths:
+  /readyz:
+    get:
+      responses:
+        '200': {description: Ready}
+  /v1/chat/completions:
+    post:
+      description: Fixed baseline-chat mock; bearer fixture key selects customer. No account or journal parameters accepted.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [model, messages, max_tokens, stream]
+              properties:
+                model: {const: baseline-chat}
+                messages: {type: array, items: {type: object}}
+                max_tokens: {const: 64}
+                stream: {type: boolean}
+      responses:
+        '200': {description: Whole completion or SSE; terminal success waits for confirmed financial closure. Replay returns original financial receipt without provider execution.}
+        '401': {description: Invalid fixture bearer key}
+        '409': {description: Reused operation key with changed request}
+        '503': {description: SETTLEMENT_UNCONFIRMED; no terminal SSE success}

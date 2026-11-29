@@ -1341,3 +1341,13 @@ closes each funding source and usage once; v2 permits known components on an
 interrupted stream while retaining a failed operation. Generic compatible-provider
 IDs are evidence identifiers, not lookup authorization: only safe `chatcmpl-` IDs
 with explicit storage and pinned canonical OpenAI capability can be retrieved.
+
+## Isolated Cala feasibility boundary (#1269)
+
+The experiment under `experiments/cala-feasibility` uses one Business journal,
+customer wallet accounts and attributed Business counterpart accounts in Cala
+shared tables. Cala alone executes financial postings; operation, usage, customer
+receipt and outbox rows join the same hook-capable PostgreSQL transaction. This
+executable is separate from the production diagram above. It does not implement
+every commercial policy or existing proof claim; the explicit map is in
+`benchmarks/cala-feasibility/design.md`. Adoption requires closing those gaps.

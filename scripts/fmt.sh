@@ -40,3 +40,8 @@ CRATES=(
 )
 
 cargo "+$VERSION" fmt "${CRATES[@]}" "$@"
+
+# The isolated dependency experiment owns a separate lockfile and workspace.
+if [ -f experiments/cala-feasibility/Cargo.toml ]; then
+    cargo "+$VERSION" fmt --manifest-path experiments/cala-feasibility/Cargo.toml "$@"
+fi

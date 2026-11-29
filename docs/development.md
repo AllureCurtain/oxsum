@@ -1807,3 +1807,13 @@ checks original evidence natively but explicitly skips the packed-JavaScript ste
 The application runtime uses `OXSUM_APPLICATION_CREDENTIAL` and the optional signed
 receiver `OXSUM_NOTIFICATION_SECRET`; neither is an owner login. See the example
 README for private-store lifecycle and the limited local checkout page.
+
+## Isolated Cala feasibility experiment (#1269)
+
+`experiments/cala-feasibility/README.md` documents the separate locked dependency
+workspace, focused nextest/Clippy commands, retained isolated PostgreSQL runs,
+process/COMMIT fault injection and guarded measurement. Run from its task worktree
+to reuse `.worktrees/target`; serialize heavy builds and measurements.
+`CALA_DATABASE_URL` must name a fresh `oxsum_cala_*` database; `CALA_POOL` defaults
+to 30. Fault variables are only for the experiment. No production engine selection
+or gateway route is changed by this executable.

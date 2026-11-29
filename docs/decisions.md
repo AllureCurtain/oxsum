@@ -5346,3 +5346,23 @@ immutable receipt for replay without repeating provider I/O. The portal uses a
 selected ID to start the existing model editor with blank rates and output
 limit; saving a version and configuring customer sale and access remain
 separate operator decisions.
+
+## 2026-11-29 — Isolated Cala feasibility boundary (#1269)
+
+Evaluate release Cala 0.37.0 as the sole accounting authority in
+`experiments/cala-feasibility`, a separate Cargo workspace/lockfile using SQLx
+0.9.1 throughout its financial transaction. Production oxsum stays on SQLx
+0.8.6 and doubleentry; no runtime transaction crosses those version boundaries.
+This is an experiment, not adoption. No upstream Cala or vendored doubleentry
+source is modified. See `benchmarks/cala-feasibility/design.md` for customer/
+account/journal bindings, pending/settled templates, commit-hook lifecycle and
+the product/proof replacement map. The signed receipt format is explicitly
+narrower than the existing Merkle/anchored-period/witness surface.
+
+Use attributed Business counterpart accounts; deterministic lock probes assess
+common revenue accounts and synchronous aggregates separately. Cala's fixed
+currency enum currently requires XTS to represent integer credit minor units
+in this isolated domain. A production custom-credit unit is an unresolved
+adapter/upstream change, not an implicit fiat conversion. There are no real
+users: historic test migration and proof byte compatibility do not decide
+selection. Preserve all baseline/failure records.
