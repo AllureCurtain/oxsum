@@ -133,8 +133,8 @@ RUN apt-get update \
 COPY --from=builder /app/target/release/oxsum /usr/local/bin/oxsum
 
 # Inside a container the server must listen on all interfaces.
-# DATABASE_URL (external PostgreSQL) is supplied at run time; the schema is
-# migrated at startup, so no migrate step is needed.
+# DATABASE_URL uses runtime credentials. Run the selected image with
+# --migrate-only and migration credentials before starting this entrypoint.
 ENV OXSUM_ADDR=0.0.0.0:3000 \
     RUST_LOG=info
 

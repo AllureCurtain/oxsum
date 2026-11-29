@@ -13,10 +13,25 @@ pub(super) struct Proxy {
     pub url: String,
     dropped: Arc<AtomicUsize>,
     task: tokio::task::JoinHandle<()>,
+    fail_confirmation: Arc<AtomicBool>,
 }
 
 impl Proxy {
     pub async fn start(url: &str) -> Self {
+        Self::start_matching(
+            url,
+            "UPDATE oxsum.usage_recovery SET observed=$2,closed_at=$3",
+        )
+        .await
+    }
+
+    pub async fn start_matching(url: &str, marker: &'static str) -> Self {
+        Self::start_options(url, marker, false).await
+    }
+
+    pub async fn start_options(url: &str, marker: &'static str, fail_confirmation: bool) -> Self {
+        let fail_confirmation = Arc::new(AtomicBool::new(fail_confirmation));
+        let gate = fail_confirmation.clone();
         let mut url = reqwest::Url::parse(url).unwrap();
         let host = url.host_str().unwrap().to_owned();
         assert!(matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1"));
@@ -36,8 +51,9 @@ impl Proxy {
                         let (client, _) = accepted.unwrap();
                         let host = host.clone();
                         let counter = counter.clone();
+                        let gate = gate.clone();
                         connections.spawn(async move {
-                            let _ = forward(client, &host, port, counter).await;
+                            let _ = forward(client, &host, port, counter, marker, gate).await;
                         });
                     }
                     _ = connections.join_next(), if !connections.is_empty() => {}
@@ -48,7 +64,13 @@ impl Proxy {
             url: url.into(),
             dropped,
             task,
+            fail_confirmation,
         }
+    }
+
+    #[allow(dead_code, reason = "used by the process-level Cala rehearsal")]
+    pub fn allow_confirmation(&self) {
+        self.fail_confirmation.store(false, Ordering::SeqCst);
     }
 
     pub fn lost_acknowledgements(&self) -> usize {
@@ -78,6 +100,8 @@ async fn forward(
     host: &str,
     port: u16,
     dropped: Arc<AtomicUsize>,
+    marker: &str,
+    fail_confirmation: Arc<AtomicBool>,
 ) -> std::io::Result<()> {
     let mut server = TcpStream::connect((host, port)).await?;
     client.set_nodelay(true)?;
@@ -97,9 +121,15 @@ async fn forward(
     let send = async {
         loop {
             let (tag, body) = packet(&mut cr).await?;
+            if dropped.load(Ordering::SeqCst) > 0
+                && fail_confirmation.load(Ordering::SeqCst)
+                && matches!(tag, b'P' | b'Q' | b'E')
+            {
+                return Ok(());
+            }
             if matches!(tag, b'P' | b'Q') {
                 let sql = String::from_utf8_lossy(&body);
-                if sql.contains("UPDATE oxsum.usage_recovery SET observed=$2,closed_at=$3") {
+                if sql.contains(marker) {
                     closing.store(true, Ordering::SeqCst);
                 }
             }
