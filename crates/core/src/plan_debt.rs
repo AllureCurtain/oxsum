@@ -1,6 +1,6 @@
 //! Shared plan debt projections, including retained document-only voids.
 
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -58,10 +58,7 @@ pub(crate) async fn organization_outstanding_in(
 
 /// The caller owns the plan before touching a journal or statement. Only this
 /// debt flag is changed: manual restrictions and renewal never change here.
-pub(crate) async fn refresh_in(
-    tx: &mut Transaction<'_, Postgres>,
-    plan: Uuid,
-) -> Result<(), WalletError> {
+pub(crate) async fn refresh_in(tx: &mut crate::FinancialOp, plan: Uuid) -> Result<(), WalletError> {
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "{DEBTS} UPDATE oxsum.customer_plans p SET dunning_suspended_at=\
          CASE WHEN EXISTS(SELECT 1 FROM plan_debts d WHERE d.customer_plan_id=p.customer_plan_id \
@@ -70,7 +67,7 @@ pub(crate) async fn refresh_in(
          WHERE p.customer_plan_id=$1"
     )))
     .bind(plan)
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     Ok(())
 }

@@ -38,8 +38,8 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sqlx::Row;
 use sqlx::postgres::PgRow;
-use sqlx::{Postgres, Row, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -305,27 +305,27 @@ const REFUND_ORDER_COLS: &str = "business_id,organization_id,amount_minor,\
       AND provider_payment_id IS NOT NULL) AS provider_refund_route";
 
 async fn refund_order_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     order_id: Uuid,
 ) -> Result<Option<RefundOrder>, WalletError> {
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {REFUND_ORDER_COLS} FROM oxsum.payment_orders WHERE order_id=$1 FOR UPDATE"
     )))
     .bind(order_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     row.as_ref().map(refund_order).transpose()
 }
 
 async fn refund_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     refund_id: Uuid,
 ) -> Result<Option<OrderRefund>, WalletError> {
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{REFUND_SELECT} WHERE r.refund_id=$1 FOR UPDATE OF r"
     )))
     .bind(refund_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     row.as_ref().map(refund_from_row).transpose()
 }
@@ -335,7 +335,7 @@ async fn refund_in(
 /// A retained actual cash effect still consumes its bound when a declined,
 /// failed or released approval state remains unchanged.
 async fn committed_minor_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     order_id: Uuid,
 ) -> Result<i64, WalletError> {
     let committed: i64 = sqlx::query_scalar(
@@ -343,7 +343,7 @@ async fn committed_minor_in(
          WHERE order_id=$1 AND (state IN ('requested','provider_pending','succeeded') OR EXISTS(SELECT 1 FROM oxsum.plan_refund_effects e WHERE e.refund_id=refunds.refund_id) OR EXISTS(SELECT 1 FROM oxsum.nonplan_refund_effects e WHERE e.refund_id=refunds.refund_id) OR EXISTS(SELECT 1 FROM oxsum.statement_payment_effects e WHERE e.kind='refund' AND e.source_ref=refunds.refund_id))",
     )
     .bind(order_id)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     Ok(committed)
 }
@@ -351,7 +351,7 @@ async fn committed_minor_in(
 /// The display figure already committed by live refunds on the order — the
 /// fiat counterpart of [`committed_minor_in`].
 async fn committed_display_minor_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     order_id: Uuid,
 ) -> Result<i64, WalletError> {
     let committed: i64 = sqlx::query_scalar(
@@ -359,7 +359,7 @@ async fn committed_display_minor_in(
          WHERE order_id=$1 AND (state IN ('requested','provider_pending','succeeded') OR EXISTS(SELECT 1 FROM oxsum.plan_refund_effects e WHERE e.refund_id=refunds.refund_id) OR EXISTS(SELECT 1 FROM oxsum.nonplan_refund_effects e WHERE e.refund_id=refunds.refund_id) OR EXISTS(SELECT 1 FROM oxsum.statement_payment_effects e WHERE e.kind='refund' AND e.source_ref=refunds.refund_id))",
     )
     .bind(order_id)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     Ok(committed)
 }
@@ -436,7 +436,7 @@ impl Db {
         {
             return Err(invalid("a refund amount must be positive"));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         // The order row serializes every refund decision on it: a request and
         // a resolution, or two racing requests, compute the bound against the
         // same committed figure.
@@ -446,7 +446,7 @@ impl Db {
         crate::nonplan_returns::lock_source_in(&mut tx, order_id).await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
             .bind(format!("order-refund:{order_id}"))
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         // A replayed request answers its own refund before anything else.
         if let Some(row) = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -454,7 +454,7 @@ impl Db {
         )))
         .bind(organization)
         .bind(&request.request_key)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         {
             let standing = refund_from_row(&row)?;
@@ -541,7 +541,7 @@ impl Db {
         .bind(&order.provider_payment_id)
         .bind(request.requested_by)
         .bind(&request.request_key)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         let standing = refund_in(&mut tx, refund_id)
             .await?
@@ -623,7 +623,7 @@ impl Db {
         idempotency_key: &str,
     ) -> Result<(OrderRefund, bool), WalletError> {
         authority::validate(idempotency_key, reason)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -637,7 +637,7 @@ impl Db {
         )
         .bind(refund_id)
         .bind(business)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         if let Some(order_id) = order_id {
             crate::nonplan_returns::lock_source_in(&mut tx, order_id).await?;
@@ -667,7 +667,7 @@ impl Db {
                 .bind(refund_id)
                 .bind(actor.user_id)
                 .bind(audit_id)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 sqlx::query(
                     "INSERT INTO oxsum.finance_audit\
@@ -684,7 +684,7 @@ impl Db {
                     "reason": reason,
                 }))
                 .bind(idempotency_key)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 let standing = refund_in(&mut tx, refund_id)
                     .await?
@@ -749,7 +749,7 @@ impl Db {
                 ))
                 .bind(actor.user_id)
                 .bind(audit_id)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 sqlx::query(
                     "UPDATE oxsum.refunds SET state='provider_pending',resolved_by=$2,\
@@ -758,7 +758,7 @@ impl Db {
                 .bind(refund_id)
                 .bind(actor.user_id)
                 .bind(audit_id)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 sqlx::query(
                     "INSERT INTO oxsum.finance_audit\
@@ -778,7 +778,7 @@ impl Db {
                 }))
                 .bind(note_id)
                 .bind(idempotency_key)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 let standing = refund_in(&mut tx, refund_id)
                     .await?
@@ -877,7 +877,7 @@ impl Db {
     /// audit detail records the reason the bound freed.
     async fn release_refund_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         refund: &OrderRefund,
         reason: Option<&str>,
     ) -> Result<(), WalletError> {
@@ -886,14 +886,14 @@ impl Db {
              WHERE refund_id=$1",
         )
         .bind(refund.refund_id)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         sqlx::query(
             "UPDATE oxsum.credit_notes SET state='reversed',updated_at=now() \
              WHERE refund_id=$1 AND state='issued'",
         )
         .bind(refund.refund_id)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         sqlx::query(
             "INSERT INTO oxsum.finance_audit\
@@ -910,7 +910,7 @@ impl Db {
             "reason": reason,
         }))
         .bind(Option::<String>::None)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         Ok(())
     }
@@ -988,7 +988,7 @@ impl Db {
         receipt: &MerchantEventReceipt,
         on: time::Date,
     ) -> Result<(), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let refund = self.find_refund_for_event(&mut tx, event, receipt).await?;
         let Some(refund) = refund else {
             tx.commit().await?;
@@ -1013,10 +1013,10 @@ impl Db {
         if refund.state == "declined" {
             return Ok(());
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
             .bind(format!("order-refund:{}", refund.refund_id))
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let Some(current) = refund_in(&mut tx, refund.refund_id).await? else {
             tx.commit().await?;
@@ -1038,7 +1038,7 @@ impl Db {
             )
             .bind(refund.refund_id)
             .bind(event.refund_id.as_deref())
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         }
         // Plan cash, source allocation, credit note and customer documents
@@ -1078,7 +1078,7 @@ impl Db {
                 "previousState": refund.state,
             }))
             .bind(format!("refund-settle:{}:{}", refund.refund_id, receipt.id))
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         }
         tx.commit().await?;
@@ -1090,7 +1090,7 @@ impl Db {
     /// an unknown supplied ID never falls back to another partial reservation.
     async fn find_refund_for_event(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         event: &crate::VerifiedMerchantEvent,
         receipt: &MerchantEventReceipt,
     ) -> Result<Option<OrderRefund>, WalletError> {
@@ -1101,17 +1101,17 @@ impl Db {
             sqlx::query(sqlx::AssertSqlSafe(format!(
                 "{REFUND_SELECT} WHERE r.order_id=$1 AND (r.provider_refund_id=$2 OR \
                  (r.provider_refund_id IS NULL AND r.hyperswitch_body_id AND r.refund_id::text=$2)) FOR UPDATE OF r"
-            ))).bind(order_id).bind(provider_refund).fetch_all(&mut **tx).await?
+            ))).bind(order_id).bind(provider_refund).fetch_all(tx.connection()).await?
         } else {
             let retained = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "{REFUND_SELECT} WHERE r.order_id=$1 AND (EXISTS(SELECT 1 FROM oxsum.nonplan_refund_effects e WHERE e.refund_id=r.refund_id AND e.event_receipt_id=$2) OR EXISTS(SELECT 1 FROM oxsum.statement_payment_effects e WHERE e.source_ref=r.refund_id AND e.kind='refund' AND e.event_receipt_id=$2)) FOR UPDATE OF r"
-            ))).bind(order_id).bind(receipt.id).fetch_all(&mut **tx).await?;
+            ))).bind(order_id).bind(receipt.id).fetch_all(tx.connection()).await?;
             if retained.is_empty() {
                 sqlx::query(sqlx::AssertSqlSafe(format!(
                     "{REFUND_SELECT} WHERE r.order_id=$1 AND r.state='provider_pending' FOR UPDATE OF r"
                 )))
                 .bind(order_id)
-                .fetch_all(&mut **tx)
+                .fetch_all(tx.connection())
                 .await?
             } else {
                 retained
@@ -1144,7 +1144,7 @@ impl Db {
         event: &crate::VerifiedMerchantEvent,
         receipt: &MerchantEventReceipt,
     ) -> Result<(), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let Some(refund) = self.find_refund_for_event(&mut tx, event, receipt).await? else {
             tx.commit().await?;
             return Ok(());
@@ -1167,13 +1167,13 @@ impl Db {
         let Some(order_id) = receipt.payment_id else {
             return Ok(());
         };
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         // Correction and historical repair capture all source events while
         // holding Business ownership. Intake must precede that snapshot or wait
         // until its atomic replacement has committed, before locking the order.
         authority::lock_business(&mut tx).await?;
         let stored = sqlx::query("SELECT merchant_id,version_id,event_id,state FROM oxsum.merchant_event_inbox WHERE receipt_id=$1")
-            .bind(receipt.id).fetch_optional(&mut *tx).await?
+            .bind(receipt.id).fetch_optional(tx.connection()).await?
             .ok_or_else(|| invalid("missing stored dispute receipt"))?;
         let retained = crate::merchant_events::data_in(&mut tx, receipt.id)
             .await?
@@ -1207,7 +1207,7 @@ impl Db {
                     "merchant-dispute:{}:{provider_dispute_id}",
                     receipt.merchant_id
                 ))
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
         if !claimed {
             return Err(WalletError::PoolBusy);
@@ -1215,7 +1215,7 @@ impl Db {
         let purpose: Option<String> =
             sqlx::query_scalar("SELECT purpose FROM oxsum.payment_orders WHERE order_id=$1")
                 .bind(order_id)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?;
         if purpose.as_deref().is_some_and(|p| p != "plan_period") {
             crate::nonplan_returns::lock_source_in(&mut tx, order_id).await?;
@@ -1233,7 +1233,7 @@ impl Db {
             Ok(amount) => amount,
             Err(reason) => {
                 sqlx::query("UPDATE oxsum.merchant_event_inbox SET reason=$2,updated_at=now() WHERE receipt_id=$1 AND state='accepted'")
-                    .bind(receipt.id).bind(reason).execute(&mut *tx).await?;
+                    .bind(receipt.id).bind(reason).execute(tx.connection()).await?;
                 tx.commit().await?;
                 return Err(WalletError::Conflict(format!(
                     "dispute source requires review: {reason}"
@@ -1242,7 +1242,7 @@ impl Db {
         };
         let currency = order.display_currency.as_str();
         let standing = sqlx::query("SELECT order_id,organization_id,amount_minor,currency FROM oxsum.disputes WHERE merchant_id=$1 AND provider_dispute_id=$2")
-            .bind(receipt.merchant_id).bind(provider_dispute_id).fetch_optional(&mut *tx).await?;
+            .bind(receipt.merchant_id).bind(provider_dispute_id).fetch_optional(tx.connection()).await?;
         if let Some(standing) = standing {
             if standing.try_get::<Uuid, _>("order_id")? != order_id
                 || standing.try_get::<Uuid, _>("organization_id")? != order.organization_id
@@ -1250,7 +1250,7 @@ impl Db {
                 || standing.try_get::<String, _>("currency")? != currency
             {
                 sqlx::query("UPDATE oxsum.merchant_event_inbox SET reason='disputeTermsMismatch',updated_at=now() WHERE receipt_id=$1 AND state='accepted'")
-                    .bind(receipt.id).execute(&mut *tx).await?;
+                    .bind(receipt.id).execute(tx.connection()).await?;
                 tx.commit().await?;
                 return Err(WalletError::Conflict(
                     "dispute case has incompatible original terms".into(),
@@ -1261,7 +1261,7 @@ impl Db {
         }
         sqlx::query("INSERT INTO oxsum.disputes(dispute_id,order_id,organization_id,merchant_id,provider_dispute_id,amount_minor,currency,state,inbox_receipt_id) VALUES($1,$2,$3,$4,$5,$6,$7,'opened',$8)")
             .bind(Uuid::new_v4()).bind(order_id).bind(order.organization_id).bind(receipt.merchant_id)
-            .bind(provider_dispute_id).bind(amount).bind(currency).bind(receipt.id).execute(&mut *tx).await?;
+            .bind(provider_dispute_id).bind(amount).bind(currency).bind(receipt.id).execute(tx.connection()).await?;
         if order.purpose == "plan_period" {
             self.track_journal_dispute_in(&mut tx, order_id, amount)
                 .await?;
@@ -1296,9 +1296,9 @@ impl Db {
         &self,
         refund_id: Uuid,
     ) -> Result<Option<RefundRetryTarget>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let order: Option<(Uuid,String)> = sqlx::query_as("SELECT r.order_id,p.purpose FROM oxsum.refunds r JOIN oxsum.payment_orders p USING(order_id) WHERE refund_id=$1 AND p.source='provider' AND p.merchant_id IS NOT NULL AND p.merchant_version_id IS NOT NULL AND p.provider_payment_id IS NOT NULL")
-            .bind(refund_id).fetch_optional(&mut *tx).await?;
+            .bind(refund_id).fetch_optional(tx.connection()).await?;
         let Some((order, purpose)) = order else {
             return Ok(None);
         };
@@ -1318,7 +1318,7 @@ impl Db {
              (($3::bigint[])[retry_count+1] * interval '1 second') ELSE NULL END,updated_at=now() \
              WHERE refund_id=$1 AND state='provider_pending' AND next_retry_at<=now() AND retry_count<$2 AND NOT EXISTS(SELECT 1 FROM oxsum.nonplan_refund_effects e WHERE e.refund_id=refunds.refund_id)"
         ).bind(refund_id).bind(REFUND_MAX_ATTEMPTS).bind(REFUND_RETRY_DELAYS_SECS.as_slice())
-            .execute(&mut *tx).await?.rows_affected();
+            .execute(tx.connection()).await?.rows_affected();
         tx.commit().await?;
         if changed == 0 {
             return Ok(None);
@@ -1329,7 +1329,7 @@ impl Db {
     /// Releases a first claimed attempt only when the adapter proves a refusal
     /// before creation. Later refusals cannot disprove an earlier lost response.
     pub async fn refuse_claimed_refund(&self, refund_id: Uuid) -> Result<bool, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let Some(refund) = refund_in(&mut tx, refund_id).await? else {
             return Ok(false);
         };
@@ -1389,7 +1389,7 @@ impl Db {
         if !(1..=100).contains(&limit) {
             return Err(invalid("limit must be 1..100"));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1400,7 +1400,7 @@ impl Db {
         .bind(business)
         .bind(after)
         .bind(limit + 1)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         let mut refunds = rows
             .iter()
@@ -1426,7 +1426,7 @@ impl Db {
         token: &str,
         refund_id: Uuid,
     ) -> Result<Option<OrderRefund>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1446,7 +1446,7 @@ impl Db {
         if !(1..=100).contains(&limit) {
             return Err(invalid("limit must be 1..100"));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1462,7 +1462,7 @@ impl Db {
         .bind(business)
         .bind(after)
         .bind(limit + 1)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         let mut notes = rows
             .iter()
@@ -1506,7 +1506,7 @@ impl Db {
         if !(1..=100).contains(&limit) {
             return Err(invalid("limit must be 1..100"));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1521,7 +1521,7 @@ impl Db {
         .bind(business)
         .bind(after)
         .bind(limit + 1)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         let mut disputes = rows
             .iter()
@@ -1557,7 +1557,7 @@ impl Db {
         if !(1..=100).contains(&limit) {
             return Err(invalid("limit must be 1..100"));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1571,7 +1571,7 @@ impl Db {
                 )
                 .bind(business)
                 .bind(id)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?;
                 match row {
                     Some(r) => Some((r.try_get("created_at")?, r.try_get("audit_id")?)),
@@ -1595,7 +1595,7 @@ impl Db {
         .bind(cursor.map(|c| c.0))
         .bind(cursor.map(|c| c.1))
         .bind(limit + 1)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         let mut entries = rows
             .iter()

@@ -167,3 +167,52 @@ fn effects_require_complete_ordered_balanced_integer_entries() {
     bad.transactions[0].entries.remove(1);
     assert_eq!(bad.content_hash(), Err(Error::Shape));
 }
+
+#[test]
+fn commercial_facts_bind_attribution_and_actual_charges() {
+    use super::BusinessFacts;
+    let mut record: Record = serde_json::from_str(include_str!(
+        "../../tests/fixtures/accounting/settlement-v1.json"
+    ))
+    .unwrap();
+    let mut facts = BusinessFacts::new("req-test:hold".into(),
+        r#"{"v":15,"request":"test","channel":"fixture","model":"fixture","servedModel":"fixture","priceVersion":1,"kind":"usage","usage":{"inputTokens":30,"outputTokens":0},"lines":[["input",30,1000000],["output",0,0]],"upstreamAttempts":1,"charged":30,"freeze":80}"#.into());
+    facts.actor = Some("original-key".into());
+    record.payload = facts.payload().unwrap();
+    // The independent settlement fixture charges 30 across its original pools.
+    facts.verify(&record).unwrap();
+    let mut tampered = facts.clone();
+    tampered.actor = Some("other-key".into());
+    assert_eq!(tampered.verify(&record), Err(Error::Digest));
+    let mut wrong_amount = record.clone();
+    for entry in &mut wrong_amount.transactions[0].entries {
+        if entry.layer == Layer::Settled {
+            entry.minor += 1;
+        }
+    }
+    assert_eq!(facts.verify(&wrong_amount), Err(Error::Conservation));
+    facts.description = facts.description.replace("\"v\":15", "\"v\":99");
+    assert_eq!(facts.payload(), Err(Error::Unsupported));
+}
+
+#[test]
+fn explicit_event_envelope_binds_documents_and_rejects_legacy_decoding() {
+    use super::{BusinessFacts, EvidenceEvent};
+    let mut record = record();
+    let mut facts = BusinessFacts::new("fixture-source".into(), "immutable marker".into());
+    facts.document = Some("fixture/document/v1".into());
+    facts.document_hash = Some(Hash::from_bytes([7; 32]));
+    record.payload = facts.payload().unwrap();
+    let event = EvidenceEvent::try_new(record, facts).unwrap();
+    let hash = event.content_hash().unwrap();
+    let wire = serde_json::to_string(&event).unwrap();
+    assert!(serde_json::from_str::<doubleentry::Entry<doubleentry::Draft, 6>>(&wire).is_err());
+    let mut tampered: EvidenceEvent = serde_json::from_str(&wire).unwrap();
+    tampered.facts.document_hash = Some(Hash::from_bytes([8; 32]));
+    assert_eq!(tampered.content_hash(), Err(Error::Digest));
+    let mut unsupported = event.clone();
+    unsupported.protocol.push_str("-future");
+    assert_eq!(unsupported.content_hash(), Err(Error::Unsupported));
+    assert_eq!(event.content_hash().unwrap(), hash);
+    assert!(event.record.transactions.is_empty());
+}

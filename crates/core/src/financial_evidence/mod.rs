@@ -9,4 +9,7 @@
 
 mod store;
 
-pub(crate) use store::{append_in, ensure_stream_in, head_in, inclusion_in};
+pub(crate) use store::{
+    append_in, consistency_on, ensure_stream_in, head_at_on, head_in, head_on, inclusion_in,
+    inclusion_on,
+};

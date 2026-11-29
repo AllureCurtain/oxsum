@@ -741,7 +741,7 @@ async fn witness_offer(
     })?;
     let request = oxsum_core::AddCheckpoint::new(head_note, proof);
     let body = request.to_body();
-    let mut tx = db.pool().begin().await?;
+    let mut tx = oxsum_core::FinancialOp::begin(db.pool()).await?;
     Db::record_witness_checkpoint(&mut tx, organization, signed.head.size as i64, &signed.note)
         .await?;
     for url in &cfg.urls {

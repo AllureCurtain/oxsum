@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use doubleentry::LedgerId;
 use doubleentry::storage::postgres::PostgresStore;
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use uuid::Uuid;
 
 use super::{StatementPaymentQuote, StatementPaymentSlice, StatementPaymentTerms};
@@ -21,9 +21,9 @@ impl Db {
         amount: Option<i64>,
     ) -> Result<StatementPaymentQuote, WalletError> {
         principal.require_customer(CustomerCapability::Personal)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let answer = quote_in(&mut tx, principal.organization().id, statement, amount).await?;
         tx.commit().await?;
@@ -32,7 +32,7 @@ impl Db {
 }
 
 pub(crate) async fn lock_owner_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
     pool: &sqlx::PgPool,
 ) -> Result<(), WalletError> {
@@ -40,18 +40,18 @@ pub(crate) async fn lock_owner_in(
         "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text,0))",
     )
     .bind(organization.to_string())
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     sqlx::query("SELECT subscription_id FROM oxsum.org_subscriptions WHERE organization_id=$1 AND state='active' FOR UPDATE")
-        .bind(organization).fetch_optional(&mut **tx).await?;
+        .bind(organization).fetch_optional(tx.connection()).await?;
     // A mixed statement can contain old and new plans. Take every owner in a
     // deterministic order before journals, documents, order or append ownership.
     sqlx::query("SELECT customer_plan_id FROM oxsum.customer_plans WHERE organization_id=$1 ORDER BY customer_plan_id FOR UPDATE")
-        .bind(organization).fetch_all(&mut **tx).await?;
+        .bind(organization).fetch_all(tx.connection()).await?;
     let tenant: String =
         sqlx::query_scalar("SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1")
             .bind(organization)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
     crate::wallet::validate_tenant_id(&tenant)?;
     let ledger = LedgerId::new(format!("tenant-{tenant}")).map_err(error::invalid)?;
@@ -59,17 +59,17 @@ pub(crate) async fn lock_owner_in(
     let store = PostgresStore::<{ crate::SCALE }>::new(pool.clone(), ledger);
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(store.append_lock())
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
     Ok(())
 }
 
 pub(crate) async fn guard_journal_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     journal: Uuid,
 ) -> Result<(), WalletError> {
     let live: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.statement_payment_reservations r JOIN oxsum.payment_orders o USING(order_id) CROSS JOIN LATERAL jsonb_array_elements(o.statement_payment->'allocations') a WHERE r.state='reserved' AND (a->>'journalId')::uuid=$1)")
-        .bind(journal).fetch_one(&mut **tx).await?;
+        .bind(journal).fetch_one(tx.connection()).await?;
     if live {
         return Err(WalletError::Conflict("journal has a live statement payment; resolve its provider intent before changing the debt".into()));
     }
@@ -77,7 +77,7 @@ pub(crate) async fn guard_journal_in(
 }
 
 pub(crate) async fn quote_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
     statement: Uuid,
     amount: Option<i64>,
@@ -88,7 +88,7 @@ pub(crate) async fn quote_in(
         ));
     }
     let row = sqlx::query("SELECT s.business_id,o.tenant_id FROM oxsum.plan_statements s JOIN oxsum.organizations o USING(organization_id) WHERE s.statement_id=$1 AND s.organization_id=$2 AND s.state<>'open'")
-        .bind(statement).bind(organization).fetch_optional(&mut **tx).await?
+        .bind(statement).bind(organization).fetch_optional(tx.connection()).await?
         .ok_or_else(|| WalletError::NotFound("customer statement not found".into()))?;
     let business: Uuid = row.try_get("business_id")?;
     let tenant: String = row.try_get("tenant_id")?;
@@ -100,7 +100,7 @@ pub(crate) async fn quote_in(
     )
     .await?;
     let reservations = sqlx::query("SELECT o.*,r.amount_minor AS reserved_amount,r.organization_id AS reserved_organization FROM oxsum.statement_payment_reservations r JOIN oxsum.payment_orders o USING(order_id) WHERE r.statement_id=$1 AND r.state='reserved' ORDER BY r.order_id LIMIT 1001")
-        .bind(statement).fetch_all(&mut **tx).await?;
+        .bind(statement).fetch_all(tx.connection()).await?;
     if reservations.len() > 1000 {
         return Err(error::invalid("statement reservation limit exceeded"));
     }

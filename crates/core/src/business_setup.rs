@@ -3,7 +3,7 @@ use crate::{BusinessOwnership, Db, Registration, WalletError, users};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -84,11 +84,11 @@ fn name(raw: &str) -> Result<&str, WalletError> {
 fn token_hash(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
-async fn lock_business(tx: &mut Transaction<'_, Postgres>) -> Result<Uuid, WalletError> {
+async fn lock_business(tx: &mut crate::FinancialOp) -> Result<Uuid, WalletError> {
     let row = sqlx::query(
         "SELECT business_id,initialized_at FROM oxsum.businesses WHERE singleton FOR UPDATE",
     )
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     if row
         .try_get::<Option<OffsetDateTime>, _>("initialized_at")?
@@ -101,16 +101,16 @@ async fn lock_business(tx: &mut Transaction<'_, Postgres>) -> Result<Uuid, Walle
     Ok(row.try_get("business_id")?)
 }
 async fn check_token(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     token: &str,
     email: &str,
 ) -> Result<Uuid, WalletError> {
     sqlx::query_scalar("SELECT setup_id FROM oxsum.business_setup_tokens WHERE business_id=$1 AND token_hash=$2 AND owner_email=$3 AND accepted_at IS NULL AND expires_at>now() FOR UPDATE")
-        .bind(business).bind(token_hash(token)).bind(email.to_lowercase()).fetch_optional(&mut **tx).await?.ok_or_else(||WalletError::NotFound("setup invitation is not valid".into()))
+        .bind(business).bind(token_hash(token)).bind(email.to_lowercase()).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("setup invitation is not valid".into()))
 }
 async fn initialize(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     setup: Uuid,
     user: Uuid,
@@ -121,17 +121,17 @@ async fn initialize(
     )
     .bind(business)
     .bind(user)
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
-    sqlx::query("UPDATE oxsum.businesses SET name=$2,initialized_at=now(),registration_mode='invite' WHERE business_id=$1").bind(business).bind(name).execute(&mut **tx).await?;
+    sqlx::query("UPDATE oxsum.businesses SET name=$2,initialized_at=now(),registration_mode='invite' WHERE business_id=$1").bind(business).bind(name).execute(tx.connection()).await?;
     sqlx::query(
         "UPDATE oxsum.business_setup_tokens SET accepted_at=now(),accepted_by=$2 WHERE setup_id=$1",
     )
     .bind(setup)
     .bind(user)
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
-    sqlx::query("INSERT INTO oxsum.admin_audit (action,actor,target,detail,idempotency_key) VALUES ('business.initialized',$1,$2,$3,$4)").bind(format!("user:{user}")).bind(business.to_string()).bind(serde_json::json!({"ownerUserId":user,"setupId":setup,"registrationMode":"invite"})).bind(format!("business-init:{business}")).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO oxsum.admin_audit (action,actor,target,detail,idempotency_key) VALUES ('business.initialized',$1,$2,$3,$4)").bind(format!("user:{user}")).bind(business.to_string()).bind(serde_json::json!({"ownerUserId":user,"setupId":setup,"registrationMode":"invite"})).bind(format!("business-init:{business}")).execute(tx.connection()).await?;
     Ok(())
 }
 impl Db {
@@ -150,9 +150,9 @@ impl Db {
             ));
         }
         let email = users::validate_email(&request.owner_email)?.to_lowercase();
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = lock_business(&mut tx).await?;
-        if let Some(row)=sqlx::query("SELECT setup_id,owner_email,expires_at FROM oxsum.business_setup_tokens WHERE business_id=$1 AND idempotency_key=$2").bind(business).bind(&request.idempotency_key).fetch_optional(&mut *tx).await? {
+        if let Some(row)=sqlx::query("SELECT setup_id,owner_email,expires_at FROM oxsum.business_setup_tokens WHERE business_id=$1 AND idempotency_key=$2").bind(business).bind(&request.idempotency_key).fetch_optional(tx.connection()).await? {
             let prior: String=row.try_get("owner_email")?;
             if prior!=email { return Err(WalletError::Conflict("setup key was used for a different owner".into())); }
             return Ok(BusinessSetupToken{id:row.try_get("setup_id")?,business_id:business,owner_email:prior,token:None,expires_at:row.try_get("expires_at")?});
@@ -162,9 +162,9 @@ impl Db {
             "oxsetup-{}",
             bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
         );
-        let row=sqlx::query("INSERT INTO oxsum.business_setup_tokens (business_id,idempotency_key,owner_email,token_hash) VALUES ($1,$2,$3,$4) RETURNING setup_id,expires_at").bind(business).bind(&request.idempotency_key).bind(&email).bind(token_hash(&token)).fetch_one(&mut *tx).await?;
+        let row=sqlx::query("INSERT INTO oxsum.business_setup_tokens (business_id,idempotency_key,owner_email,token_hash) VALUES ($1,$2,$3,$4) RETURNING setup_id,expires_at").bind(business).bind(&request.idempotency_key).bind(&email).bind(token_hash(&token)).fetch_one(tx.connection()).await?;
         let id: Uuid = row.try_get("setup_id")?;
-        sqlx::query("INSERT INTO oxsum.admin_audit (action,actor,target,detail,idempotency_key) VALUES ('business.setup.authorized','deployment',$1,$2,$3)").bind(business.to_string()).bind(serde_json::json!({"setupId":id})).bind(format!("business-setup:{id}")).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO oxsum.admin_audit (action,actor,target,detail,idempotency_key) VALUES ('business.setup.authorized','deployment',$1,$2,$3)").bind(business.to_string()).bind(serde_json::json!({"setupId":id})).bind(format!("business-setup:{id}")).execute(tx.connection()).await?;
         tx.commit().await?;
         Ok(BusinessSetupToken {
             id,
@@ -181,9 +181,9 @@ impl Db {
         request: &BusinessSetupRequest,
     ) -> Result<BusinessSetupResult, WalletError> {
         let business_name = name(&request.business_name)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = lock_business(&mut tx).await?;
-        let row=sqlx::query("SELECT s.user_id,u.email_normalized FROM oxsum.sessions s JOIN oxsum.users u USING (user_id) JOIN oxsum.memberships m ON m.user_id=s.user_id AND m.organization_id=s.organization_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF s,u,m").bind(token_hash(session)).fetch_optional(&mut *tx).await?.ok_or(WalletError::InvalidCredentials)?;
+        let row=sqlx::query("SELECT s.user_id,u.email_normalized FROM oxsum.sessions s JOIN oxsum.users u USING (user_id) JOIN oxsum.memberships m ON m.user_id=s.user_id AND m.organization_id=s.organization_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF s,u,m").bind(token_hash(session)).fetch_optional(tx.connection()).await?.ok_or(WalletError::InvalidCredentials)?;
         let user: Uuid = row.try_get("user_id")?;
         let setup = check_token(
             &mut tx,
@@ -210,7 +210,7 @@ impl Db {
         users::validate_password(&request.password)?;
         let org_name = users::organization_name(None, &email)?;
         let hash = password_auth::generate_hash(&request.password);
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = lock_business(&mut tx).await?;
         let setup = check_token(&mut tx, business, &request.token, &email).await?;
         let registration = users::insert_registration(&mut tx, email, &org_name, &hash).await?;

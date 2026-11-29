@@ -242,7 +242,7 @@ impl Db {
     /// prior pending secret. The caller seals with the deployment's key and
     /// hands back the secret plus the otpauth URL for the QR.
     pub async fn enroll_totp(&self, user_id: Uuid, secret_sealed: &str) -> Result<(), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         crate::business_staff::lock_business(&mut tx).await?;
 
         let changed = sqlx::query(
@@ -254,7 +254,7 @@ impl Db {
         )
         .bind(user_id)
         .bind(secret_sealed)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?.rows_affected();
         if changed == 0 {
             return Err(WalletError::Conflict(
@@ -275,7 +275,7 @@ impl Db {
         presented: &str,
         secret: &SecretKey,
     ) -> Result<Vec<String>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         crate::business_staff::lock_business(&mut tx).await?;
 
         let secret_sealed: Option<String> = sqlx::query_scalar(
@@ -283,7 +283,7 @@ impl Db {
              WHERE user_id = $1 AND confirmed_at IS NULL",
         )
         .bind(user_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(sealed) = secret_sealed else {
             return Err(WalletError::InvalidInput(
@@ -312,7 +312,7 @@ impl Db {
         )
         .bind(user_id)
         .bind(&hashes)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(codes)
@@ -326,7 +326,7 @@ impl Db {
         presented: &str,
         secret: &SecretKey,
     ) -> Result<(), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         crate::business_staff::lock_business(&mut tx).await?;
 
         let secret_sealed: Option<String> = sqlx::query_scalar(
@@ -334,7 +334,7 @@ impl Db {
              WHERE user_id = $1 AND confirmed_at IS NOT NULL",
         )
         .bind(user_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(sealed) = secret_sealed else {
             return Err(WalletError::InvalidInput("TOTP is not enabled".into()));
@@ -352,7 +352,7 @@ impl Db {
         }
         sqlx::query("DELETE FROM oxsum.user_totp WHERE user_id = $1")
             .bind(user_id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         tx.commit().await?;
         Ok(())
@@ -362,7 +362,7 @@ impl Db {
     /// records who proved the password behind a single-use, attempt-capped,
     /// short-lived token.
     pub async fn mint_totp_challenge(&self, user_id: Uuid) -> Result<String, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         crate::business_staff::lock_business(&mut tx).await?;
         let token = self
             .mint_totp_challenge_in_transaction(&mut tx, user_id)
@@ -372,7 +372,7 @@ impl Db {
     }
     pub(crate) async fn mint_totp_challenge_in_transaction(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         user_id: Uuid,
     ) -> Result<String, WalletError> {
         let token = generate_challenge();
@@ -383,7 +383,7 @@ impl Db {
         .bind(hash_challenge(&token).as_slice())
         .bind(user_id)
         .bind(CHALLENGE_LIFETIME)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         Ok(token)
     }
@@ -399,7 +399,7 @@ impl Db {
         presented: &str,
         secret: &SecretKey,
     ) -> Result<CreatedSession, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         crate::business_staff::lock_business(&mut tx).await?;
         let row = sqlx::query(
             "SELECT c.user_id, c.attempts, t.secret_sealed, t.backup_code_hashes \
@@ -409,7 +409,7 @@ impl Db {
                AND t.confirmed_at IS NOT NULL",
         )
         .bind(hash_challenge(challenge_token).as_slice())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             return Err(WalletError::NotFound("not found".into()));
@@ -442,7 +442,7 @@ impl Db {
             )
             .bind(user_id)
             .bind(&backup_hashes[position])
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
             let session = self
                 .session_after_totp(&mut tx, user_id, challenge_token)
@@ -465,7 +465,7 @@ impl Db {
                  WHERE challenge_hash = $1",
             )
             .bind(hash_challenge(challenge_token).as_slice())
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
             tx.commit().await?;
             return Err(WalletError::InvalidCredentials);
@@ -483,13 +483,13 @@ impl Db {
     /// re-checks.
     async fn session_after_totp(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         user_id: Uuid,
         challenge_token: &str,
     ) -> Result<CreatedSession, WalletError> {
         sqlx::query("DELETE FROM oxsum.totp_challenges WHERE challenge_hash = $1")
             .bind(hash_challenge(challenge_token).as_slice())
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         let session = self.session_for_in_transaction(tx, user_id).await?;
         sqlx::query(
@@ -497,7 +497,7 @@ impl Db {
              WHERE session_id = $1",
         )
         .bind(session.session.id)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         Ok(session)
     }

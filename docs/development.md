@@ -1836,3 +1836,8 @@ The helper creates one uniquely named candidate database in the local Compose
 container, runs the accounting tests, and retains its database, manifest and log.
 It never reuses or drops an existing database. Set `DATABASE_URL` directly to
 omit `--env-file`; `--postgres-container` selects a different local container.
+
+For the P2 adapter contracts use the same runner with `--adapter`. It creates
+a fresh retained P2 database and sets `OXSUM_CALA_ADAPTER_TEST_DATABASE_URL` for
+the filtered tests. Missing test URLs are reported as not executed; an ordinary
+lib test run without this environment is not database acceptance evidence.

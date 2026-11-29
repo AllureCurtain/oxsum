@@ -213,13 +213,13 @@ impl Db {
         policies: &[String],
     ) -> Result<(), WalletError> {
         validate_policy_names(policies)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         for name in policies {
             let exists: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM oxsum.guardrail_policies WHERE name = $1)",
             )
             .bind(name)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
             if !exists {
                 tx.rollback().await?;
@@ -236,7 +236,7 @@ impl Db {
         .bind(scope)
         .bind(target)
         .bind(policies)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(())

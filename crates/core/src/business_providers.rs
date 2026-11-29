@@ -8,7 +8,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use uuid::Uuid;
 
 use crate::cache::SETTINGS_KEY;
@@ -352,7 +352,7 @@ fn validate_secret(secret: &str) -> Result<&str, WalletError> {
     Ok(secret)
 }
 async fn owned_channel(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     name: &str,
 ) -> Result<Uuid, WalletError> {
@@ -362,16 +362,16 @@ async fn owned_channel(
     )
     .bind(business)
     .bind(name)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?
     .ok_or_else(unknown)
 }
 async fn probe_endpoint(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     channel_id: Uuid,
 ) -> Result<crate::TaskProviderEndpoint, WalletError> {
     let row = sqlx::query("SELECT base_url,protocol,settings,(SELECT api_key_sealed FROM oxsum.channel_credentials WHERE channel_id=$1 AND status='active' ORDER BY position LIMIT 1) AS sealed FROM oxsum.channels WHERE channel_id=$1")
-        .bind(channel_id).fetch_one(&mut **tx).await?;
+        .bind(channel_id).fetch_one(tx.connection()).await?;
     Ok(crate::TaskProviderEndpoint {
         base_url: row.try_get("base_url")?,
         protocol: row.try_get("protocol")?,
@@ -382,14 +382,14 @@ async fn probe_endpoint(
     })
 }
 async fn result(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     id: Uuid,
 ) -> Result<ProviderMutationResult, WalletError> {
     let row = sqlx::query(
         "SELECT resource_id,version FROM oxsum.provider_mutation_results WHERE mutation_id=$1",
     )
     .bind(id)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     Ok(ProviderMutationResult {
         id,
@@ -398,12 +398,12 @@ async fn result(
     })
 }
 async fn model_owned(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     model: &str,
 ) -> Result<bool, WalletError> {
     Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.channel_prices p JOIN oxsum.channels c USING(channel_id) WHERE c.business_id=$1 AND p.model=$2 AND p.mode<>'event') OR EXISTS(SELECT 1 FROM oxsum.model_aliases a JOIN oxsum.channels c USING(channel_id) WHERE c.business_id=$1 AND a.alias=$2 AND EXISTS(SELECT 1 FROM oxsum.channel_prices p WHERE p.channel_id=a.channel_id AND p.model=a.upstream_model AND p.mode<>'event'))")
-        .bind(business).bind(model).fetch_one(&mut **tx).await?)
+        .bind(business).bind(model).fetch_one(tx.connection()).await?)
 }
 impl Db {
     /// Starts one authorized connectivity probe and returns the endpoint to
@@ -416,8 +416,8 @@ impl Db {
         reason: &str,
     ) -> Result<ProviderCheckStart, WalletError> {
         authority::validate(key, Some(reason))?;
-        let mut tx = self.pool().begin().await?;
-        channels::lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        channels::lock_configuration(tx.connection()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -432,7 +432,7 @@ impl Db {
             authority::replay(&mut tx, business, actor.user_id, key, action, &detail).await?
         {
             let row = sqlx::query("SELECT channel_id,state,http_status FROM oxsum.provider_connection_checks WHERE mutation_id=$1")
-                .bind(id).fetch_one(&mut *tx).await?;
+                .bind(id).fetch_one(tx.connection()).await?;
             return Ok(ProviderCheckStart {
                 result: ProviderConnectionCheck {
                     id,
@@ -452,7 +452,7 @@ impl Db {
         )
         .bind(receipt.id)
         .bind(channel_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(ProviderCheckStart {
@@ -504,8 +504,8 @@ impl Db {
         secret: &SecretKey,
     ) -> Result<ProviderMutationResult, WalletError> {
         authority::validate(idempotency_key, Some(reason))?;
-        let mut tx = self.pool().begin().await?;
-        channels::lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        channels::lock_configuration(tx.connection()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor =
             authority::require_capability(&mut tx, business, token, change.capability()).await?;
@@ -555,7 +555,7 @@ impl Db {
         )
         .await?;
         sqlx::query("INSERT INTO oxsum.provider_mutation_results(mutation_id,resource_id,version) VALUES($1,$2,$3)")
-            .bind(receipt.id).bind(resource_id).bind(version).execute(&mut *tx).await?;
+            .bind(receipt.id).bind(resource_id).bind(version).execute(tx.connection()).await?;
         tx.commit().await?;
         Ok(ProviderMutationResult {
             id: receipt.id,
@@ -576,13 +576,13 @@ impl Db {
                 "limit must be between 1 and 100".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
-        channels::lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        channels::lock_configuration(tx.connection()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::CatalogWrite)
             .await?;
         let mut rows = sqlx::query("SELECT channel_id,name,base_url,protocol,bill_key_last4,settings,created_at FROM oxsum.channels WHERE business_id=$1 AND ($2::uuid IS NULL OR channel_id>$2) ORDER BY channel_id LIMIT $3")
-            .bind(business).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
+            .bind(business).bind(after).bind(limit+1).fetch_all(tx.connection()).await?;
         let next_cursor = if rows.len() > limit as usize {
             rows.truncate(limit as usize);
             rows.last()
@@ -605,7 +605,7 @@ impl Db {
                 settings,
                 created_at: row.try_get("created_at")?,
                 credentials: credentials(&mut tx, id).await?,
-                models: channels::prices_in(&mut tx, id, Some(1)).await?,
+                models: channels::prices_in(tx.connection(), id, Some(1)).await?,
             });
         }
         Ok(BusinessChannelPage {
@@ -619,13 +619,13 @@ impl Db {
         token: &str,
         name: &str,
     ) -> Result<Vec<ModelPrice>, WalletError> {
-        let mut tx = self.pool().begin().await?;
-        channels::lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        channels::lock_configuration(tx.connection()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::CatalogWrite)
             .await?;
         let id = owned_channel(&mut tx, business, name).await?;
-        channels::prices_in(&mut tx, id, None).await
+        channels::prices_in(tx.connection(), id, None).await
     }
     /// Returns all model aliases on one business-owned channel.
     pub async fn business_channel_aliases(
@@ -633,13 +633,13 @@ impl Db {
         token: &str,
         name: &str,
     ) -> Result<Vec<ModelAlias>, WalletError> {
-        let mut tx = self.pool().begin().await?;
-        channels::lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        channels::lock_configuration(tx.connection()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::CatalogWrite)
             .await?;
         let id = owned_channel(&mut tx, business, name).await?;
-        let rows=sqlx::query("SELECT alias,upstream_model,created_at FROM oxsum.model_aliases WHERE channel_id=$1 ORDER BY alias").bind(id).fetch_all(&mut *tx).await?;
+        let rows=sqlx::query("SELECT alias,upstream_model,created_at FROM oxsum.model_aliases WHERE channel_id=$1 ORDER BY alias").bind(id).fetch_all(tx.connection()).await?;
         rows.into_iter()
             .map(|r| {
                 Ok(ModelAlias {
@@ -657,8 +657,8 @@ impl Db {
         token: &str,
         model: &str,
     ) -> Result<Vec<String>, WalletError> {
-        let mut tx = self.pool().begin().await?;
-        channels::lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        channels::lock_configuration(tx.connection()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::RoutingWrite)
             .await?;
@@ -666,11 +666,11 @@ impl Db {
         if !model_owned(&mut tx, business, model).await? {
             return Err(unknown());
         }
-        Ok(sqlx::query_scalar("SELECT fallback_model FROM oxsum.model_fallbacks WHERE business_id=$1 AND model=$2 ORDER BY position").bind(business).bind(model).fetch_all(&mut *tx).await?)
+        Ok(sqlx::query_scalar("SELECT fallback_model FROM oxsum.model_fallbacks WHERE business_id=$1 AND model=$2 ORDER BY position").bind(business).bind(model).fetch_all(tx.connection()).await?)
     }
 }
 async fn connection(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     config: &ProviderConnection,
     secret: &SecretKey,
@@ -699,7 +699,7 @@ async fn connection(
             validate_secret(key)?;
         }
     }
-    let old=sqlx::query("SELECT channel_id,business_id,base_url,protocol,settings FROM oxsum.channels WHERE name=$1 FOR UPDATE").bind(name).fetch_optional(&mut **tx).await?;
+    let old=sqlx::query("SELECT channel_id,business_id,base_url,protocol,settings FROM oxsum.channels WHERE name=$1 FOR UPDATE").bind(name).fetch_optional(tx.connection()).await?;
     let unchanged = old.as_ref().is_some_and(|row| {
         row.get::<String, _>("base_url") == base
             && row.get::<String, _>("protocol") == config.protocol
@@ -727,7 +727,7 @@ async fn connection(
         }
         let id: Uuid = old.try_get("channel_id")?;
         sqlx::query("UPDATE oxsum.channels SET base_url=$2,protocol=$3,updated_at=now(),bill_key_sealed=CASE WHEN $4 THEN NULL ELSE bill_key_sealed END,bill_key_last4=CASE WHEN $4 THEN NULL ELSE bill_key_last4 END WHERE channel_id=$1")
-            .bind(id).bind(&base).bind(&config.protocol).bind(changed).execute(&mut **tx).await?;
+            .bind(id).bind(&base).bind(&config.protocol).bind(changed).execute(tx.connection()).await?;
         id
     } else {
         if config.api_keys.is_none() {
@@ -737,24 +737,24 @@ async fn connection(
         }
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO oxsum.channels(channel_id,business_id,name,base_url,protocol) VALUES($1,$2,$3,$4,$5)")
-            .bind(id).bind(business).bind(name).bind(&base).bind(&config.protocol).execute(&mut **tx).await?;
+            .bind(id).bind(business).bind(name).bind(&base).bind(&config.protocol).execute(tx.connection()).await?;
         id
     };
     if let Some(keys) = &config.api_keys {
         sqlx::query("DELETE FROM oxsum.channel_credentials WHERE channel_id=$1")
             .bind(id)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         for (index, key) in keys.iter().enumerate() {
             insert_credential(tx, id, key, secret, index as i32 + 1).await?;
         }
     }
     sqlx::query("UPDATE oxsum.channels SET settings=jsonb_set(settings,'{destinationPolicy}',$2,true) WHERE channel_id=$1")
-        .bind(id).bind(json!(policy)).execute(&mut **tx).await?;
+        .bind(id).bind(json!(policy)).execute(tx.connection()).await?;
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM oxsum.channel_credentials WHERE channel_id=$1")
             .bind(id)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
     if count == 0 {
         return Err(WalletError::InvalidInput(
@@ -764,7 +764,7 @@ async fn connection(
     Ok(id)
 }
 async fn insert_credential(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     channel: Uuid,
     key: &str,
     secret: &SecretKey,
@@ -773,11 +773,11 @@ async fn insert_credential(
     let key = validate_secret(key)?;
     let id = Uuid::new_v4();
     sqlx::query("INSERT INTO oxsum.channel_credentials(credential_id,channel_id,api_key_sealed,api_key_last4,position) VALUES($1,$2,$3,$4,$5)")
-        .bind(id).bind(channel).bind(secret.seal(key)?).bind(last_chars(key,LAST4)).bind(position).execute(&mut **tx).await?;
+        .bind(id).bind(channel).bind(secret.seal(key)?).bind(last_chars(key,LAST4)).bind(position).execute(tx.connection()).await?;
     Ok(id)
 }
 async fn apply_channel_change(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     id: Uuid,
     change: &ProviderChange,
     secret: &SecretKey,
@@ -788,14 +788,14 @@ async fn apply_channel_change(
                 "SELECT count(*) FROM oxsum.channel_credentials WHERE channel_id=$1",
             )
             .bind(id)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
             if count >= 100 {
                 return Err(WalletError::InvalidInput(
                     "a channel supports at most 100 credentials".into(),
                 ));
             }
-            let position:i32=sqlx::query_scalar("SELECT COALESCE(max(position),0)+1 FROM oxsum.channel_credentials WHERE channel_id=$1").bind(id).fetch_one(&mut **tx).await?;
+            let position:i32=sqlx::query_scalar("SELECT COALESCE(max(position),0)+1 FROM oxsum.channel_credentials WHERE channel_id=$1").bind(id).fetch_one(tx.connection()).await?;
             return Ok((
                 Some(insert_credential(tx, id, &config.api_key, secret, position).await?),
                 None,
@@ -804,7 +804,7 @@ async fn apply_channel_change(
         ProviderChange::BillKey { config, .. } => {
             let key = config.api_key.as_deref().map(validate_secret).transpose()?;
             sqlx::query("UPDATE oxsum.channels SET bill_key_sealed=$2,bill_key_last4=$3,updated_at=now() WHERE channel_id=$1")
-                .bind(id).bind(key.map(|k|secret.seal(k)).transpose()?).bind(key.map(|k|last_chars(k,LAST4))).execute(&mut **tx).await?;
+                .bind(id).bind(key.map(|k|secret.seal(k)).transpose()?).bind(key.map(|k|last_chars(k,LAST4))).execute(tx.connection()).await?;
         }
         ProviderChange::CredentialStatus {
             credential, config, ..
@@ -814,18 +814,18 @@ async fn apply_channel_change(
                     "status must be active or disabled".into(),
                 ));
             }
-            let n=sqlx::query("UPDATE oxsum.channel_credentials SET status=$3 WHERE channel_id=$1 AND credential_id=$2").bind(id).bind(credential).bind(&config.status).execute(&mut **tx).await?.rows_affected();
+            let n=sqlx::query("UPDATE oxsum.channel_credentials SET status=$3 WHERE channel_id=$1 AND credential_id=$2").bind(id).bind(credential).bind(&config.status).execute(tx.connection()).await?.rows_affected();
             if n == 0 {
                 return Err(unknown());
             }
             return Ok((Some(*credential), None));
         }
         ProviderChange::RemoveCredential { credential, .. } => {
-            let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.channel_credentials WHERE channel_id=$1 AND credential_id=$2)").bind(id).bind(credential).fetch_one(&mut **tx).await?;
+            let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.channel_credentials WHERE channel_id=$1 AND credential_id=$2)").bind(id).bind(credential).fetch_one(tx.connection()).await?;
             if !exists {
                 return Err(unknown());
             }
-            let remaining:i64=sqlx::query_scalar("SELECT count(*) FROM oxsum.channel_credentials WHERE channel_id=$1 AND credential_id<>$2 AND status='active'").bind(id).bind(credential).fetch_one(&mut **tx).await?;
+            let remaining:i64=sqlx::query_scalar("SELECT count(*) FROM oxsum.channel_credentials WHERE channel_id=$1 AND credential_id<>$2 AND status='active'").bind(id).bind(credential).fetch_one(tx.connection()).await?;
             if remaining == 0 {
                 return Err(WalletError::InvalidInput(
                     "last active credential cannot be removed; disable explicitly instead".into(),
@@ -836,7 +836,7 @@ async fn apply_channel_change(
             )
             .bind(id)
             .bind(credential)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             return Ok((Some(*credential), None));
         }
@@ -845,7 +845,7 @@ async fn apply_channel_change(
                 cache_policy(policy)?;
             }
             sqlx::query("UPDATE oxsum.channels SET settings=CASE WHEN $2::jsonb IS NULL THEN settings-'semanticCache' ELSE jsonb_set(settings,'{semanticCache}',$2,true) END,updated_at=now() WHERE channel_id=$1")
-                .bind(id).bind(&config.policy).execute(&mut **tx).await?;
+                .bind(id).bind(&config.policy).execute(tx.connection()).await?;
         }
         ProviderChange::Price { config, .. } => {
             let model = channels::model_name(&config.model)?;
@@ -855,26 +855,27 @@ async fn apply_channel_change(
                     "weight must be between 1 and 1000".into(),
                 ));
             }
-            let claimed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.model_aliases WHERE alias=$1 AND channel_id<>$2)").bind(model).bind(id).fetch_one(&mut **tx).await?;
+            let claimed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.model_aliases WHERE alias=$1 AND channel_id<>$2)").bind(model).bind(id).fetch_one(tx.connection()).await?;
             if claimed {
                 return Err(WalletError::Conflict(
                     "model name is already an alias on another channel".into(),
                 ));
             }
             let version =
-                channels::append_price_in(tx, id, model, &config.price, config.weight).await?;
+                channels::append_price_in(tx.connection(), id, model, &config.price, config.weight)
+                    .await?;
             return Ok((Some(id), Some(version)));
         }
         ProviderChange::Alias { config, .. } => {
             let alias = channels::model_name(&config.alias)?;
             let model = channels::model_name(&config.upstream_model)?;
-            let served:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.channel_prices WHERE channel_id=$1 AND model=$2 AND mode<>'event')").bind(id).bind(model).fetch_one(&mut **tx).await?;
+            let served:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.channel_prices WHERE channel_id=$1 AND model=$2 AND mode<>'event')").bind(id).bind(model).fetch_one(tx.connection()).await?;
             if !served {
                 return Err(WalletError::InvalidInput(
                     "alias target must be served on this channel".into(),
                 ));
             }
-            let claimed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.model_aliases WHERE alias=$1) OR EXISTS(SELECT 1 FROM oxsum.channel_prices WHERE model=$1 AND channel_id<>$2)").bind(alias).bind(id).fetch_one(&mut **tx).await?;
+            let claimed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.model_aliases WHERE alias=$1) OR EXISTS(SELECT 1 FROM oxsum.channel_prices WHERE model=$1 AND channel_id<>$2)").bind(alias).bind(id).fetch_one(tx.connection()).await?;
             if claimed {
                 return Err(WalletError::Conflict(
                     "alias name is already claimed".into(),
@@ -886,14 +887,14 @@ async fn apply_channel_change(
             .bind(alias)
             .bind(id)
             .bind(model)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         }
         ProviderChange::RemoveAlias { alias, .. } => {
             let n = sqlx::query("DELETE FROM oxsum.model_aliases WHERE channel_id=$1 AND alias=$2")
                 .bind(id)
                 .bind(alias)
-                .execute(&mut **tx)
+                .execute(tx.connection())
                 .await?
                 .rows_affected();
             if n == 0 {
@@ -909,7 +910,7 @@ async fn apply_channel_change(
     Ok((Some(id), None))
 }
 async fn fallbacks(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     model: &str,
     fallbacks: &[String],
@@ -937,7 +938,7 @@ async fn fallbacks(
     )
     .bind(model)
     .bind(business)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     if foreign {
         return Err(unknown());
@@ -945,18 +946,18 @@ async fn fallbacks(
     sqlx::query("DELETE FROM oxsum.model_fallbacks WHERE model=$1 AND business_id=$2")
         .bind(model)
         .bind(business)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
     for (position, fallback) in fallbacks.iter().enumerate() {
-        sqlx::query("INSERT INTO oxsum.model_fallbacks(business_id,model,position,fallback_model) VALUES($1,$2,$3,$4)").bind(business).bind(model).bind(position as i32).bind(fallback.trim()).execute(&mut **tx).await?;
+        sqlx::query("INSERT INTO oxsum.model_fallbacks(business_id,model,position,fallback_model) VALUES($1,$2,$3,$4)").bind(business).bind(model).bind(position as i32).bind(fallback.trim()).execute(tx.connection()).await?;
     }
     Ok(())
 }
 async fn credentials(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     channel: Uuid,
 ) -> Result<Vec<crate::ChannelCredential>, WalletError> {
-    let rows=sqlx::query("SELECT credential_id,api_key_last4,position,status,cooldown_until,last_used_at,created_at FROM oxsum.channel_credentials WHERE channel_id=$1 ORDER BY position,credential_id").bind(channel).fetch_all(&mut **tx).await?;
+    let rows=sqlx::query("SELECT credential_id,api_key_last4,position,status,cooldown_until,last_used_at,created_at FROM oxsum.channel_credentials WHERE channel_id=$1 ORDER BY position,credential_id").bind(channel).fetch_all(tx.connection()).await?;
     rows.into_iter()
         .map(|r| {
             Ok(crate::ChannelCredential {

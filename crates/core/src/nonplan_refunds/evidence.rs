@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::Date;
 use uuid::Uuid;
 
@@ -49,36 +49,36 @@ pub(super) fn revision(value: &serde_json::Value) -> Result<String, WalletError>
 /// Claim effect parent rows before the source/append locks. Later FK checks
 /// must never wait for a staff business lock while holding ledger ownership.
 pub(super) async fn parents_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     refund: Uuid,
 ) -> Result<Uuid, WalletError> {
     let (order, business, organization): (Uuid, Uuid, Uuid) = sqlx::query_as(
         "SELECT order_id,business_id,organization_id FROM oxsum.refunds WHERE refund_id=$1",
     )
     .bind(refund)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?
     .ok_or_else(|| WalletError::NotFound("unknown refund".into()))?;
     sqlx::query("SELECT business_id FROM oxsum.businesses WHERE business_id=$1 FOR KEY SHARE")
         .bind(business)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
     sqlx::query(
         "SELECT organization_id FROM oxsum.organizations WHERE organization_id=$1 FOR KEY SHARE",
     )
     .bind(organization)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     Ok(order)
 }
 
 pub(super) async fn source_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     refund: Uuid,
 ) -> Result<Source, WalletError> {
     let row = sqlx::query("SELECT r.*,p.purpose,p.status,p.paid_at,p.organization_id AS order_organization,p.business_id AS order_business,p.amount_minor AS order_amount,p.display_amount_minor AS order_display_amount,p.display_currency AS order_currency,p.merchant_id,p.merchant_version_id,p.provider_payment_id AS order_provider,o.tenant_id,n.credit_note_id,n.state AS note_state,n.entry_id AS note_entry,n.amount_minor AS note_amount,n.order_id AS note_order,n.organization_id AS note_organization,EXISTS(SELECT 1 FROM oxsum.finance_audit a WHERE a.audit_id=r.audit_ref AND a.business_id=r.business_id AND a.actor_user_id=r.resolved_by AND a.action='refund.approve' AND a.target=r.refund_id::text AND a.note_id=n.credit_note_id AND a.detail->>'orderId'=r.order_id::text AND (a.detail->>'amountMinor')::numeric=r.amount_minor) AS approved FROM oxsum.refunds r JOIN oxsum.payment_orders p USING(order_id) JOIN oxsum.organizations o ON o.organization_id=r.organization_id LEFT JOIN oxsum.credit_notes n ON n.refund_id=r.refund_id WHERE r.refund_id=$1 FOR UPDATE OF r")
-        .bind(refund).fetch_optional(&mut **tx).await?
+        .bind(refund).fetch_optional(tx.connection()).await?
         .ok_or_else(|| WalletError::NotFound("unknown refund".into()))?;
     let organization: Uuid = row.try_get("organization_id")?;
     let business: Uuid = row.try_get("business_id")?;
@@ -150,13 +150,13 @@ pub(super) async fn source_in(
 }
 
 pub(super) async fn event_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     source: &Source,
     receipt: Uuid,
     allow_legacy: bool,
 ) -> Result<serde_json::Value, WalletError> {
     let row = sqlx::query("SELECT e.*,b.payment_id AS bound_payment,b.organization_id AS bound_organization FROM oxsum.merchant_event_inbox e LEFT JOIN oxsum.merchant_payment_refs r ON r.merchant_id=e.merchant_id AND r.provider_payment_id=e.normalized->>'providerPaymentId' LEFT JOIN oxsum.merchant_payment_bindings b ON b.payment_id=r.payment_id AND b.merchant_id=e.merchant_id AND b.version_id=e.version_id WHERE e.receipt_id=$1")
-        .bind(receipt).fetch_optional(&mut **tx).await?.ok_or_else(|| review("exact success receipt is missing"))?;
+        .bind(receipt).fetch_optional(tx.connection()).await?.ok_or_else(|| review("exact success receipt is missing"))?;
     let normalized: serde_json::Value = row.try_get("normalized")?;
     let mut event: VerifiedMerchantEvent =
         serde_json::from_value(normalized.clone()).map_err(error::invalid)?;
@@ -195,12 +195,12 @@ pub(super) async fn event_in(
         }
     } else {
         let retained: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.nonplan_refund_effects WHERE refund_id=$1 AND event_receipt_id=$2)")
-            .bind(source.refund_id).bind(receipt).fetch_one(&mut **tx).await?;
+            .bind(source.refund_id).bind(receipt).fetch_one(tx.connection()).await?;
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM oxsum.refunds WHERE order_id=$1 AND state='provider_pending'",
         )
         .bind(source.order_id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         if !allow_legacy || (!retained && (source.state != "provider_pending" || count != 1)) {
             return Err(review(
@@ -229,7 +229,7 @@ pub(crate) struct ReturnEntry {
 
 /// Read an exact unreversed Cash return through the engine's hash verifier.
 pub(crate) async fn return_entry_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     refund: Uuid,
     expected: i64,
@@ -238,7 +238,7 @@ pub(crate) async fn return_entry_in(
     let id = *crate::entry_id_for(&key).as_uuid();
     let tenant = wallet.tenant_id();
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT entry_id,idempotency_key,encode(content_hash,'hex') AS hash,reverses,log_index,booking_date FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2")))
-        .bind(id).bind(key.as_bytes()).fetch_all(&mut **tx).await?;
+        .bind(id).bind(key.as_bytes()).fetch_all(tx.connection()).await?;
     if rows.is_empty() {
         return Ok(None);
     }
@@ -252,14 +252,19 @@ pub(crate) async fn return_entry_in(
     }
     let row = &rows[0];
     let hash: String = row.try_get("hash")?;
-    if wallet.verified_source_hash_in(tx, id).await?.as_deref() != Some(hash.as_str()) {
+    if wallet
+        .verified_source_hash_in(tx.connection(), id)
+        .await?
+        .as_deref()
+        != Some(hash.as_str())
+    {
         return Err(review("retained Cash content hash differs"));
     }
     let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)"
     )))
     .bind(id)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     if reversed {
         return Err(review("retained Cash entry was reversed"));
@@ -274,7 +279,7 @@ pub(crate) async fn return_entry_in(
         cash: 0,
     };
     let postings = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1")))
-        .bind(id).fetch_all(&mut **tx).await?;
+        .bind(id).fetch_all(tx.connection()).await?;
     for posting in postings {
         let amount: i64 = posting.try_get("amount_minor")?;
         if amount <= 0

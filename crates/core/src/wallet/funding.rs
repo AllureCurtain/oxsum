@@ -56,14 +56,14 @@ impl Wallet {
                 other => other,
             };
         }
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.store.pool()).await?;
         sqlx::query("SELECT pg_advisory_xact_lock($1)")
             .bind(credit_lock_key(&self.tenant_id))
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         // Re-read under the lock: the figure the split is computed against is the
         // one serialized with every other write that restores the line.
-        let drawn = self.credit_drawn_in(&mut tx).await?;
+        let drawn = self.credit_drawn_in(tx.connection()).await?;
         let repay = minor.min(drawn.max(0));
         let mut draft =
             Entry::<Draft, SCALE>::new(entry_id, idem(key)?, on).debit(self.cash, amt, currency());

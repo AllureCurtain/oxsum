@@ -1,8 +1,8 @@
 //! Persistent public seller identity with owner authority and revisioned replay.
 
 use serde::{Deserialize, Serialize};
+use sqlx::Row;
 use sqlx::postgres::PgRow;
-use sqlx::{Postgres, Row, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -176,10 +176,12 @@ fn from_row(row: &PgRow, defaults: &PublicBusinessProfile) -> Result<BusinessPro
 }
 
 async fn profile_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     defaults: &PublicBusinessProfile,
 ) -> Result<BusinessProfile, WalletError> {
-    let row = sqlx::query(PROFILE_SELECT).fetch_one(&mut **tx).await?;
+    let row = sqlx::query(PROFILE_SELECT)
+        .fetch_one(tx.connection())
+        .await?;
     from_row(&row, defaults)
 }
 
@@ -199,7 +201,7 @@ impl Db {
         token: &str,
         defaults: &PublicBusinessProfile,
     ) -> Result<BusinessProfile, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::OverviewRead)
             .await?;
@@ -219,7 +221,7 @@ impl Db {
                 "expectedRevision is outside the supported range".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -244,7 +246,7 @@ impl Db {
                 "SELECT result FROM oxsum.business_profile_revisions WHERE mutation_id=$1",
             )
             .bind(id)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
             return serde_json::from_value(result).map_err(|_| {
                 WalletError::Misconfigured("stored business profile receipt is invalid".into())
@@ -253,7 +255,7 @@ impl Db {
         let changed = sqlx::query("UPDATE oxsum.businesses SET name=$2,contact_email=$3,help_url=$4,logo_url=$5,accent_color=$6,profile_revision=profile_revision+1,profile_updated_at=now() WHERE business_id=$1 AND profile_revision=$7")
             .bind(business).bind(&branding.name).bind(&branding.contact_email).bind(&branding.help_url)
             .bind(&branding.logo_url).bind(&branding.accent_color).bind(request.expected_revision)
-            .execute(&mut *tx).await?.rows_affected();
+            .execute(tx.connection()).await?.rows_affected();
         if changed != 1 {
             return Err(WalletError::Conflict(
                 "business profile changed; reload it before saving a revised draft".into(),
@@ -274,7 +276,7 @@ impl Db {
             profile,
         };
         sqlx::query("INSERT INTO oxsum.business_profile_revisions(mutation_id,business_id,revision,result) VALUES($1,$2,$3,$4)")
-            .bind(result.id).bind(business).bind(result.profile.revision).bind(serde_json::json!(result)).execute(&mut *tx).await?;
+            .bind(result.id).bind(business).bind(result.profile.revision).bind(serde_json::json!(result)).execute(tx.connection()).await?;
         tx.commit().await?;
         Ok(result)
     }

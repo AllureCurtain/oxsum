@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::Date;
 use uuid::Uuid;
 
@@ -15,9 +15,9 @@ pub(crate) async fn fulfill(
     wallet: &Wallet,
     on: Date,
 ) -> Result<PaymentFulfillment, WalletError> {
-    let mut tx = db.pool().begin().await?;
+    let mut tx = crate::FinancialOp::begin(db.pool()).await?;
     let scope=sqlx::query("SELECT p.organization_id,o.tenant_id FROM oxsum.payment_orders p JOIN oxsum.organizations o USING(organization_id) WHERE p.order_id=$1")
-        .bind(order_id).fetch_optional(&mut *tx).await?.ok_or_else(||WalletError::NotFound("unknown statement payment".into()))?;
+        .bind(order_id).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("unknown statement payment".into()))?;
     if scope.try_get::<String, _>("tenant_id")? != wallet.tenant_id() {
         return Err(WalletError::Forbidden(
             "statement payment wallet belongs to another customer".into(),
@@ -65,7 +65,7 @@ pub(crate) async fn fulfill(
         "SELECT state FROM oxsum.statement_payment_reservations WHERE order_id=$1 FOR UPDATE",
     )
     .bind(order_id)
-    .fetch_one(&mut *tx)
+    .fetch_one(tx.connection())
     .await?;
     let source = crate::financial_reconciliation::debt_sources::inspect_in(
         &mut tx,
@@ -118,7 +118,7 @@ pub(crate) async fn fulfill(
         .await?;
         if receivable > 0 {
             sqlx::query("UPDATE oxsum.invoice_journals SET settled_minor=settled_minor+$2,state=CASE WHEN settled_minor+$2=total_minor THEN 'paid' ELSE 'posted' END,paid_at=CASE WHEN settled_minor+$2=total_minor THEN now() ELSE NULL END,updated_at=now() WHERE journal_id=$1")
-                .bind(slice.journal_id).bind(receivable).execute(&mut *tx).await?;
+                .bind(slice.journal_id).bind(receivable).execute(tx.connection()).await?;
             line_in(&mut tx, terms.statement_id, -receivable, effect.id).await?;
         }
         accounting_in(&mut tx, &effect, on).await?;
@@ -126,23 +126,23 @@ pub(crate) async fn fulfill(
     }
     if apply {
         sqlx::query("UPDATE oxsum.plan_statements SET paid_minor=paid_minor+$2,state=CASE WHEN paid_minor+$2=total_minor THEN 'paid' ELSE state END,paid_at=CASE WHEN paid_minor+$2=total_minor THEN now() ELSE NULL END,paid_order_id=$3,updated_at=now() WHERE statement_id=$1")
-            .bind(terms.statement_id).bind(order.amount_minor).bind(order_id).execute(&mut *tx).await?;
+            .bind(terms.statement_id).bind(order.amount_minor).bind(order_id).execute(tx.connection()).await?;
         for slice in &terms.allocations {
             crate::plan_debt::refresh_in(&mut tx, slice.customer_plan_id).await?;
         }
     }
-    sqlx::query("UPDATE oxsum.statement_payment_reservations SET state='applied',release_receipt_id=NULL WHERE order_id=$1").bind(order_id).execute(&mut *tx).await?;
+    sqlx::query("UPDATE oxsum.statement_payment_reservations SET state='applied',release_receipt_id=NULL WHERE order_id=$1").bind(order_id).execute(tx.connection()).await?;
     let payload = serde_json::json!({"arm":"statement_repayment","statementId":terms.statement_id,"paidMinor":order.amount_minor,"repaidMinor":if apply {order.amount_minor}else{0},"payableMinor":if apply {0}else{order.amount_minor},"requiresReview":!apply,"allocations":effects});
     let outbox = Uuid::new_v4();
     sqlx::query("INSERT INTO oxsum.payment_outbox(outbox_id,order_id,event_type,payload) VALUES($1,$2,'payment_order.statement_repayment_fulfilled',$3)")
-        .bind(outbox).bind(order_id).bind(&payload).execute(&mut *tx).await?;
+        .bind(outbox).bind(order_id).bind(&payload).execute(tx.connection()).await?;
     sqlx::query("INSERT INTO oxsum.payment_fulfillments(fulfillment_id,order_id,purpose,purpose_payload,outbox_id) VALUES($1,$2,'statement_repayment',$3,$4)")
-        .bind(Uuid::new_v4()).bind(order_id).bind(&payload).bind(outbox).execute(&mut *tx).await?;
+        .bind(Uuid::new_v4()).bind(order_id).bind(&payload).bind(outbox).execute(tx.connection()).await?;
     sqlx::query(
         "UPDATE oxsum.payment_orders SET status='fulfilled',updated_at=now() WHERE order_id=$1",
     )
     .bind(order_id)
-    .execute(&mut *tx)
+    .execute(tx.connection())
     .await?;
     // Automatic fulfillment has no human finance decision. Its immutable
     // source effects, fulfillment and outbox are the automatic audit trail.
@@ -155,18 +155,18 @@ pub(crate) async fn fulfill(
 }
 
 pub(crate) async fn line_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     statement: Uuid,
     amount: i64,
     source: Uuid,
 ) -> Result<(), WalletError> {
     sqlx::query("INSERT INTO oxsum.plan_statement_lines(line_id,statement_id,kind,amount_minor,description,source_ref) VALUES($1,$2,'payment_applied',$3,'Source-linked statement payment allocation',$4)")
-        .bind(Uuid::new_v4()).bind(statement).bind(amount).bind(source).execute(&mut **tx).await?;
+        .bind(Uuid::new_v4()).bind(statement).bind(amount).bind(source).execute(tx.connection()).await?;
     Ok(())
 }
 
 pub(crate) async fn accounting_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     effect: &evidence::Effect,
     on: Date,
 ) -> Result<(), WalletError> {

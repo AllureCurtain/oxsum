@@ -5,8 +5,8 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sqlx::Row;
 use sqlx::postgres::PgRow;
-use sqlx::{Postgres, Row, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -387,7 +387,7 @@ fn merchant(row: &PgRow) -> Result<Merchant, WalletError> {
     })
 }
 async fn insert_version(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     merchant: Uuid,
     id: Uuid,
     revision: i64,
@@ -403,14 +403,14 @@ async fn insert_version(
         .map_err(|_| invalid("invalid merchant credentials"))?,
     )?;
     sqlx::query("INSERT INTO oxsum.merchant_versions(version_id,merchant_id,revision,api_url,publishable_key,sdk_url,checkout_url,destination_policy,credentials_sealed,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'owner')")
-        .bind(id).bind(merchant).bind(revision).bind(&input.api_url).bind(&input.publishable_key).bind(&input.sdk_url).bind(&input.checkout_url).bind(json!(input.destination_policy)).bind(sealed).execute(&mut **tx).await?;
+        .bind(id).bind(merchant).bind(revision).bind(&input.api_url).bind(&input.publishable_key).bind(&input.sdk_url).bind(&input.checkout_url).bind(json!(input.destination_policy)).bind(sealed).execute(tx.connection()).await?;
     Ok(())
 }
 async fn result(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     id: Uuid,
 ) -> Result<MerchantMutationResult, WalletError> {
-    let row = sqlx::query("SELECT merchant_id,version_id,revision,enabled FROM oxsum.merchant_mutation_results WHERE mutation_id=$1").bind(id).fetch_one(&mut **tx).await?;
+    let row = sqlx::query("SELECT merchant_id,version_id,revision,enabled FROM oxsum.merchant_mutation_results WHERE mutation_id=$1").bind(id).fetch_one(tx.connection()).await?;
     Ok(MerchantMutationResult {
         id,
         merchant_id: row.try_get("merchant_id")?,
@@ -420,11 +420,11 @@ async fn result(
     })
 }
 async fn record_result(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     result: &MerchantMutationResult,
 ) -> Result<(), WalletError> {
     sqlx::query("INSERT INTO oxsum.merchant_mutation_results(mutation_id,merchant_id,version_id,revision,enabled) VALUES($1,$2,$3,$4,$5)")
-        .bind(result.id).bind(result.merchant_id).bind(result.version_id).bind(result.revision).bind(result.enabled).execute(&mut **tx).await?;
+        .bind(result.id).bind(result.merchant_id).bind(result.version_id).bind(result.revision).bind(result.enabled).execute(tx.connection()).await?;
     Ok(())
 }
 fn page_limit(limit: i64) -> Result<(), WalletError> {
@@ -442,7 +442,7 @@ impl Db {
         secret: &SecretKey,
     ) -> Result<MerchantMutationResult, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -479,7 +479,7 @@ impl Db {
         }
         request.config.validate(request.rail, request.mode)?;
         let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.merchant_accounts WHERE business_id=$1 AND (name=$2 OR (rail=$3 AND mode=$4 AND account_id=$5)))")
-            .bind(business).bind(&request.name).bind(request.rail.as_str()).bind(request.mode.as_str()).bind(&request.account_id).fetch_one(&mut *tx).await?;
+            .bind(business).bind(&request.name).bind(request.rail.as_str()).bind(request.mode.as_str()).bind(&request.account_id).fetch_one(tx.connection()).await?;
         if exists {
             return Err(WalletError::Conflict(
                 "merchant name or account already exists in this business and mode".into(),
@@ -488,7 +488,7 @@ impl Db {
         let merchant_id = Uuid::new_v4();
         let version_id = Uuid::new_v4();
         sqlx::query("INSERT INTO oxsum.merchant_accounts(merchant_id,business_id,name,rail,mode,account_id,current_version_id) VALUES($1,$2,$3,$4,$5,$6,$7)")
-            .bind(merchant_id).bind(business).bind(&request.name).bind(request.rail.as_str()).bind(request.mode.as_str()).bind(&request.account_id).bind(version_id).execute(&mut *tx).await?;
+            .bind(merchant_id).bind(business).bind(&request.name).bind(request.rail.as_str()).bind(request.mode.as_str()).bind(&request.account_id).bind(version_id).execute(tx.connection()).await?;
         insert_version(&mut tx, merchant_id, version_id, 1, &request.config, secret).await?;
         let receipt = authority::record(
             &mut tx,
@@ -520,7 +520,7 @@ impl Db {
         secret: &SecretKey,
     ) -> Result<MerchantMutationResult, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -546,7 +546,7 @@ impl Db {
             return result(&mut tx, id).await;
         }
         let row=sqlx::query("SELECT m.rail,m.mode,m.enabled,v.revision FROM oxsum.merchant_accounts m JOIN oxsum.merchant_versions v ON v.version_id=m.current_version_id WHERE m.business_id=$1 AND m.merchant_id=$2 FOR UPDATE OF m")
-            .bind(business).bind(merchant_id).fetch_optional(&mut *tx).await?.ok_or_else(unknown)?;
+            .bind(business).bind(merchant_id).fetch_optional(tx.connection()).await?.ok_or_else(unknown)?;
         request.config.validate(
             MerchantRail::parse(&row.try_get::<String, _>("rail")?)?,
             MerchantMode::parse(&row.try_get::<String, _>("mode")?)?,
@@ -570,7 +570,7 @@ impl Db {
         )
         .bind(merchant_id)
         .bind(version_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         let receipt = authority::record(
             &mut tx,
@@ -601,7 +601,7 @@ impl Db {
         request: &MerchantStatusRequest,
     ) -> Result<MerchantMutationResult, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -626,11 +626,11 @@ impl Db {
             return result(&mut tx, id).await;
         }
         let row=sqlx::query("SELECT m.current_version_id,v.revision FROM oxsum.merchant_accounts m JOIN oxsum.merchant_versions v ON v.version_id=m.current_version_id WHERE m.business_id=$1 AND m.merchant_id=$2 FOR UPDATE OF m")
-            .bind(business).bind(merchant_id).fetch_optional(&mut *tx).await?.ok_or_else(unknown)?;
+            .bind(business).bind(merchant_id).fetch_optional(tx.connection()).await?.ok_or_else(unknown)?;
         sqlx::query("UPDATE oxsum.merchant_accounts SET enabled=$2 WHERE merchant_id=$1")
             .bind(merchant_id)
             .bind(request.enabled)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let receipt = authority::record(
             &mut tx,
@@ -661,12 +661,12 @@ impl Db {
         limit: i64,
     ) -> Result<MerchantPage, WalletError> {
         page_limit(limit)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
         let rows=sqlx::query("SELECT m.business_id,m.name,m.rail,m.mode,m.account_id,m.enabled,v.* FROM oxsum.merchant_accounts m JOIN oxsum.merchant_versions v ON v.version_id=m.current_version_id WHERE m.business_id=$1 AND ($2::uuid IS NULL OR m.merchant_id>$2) ORDER BY m.merchant_id LIMIT $3")
-            .bind(business).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
+            .bind(business).bind(after).bind(limit+1).fetch_all(tx.connection()).await?;
         let mut merchants = rows.iter().map(merchant).collect::<Result<Vec<_>, _>>()?;
         let more = merchants.len() > limit as usize;
         merchants.truncate(limit as usize);
@@ -693,15 +693,15 @@ impl Db {
         if after.is_some_and(|n| n < 0) {
             return Err(invalid("after must be nonnegative"));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
-        let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.merchant_accounts WHERE business_id=$1 AND merchant_id=$2)").bind(business).bind(merchant_id).fetch_one(&mut *tx).await?;
+        let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.merchant_accounts WHERE business_id=$1 AND merchant_id=$2)").bind(business).bind(merchant_id).fetch_one(tx.connection()).await?;
         if !exists {
             return Err(unknown());
         }
-        let rows=sqlx::query("SELECT * FROM oxsum.merchant_versions WHERE merchant_id=$1 AND revision>$2 ORDER BY revision LIMIT $3").bind(merchant_id).bind(after.unwrap_or(0)).bind(limit+1).fetch_all(&mut *tx).await?;
+        let rows=sqlx::query("SELECT * FROM oxsum.merchant_versions WHERE merchant_id=$1 AND revision>$2 ORDER BY revision LIMIT $3").bind(merchant_id).bind(after.unwrap_or(0)).bind(limit+1).fetch_all(tx.connection()).await?;
         let mut versions = rows.iter().map(version).collect::<Result<Vec<_>, _>>()?;
         let more = versions.len() > limit as usize;
         versions.truncate(limit as usize);
@@ -795,13 +795,13 @@ impl Db {
         input: &MerchantBootstrap,
         secret: &SecretKey,
     ) -> Result<(Uuid, Uuid), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         if let Some(row) = sqlx::query(
             "SELECT merchant_id,version_id FROM oxsum.merchant_environment_bootstrap WHERE rail=$1",
         )
         .bind(input.rail.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         {
             return Ok((row.try_get("merchant_id")?, row.try_get("version_id")?));
@@ -810,13 +810,13 @@ impl Db {
         if !text(&input.account_id, 1, 200) {
             return Err(invalid("invalid environment merchant account"));
         }
-        let existing:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.merchant_accounts WHERE business_id=$1 AND rail=$2 AND mode=$3 AND account_id=$4)").bind(business).bind(input.rail.as_str()).bind(input.mode.as_str()).bind(&input.account_id).fetch_one(&mut *tx).await?;
+        let existing:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.merchant_accounts WHERE business_id=$1 AND rail=$2 AND mode=$3 AND account_id=$4)").bind(business).bind(input.rail.as_str()).bind(input.mode.as_str()).bind(&input.account_id).fetch_one(tx.connection()).await?;
         if existing {
             return Err(WalletError::Conflict("environment merchant identity already exists; configure the explicit merchant callback instead".into()));
         }
         let merchant = Uuid::new_v4();
         let version = Uuid::new_v4();
-        sqlx::query("INSERT INTO oxsum.merchant_accounts(merchant_id,business_id,name,rail,mode,account_id,current_version_id,enabled) VALUES($1,$2,$3,$4,$5,$6,$7,true)").bind(merchant).bind(business).bind(format!("environment-{}",input.rail.as_str())).bind(input.rail.as_str()).bind(input.mode.as_str()).bind(&input.account_id).bind(version).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO oxsum.merchant_accounts(merchant_id,business_id,name,rail,mode,account_id,current_version_id,enabled) VALUES($1,$2,$3,$4,$5,$6,$7,true)").bind(merchant).bind(business).bind(format!("environment-{}",input.rail.as_str())).bind(input.rail.as_str()).bind(input.mode.as_str()).bind(&input.account_id).bind(version).execute(tx.connection()).await?;
         let sealed = secret.seal(
             &serde_json::to_string(&Credentials {
                 api_key: input.config.api_key.clone(),
@@ -825,12 +825,12 @@ impl Db {
             })
             .map_err(|_| invalid("invalid merchant credentials"))?,
         )?;
-        sqlx::query("INSERT INTO oxsum.merchant_versions(version_id,merchant_id,revision,api_url,publishable_key,sdk_url,checkout_url,destination_policy,credentials_sealed,source) VALUES($1,$2,1,$3,$4,$5,$6,$7,$8,'environment')").bind(version).bind(merchant).bind(&input.config.api_url).bind(&input.config.publishable_key).bind(&input.config.sdk_url).bind(&input.config.checkout_url).bind(json!(input.config.destination_policy)).bind(sealed).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO oxsum.merchant_environment_bootstrap(rail,merchant_id,version_id) VALUES($1,$2,$3)").bind(input.rail.as_str()).bind(merchant).bind(version).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO oxsum.merchant_versions(version_id,merchant_id,revision,api_url,publishable_key,sdk_url,checkout_url,destination_policy,credentials_sealed,source) VALUES($1,$2,1,$3,$4,$5,$6,$7,$8,'environment')").bind(version).bind(merchant).bind(&input.config.api_url).bind(&input.config.publishable_key).bind(&input.config.sdk_url).bind(&input.config.checkout_url).bind(json!(input.config.destination_policy)).bind(sealed).execute(tx.connection()).await?;
+        sqlx::query("INSERT INTO oxsum.merchant_environment_bootstrap(rail,merchant_id,version_id) VALUES($1,$2,$3)").bind(input.rail.as_str()).bind(merchant).bind(version).execute(tx.connection()).await?;
         // Explicit bootstrap attributes existing single-rail commitments to the
         // deployment's declared merchant. Preserve their UUID/amount/ledger key.
-        sqlx::query("INSERT INTO oxsum.merchant_payment_bindings(payment_id,merchant_id,version_id,organization_id,amount_minor,currency,purpose,legacy_unscoped_key) SELECT d.deposit_id,$1,$2,d.organization_id,d.amount_minor,'USD','legacyDeposit',true FROM oxsum.deposits d JOIN oxsum.customer_profiles c USING(organization_id) WHERE d.rail=$3 AND c.business_id=$4 ON CONFLICT DO NOTHING").bind(merchant).bind(version).bind(input.rail.as_str()).bind(business).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO oxsum.merchant_payment_refs(payment_id,merchant_id,provider_payment_id) SELECT d.deposit_id,$1,CASE d.rail WHEN 'stripe' THEN d.meta->>'stripeSessionId' WHEN 'airwallex' THEN d.meta->>'airwallexIntentId' ELSE d.meta->>'hyperswitchPaymentId' END FROM oxsum.deposits d JOIN oxsum.merchant_payment_bindings b ON b.payment_id=d.deposit_id WHERE b.merchant_id=$1 AND coalesce(CASE d.rail WHEN 'stripe' THEN d.meta->>'stripeSessionId' WHEN 'airwallex' THEN d.meta->>'airwallexIntentId' ELSE d.meta->>'hyperswitchPaymentId' END,'')<>'' ORDER BY d.created_at ON CONFLICT DO NOTHING").bind(merchant).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO oxsum.merchant_payment_bindings(payment_id,merchant_id,version_id,organization_id,amount_minor,currency,purpose,legacy_unscoped_key) SELECT d.deposit_id,$1,$2,d.organization_id,d.amount_minor,'USD','legacyDeposit',true FROM oxsum.deposits d JOIN oxsum.customer_profiles c USING(organization_id) WHERE d.rail=$3 AND c.business_id=$4 ON CONFLICT DO NOTHING").bind(merchant).bind(version).bind(input.rail.as_str()).bind(business).execute(tx.connection()).await?;
+        sqlx::query("INSERT INTO oxsum.merchant_payment_refs(payment_id,merchant_id,provider_payment_id) SELECT d.deposit_id,$1,CASE d.rail WHEN 'stripe' THEN d.meta->>'stripeSessionId' WHEN 'airwallex' THEN d.meta->>'airwallexIntentId' ELSE d.meta->>'hyperswitchPaymentId' END FROM oxsum.deposits d JOIN oxsum.merchant_payment_bindings b ON b.payment_id=d.deposit_id WHERE b.merchant_id=$1 AND coalesce(CASE d.rail WHEN 'stripe' THEN d.meta->>'stripeSessionId' WHEN 'airwallex' THEN d.meta->>'airwallexIntentId' ELSE d.meta->>'hyperswitchPaymentId' END,'')<>'' ORDER BY d.created_at ON CONFLICT DO NOTHING").bind(merchant).execute(tx.connection()).await?;
         tx.commit().await?;
         Ok((merchant, version))
     }

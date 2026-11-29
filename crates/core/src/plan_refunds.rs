@@ -1,8 +1,8 @@
 //! Source-bound plan refunds and explicit, append-only legacy recovery.
 
 use serde::Serialize;
+use sqlx::Row;
 use sqlx::postgres::PgRow;
-use sqlx::{Postgres, Row, Transaction};
 use time::Date;
 use uuid::Uuid;
 
@@ -86,7 +86,7 @@ impl Db {
         apply: bool,
         on: Date,
     ) -> Result<PlanRefundRecovery, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor =
             authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)
@@ -94,7 +94,7 @@ impl Db {
         let owner: Option<Uuid> =
             sqlx::query_scalar("SELECT business_id FROM oxsum.refunds WHERE refund_id=$1")
                 .bind(refund_id)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?;
         if owner != Some(business) {
             return Err(WalletError::NotFound("unknown refund".into()));
@@ -106,7 +106,7 @@ impl Db {
             sqlx::query("INSERT INTO oxsum.finance_audit(audit_id,business_id,actor_user_id,action,target,detail,idempotency_key) VALUES($1,$2,$3,'plan_refund.recover',$4,$5,$6)")
                 .bind(Uuid::new_v4()).bind(business).bind(actor.user_id).bind(refund_id.to_string())
                 .bind(serde_json::to_value(&result).map_err(error::invalid)?).bind(format!("plan-refund-recovery:{refund_id}"))
-                .execute(&mut *tx).await?;
+                .execute(tx.connection()).await?;
         }
         if apply {
             tx.commit().await?;
@@ -121,7 +121,7 @@ impl Db {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn apply_plan_refund_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         wallet: &Wallet,
         refund_id: Uuid,
         event_receipt: Option<Uuid>,
@@ -131,14 +131,14 @@ impl Db {
     ) -> Result<PlanRefundRecovery, WalletError> {
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
             .bind(format!("order-refund:{refund_id}"))
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         let source = source_in(tx, refund_id, event_receipt.is_some()).await?;
         let tenant: String = sqlx::query_scalar(
             "SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1",
         )
         .bind(source.organization_id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         if tenant != wallet.tenant_id() {
             return Err(WalletError::Conflict(
@@ -152,15 +152,15 @@ impl Db {
             "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text,0))",
         )
         .bind(source.organization_id.to_string())
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         sqlx::query("SELECT subscription_id FROM oxsum.org_subscriptions WHERE organization_id=$1 AND state='active' FOR UPDATE")
-            .bind(source.organization_id).fetch_optional(&mut **tx).await?;
+            .bind(source.organization_id).fetch_optional(tx.connection()).await?;
         sqlx::query("SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=(SELECT purpose_ref FROM oxsum.payment_orders WHERE order_id=$1) FOR UPDATE")
-            .bind(source.order_id).fetch_optional(&mut **tx).await?;
+            .bind(source.order_id).fetch_optional(tx.connection()).await?;
         if let Some(row) = sqlx::query("SELECT * FROM oxsum.plan_refund_effects WHERE refund_id=$1")
             .bind(refund_id)
-            .fetch_optional(&mut **tx)
+            .fetch_optional(tx.connection())
             .await?
         {
             return effect(&row);
@@ -169,9 +169,9 @@ impl Db {
             crate::plan_usage_corrections::corrected_order_journals_in(tx, source.order_id).await?;
         let corrected_source = !corrected_journals.is_empty();
         let period: Option<Uuid> = sqlx::query_scalar("SELECT plan_period_id FROM oxsum.plan_periods WHERE authorization_kind='payment_order' AND authorization_ref=$1")
-            .bind(source.order_id).fetch_optional(&mut **tx).await?;
+            .bind(source.order_id).fetch_optional(tx.connection()).await?;
         let journal = sqlx::query("SELECT journal_id,state,total_minor,settled_minor,accounting_policy_version FROM oxsum.invoice_journals WHERE plan_period_id=$1 ORDER BY created_at DESC LIMIT 1 FOR UPDATE")
-            .bind(period).fetch_optional(&mut **tx).await?;
+            .bind(period).fetch_optional(tx.connection()).await?;
         let journal_id = journal
             .as_ref()
             .map(|r| r.try_get::<Uuid, _>("journal_id"))
@@ -211,7 +211,7 @@ impl Db {
         // Other source-linked refunds, including pre-upgrade applied notes,
         // consume this order's money even before their recovery is requested.
         let prior: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(amount),0)::bigint FROM (SELECT cash_minor AS amount FROM oxsum.plan_refund_effects WHERE order_id=$1 UNION ALL SELECT n.amount_minor FROM oxsum.credit_notes n WHERE n.order_id=$1 AND n.refund_id<>$2 AND n.state='applied' AND NOT EXISTS(SELECT 1 FROM oxsum.plan_refund_effects e WHERE e.refund_id=n.refund_id)) r")
-            .bind(source.order_id).bind(refund_id).fetch_one(&mut **tx).await?;
+            .bind(source.order_id).bind(refund_id).fetch_one(tx.connection()).await?;
         let chargebacks = wallet
             .plan_order_chargebacks_in(tx, source.order_id)
             .await?;
@@ -256,7 +256,7 @@ impl Db {
                 );
             } else {
                 old_discount = sqlx::query_scalar::<_,i64>("SELECT -COALESCE(SUM(amount_minor),0)::bigint FROM oxsum.invoice_journal_lines WHERE journal_id=$1 AND source_ref=$2 AND kind='discount'")
-                    .bind(id).bind(source.note_id).fetch_one(&mut **tx).await?;
+                    .bind(id).bind(source.note_id).fetch_one(tx.connection()).await?;
                 let total: i64 = journal.try_get("total_minor")?;
                 let before_total = total
                     .checked_add(old_discount)
@@ -266,9 +266,9 @@ impl Db {
                     // the legacy min(settled,total) projection that lost it.
                     let applied = wallet.plan_journal_prepaid_in(tx, id).await?;
                     let other: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(earned_minor),0)::bigint FROM oxsum.plan_refund_effects WHERE journal_id=$1")
-                        .bind(id).fetch_one(&mut **tx).await?;
+                        .bind(id).fetch_one(tx.connection()).await?;
                     let ambiguous: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.credit_notes n JOIN oxsum.invoice_journal_lines l ON l.source_ref=n.credit_note_id AND l.journal_id=$1 WHERE n.refund_id<>$2 AND n.state='applied' AND NOT EXISTS(SELECT 1 FROM oxsum.plan_refund_effects e WHERE e.refund_id=n.refund_id))")
-                        .bind(id).bind(refund_id).fetch_one(&mut **tx).await?;
+                        .bind(id).bind(refund_id).fetch_one(tx.connection()).await?;
                     if ambiguous {
                         return Err(WalletError::Conflict(
                             "multiple legacy refund allocations require explicit finance review"
@@ -338,29 +338,29 @@ impl Db {
         self.record_daily_refund_in(tx, &result, on).await?;
         if source.note_state == "issued" {
             sqlx::query("UPDATE oxsum.credit_notes SET state='applied',entry_id=$2,updated_at=now() WHERE credit_note_id=$1 AND state='issued'")
-                .bind(source.note_id).bind(result.entry_id).execute(&mut **tx).await?;
+                .bind(source.note_id).bind(result.entry_id).execute(tx.connection()).await?;
         }
         sqlx::query("INSERT INTO oxsum.plan_refund_effects(refund_id,order_id,organization_id,plan_period_id,journal_id,credit_note_id,event_receipt_id,cash_minor,deferred_minor,earned_minor,payable_minor,unallocated_minor,entry_id,original_entry_id,legacy_recovery) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)")
             .bind(refund_id).bind(source.order_id).bind(source.organization_id).bind(result.plan_period_id).bind(result.journal_id).bind(source.note_id).bind(event_receipt)
             .bind(result.cash_minor).bind(result.deferred_minor).bind(result.earned_minor).bind(result.payable_minor).bind(result.unallocated_minor)
-            .bind(result.entry_id).bind(result.original_entry_id).bind(recovery).execute(&mut **tx).await?;
+            .bind(result.entry_id).bind(result.original_entry_id).bind(recovery).execute(tx.connection()).await?;
         if result.unallocated_minor > 0 || source.note_state == "reversed" {
             sqlx::query("INSERT INTO oxsum.finance_audit(audit_id,business_id,actor_user_id,action,target,detail,idempotency_key) SELECT $1,$2,COALESCE(resolved_by,$3),'refund.approve',$4,$5,$6 FROM oxsum.refunds WHERE refund_id=$7 ON CONFLICT DO NOTHING")
                 .bind(Uuid::new_v4()).bind(source.business_id).bind(Uuid::nil()).bind(refund_id.to_string())
                 .bind(serde_json::json!({"compensation":"bookedWithReview","allocation":result,"reversedNoteRetained":source.note_state=="reversed","correctedJournals":corrected_journals,"reviewReason":if corrected_source {Some("historical usage correction requires explicit payable allocation")} else {None}}))
-                .bind(format!("plan-refund-review:{refund_id}")).bind(refund_id).execute(&mut **tx).await?;
+                .bind(format!("plan-refund-review:{refund_id}")).bind(refund_id).execute(tx.connection()).await?;
         }
         Ok(result)
     }
 }
 
 async fn source_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     refund: Uuid,
     confirmed_event: bool,
 ) -> Result<RefundSource, WalletError> {
     let row = sqlx::query("SELECT r.*,o.amount_minor AS fee,o.purpose,o.status,o.paid_at,EXISTS(SELECT 1 FROM oxsum.plan_refund_effects e WHERE e.refund_id=r.refund_id) AS has_effect,n.credit_note_id,n.state AS note_state,n.entry_id AS note_entry,n.amount_minor AS note_amount FROM oxsum.refunds r JOIN oxsum.payment_orders o ON o.order_id=r.order_id JOIN oxsum.credit_notes n ON n.refund_id=r.refund_id AND n.order_id=o.order_id AND n.organization_id=r.organization_id WHERE r.refund_id=$1 FOR UPDATE OF r,n")
-        .bind(refund).fetch_optional(&mut **tx).await?.ok_or_else(|| WalletError::NotFound("refund has no matching credit note".into()))?;
+        .bind(refund).fetch_optional(tx.connection()).await?.ok_or_else(|| WalletError::NotFound("refund has no matching credit note".into()))?;
     let purpose: String = row.try_get("purpose")?;
     let status: String = row.try_get("status")?;
     let state: String = row.try_get("state")?;

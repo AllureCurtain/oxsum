@@ -13,7 +13,7 @@
 //! "membership management is a person's action".
 
 use serde::Serialize;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -458,7 +458,7 @@ impl Db {
                 "name must be at most 80 characters".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let organization = insert(&mut tx, Uuid::new_v4(), name, Kind::Team).await?;
         add_member(&mut tx, organization.id, user_id, Role::Owner).await?;
         tx.commit().await?;
@@ -533,12 +533,12 @@ impl Db {
         acting.authorized()?;
         let email = crate::users::validate_email(email)?;
         let normalized = email.to_lowercase();
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         lock_organization(&mut tx, organization_id).await?;
         current_manager(&mut tx, organization_id, acting.user_id).await?;
         let row = sqlx::query("SELECT user_id, email FROM oxsum.users WHERE email_normalized = $1")
             .bind(&normalized)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(tx.connection())
             .await?;
         let Some(row) = row else {
             return Err(WalletError::NotFound(format!(
@@ -554,7 +554,7 @@ impl Db {
                AND (SELECT count(*) FROM oxsum.memberships WHERE organization_id = $1) > 1",
         )
         .bind(organization_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(Member {
@@ -586,7 +586,7 @@ impl Db {
         user_id: Uuid,
     ) -> Result<Member, WalletError> {
         let acting = acting.authorized()?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         lock_organization(&mut tx, organization_id).await?;
         let acting = current_manager(&mut tx, organization_id, acting.user_id).await?;
         let target = locked_member(&mut tx, organization_id, user_id)
@@ -603,7 +603,7 @@ impl Db {
         sqlx::query("DELETE FROM oxsum.memberships WHERE organization_id = $1 AND user_id = $2")
             .bind(organization_id)
             .bind(user_id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         tx.commit().await?;
         Ok(target)
@@ -668,7 +668,7 @@ impl Db {
                 "budgetLimitMinor may not be negative".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         lock_organization(&mut tx, organization_id).await?;
         let acting = current_manager(&mut tx, organization_id, acting.user_id).await?;
         let mut target = locked_member(&mut tx, organization_id, user_id)
@@ -691,7 +691,7 @@ impl Db {
                 .bind(organization_id)
                 .bind(user_id)
                 .bind(role.as_str())
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 target.role = role;
             }
@@ -706,7 +706,7 @@ impl Db {
             .bind(organization_id)
             .bind(user_id)
             .bind(budget)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
             // The re-set budget re-arms the member's threshold latches
             // (issue #232), the way the key PATCH clears its forecast date.
@@ -715,7 +715,7 @@ impl Db {
                  WHERE scope = 'member' AND scope_id = $1",
             )
             .bind(user_id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
             target.budget_limit_minor = budget;
         }
@@ -732,7 +732,7 @@ impl Db {
                 )
                 .bind(organization_id)
                 .bind(team_id)
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
                 if !exists {
                     return Err(WalletError::NotFound("no team with that id".into()));
@@ -745,7 +745,7 @@ impl Db {
             .bind(organization_id)
             .bind(user_id)
             .bind(team)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
             target.team_id = team;
         }
@@ -780,11 +780,11 @@ impl Db {
         organization_id: Uuid,
         suspended: bool,
     ) -> Result<bool, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1 || $2::text, 0))")
             .bind(ORG_ADMISSION_LOCK)
             .bind(organization_id.to_string())
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let changed = sqlx::query(
             "UPDATE oxsum.organizations \
@@ -795,7 +795,7 @@ impl Db {
         )
         .bind(organization_id)
         .bind(suspended)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .is_some();
         if changed && suspended {
@@ -890,7 +890,7 @@ impl Db {
                 "only an owner may transfer ownership".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         lock_organization(&mut tx, organization_id).await?;
         let owner = locked_member(&mut tx, organization_id, user_id)
             .await?
@@ -916,7 +916,7 @@ impl Db {
         .bind(organization_id)
         .bind(user_id)
         .bind(Role::Owner.as_str())
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         sqlx::query(
             "UPDATE oxsum.memberships SET role = $3 WHERE organization_id = $1 AND user_id = $2",
@@ -924,7 +924,7 @@ impl Db {
         .bind(organization_id)
         .bind(acting.user_id)
         .bind(Role::Admin.as_str())
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         previous_owner.role = Role::Admin;
         tx.commit().await?;
@@ -944,14 +944,14 @@ impl Db {
 /// the organization row is the lock, taken for the whole transaction. A concurrent transfer
 /// and removal therefore cannot both see the same owner count and both act on it.
 pub(crate) async fn lock_organization(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization_id: Uuid,
 ) -> Result<(), WalletError> {
     sqlx::query(
         "SELECT organization_id FROM oxsum.organizations WHERE organization_id = $1 FOR UPDATE",
     )
     .bind(organization_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?
     .ok_or_else(|| WalletError::NotFound("no such organization".into()))?;
     Ok(())
@@ -959,7 +959,7 @@ pub(crate) async fn lock_organization(
 
 /// Membership role snapshots supplied by a caller are never write authority.
 async fn current_manager(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     org: Uuid,
     user: Uuid,
 ) -> Result<MembershipActor, WalletError> {
@@ -968,7 +968,7 @@ async fn current_manager(
     )
     .bind(org)
     .bind(user)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     MembershipActor {
         user_id: user,
@@ -981,7 +981,7 @@ async fn current_manager(
 
 /// The owners of an organization: what makes "the last owner" decidable.
 async fn owner_count(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization_id: Uuid,
 ) -> Result<i64, WalletError> {
     let count: i64 = sqlx::query_scalar(
@@ -989,7 +989,7 @@ async fn owner_count(
          WHERE organization_id = $1 AND role = 'owner'",
     )
     .bind(organization_id)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     Ok(count)
 }
@@ -997,7 +997,7 @@ async fn owner_count(
 /// One membership, read on the caller's transaction with its row locked for update: the
 /// decision a role change or a removal makes is made on this row.
 async fn locked_member(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization_id: Uuid,
     user_id: Uuid,
 ) -> Result<Option<Member>, WalletError> {
@@ -1008,7 +1008,7 @@ async fn locked_member(
     )
     .bind(organization_id)
     .bind(user_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     row.as_ref().map(member_from_row).transpose()
 }
@@ -1051,7 +1051,7 @@ pub(crate) fn tenant_id_for(id: Uuid) -> String {
 /// Inserts the organization row. Runs on the caller's transaction: signup writes the user,
 /// the organization, the owner membership and the first key together or not at all.
 pub(crate) async fn insert(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     id: Uuid,
     name: &str,
     kind: Kind,
@@ -1065,7 +1065,7 @@ pub(crate) async fn insert(
     .bind(name)
     .bind(&tenant_id)
     .bind(kind.as_str())
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     Ok(Organization {
         id,
@@ -1086,7 +1086,7 @@ pub(crate) async fn insert(
 /// than a storage failure, because the only way to reach it is naming an account that is
 /// already in the organization.
 pub(crate) async fn add_member(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization_id: Uuid,
     user_id: Uuid,
     role: Role,
@@ -1098,7 +1098,7 @@ pub(crate) async fn add_member(
     .bind(organization_id)
     .bind(user_id)
     .bind(role.as_str())
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await
     .map_err(|e| {
         crate::keys::conflict_or_storage(

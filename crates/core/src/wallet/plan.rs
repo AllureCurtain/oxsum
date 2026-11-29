@@ -16,7 +16,7 @@ impl Wallet {
     /// The source owner holds the ledger append lock and commits its effect.
     pub(crate) async fn nonplan_refund_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         refund: Uuid,
         cash: i64,
         wallet: i64,
@@ -47,7 +47,7 @@ impl Wallet {
     /// Restore a proven historical wrong-source debit without another Cash leg.
     pub(crate) async fn nonplan_refund_restitution_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         refund: Uuid,
         minor: i64,
         revision: &str,
@@ -73,7 +73,7 @@ impl Wallet {
     /// The caller holds the source and ledger locks; no CreditLine debt is invented.
     pub(crate) async fn nonplan_dispute_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         dispute_id: Uuid,
         loss: i64,
         wallet_minor: i64,
@@ -105,7 +105,7 @@ impl Wallet {
     /// Original retained Wallet funds only the independently bounded actual loss.
     pub(crate) async fn nonplan_chargeback_correction_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         dispute: Uuid,
         cash_minor: i64,
         wallet_minor: i64,
@@ -149,7 +149,7 @@ impl Wallet {
     /// returns `None` — an entry cannot carry an empty amount set.
     pub(crate) async fn plan_journal_accrual_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         journal_id: &uuid::Uuid,
         charges_minor: i64,
         discount_minor: i64,
@@ -166,7 +166,7 @@ impl Wallet {
         }
         let key = format!("plan-journal/{journal_id}/accrual");
         let entry_id = entry_id_for(&key);
-        if let Some(stored) = self.receipt_in(tx, entry_id).await? {
+        if let Some(stored) = self.receipt_in(tx.connection(), entry_id).await? {
             return Ok(Some(stored));
         }
         let mut draft = Entry::<Draft, SCALE>::new(entry_id, idem(&key)?, on).with_description(
@@ -196,12 +196,14 @@ impl Wallet {
                     .credit(self.receivables, amt, currency());
         }
         match self.append_in(tx, draft).await {
-            Err(WalletError::Conflict(_)) => match self.receipt_in(tx, entry_id).await? {
-                Some(stored) => Ok(Some(stored)),
-                None => Err(WalletError::Conflict(format!(
-                    "idempotency key {key:?} is already taken"
-                ))),
-            },
+            Err(WalletError::Conflict(_)) => {
+                match self.receipt_in(tx.connection(), entry_id).await? {
+                    Some(stored) => Ok(Some(stored)),
+                    None => Err(WalletError::Conflict(format!(
+                        "idempotency key {key:?} is already taken"
+                    ))),
+                }
+            }
             other => other.map(Some),
         }
     }
@@ -211,7 +213,7 @@ impl Wallet {
     /// `payment-order/<order>/prepay`; replay-idempotent like every order leg.
     pub(crate) async fn plan_prepay_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         order_id: &uuid::Uuid,
         minor: i64,
         on: Date,
@@ -219,7 +221,7 @@ impl Wallet {
         let amt = positive(minor)?;
         let key = format!("payment-order/{order_id}/prepay");
         let entry_id = entry_id_for(&key);
-        if let Some(stored) = self.entry_in(tx, entry_id).await? {
+        if let Some(stored) = self.entry_in(tx.connection(), entry_id).await? {
             return Ok(stored_receipt(&stored));
         }
         let draft = Entry::<Draft, SCALE>::new(entry_id, idem(&key)?, on)
@@ -229,12 +231,14 @@ impl Wallet {
             .debit(self.cash, amt, currency())
             .credit(self.unearned_plan_fees, amt, currency());
         match self.append_in(tx, draft).await {
-            Err(WalletError::Conflict(_)) => match self.entry_in(tx, entry_id).await? {
-                Some(stored) => Ok(stored_receipt(&stored)),
-                None => Err(WalletError::Conflict(format!(
-                    "idempotency key {key:?} is already taken"
-                ))),
-            },
+            Err(WalletError::Conflict(_)) => {
+                match self.entry_in(tx.connection(), entry_id).await? {
+                    Some(stored) => Ok(stored_receipt(&stored)),
+                    None => Err(WalletError::Conflict(format!(
+                        "idempotency key {key:?} is already taken"
+                    ))),
+                }
+            }
             other => other,
         }
     }
@@ -244,7 +248,7 @@ impl Wallet {
     /// consumes prepayment exactly once.
     pub(crate) async fn plan_prepay_settle_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         journal_id: &uuid::Uuid,
         minor: i64,
         on: Date,
@@ -255,7 +259,7 @@ impl Wallet {
         let amt = Credits::from_minor(minor);
         let key = format!("plan-journal/{journal_id}/prepay-settle");
         let entry_id = entry_id_for(&key);
-        if let Some(stored) = self.receipt_in(tx, entry_id).await? {
+        if let Some(stored) = self.receipt_in(tx.connection(), entry_id).await? {
             return Ok(Some(stored));
         }
         let draft = Entry::<Draft, SCALE>::new(entry_id, idem(&key)?, on)
@@ -265,12 +269,14 @@ impl Wallet {
             .debit(self.unearned_plan_fees, amt, currency())
             .credit(self.receivables, amt, currency());
         match self.append_in(tx, draft).await {
-            Err(WalletError::Conflict(_)) => match self.receipt_in(tx, entry_id).await? {
-                Some(stored) => Ok(Some(stored)),
-                None => Err(WalletError::Conflict(format!(
-                    "idempotency key {key:?} is already taken"
-                ))),
-            },
+            Err(WalletError::Conflict(_)) => {
+                match self.receipt_in(tx.connection(), entry_id).await? {
+                    Some(stored) => Ok(Some(stored)),
+                    None => Err(WalletError::Conflict(format!(
+                        "idempotency key {key:?} is already taken"
+                    ))),
+                }
+            }
             other => other.map(Some),
         }
     }
@@ -278,7 +284,7 @@ impl Wallet {
     /// journal state. Only the old Discounts/Cash-or-Receivables shape qualifies.
     pub(crate) async fn legacy_plan_refund_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         entry_id: Option<Uuid>,
     ) -> Result<Option<crate::plan_refunds::LegacyPlanRefund>, WalletError> {
         let Some(entry_id) = entry_id else {
@@ -290,7 +296,7 @@ impl Wallet {
         );
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
             .bind(entry_id)
-            .fetch_all(&mut **tx)
+            .fetch_all(tx.connection())
             .await?;
         if rows.is_empty() {
             return Ok(None);
@@ -330,7 +336,7 @@ impl Wallet {
     /// Original source credits, read through this transaction's snapshot.
     pub(crate) async fn plan_source_credit_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         key: &str,
         path: &str,
     ) -> Result<i64, WalletError> {
@@ -339,7 +345,7 @@ impl Wallet {
     /// Actual debit allocation in a source-linked entry.
     pub(crate) async fn plan_source_debit_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         key: &str,
         path: &str,
     ) -> Result<i64, WalletError> {
@@ -347,7 +353,7 @@ impl Wallet {
     }
     async fn plan_source_minor_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         key: &str,
         path: &str,
         direction: &str,
@@ -360,14 +366,14 @@ impl Wallet {
             .bind(entry_id_for(key).as_uuid())
             .bind(path)
             .bind(direction)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?)
     }
     /// The original prepayment allocation, retained even after a buggy refund
     /// lowered a journal's mutable settled counter.
     pub(crate) async fn plan_journal_prepaid_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         journal_id: Uuid,
     ) -> Result<i64, WalletError> {
         self.plan_source_credit_in(
@@ -381,13 +387,13 @@ impl Wallet {
     /// after posting and before its dispute row became terminal.
     pub(crate) async fn plan_order_chargebacks_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         order_id: Uuid,
     ) -> Result<i64, WalletError> {
         let ids: Vec<Uuid> =
             sqlx::query_scalar("SELECT dispute_id FROM oxsum.disputes WHERE order_id=$1")
                 .bind(order_id)
-                .fetch_all(&mut **tx)
+                .fetch_all(tx.connection())
                 .await?;
         let mut total = 0i64;
         for id in ids {
@@ -404,14 +410,14 @@ impl Wallet {
     /// exception debit is explicit reconciliation suspense, never customer debt.
     pub(crate) async fn plan_refund_cash_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         allocation: &crate::PlanRefundRecovery,
         old: Option<&crate::plan_refunds::LegacyPlanRefund>,
         on: Date,
     ) -> Result<Receipt, WalletError> {
         let key = format!("plan-refund-cash/{}", allocation.refund_id);
         let entry_id = entry_id_for(&key);
-        if let Some(stored) = self.entry_in(tx, entry_id).await? {
+        if let Some(stored) = self.entry_in(tx.connection(), entry_id).await? {
             return Ok(stored_receipt(&stored));
         }
         let old_cash = old.map_or(0, |v| v.cash);
@@ -428,7 +434,7 @@ impl Wallet {
         if legs.iter().all(|(_, amount)| *amount == 0) {
             let previous = old.ok_or_else(|| invalid("refund allocation has no source legs"))?;
             let stored = self
-                .entry_in(tx, EntryId::from_uuid(previous.entry_id))
+                .entry_in(tx.connection(), EntryId::from_uuid(previous.entry_id))
                 .await?
                 .ok_or_else(|| invalid("legacy refund entry disappeared"))?;
             return Ok(stored_receipt(&stored));
@@ -451,7 +457,7 @@ impl Wallet {
     /// Release one completed service day's original deferred fee to income.
     pub(crate) async fn plan_daily_recognition_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         key: &str,
         minor: i64,
         on: Date,
@@ -473,7 +479,7 @@ impl Wallet {
     /// Open a corrected fee's receivable without consuming predecessor cash.
     pub(crate) async fn invoice_correction_accrual_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         journal: Uuid,
         earned: i64,
         deferred: i64,
@@ -508,7 +514,7 @@ impl Wallet {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn plan_daily_void_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         journal: Uuid,
         earned: i64,
         deferred: i64,
@@ -554,7 +560,7 @@ impl Wallet {
     /// and retaining already collected excess as payable. Cash never moves.
     pub(crate) async fn plan_usage_correction_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         correction: &crate::PlanUsageCorrection,
         on: Date,
     ) -> Result<Receipt, WalletError> {
@@ -587,7 +593,7 @@ impl Wallet {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn plan_journal_dispute_recharge_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         journal_id: &Uuid,
         dispute_id: &Uuid,
         cash_minor: i64,
@@ -603,7 +609,7 @@ impl Wallet {
             .ok_or_else(|| invalid("invalid chargeback source allocation"))?;
         let key = format!("dispute-recharge/{dispute_id}");
         let entry_id = entry_id_for(&key);
-        if let Some(stored) = self.entry_in(tx, entry_id).await? {
+        if let Some(stored) = self.entry_in(tx.connection(), entry_id).await? {
             return Ok(stored_receipt(&stored));
         }
         let mut draft=Entry::<Draft,SCALE>::new(entry_id,idem(&key)?,on)
@@ -627,7 +633,7 @@ impl Wallet {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn statement_cash_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         key: &str,
         inflow: bool,
         cash: i64,
@@ -680,7 +686,7 @@ impl Wallet {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn plan_journal_void_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         journal_id: &uuid::Uuid,
         charges_minor: i64,
         discount_minor: i64,
@@ -691,7 +697,7 @@ impl Wallet {
     ) -> Result<Option<Receipt>, WalletError> {
         let key = format!("plan-journal/{journal_id}/void");
         let entry_id = entry_id_for(&key);
-        if let Some(stored) = self.entry_in(tx, entry_id).await? {
+        if let Some(stored) = self.entry_in(tx.connection(), entry_id).await? {
             return Ok(Some(stored_receipt(&stored)));
         }
         let mut draft = Entry::<Draft, SCALE>::new(entry_id, idem(&key)?, on).with_description(
@@ -775,12 +781,14 @@ impl Wallet {
             return Ok(None);
         }
         match self.append_in(tx, draft).await {
-            Err(WalletError::Conflict(_)) => match self.entry_in(tx, entry_id).await? {
-                Some(stored) => Ok(Some(stored_receipt(&stored))),
-                None => Err(WalletError::Conflict(format!(
-                    "idempotency key {key:?} is already taken"
-                ))),
-            },
+            Err(WalletError::Conflict(_)) => {
+                match self.entry_in(tx.connection(), entry_id).await? {
+                    Some(stored) => Ok(Some(stored_receipt(&stored))),
+                    None => Err(WalletError::Conflict(format!(
+                        "idempotency key {key:?} is already taken"
+                    ))),
+                }
+            }
             other => other.map(Some),
         }
     }

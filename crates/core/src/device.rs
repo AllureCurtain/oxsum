@@ -206,13 +206,13 @@ impl Db {
     /// is `Consumed`; polling inside `interval` is `TooFast` and does not count
     /// as a visit.
     pub async fn poll_device(&self, device_code: &str) -> Result<DevicePoll, PollError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let row = sqlx::query(
             "SELECT status, expires_at, last_poll_at, approved_by, organization_id, user_code \
              FROM oxsum.device_codes WHERE device_code_hash = $1 FOR UPDATE",
         )
         .bind(hash_token(device_code))
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             return Err(PollError::NotFound);
@@ -239,7 +239,7 @@ impl Db {
              WHERE device_code_hash = $1",
         )
         .bind(hash_token(device_code))
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         let outcome = match status.as_str() {
             "pending" => DevicePoll::Pending,
@@ -271,7 +271,7 @@ impl Db {
                      WHERE device_code_hash = $1",
                 )
                 .bind(hash_token(device_code))
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 DevicePoll::Delivered(Box::new(key))
             }

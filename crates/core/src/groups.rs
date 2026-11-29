@@ -119,12 +119,12 @@ impl Db {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let org_exists: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM oxsum.organizations WHERE organization_id = $1)",
         )
         .bind(organization_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if !org_exists {
             return Err(WalletError::NotFound("organization not found".into()));
@@ -133,7 +133,7 @@ impl Db {
             "SELECT channel_id FROM oxsum.channels WHERE channel_id = ANY($1) FOR KEY SHARE",
         )
         .bind(&channel_ids)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         if found.len() != channel_ids.len() {
             return Err(WalletError::InvalidInput(
@@ -147,11 +147,11 @@ impl Db {
         )
         .bind(organization_id)
         .bind(name)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         sqlx::query("DELETE FROM oxsum.group_channels WHERE group_id = $1")
             .bind(id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         for channel_id in &channel_ids {
             sqlx::query(
@@ -160,7 +160,7 @@ impl Db {
             )
             .bind(id)
             .bind(channel_id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         }
         tx.commit().await?;
@@ -247,14 +247,14 @@ impl Db {
         key_id: Uuid,
         group_id: Option<Uuid>,
     ) -> Result<bool, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         if let Some(id) = group_id {
             let found: Option<Uuid> = sqlx::query_scalar(
                 "SELECT id FROM oxsum.groups WHERE org_id = $1 AND id = $2 FOR KEY SHARE",
             )
             .bind(organization_id)
             .bind(id)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(tx.connection())
             .await?;
             if found.is_none() {
                 return Err(WalletError::InvalidInput(
@@ -268,7 +268,7 @@ impl Db {
         .bind(organization_id)
         .bind(key_id)
         .bind(group_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         tx.commit().await?;

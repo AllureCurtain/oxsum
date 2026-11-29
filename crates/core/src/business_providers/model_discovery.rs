@@ -62,8 +62,8 @@ impl Db {
         reason: &str,
     ) -> Result<ProviderModelDiscoveryStart, WalletError> {
         business_staff::validate(key, Some(reason))?;
-        let mut tx = self.pool().begin().await?;
-        channels::lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        channels::lock_configuration(tx.connection()).await?;
         let business = business_staff::lock_business(&mut tx).await?;
         let actor = business_staff::require_capability(
             &mut tx,
@@ -77,7 +77,7 @@ impl Db {
             business_staff::replay(&mut tx, business, actor.user_id, key, ACTION, &detail).await?
         {
             return Ok(ProviderModelDiscoveryStart {
-                result: result(&mut *tx, id).await?,
+                result: result(tx.connection(), id).await?,
                 endpoint: None,
             });
         }
@@ -90,7 +90,7 @@ impl Db {
         )
         .bind(receipt.id)
         .bind(channel_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(ProviderModelDiscoveryStart {

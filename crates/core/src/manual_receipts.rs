@@ -74,7 +74,7 @@ impl Db {
             ));
         }
         let org = self.organization_by_id(organization_id).await?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query(
             "INSERT INTO oxsum.manual_receipts \
              (receipt_id, organization_id, idempotency_key, reference, reason, amount_minor) \
@@ -86,7 +86,7 @@ impl Db {
         .bind(&request.reference)
         .bind(&request.reason)
         .bind(request.amount_minor)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .map_err(payment_reference_error)?;
         let row = sqlx::query(
@@ -95,7 +95,7 @@ impl Db {
         )
         .bind(organization_id)
         .bind(&request.idempotency_key)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or_else(|| WalletError::Conflict("payment reference is already recorded".into()))?;
         if row.try_get::<String, _>("reference")? != request.reference
@@ -119,7 +119,7 @@ impl Db {
         }))
         .bind(&key)
         .bind(MANUAL_RECEIPT_AUTHORIZED)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         let wallet = tenants.get(&org.tenant_id).await?;

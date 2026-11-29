@@ -700,7 +700,7 @@ pub async fn settle_task(
     // roll back together. The watch row clears after, not inside — a crash
     // between them leaves the sweeper a settled hold to release, which the
     // ledger's derived key makes a no-op (issue #503).
-    let mut tx = db.pool().begin().await?;
+    let mut tx = crate::FinancialOp::begin(db.pool()).await?;
     sqlx::query(
         "UPDATE oxsum.tasks \
          SET state = $2, charged_minor = $3, result_json = $4, error_json = $5, \
@@ -713,7 +713,7 @@ pub async fn settle_task(
     .bind(&outcome.result_json)
     .bind(&outcome.error_json)
     .bind(&outcome.usage_json)
-    .execute(&mut *tx)
+    .execute(tx.connection())
     .await?;
     db.record_usage_in(&mut tx, &row, available).await?;
     if let Some(event) = match outcome.state {

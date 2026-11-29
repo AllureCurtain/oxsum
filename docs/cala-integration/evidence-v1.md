@@ -34,7 +34,7 @@ Tags start at zero, in these fixed orders:
 
 | Type | Order |
 | --- | --- |
-| Event | financial, zeroClosure, usageAnchor, reportMarker, statementMarker, manifestMarker, periodSeal |
+| Event | financial, zeroClosure, usageAnchor, reportMarker, statementMarker, manifestMarker, periodSeal, zeroAdmission |
 | Purpose | Wallet, Bonus, Promo, PromoExpiry, CreditLine, CreditFacility, Cash, Usage, Adjustments, Receivables, PlanFees, Discounts, UnearnedPlanFees, RefundPayable |
 | Owner | customer, business |
 | Layer | settled, pending, encumbrance |
@@ -77,3 +77,19 @@ nonmonetary operation reference: 1,031 bytes, SHA-256
 `7f76cc5054abb8b31797692fd00ad6fabe0adc7365020f5b95123daf75003d45`.
 Regenerate both vectors with `python3 scripts/cala-evidence-vectors.py`; this
 stdlib encoder is independent of the Rust implementation.
+
+`zeroAdmission` (tag 7) records an entitlement-only admission without a monetary
+transaction. Its subsequent `zeroClosure` remains a separate immutable event.
+
+The `EvidenceEvent` envelope serializes `{protocol, record, facts}`. `protocol`
+must be `oxsum/accounting-evidence/v1`; an old entry decoder cannot interpret it.
+Facts use their own `oxsum/accounting-business-facts/v1` hash domain. Encoding
+starts with the domain, u16 version, source key and exact description strings.
+It then encodes actor, correlation, document identifier, source and kind in that
+order as u8 presence plus a string; document hash as u8 presence plus 32 fixed
+bytes; value day and original booking day as u8 presence plus i64; and reversal
+event as u8 presence plus 16 UUID bytes. Day values are signed Unix days.
+A document hash requires its identifier; a reversal requires its original day.
+The record commits this entire digest. Billing descriptions retain their
+existing versioned arithmetic and attribution. Verification compares the actual
+settled Usage amount to the billed monetary share after subscription coverage.

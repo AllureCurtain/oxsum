@@ -150,8 +150,8 @@ async fn canonical_roundtrip_preserves_raw_keys_metadata_dimensions_and_unsequen
             .await
             .unwrap();
         let official = w.store.get(id).await.unwrap().unwrap();
-        let mut tx = w.pool.begin().await.unwrap();
-        let captured = super::entry_in(&mut tx, &w.tenant, id)
+        let mut tx = crate::FinancialOp::begin(&w.pool).await.unwrap();
+        let captured = super::entry_in(tx.connection(), &w.tenant, id)
             .await
             .unwrap()
             .unwrap();
@@ -166,10 +166,10 @@ async fn canonical_roundtrip_preserves_raw_keys_metadata_dimensions_and_unsequen
             w.tenant
         )))
         .bind(id.as_uuid())
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .unwrap();
-        let deferred = super::entry_in(&mut tx, &w.tenant, id)
+        let deferred = super::entry_in(tx.connection(), &w.tenant, id)
             .await
             .unwrap()
             .unwrap();
@@ -222,16 +222,16 @@ async fn each_hashed_field_rejects_tampering_and_malformed_rows_keep_their_ident
         ("posting_dimensions", "axis=axis || chr(1)"),
     ];
     for (table, change) in changes {
-        let mut tx = w.pool.begin().await.unwrap();
+        let mut tx = crate::FinancialOp::begin(&w.pool).await.unwrap();
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE ledger_{}.{table} SET {change} WHERE entry_id=$1",
             w.tenant
         )))
         .bind(id.as_uuid())
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .unwrap();
-        let mut entries = super::entries_in(&mut tx, &w.tenant, &[*id.as_uuid()])
+        let mut entries = super::entries_in(tx.connection(), &w.tenant, &[*id.as_uuid()])
             .await
             .unwrap();
         assert_eq!(entries.len(), 1);
@@ -246,7 +246,7 @@ async fn each_hashed_field_rejects_tampering_and_malformed_rows_keep_their_ident
         );
         assert_eq!(
             w.wallet
-                .verified_source_hash_in(&mut tx, *id.as_uuid())
+                .verified_source_hash_in(tx.connection(), *id.as_uuid())
                 .await
                 .unwrap(),
             None
@@ -263,40 +263,44 @@ async fn missing_foreign_and_broken_storage_remain_distinct() {
     let other = format!("source_{}", Uuid::new_v4().simple());
     Wallet::open(w.pool.clone(), &other).await.unwrap();
     let receipt = w.wallet.top_up("only-this-tenant", 100, DAY).await.unwrap();
-    let mut tx = w.pool.begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(&w.pool).await.unwrap();
     assert!(
-        super::entry_in(&mut tx, &other, receipt.entry_id)
+        super::entry_in(tx.connection(), &other, receipt.entry_id)
             .await
             .unwrap()
             .is_none()
     );
     assert!(
-        super::entry_in(&mut tx, "absent_fixture", receipt.entry_id)
+        super::entry_in(tx.connection(), "absent_fixture", receipt.entry_id)
             .await
             .unwrap()
             .is_none()
     );
     assert!(
-        super::entry_in(&mut tx, &w.tenant, EntryId::generate())
+        super::entry_in(tx.connection(), &w.tenant, EntryId::generate())
             .await
             .unwrap()
             .is_none()
     );
     assert!(
-        super::entries_in(&mut tx, "x; DROP SCHEMA", &[*receipt.entry_id.as_uuid()])
-            .await
-            .is_err()
+        super::entries_in(
+            tx.connection(),
+            "x; DROP SCHEMA",
+            &[*receipt.entry_id.as_uuid()]
+        )
+        .await
+        .is_err()
     );
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "ALTER TABLE ledger_{}.postings RENAME TO unavailable_postings",
         w.tenant
     )))
-    .execute(&mut *tx)
+    .execute(tx.connection())
     .await
     .unwrap();
     assert!(matches!(
         w.wallet
-            .verified_source_hash_in(&mut tx, *receipt.entry_id.as_uuid())
+            .verified_source_hash_in(tx.connection(), *receipt.entry_id.as_uuid())
             .await,
         Err(WalletError::Storage(PostgresError::Database(_)))
     ));
@@ -309,12 +313,12 @@ async fn repeatable_read_keeps_one_snapshot_and_sees_its_own_uncommitted_entries
         return;
     };
     let initial = w.wallet.top_up("initial", 100, DAY).await.unwrap();
-    let mut tx = w.pool.begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(&w.pool).await.unwrap();
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .unwrap();
-    let before = super::entry_in(&mut tx, &w.tenant, initial.entry_id)
+    let before = super::entry_in(tx.connection(), &w.tenant, initial.entry_id)
         .await
         .unwrap()
         .unwrap();
@@ -328,20 +332,20 @@ async fn repeatable_read_keeps_one_snapshot_and_sees_its_own_uncommitted_entries
     .await
     .unwrap();
     assert_eq!(
-        super::entry_in(&mut tx, &w.tenant, initial.entry_id)
+        super::entry_in(tx.connection(), &w.tenant, initial.entry_id)
             .await
             .unwrap()
             .unwrap(),
         before
     );
     assert!(
-        super::entry_in(&mut tx, &w.tenant, later.entry_id)
+        super::entry_in(tx.connection(), &w.tenant, later.entry_id)
             .await
             .unwrap()
             .is_none()
     );
     tx.rollback().await.unwrap();
-    let mut tx = w.pool.begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(&w.pool).await.unwrap();
     let order = Uuid::new_v4();
     let first = w
         .wallet
@@ -357,7 +361,7 @@ async fn repeatable_read_keeps_one_snapshot_and_sees_its_own_uncommitted_entries
     assert!(!replay.is_new);
     assert_eq!(
         w.wallet
-            .verified_source_hash_in(&mut tx, *first.entry_id.as_uuid())
+            .verified_source_hash_in(tx.connection(), *first.entry_id.as_uuid())
             .await
             .unwrap(),
         Some(first.content_hash.to_hex())
@@ -377,7 +381,7 @@ async fn one_connection_completes_credit_hold_settlement_and_plan_replays() {
             .hold("credit-call", "reserved", 70, DAY)
             .await
             .unwrap();
-        let mut tx = w.pool.begin().await.unwrap();
+        let mut tx = crate::FinancialOp::begin(&w.pool).await.unwrap();
         w.wallet
             .settle_in(&mut tx, "credit-call", "settled", 60, DAY)
             .await
@@ -388,7 +392,7 @@ async fn one_connection_completes_credit_hold_settlement_and_plan_replays() {
         w.wallet.top_up("repaying-top-up", 50, DAY).await.unwrap();
         assert_eq!(w.wallet.credit_used().await.unwrap(), 0);
         assert_eq!(w.wallet.available().await.unwrap(), 110);
-        let mut tx = w.pool.begin().await.unwrap();
+        let mut tx = crate::FinancialOp::begin(&w.pool).await.unwrap();
         let journal = Uuid::new_v4();
         let first = w
             .wallet
@@ -426,8 +430,8 @@ async fn concurrent_borrowed_operations_complete_when_all_pool_slots_are_occupie
     let Some(w) = world(2).await else {
         return;
     };
-    let mut a = w.pool.begin().await.unwrap();
-    let mut b = w.pool.begin().await.unwrap();
+    let mut a = crate::FinancialOp::begin(&w.pool).await.unwrap();
+    let mut b = crate::FinancialOp::begin(&w.pool).await.unwrap();
     tokio::time::timeout(Duration::from_secs(8), async {
         let first = async {
             let result = w
@@ -458,9 +462,9 @@ async fn borrowed_calendar_and_day_seals_refuse_writes_in_the_callers_transactio
     let Some(w) = world(1).await else {
         return;
     };
-    let mut tx = w.pool.begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(&w.pool).await.unwrap();
     sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO ledger_{}.periods(period_id,starts_on,ends_on,state) VALUES('october','2026-10-01','2026-10-31','sealed')", w.tenant)))
-        .execute(&mut *tx).await.unwrap();
+        .execute(tx.connection()).await.unwrap();
     assert!(
         w.wallet
             .plan_prepay_in(&mut tx, &Uuid::new_v4(), 10, DAY)
@@ -482,9 +486,9 @@ async fn borrowed_calendar_and_day_seals_refuse_writes_in_the_callers_transactio
         .unwrap();
     wallet.top_up("source", 100, DAY).await.unwrap();
     wallet.hold("hold", "reserved", 50, DAY).await.unwrap();
-    let mut tx = w.pool.begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(&w.pool).await.unwrap();
     sqlx::query("INSERT INTO oxsum.usage_anchors(organization_id,day,entry_id,map_root,enduser_count) VALUES($1,$2,$3,$4,0)")
-        .bind(user.organization.id).bind(DAY).bind(Uuid::new_v4()).bind(vec![0u8; 32]).execute(&mut *tx).await.unwrap();
+        .bind(user.organization.id).bind(DAY).bind(Uuid::new_v4()).bind(vec![0u8; 32]).execute(tx.connection()).await.unwrap();
     assert!(matches!(
         wallet.settle_in(&mut tx, "hold", "settle", 30, DAY).await,
         Err(WalletError::DaySealed)
@@ -516,7 +520,7 @@ async fn one_connection_handles_promo_grant_replay_and_reserved_lots() {
         .await
         .unwrap();
     tokio::time::timeout(Duration::from_secs(8), async {
-        let mut tx = w.pool.begin().await.unwrap();
+        let mut tx = crate::FinancialOp::begin(&w.pool).await.unwrap();
         let first = wallet
             .grant_promo_lot_in(
                 &mut tx,
@@ -550,7 +554,7 @@ async fn one_connection_handles_promo_grant_replay_and_reserved_lots() {
             .hold("promo-hold", "reserved promo", 40, DAY)
             .await
             .unwrap();
-        let mut tx = w.pool.begin().await.unwrap();
+        let mut tx = crate::FinancialOp::begin(&w.pool).await.unwrap();
         wallet
             .settle_in(&mut tx, "promo-hold", "settled promo", 30, DAY)
             .await
@@ -604,10 +608,10 @@ async fn own_uncommitted_hold_preserves_attribution_and_wrong_raw_key_is_refused
             })
             .unwrap()
     };
-    let mut tx = w.pool.begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(&w.pool).await.unwrap();
     w.store
         .append_in_tx(
-            &mut tx,
+            tx.domain_transaction(),
             &EntryBatch::single(draft(crate::entry_id_for("own-hold"), b"own-hold".to_vec())),
         )
         .await
@@ -617,7 +621,7 @@ async fn own_uncommitted_hold_preserves_attribution_and_wrong_raw_key_is_refused
         .settle_in(&mut tx, "own-hold", "same transaction", 30, DAY)
         .await
         .unwrap();
-    let entry = super::entry_in(&mut tx, &w.tenant, settled.entry_id)
+    let entry = super::entry_in(tx.connection(), &w.tenant, settled.entry_id)
         .await
         .unwrap()
         .unwrap();
@@ -636,10 +640,10 @@ async fn own_uncommitted_hold_preserves_attribution_and_wrong_raw_key_is_refused
         "fixture-mandate"
     );
     tx.rollback().await.unwrap();
-    let mut tx = w.pool.begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(&w.pool).await.unwrap();
     w.store
         .append_in_tx(
-            &mut tx,
+            tx.domain_transaction(),
             &EntryBatch::single(draft(
                 crate::entry_id_for("claimed-hold"),
                 b"different-hold".to_vec(),

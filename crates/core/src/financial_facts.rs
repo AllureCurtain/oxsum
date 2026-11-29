@@ -984,7 +984,7 @@ impl Db {
         token: &str,
         filter: &FactFilter,
     ) -> Result<FinancialFacts, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1109,7 +1109,7 @@ impl Db {
         from: Option<Date>,
         to: Option<Date>,
     ) -> Result<CostCoverage, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1319,7 +1319,7 @@ impl Db {
         after: Option<Uuid>,
         limit: i64,
     ) -> Result<Vec<ReconciliationRun>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1346,7 +1346,7 @@ impl Db {
         token: &str,
         run_id: Uuid,
     ) -> Result<Option<ReconciliationRun>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1373,7 +1373,7 @@ impl Db {
         run_id: Option<Uuid>,
         only_open: bool,
     ) -> Result<Vec<ReconciliationException>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1445,7 +1445,7 @@ impl Db {
             }
         };
         authority::validate(idempotency_key, Some(resolution))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let principal =
             authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)
@@ -1459,7 +1459,7 @@ impl Db {
         .bind(state)
         .bind(principal.user_id)
         .bind(resolution)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         if changed.rows_affected() == 0 {
             tx.rollback().await?;
@@ -1480,7 +1480,7 @@ impl Db {
         .bind(exception_id.to_string())
         .bind(serde_json::json!({"resolution":resolution,"state":state}))
         .bind(idempotency_key)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -1528,7 +1528,7 @@ impl Db {
             ));
         }
         authority::validate(idempotency_key, Some(reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let principal =
             authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)
@@ -1539,7 +1539,7 @@ impl Db {
              WHERE exception_id=$1 AND state='open' FOR UPDATE"
         )))
         .bind(exception_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or_else(|| WalletError::NotFound("no open exception under that id".into()))?;
         let source_table: Option<String> = exception.try_get("source_table")?;
@@ -1578,7 +1578,7 @@ impl Db {
                      WHERE request_id=$1 FOR UPDATE",
                 )
                 .bind(request_id)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?
                 .ok_or_else(|| WalletError::NotFound("the usage row is gone".into()))?;
                 let before = serde_json::json!({
@@ -1593,7 +1593,7 @@ impl Db {
                 .bind(request_id)
                 .bind(new_basis)
                 .bind(new_cost)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 let after = serde_json::json!({
                     "costBasis": new_basis,
@@ -1635,7 +1635,7 @@ impl Db {
         .bind(exception_id.to_string())
         .bind(serde_json::json!({"action":action,"reason":reason,"before":before,"after":after}))
         .bind(idempotency_key)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         // The repair row — the audited corrective fact.
         let repair_id = Uuid::new_v4();
@@ -1652,7 +1652,7 @@ impl Db {
         .bind(&after)
         .bind(audit_id)
         .bind(reason)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(ReconciliationRepair {

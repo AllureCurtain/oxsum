@@ -109,13 +109,13 @@ impl Db {
         if !(1..=100).contains(&limit) {
             return Err(WalletError::InvalidInput("limit must be 1..100".into()));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::CustomersRead)
             .await?;
         if let Some(after) = after {
             let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.invitations WHERE invitation_id=$1 AND business_id=$2 AND kind='customer')")
-                .bind(after).bind(business).fetch_one(&mut *tx).await?;
+                .bind(after).bind(business).fetch_one(tx.connection()).await?;
             if !valid {
                 return Err(WalletError::NotFound(
                     "unknown customer invitation cursor".into(),
@@ -123,7 +123,7 @@ impl Db {
             }
         }
         let rows = sqlx::query("SELECT invitation_id,pending_customer_id,intended_email,customer_name,external_id,expires_at,created_at,accepted_at,revoked_at,mail_state,mail_attempted_at,mail_submitted_at,CASE WHEN accepted_at IS NOT NULL THEN 'accepted' WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at<=clock_timestamp() THEN 'expired' ELSE 'pending' END AS state FROM oxsum.invitations WHERE business_id=$1 AND kind='customer' AND ($2::uuid IS NULL OR (created_at,invitation_id)<(SELECT created_at,invitation_id FROM oxsum.invitations WHERE invitation_id=$2 AND business_id=$1 AND kind='customer')) ORDER BY created_at DESC,invitation_id DESC LIMIT $3")
-            .bind(business).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
+            .bind(business).bind(after).bind(limit+1).fetch_all(tx.connection()).await?;
         let mut invitations = rows
             .iter()
             .map(|row| {
@@ -157,7 +157,7 @@ impl Db {
             "SELECT registration_mode FROM oxsum.businesses WHERE business_id=$1",
         )
         .bind(business)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(CustomerInvitationPage {
@@ -176,12 +176,12 @@ impl Db {
         secret: &str,
         configured: bool,
     ) -> Result<Option<InvitationMailTarget>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::CustomersWrite)
             .await?;
         let row=sqlx::query("UPDATE oxsum.invitations SET mail_state=$4,mail_attempted_at=CASE WHEN $5 THEN clock_timestamp() ELSE NULL END WHERE invitation_id=$1 AND business_id=$2 AND kind='customer' AND token_hash=$3 AND mail_state='not_attempted' AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>clock_timestamp() RETURNING intended_email,customer_name")
-            .bind(invitation).bind(business).bind(Sha256::digest(secret.as_bytes()).to_vec()).bind(if configured {"unknown"} else {"unavailable"}).bind(configured).fetch_optional(&mut *tx).await?;
+            .bind(invitation).bind(business).bind(Sha256::digest(secret.as_bytes()).to_vec()).bind(if configured {"unknown"} else {"unavailable"}).bind(configured).fetch_optional(tx.connection()).await?;
         let target = if configured {
             row.as_ref()
                 .map(|row| {
@@ -216,12 +216,12 @@ impl Db {
         token: &str,
         invitation: Uuid,
     ) -> Result<InvitationDeliveryState, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::CustomersWrite)
             .await?;
         let state:String=sqlx::query_scalar("SELECT mail_state FROM oxsum.invitations WHERE invitation_id=$1 AND business_id=$2 AND kind='customer'")
-            .bind(invitation).bind(business).fetch_optional(&mut *tx).await?.ok_or_else(||WalletError::NotFound("unknown customer invitation".into()))?;
+            .bind(invitation).bind(business).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("unknown customer invitation".into()))?;
         tx.commit().await?;
         InvitationDeliveryState::parse(&state)
     }

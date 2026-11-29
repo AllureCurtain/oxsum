@@ -448,12 +448,12 @@ impl Db {
             }
         }
         crate::adapters::known_protocol(protocol)?;
-        let mut tx = self.pool().begin().await?;
-        lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        lock_configuration(tx.connection()).await?;
         let old: Option<(String, String)> =
             sqlx::query_as("SELECT base_url,protocol FROM oxsum.channels WHERE name=$1 FOR UPDATE")
                 .bind(name)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?;
         let changed = old
             .as_ref()
@@ -477,20 +477,20 @@ impl Db {
         .bind(name)
         .bind(&base_url)
         .bind(protocol)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if changed {
             sqlx::query("UPDATE oxsum.channels SET settings=settings-'destinationPolicy',bill_key_sealed=NULL,bill_key_last4=NULL WHERE channel_id=$1")
-                .bind(channel_id).execute(&mut *tx).await?;
+                .bind(channel_id).execute(tx.connection()).await?;
         }
         if let Some(policy) = policy {
             sqlx::query("UPDATE oxsum.channels SET settings=jsonb_set(settings,'{destinationPolicy}',$2,true) WHERE channel_id=$1")
-                .bind(channel_id).bind(serde_json::json!(policy)).execute(&mut *tx).await?;
+                .bind(channel_id).bind(serde_json::json!(policy)).execute(tx.connection()).await?;
         }
         if let Some(keys) = api_keys {
             sqlx::query("DELETE FROM oxsum.channel_credentials WHERE channel_id = $1")
                 .bind(channel_id)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
             for (index, api_key) in keys.iter().enumerate() {
                 sqlx::query(
@@ -503,7 +503,7 @@ impl Db {
                 .bind(key.seal(api_key.trim())?)
                 .bind(last_chars(api_key.trim(), LAST4))
                 .bind(i32::try_from(index + 1).unwrap_or(i32::MAX))
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
             }
         }
@@ -515,7 +515,7 @@ impl Db {
             "SELECT EXISTS (SELECT 1 FROM oxsum.channel_credentials WHERE channel_id = $1)",
         )
         .bind(channel_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if !remaining {
             tx.rollback().await?;
@@ -549,8 +549,8 @@ impl Db {
             }
             None => (None, None),
         };
-        let mut tx = self.pool().begin().await?;
-        lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        lock_configuration(tx.connection()).await?;
         let touched = sqlx::query(
             "UPDATE oxsum.channels SET bill_key_sealed = $2, bill_key_last4 = $3, \
              updated_at = now() WHERE name = $1",
@@ -558,7 +558,7 @@ impl Db {
         .bind(channel)
         .bind(sealed)
         .bind(last4)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         if touched == 0 {
@@ -591,8 +591,8 @@ impl Db {
                 SETTINGS_KEY: policy
             })))?;
         }
-        let mut tx = self.pool().begin().await?;
-        lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        lock_configuration(tx.connection()).await?;
         let touched = match policy {
             Some(policy) => {
                 sqlx::query(
@@ -603,7 +603,7 @@ impl Db {
                 )
                 .bind(channel)
                 .bind(policy)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?
             }
             None => {
@@ -613,7 +613,7 @@ impl Db {
                      WHERE name = $1",
                 )
                 .bind(channel)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?
             }
         };
@@ -650,17 +650,17 @@ impl Db {
                 "weight must be 1 to {MAX_WEIGHT}"
             )));
         }
-        let mut tx = self.pool().begin().await?;
-        lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        lock_configuration(tx.connection()).await?;
         let channel_id: Uuid =
             sqlx::query_scalar("SELECT channel_id FROM oxsum.channels WHERE name = $1 FOR UPDATE")
                 .bind(channel)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?
                 .ok_or_else(|| {
                     WalletError::InvalidInput(format!("no channel named {channel:?}"))
                 })?;
-        let version = append_price_in(&mut tx, channel_id, model, &price, weight).await?;
+        let version = append_price_in(tx.connection(), channel_id, model, &price, weight).await?;
         tx.commit().await?;
         Ok(version)
     }
@@ -728,11 +728,11 @@ impl Db {
         model: &str,
         key: &SecretKey,
     ) -> Result<Vec<Serving>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
-        Self::servings_in(&mut tx, model, key, None).await
+        Self::servings_in(tx.connection(), model, key, None).await
     }
     async fn servings_in(
         connection: &mut sqlx::PgConnection,
@@ -945,11 +945,11 @@ impl Db {
                 )));
             }
         }
-        let mut tx = self.pool().begin().await?;
-        lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        lock_configuration(tx.connection()).await?;
         sqlx::query("DELETE FROM oxsum.model_fallbacks WHERE model = $1")
             .bind(model)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         for (position, fallback) in fallbacks.iter().enumerate() {
             sqlx::query(
@@ -959,7 +959,7 @@ impl Db {
             .bind(model)
             .bind(position as i32)
             .bind(fallback)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         }
         tx.commit().await?;
@@ -968,11 +968,11 @@ impl Db {
 
     /// Removes a model's fallback chain, answering whether it had one.
     pub async fn clear_fallbacks(&self, model: &str) -> Result<bool, WalletError> {
-        let mut tx = self.pool().begin().await?;
-        lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        lock_configuration(tx.connection()).await?;
         let result = sqlx::query("DELETE FROM oxsum.model_fallbacks WHERE model = $1")
             .bind(model)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         tx.commit().await?;
         Ok(result.rows_affected() > 0)
@@ -1000,12 +1000,12 @@ impl Db {
         let channel = channel_name(channel)?;
         let alias = model_name(alias)?;
         let upstream_model = model_name(upstream_model)?;
-        let mut tx = self.pool().begin().await?;
-        lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        lock_configuration(tx.connection()).await?;
         let channel_id: Uuid =
             sqlx::query_scalar("SELECT channel_id FROM oxsum.channels WHERE name = $1")
                 .bind(channel)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?
                 .ok_or_else(|| {
                     WalletError::InvalidInput(format!("no channel named {channel:?}"))
@@ -1017,7 +1017,7 @@ impl Db {
         let claimed_by: Option<Uuid> =
             sqlx::query_scalar("SELECT channel_id FROM oxsum.model_aliases WHERE alias = $1")
                 .bind(alias)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?;
         if let Some(owner) = claimed_by {
             return Err(WalletError::Conflict(if owner == channel_id {
@@ -1032,7 +1032,7 @@ impl Db {
         )
         .bind(alias)
         .bind(channel_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if direct {
             return Err(WalletError::Conflict(format!(
@@ -1047,7 +1047,7 @@ impl Db {
         .bind(alias)
         .bind(channel_id)
         .bind(upstream_model)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(ModelAlias {
@@ -1099,15 +1099,15 @@ impl Db {
     /// a hard delete, and bills already written still name the alias the caller
     /// used.
     pub async fn delete_alias(&self, channel: &str, alias: &str) -> Result<bool, WalletError> {
-        let mut tx = self.pool().begin().await?;
-        lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        lock_configuration(tx.connection()).await?;
         let dropped = sqlx::query(
             "DELETE FROM oxsum.model_aliases a USING oxsum.channels c \
              WHERE a.alias = $1 AND a.channel_id = c.channel_id AND c.name = $2",
         )
         .bind(alias)
         .bind(channel)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         tx.commit().await?;
@@ -1222,14 +1222,17 @@ impl Db {
         if access.is_some_and(|scope| !scope.allows_model(model)) {
             return Ok((Vec::new(), None));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let alias: Option<(Uuid, String, String)> = sqlx::query_as("SELECT c.channel_id,c.name,a.upstream_model FROM oxsum.model_aliases a JOIN oxsum.channels c USING(channel_id) WHERE a.alias=$1")
-            .bind(model).fetch_optional(&mut *tx).await?;
+            .bind(model).fetch_optional(tx.connection()).await?;
         let Some((channel_id, channel, upstream_model)) = alias else {
-            return Ok((Self::servings_in(&mut tx, model, key, access).await?, None));
+            return Ok((
+                Self::servings_in(tx.connection(), model, key, access).await?,
+                None,
+            ));
         };
         if access.is_some_and(|scope| {
             !scope.allows_path(model, Some(&upstream_model)) || !scope.allows_channel(channel_id)
@@ -1238,9 +1241,9 @@ impl Db {
         }
         // The alias's own price wins when the channel wrote one; the upstream
         // model's is the fallback that keeps an unpriced public name servable.
-        let serving = match Self::serving_on(&mut tx, &channel, model, key).await? {
+        let serving = match Self::serving_on(tx.connection(), &channel, model, key).await? {
             Some(serving) => Some(serving),
-            None => Self::serving_on(&mut tx, &channel, &upstream_model, key).await?,
+            None => Self::serving_on(tx.connection(), &channel, &upstream_model, key).await?,
         };
         Ok((serving.into_iter().collect(), Some(upstream_model)))
     }
@@ -1434,11 +1437,11 @@ impl Db {
             policy.endpoint(base_url)?;
         }
         crate::adapters::known_protocol(protocol)?;
-        let mut tx = self.pool().begin().await?;
-        lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        lock_configuration(tx.connection()).await?;
         sqlx::query("SELECT pg_advisory_xact_lock($1)")
             .bind(SEED_LOCK)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         // The idempotency check is per channel: the demo world now carries
         // more than one, and each is seeded exactly once (issue #494).
@@ -1446,7 +1449,7 @@ impl Db {
         let existing: bool =
             sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM oxsum.channels WHERE name = $1)")
                 .bind(name)
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
         if existing {
             tx.rollback().await?;
@@ -1464,14 +1467,14 @@ impl Db {
         .bind(name)
         .bind(base_url)
         .bind(protocol)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         // The seed's one credential joins the pool like any other: the same
         // sealed shape, position 1, so the channel serves from its first
         // request rather than starting empty.
         if let Some(policy) = policy {
             sqlx::query("UPDATE oxsum.channels SET settings=jsonb_set(settings,'{destinationPolicy}',$2,true) WHERE channel_id=$1")
-                .bind(channel_id).bind(serde_json::json!(policy)).execute(&mut *tx).await?;
+                .bind(channel_id).bind(serde_json::json!(policy)).execute(tx.connection()).await?;
         }
         sqlx::query(
             "INSERT INTO oxsum.channel_credentials \
@@ -1482,7 +1485,7 @@ impl Db {
         .bind(channel_id)
         .bind(key.seal(api_key)?)
         .bind(last_chars(api_key, LAST4))
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         let models: BTreeMap<&str, &Price> = book.models().collect();
         for (index, (model, price)) in models.iter().enumerate() {
@@ -1524,7 +1527,7 @@ impl Db {
                     WalletError::InvalidInput(format!("price rules: {error}"))
                 })?)
             })
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         }
         tx.commit().await?;

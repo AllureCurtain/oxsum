@@ -2,7 +2,7 @@
 use super::store::{canonical, current_in, digest, version_in};
 use super::{GatewayBillingTerms, PolicySelection};
 use crate::{Db, NewOperation, SalePrice, WalletError};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use uuid::Uuid;
 
 impl Db {
@@ -11,13 +11,13 @@ impl Db {
         &self,
         organization: Uuid,
     ) -> Result<PolicySelection, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         self.billing_policy_selection_in(&mut tx, organization)
             .await
     }
     pub(crate) async fn billing_policy_selection_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         organization: Uuid,
     ) -> Result<PolicySelection, WalletError> {
         let acceptance = current_in(tx, organization).await?;
@@ -26,7 +26,7 @@ impl Db {
                 "SELECT business_id FROM oxsum.customer_profiles WHERE organization_id=$1",
             )
             .bind(organization)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
             let policy = version_in(tx, business, a.version).await?;
             if policy.digest != a.digest {
@@ -42,7 +42,7 @@ impl Db {
     }
     pub(crate) async fn bind_billing_terms_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         operation: &NewOperation,
         terms: &GatewayBillingTerms,
     ) -> Result<(), WalletError> {
@@ -66,7 +66,7 @@ impl Db {
             "SELECT business_id FROM oxsum.customer_profiles WHERE organization_id=$1",
         )
         .bind(operation.organization_id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         if business != terms.business_id
             || !terms.routes.iter().any(|r| {
@@ -83,7 +83,7 @@ impl Db {
             ));
         }
         if let Some(digest) = &terms.sale_digest {
-            let canonical:Option<String>=sqlx::query_scalar("SELECT canonical_row FROM oxsum.sale_snapshot_digests WHERE digest=$1 AND business_id=$2 AND organization_id=$3 AND model=$4").bind(digest).bind(business).bind(operation.organization_id).bind(&operation.model).fetch_optional(&mut **tx).await?;
+            let canonical:Option<String>=sqlx::query_scalar("SELECT canonical_row FROM oxsum.sale_snapshot_digests WHERE digest=$1 AND business_id=$2 AND organization_id=$3 AND model=$4").bind(digest).bind(business).bind(operation.organization_id).bind(&operation.model).fetch_optional(tx.connection()).await?;
             let canonical = canonical.ok_or_else(|| {
                 WalletError::InvalidInput("sale snapshot not owned by admission".into())
             })?;
@@ -140,7 +140,7 @@ impl Db {
             ));
         }
         let digest = digest("oxsum/operation-billing-terms/v1", &canonical);
-        sqlx::query("INSERT INTO oxsum.operation_billing_terms(operation_id,organization_id,canonical,digest) VALUES($1,$2,$3,$4)").bind(operation.operation_id).bind(operation.organization_id).bind(canonical).bind(digest).execute(&mut **tx).await?;
+        sqlx::query("INSERT INTO oxsum.operation_billing_terms(operation_id,organization_id,canonical,digest) VALUES($1,$2,$3,$4)").bind(operation.operation_id).bind(operation.organization_id).bind(canonical).bind(digest).execute(tx.connection()).await?;
         Ok(())
     }
     /// Hash-checked historical admission contract, scoped to its customer.
@@ -149,17 +149,17 @@ impl Db {
         organization: Uuid,
         operation: Uuid,
     ) -> Result<Option<GatewayBillingTerms>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         self.operation_billing_terms_in(&mut tx, organization, operation)
             .await
     }
     pub(crate) async fn operation_billing_terms_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         organization: Uuid,
         operation: Uuid,
     ) -> Result<Option<GatewayBillingTerms>, WalletError> {
-        let row=sqlx::query("SELECT canonical,digest FROM oxsum.operation_billing_terms WHERE organization_id=$1 AND operation_id=$2").bind(organization).bind(operation).fetch_optional(&mut **tx).await?;
+        let row=sqlx::query("SELECT canonical,digest FROM oxsum.operation_billing_terms WHERE organization_id=$1 AND operation_id=$2").bind(organization).bind(operation).fetch_optional(tx.connection()).await?;
         row.map(|row| {
             let text: String = row.try_get("canonical")?;
             if digest("oxsum/operation-billing-terms/v1", &text)

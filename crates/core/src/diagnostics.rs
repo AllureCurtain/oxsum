@@ -78,16 +78,16 @@ impl Db {
     /// # Errors
     /// Returns storage/timeout failures for the HTTP layer to map to unavailable.
     pub async fn diagnostic_snapshot(&self) -> Result<DiagnosticSnapshot, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         sqlx::query("SET LOCAL statement_timeout = '5s'")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let exists: bool =
             sqlx::query_scalar("SELECT to_regclass('oxsum._migrations') IS NOT NULL")
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
         if !exists {
             tx.commit().await?;
@@ -95,7 +95,7 @@ impl Db {
         }
         let applied: Option<String> =
             sqlx::query_scalar("SELECT max(version) FROM oxsum._migrations")
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
         if applied.as_deref() != Some(Self::latest_schema_version()) {
             tx.commit().await?;
@@ -130,7 +130,7 @@ impl Db {
         .bind(CLAIM_LEASE_SECS)
         .bind(LEASE_SECS)
         .bind(METERING_SURFACE)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         let counts = DiagnosticCounts {
             provider_channels: row.try_get("provider_channels")?,

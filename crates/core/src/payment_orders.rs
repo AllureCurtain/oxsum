@@ -23,8 +23,8 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sqlx::Row;
 use sqlx::postgres::PgRow;
-use sqlx::{Postgres, Row, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -305,14 +305,14 @@ pub(crate) fn order(row: &PgRow) -> Result<PaymentOrder, WalletError> {
 }
 
 pub(crate) async fn order_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     id: Uuid,
 ) -> Result<Option<PaymentOrder>, WalletError> {
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {ORDER_COLS} FROM oxsum.payment_orders WHERE order_id=$1 FOR UPDATE"
     )))
     .bind(id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     row.as_ref().map(order).transpose()
 }
@@ -333,14 +333,14 @@ const FULFILL_COLS: &str = "fulfillment_id,order_id,purpose,purpose_payload,outb
 /// The fulfillment read inside the caller's transaction — the row a just-landed
 /// fulfillment INSERT wrote, which a pool connection cannot see until commit.
 pub(crate) async fn fulfillment_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     order_id: Uuid,
 ) -> Result<Option<PaymentFulfillment>, WalletError> {
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {FULFILL_COLS} FROM oxsum.payment_fulfillments WHERE order_id=$1"
     )))
     .bind(order_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     row.as_ref().map(fulfillment).transpose()
 }
@@ -448,7 +448,7 @@ impl Db {
             }
             _ => {}
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         if let Some((service, request)) = application {
             crate::integration_applications::checkout::guard_in(
@@ -467,7 +467,7 @@ impl Db {
                 "payment-order:{organization}:{}",
                 new.idempotency_key
             ))
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         // A replayed create finds its own order by the idempotency anchor and
         // returns it unchanged; different terms under the key conflict.
@@ -476,14 +476,14 @@ impl Db {
         )
         .bind(organization)
         .bind(&new.idempotency_key)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         if let Some(existing) = existing {
             let standing = order(&existing)?;
             let original_rail: Option<String> =
                 sqlx::query_scalar("SELECT rail FROM oxsum.merchant_accounts WHERE merchant_id=$1")
                     .bind(standing.merchant_id)
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(tx.connection())
                     .await?;
             if original_rail.as_deref() != Some(context.rail.as_str()) {
                 return Err(WalletError::Conflict(
@@ -544,7 +544,7 @@ impl Db {
         .bind(context.merchant_id)
         .bind(context.version.id)
         .bind(organization)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         if allowed.is_none() {
             return Err(WalletError::Forbidden(
@@ -678,7 +678,7 @@ impl Db {
         .bind(organization)
         .bind(new.display_amount_minor)
         .bind(&new.display_currency)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         sqlx::query(
             "INSERT INTO oxsum.payment_orders\
@@ -704,11 +704,11 @@ impl Db {
         .bind(bundle.as_ref().map(|offer| serde_json::json!(offer)))
         .bind(plan_payment.as_ref().map(|terms| serde_json::json!(terms)))
         .bind(statement_payment.as_ref().map(|terms| serde_json::json!(terms)))
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         if let Some(terms) = &statement_payment {
             sqlx::query("INSERT INTO oxsum.statement_payment_reservations(order_id,statement_id,organization_id,amount_minor) VALUES($1,$2,$3,$4)")
-                .bind(order_id).bind(terms.statement_id).bind(organization).bind(terms.amount_minor).execute(&mut *tx).await?;
+                .bind(order_id).bind(terms.statement_id).bind(organization).bind(terms.amount_minor).execute(tx.connection()).await?;
         }
         let created = order_in(&mut tx, order_id)
             .await?
@@ -890,7 +890,7 @@ impl Db {
         {
             return Err(invalid("invalid manual payment order terms"));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor =
             authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)
@@ -902,7 +902,7 @@ impl Db {
                 "payment-order:{}:{}",
                 new.organization, new.idempotency_key
             ))
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         // The customer must be a live profile of this business — the same gate
         // the provider create applies.
@@ -912,7 +912,7 @@ impl Db {
         )
         .bind(new.organization)
         .bind(business)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         if allowed.is_none() {
             return Err(WalletError::NotFound("unknown customer".into()));
@@ -922,7 +922,7 @@ impl Db {
         )
         .bind(new.organization)
         .bind(&new.idempotency_key)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         if let Some(existing) = existing {
             let standing = order(&existing)?;
@@ -980,7 +980,7 @@ impl Db {
         .bind(rate.scale as i32)
         .bind(&new.idempotency_key)
         .bind(&evidence)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .map_err(|e| {
             // The manual-reference unique index surfaces as a constraint error:
@@ -1025,12 +1025,12 @@ impl Db {
         let Some(order_id) = receipt.payment_id else {
             return Ok(());
         };
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let scope = sqlx::query(
             "SELECT purpose,organization_id FROM oxsum.payment_orders WHERE order_id=$1",
         )
         .bind(order_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let statement = scope.as_ref().is_some_and(|r| {
             r.try_get::<String, _>("purpose").ok().as_deref() == Some("statement_repayment")
@@ -1066,7 +1066,7 @@ impl Db {
             .await?
             .ok_or_else(|| invalid("missing stored merchant event"))?;
         if statement {
-            let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.merchant_event_inbox e JOIN oxsum.payment_orders p ON p.order_id=$2 WHERE e.receipt_id=$1 AND e.merchant_id=p.merchant_id AND e.version_id=p.merchant_version_id AND e.state IN ('accepted','applied'))").bind(receipt.id).bind(order_id).fetch_one(&mut *tx).await?;
+            let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.merchant_event_inbox e JOIN oxsum.payment_orders p ON p.order_id=$2 WHERE e.receipt_id=$1 AND e.merchant_id=p.merchant_id AND e.version_id=p.merchant_version_id AND e.state IN ('accepted','applied'))").bind(receipt.id).bind(order_id).fetch_one(tx.connection()).await?;
             if !valid
                 || event.kind != receipt.kind
                 || event.payment_id != Some(order_id)
@@ -1093,14 +1093,14 @@ impl Db {
                          WHERE order_id=$1",
                     )
                     .bind(order_id)
-                    .execute(&mut *tx)
+                    .execute(tx.connection())
                     .await?;
                     // The discrepancy decision is final — mark the receipt
                     // `applied` here too so `recoverable_merchant_events` does
                     // not re-select `accepted` rows and re-apply the park forever.
                     // Only the order needs a human, not the inbox event.
                     sqlx::query("UPDATE oxsum.merchant_event_inbox SET state='applied',updated_at=now() WHERE receipt_id=$1 AND state='accepted'")
-                        .bind(receipt.id).execute(&mut *tx).await?;
+                        .bind(receipt.id).execute(tx.connection()).await?;
                     tx.commit().await?;
                     return Ok(());
                 }
@@ -1111,7 +1111,7 @@ impl Db {
                     )
                     .bind(order_id)
                     .bind(provider)
-                    .execute(&mut *tx)
+                    .execute(tx.connection())
                     .await?;
                 }
                 sqlx::query(
@@ -1119,7 +1119,7 @@ impl Db {
                      WHERE order_id=$1 AND (status IN ('created','provider_pending','paid') OR purpose='statement_repayment' AND status IN ('failed','expired'))",
                 )
                 .bind(order_id)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
             }
             MerchantEventKind::Failed => {
@@ -1128,7 +1128,7 @@ impl Db {
                      WHERE order_id=$1 AND status IN ('created','provider_pending')",
                 )
                 .bind(order_id)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
             }
             MerchantEventKind::Expired => {
@@ -1137,7 +1137,7 @@ impl Db {
                      WHERE order_id=$1 AND status IN ('created','provider_pending')",
                 )
                 .bind(order_id)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
             }
             // Refunds, disputes and unsupported kinds carry no order
@@ -1152,10 +1152,10 @@ impl Db {
             )
             && matches!(existing.status.as_str(), "created" | "provider_pending")
         {
-            sqlx::query("UPDATE oxsum.statement_payment_reservations SET state='released',release_receipt_id=$2 WHERE order_id=$1 AND state='reserved'").bind(order_id).bind(receipt.id).execute(&mut *tx).await?;
+            sqlx::query("UPDATE oxsum.statement_payment_reservations SET state='released',release_receipt_id=$2 WHERE order_id=$1 AND state='reserved'").bind(order_id).bind(receipt.id).execute(tx.connection()).await?;
         }
         sqlx::query("UPDATE oxsum.merchant_event_inbox SET state='applied',updated_at=now() WHERE receipt_id=$1 AND state='accepted'")
-            .bind(receipt.id).execute(&mut *tx).await?;
+            .bind(receipt.id).execute(tx.connection()).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1180,7 +1180,7 @@ impl Db {
         // move means a retry that re-uses the id can never issue a second charge.
         self.record_merchant_payment_reference(order_id, provider_payment_id)
             .await?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let Some(existing) = order_in(&mut tx, order_id).await? else {
             return Err(WalletError::NotFound("unknown payment order".into()));
         };
@@ -1201,7 +1201,7 @@ impl Db {
         .bind(order_id)
         .bind(provider_payment_id)
         .bind(checkout)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(())
@@ -1243,7 +1243,7 @@ impl Db {
         &self,
         token: &str,
     ) -> Result<PaymentReconciliation, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1251,7 +1251,7 @@ impl Db {
         let rows = sqlx::query(
             "SELECT status,count(*)::bigint AS n FROM oxsum.payment_orders GROUP BY status",
         )
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         for row in &rows {
             let n: i64 = row.try_get("n")?;
@@ -1269,7 +1269,7 @@ impl Db {
         report.paid_unfulfilled = sqlx::query_scalar(
             "SELECT order_id FROM oxsum.payment_orders WHERE status='paid' ORDER BY created_at LIMIT 100",
         )
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(report)
@@ -1330,12 +1330,12 @@ impl Db {
         } else {
             None
         };
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         // Serialize the status read; replayable effects survive releasing this
         // transaction before their independent ledger transactions.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
             .bind(format!("payment-order-fulfill:{order_id}"))
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let Some(existing) = order_in(&mut tx, order_id).await? else {
             return Err(WalletError::NotFound("unknown payment order".into()));
@@ -1363,7 +1363,7 @@ impl Db {
             "SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1",
         )
         .bind(existing.organization_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if tenant != wallet.tenant_id() {
             return Err(WalletError::Forbidden(
@@ -1376,10 +1376,10 @@ impl Db {
         tx.commit().await?;
         let payload = self.grant_order(&existing, wallet, on).await?;
 
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
             .bind(format!("payment-order-fulfill:{order_id}"))
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let current = order_in(&mut tx, order_id)
             .await?
@@ -1412,7 +1412,7 @@ impl Db {
             current.purpose.as_str()
         ))
         .bind(&payload)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         let fulfillment_id = Uuid::new_v4();
         sqlx::query(
@@ -1425,14 +1425,14 @@ impl Db {
         .bind(current.purpose.as_str())
         .bind(&payload)
         .bind(outbox_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         sqlx::query(
             "UPDATE oxsum.payment_orders SET status='fulfilled',updated_at=now() \
              WHERE order_id=$1 AND status='paid'",
         )
         .bind(order_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         let standing = fulfillment_in(&mut tx, order_id)
             .await?

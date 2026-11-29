@@ -518,7 +518,7 @@ async fn balance_low_fires_once_per_crossing() {
     assert_eq!(stored["data"]["thresholdMinor"], 1_000);
 
     // A deposit lifting the balance back over re-arms; the next dip fires again.
-    let mut tx = db.pool().begin().await.unwrap();
+    let mut tx = oxsum_core::FinancialOp::begin(db.pool()).await.unwrap();
     oxsum_core::Db::clear_balance_low(&mut tx, org, 2_000)
         .await
         .unwrap();

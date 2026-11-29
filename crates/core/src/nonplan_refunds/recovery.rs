@@ -1,7 +1,7 @@
 //! Explicit owner/finance preview, revision check, apply and immutable outcomes.
 
 use serde_json::json;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::Date;
 use uuid::Uuid;
 
@@ -36,13 +36,13 @@ impl Db {
                 "apply requires a 64-character lowercase source revision",
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor =
             authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)
                 .await?;
         let scope=sqlx::query("SELECT r.order_id,r.organization_id,o.tenant_id FROM oxsum.refunds r JOIN oxsum.organizations o USING(organization_id) WHERE r.refund_id=$1 AND r.business_id=$2")
-            .bind(request.refund_id).bind(business).fetch_optional(&mut *tx).await?
+            .bind(request.refund_id).bind(business).fetch_optional(tx.connection()).await?
             .ok_or_else(||WalletError::NotFound("unknown refund".into()))?;
         if scope.try_get::<String, _>("tenant_id")? != wallet.tenant_id() {
             return Err(evidence::review("wallet does not own the selected refund"));
@@ -50,7 +50,7 @@ impl Db {
         evidence::parents_in(&mut tx, request.refund_id).await?;
         let terms = json!({"refundId":request.refund_id,"eventReceiptId":request.event_receipt_id,"idempotencyKey":request.idempotency_key,"reason":request.reason.trim(),"expectedRevision":request.expected_revision});
         if let Some(row)=sqlx::query("SELECT actor_user_id,detail FROM oxsum.finance_audit WHERE business_id=$1 AND action='nonplan_refund.recover' AND idempotency_key=$2")
-            .bind(business).bind(&request.idempotency_key).fetch_optional(&mut *tx).await? {
+            .bind(business).bind(&request.idempotency_key).fetch_optional(tx.connection()).await? {
             let detail:serde_json::Value=row.try_get("detail")?;
             if row.try_get::<Uuid,_>("actor_user_id")?!=actor.user_id || detail["request"]!=terms {
                 return Err(evidence::review("recovery key names another actor or request"));
@@ -58,7 +58,7 @@ impl Db {
             let mut report:NonplanRefundRecovery=serde_json::from_value(detail["report"].clone()).map_err(error::invalid)?;
             if report.status=="applied" {
                 nonplan_returns::lock_source_in(&mut tx,scope.try_get("order_id")?).await?;
-                sqlx::query("SELECT refund_id FROM oxsum.refunds WHERE refund_id=$1 FOR UPDATE").bind(request.refund_id).fetch_one(&mut *tx).await?;
+                sqlx::query("SELECT refund_id FROM oxsum.refunds WHERE refund_id=$1 FOR UPDATE").bind(request.refund_id).fetch_one(tx.connection()).await?;
                 wallet.lock_append_in(&mut tx).await?;
                 let effect=apply::effect_in(&mut tx,wallet,request.refund_id).await?
                     .ok_or_else(||evidence::review("committed recovery effect is missing"))?;
@@ -71,7 +71,7 @@ impl Db {
         nonplan_returns::lock_source_in(&mut tx, scope.try_get("order_id")?).await?;
         sqlx::query("SELECT refund_id FROM oxsum.refunds WHERE refund_id=$1 FOR UPDATE")
             .bind(request.refund_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
         wallet.lock_append_in(&mut tx).await?;
         if let Some(effect) = apply::effect_in(&mut tx, wallet, request.refund_id).await? {
@@ -84,7 +84,7 @@ impl Db {
             )
             .await?;
             let row=sqlx::query("SELECT source_revision,source FROM oxsum.nonplan_refund_effects WHERE refund_id=$1")
-                .bind(request.refund_id).fetch_one(&mut *tx).await?;
+                .bind(request.refund_id).fetch_one(tx.connection()).await?;
             let report = NonplanRefundRecovery {
                 refund_id: request.refund_id,
                 status: "applied".into(),
@@ -203,7 +203,7 @@ fn require_revision(
 }
 
 async fn audit_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     actor: Uuid,
     request: &serde_json::Value,
@@ -212,6 +212,6 @@ async fn audit_in(
 ) -> Result<(), WalletError> {
     sqlx::query("INSERT INTO oxsum.finance_audit(audit_id,business_id,actor_user_id,action,target,detail,idempotency_key) VALUES($1,$2,$3,'nonplan_refund.recover',$4,$5,$6)")
         .bind(Uuid::new_v4()).bind(business).bind(actor).bind(report.refund_id.to_string())
-        .bind(json!({"request":request,"report":report})).bind(key).execute(&mut **tx).await?;
+        .bind(json!({"request":request,"report":report})).bind(key).execute(tx.connection()).await?;
     Ok(())
 }

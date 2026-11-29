@@ -2,7 +2,7 @@
 use crate::{Db, Display, WalletError, business_staff as authority};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -149,7 +149,7 @@ fn format_rate(mantissa: &str, scale: u32) -> Result<String, WalletError> {
 /// Read and lock the live assignment. No supplied customer-plan identity may
 /// substitute a different organization's assignment.
 pub(crate) async fn quote_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     organization: Uuid,
     expected_plan: Option<Uuid>,
@@ -163,7 +163,7 @@ pub(crate) async fn quote_in(
     )
     .bind(organization)
     .bind(business)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?
     .ok_or_else(|| WalletError::NotFound("no payable customer plan".into()))?;
     let customer_plan_id: Uuid = row.try_get("customer_plan_id")?;
@@ -189,13 +189,13 @@ pub(crate) async fn quote_in(
     }
     let state: String = row.try_get("state")?;
     let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
     let (index, start, end) = if state == "pending_payment" {
         (0, None, None)
     } else {
         let previous = sqlx::query("SELECT period_index,period_end FROM oxsum.plan_periods WHERE customer_plan_id=$1 ORDER BY period_index DESC LIMIT 1")
-            .bind(customer_plan_id).fetch_one(&mut **tx).await?;
+            .bind(customer_plan_id).fetch_one(tx.connection()).await?;
         let start: OffsetDateTime = previous.try_get("period_end")?;
         if start > now {
             return Err(WalletError::Conflict(
@@ -215,7 +215,7 @@ pub(crate) async fn quote_in(
     // Find the standing order before re-quoting a changed collection policy.
     // The existing immutable payment remains the safe recovery target.
     let standing = sqlx::query("SELECT order_id,plan_payment FROM oxsum.payment_orders WHERE purpose='plan_period' AND purpose_ref=$1 AND (plan_payment->>'periodIndex')::integer=$2 AND status NOT IN ('failed','expired') ORDER BY created_at LIMIT 1")
-        .bind(customer_plan_id).bind(index).fetch_optional(&mut **tx).await?;
+        .bind(customer_plan_id).bind(index).fetch_optional(tx.connection()).await?;
     if let Some(standing) = standing {
         let terms: PlanPaymentTerms = serde_json::from_value(standing.try_get("plan_payment")?)
             .map_err(|_| invalid("invalid stored plan payment"))?;
@@ -254,7 +254,7 @@ impl Db {
         &self,
         organization: Uuid,
     ) -> Result<PlanPaymentQuote, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let quote = quote_in(&mut tx, business, organization, None).await?;
         tx.commit().await?;

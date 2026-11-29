@@ -18952,7 +18952,7 @@ export interface components {
             eventId: string;
             position: number;
             /** @enum {string} */
-            eventKind: "financial" | "zeroClosure" | "usageAnchor" | "reportMarker" | "statementMarker" | "manifestMarker" | "periodSeal";
+            eventKind: "financial" | "zeroClosure" | "usageAnchor" | "reportMarker" | "statementMarker" | "manifestMarker" | "periodSeal" | "zeroAdmission";
             /** @description Signed days since 1970-01-01. */
             bookingDay: number;
             /** @description Signed Unix microseconds. */
@@ -19012,6 +19012,31 @@ export interface components {
                 /** @description Account purpose for an allocation; absent for nonmonetary references. */
                 purpose?: string;
             }[];
+        };
+        /** @description Exact immutable commercial facts; canonical encoding binds the source key, attribution and existing versioned billing description without monetary authority. */
+        AccountingBusinessFacts: {
+            /** @constant */
+            version: 1;
+            sourceKey: string;
+            description: string;
+            actor?: string;
+            correlation?: string;
+            document?: string;
+            documentHash?: string;
+            source?: string;
+            kind?: string;
+            /** @description Days since 1970-01-01; absent means the booking day. */
+            valueDay?: number;
+            /** Format: uuid */
+            reverses?: string;
+            originalBookingDay?: number;
+        };
+        /** @description Explicit versioned evidence event and its committed business facts. Event identity is not an engine transaction or entry identity; actual Cala references occur only in record.transactions. */
+        AccountingEvidenceEntry: {
+            /** @constant */
+            protocol: "oxsum/accounting-evidence/v1";
+            record: components["schemas"]["AccountingEvidenceRecord"];
+            facts: components["schemas"]["AccountingBusinessFacts"];
         };
         AccountingEvidenceProof: {
             record: components["schemas"]["AccountingEvidenceRecord"];

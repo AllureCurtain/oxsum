@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use serde::Serialize;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -61,7 +61,7 @@ fn step(
 /// customer starts without a tier or key group; later customer-specific access
 /// belongs to the separate customer readiness read and atomic admission.
 async fn usable_models_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     secret: Option<&SecretKey>,
 ) -> Result<BTreeSet<String>, WalletError> {
@@ -87,7 +87,7 @@ async fn usable_models_in(
          ORDER BY c.channel_id,n.public_model",
     )
     .bind(business)
-    .fetch_all(&mut **tx)
+    .fetch_all(tx.connection())
     .await?;
     let mut models = BTreeSet::new();
     let mut unreadable_models = BTreeSet::new();
@@ -97,7 +97,7 @@ async fn usable_models_in(
     for row in rows {
         let channel: Uuid = row.try_get("channel_id")?;
         if checked_channel != Some(channel) {
-            let credentials = pools::healthy_credentials(tx, channel).await?;
+            let credentials = pools::healthy_credentials(tx.connection(), channel).await?;
             // A lost encryption key is an unmet configuration fact. Never
             // return credential bytes or cryptographic errors to this read.
             unreadable = credentials
@@ -120,7 +120,7 @@ async fn usable_models_in(
 }
 
 async fn sale_terms_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     models: &BTreeSet<String>,
 ) -> Result<bool, WalletError> {
@@ -135,7 +135,7 @@ async fn sale_terms_in(
                  OR now()<COALESCE(e.effective_until,s.scheduled_until))",
     )
     .bind(business)
-    .fetch_all(&mut **tx)
+    .fetch_all(tx.connection())
     .await?;
     // Missing or ambiguous defaults cannot claim that a new customer is sold
     // a usable model. Published drafts and future schedules alone are not ready.
@@ -150,7 +150,7 @@ async fn sale_terms_in(
 }
 
 async fn collection_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     secret: Option<&SecretKey>,
     public_url_configured: bool,
@@ -170,7 +170,7 @@ async fn collection_in(
          WHERE r.business_id=$1 AND m.enabled",
     )
     .bind(business)
-    .fetch_all(&mut **tx)
+    .fetch_all(tx.connection())
     .await?;
     // An environment bootstrap remains compatible checkout behavior, but the
     // onboarding checklist requires the owner to explicitly adopt a route.
@@ -187,7 +187,7 @@ impl Db {
         secret: Option<&SecretKey>,
         public_url_configured: bool,
     ) -> Result<BusinessReadiness, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -202,7 +202,7 @@ impl Db {
              FROM oxsum.businesses WHERE business_id=$1",
         )
         .bind(business)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         let can_supply = actor.role.allows(BusinessCapability::CatalogWrite);
         let can_sale = matches!(

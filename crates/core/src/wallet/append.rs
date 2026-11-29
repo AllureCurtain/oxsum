@@ -62,11 +62,11 @@ impl Wallet {
     /// `append_in_tx` takes it again once the row work is done.
     pub(crate) async fn lock_append_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
     ) -> Result<(), WalletError> {
         sqlx::query("SELECT pg_advisory_xact_lock($1)")
             .bind(self.store.append_lock())
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         Ok(())
     }
@@ -79,13 +79,13 @@ impl Wallet {
     /// no node and no idempotency claim.
     pub(super) async fn append_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         draft: Entry<Draft, SCALE>,
     ) -> Result<Receipt, WalletError> {
-        let entry = self.seal_in(tx, draft).await?;
+        let entry = self.seal_in(tx.connection(), draft).await?;
         let recorded = self
             .store
-            .append_in_tx(tx, &EntryBatch::single(entry))
+            .append_in_tx(tx.domain_transaction(), &EntryBatch::single(entry))
             .await?;
         let r = recorded
             .into_iter()

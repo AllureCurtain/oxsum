@@ -7,8 +7,8 @@ use crate::{
     business_staff as authority,
 };
 use serde_json::{Value, json};
+use sqlx::Row;
 use sqlx::postgres::PgRow;
-use sqlx::{Postgres, Row, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -39,31 +39,31 @@ fn schedule(row: &PgRow) -> Result<SaleSchedule, WalletError> {
     })
 }
 async fn owned_book(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     id: Uuid,
 ) -> Result<SaleBook, WalletError> {
     let row = sqlx::query("SELECT * FROM oxsum.sale_books WHERE business_id=$1 AND book_id=$2")
         .bind(business)
         .bind(id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or_else(super::missing)?;
     book(&row)
 }
 async fn customer(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     org: Uuid,
 ) -> Result<(), WalletError> {
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.customer_profiles WHERE business_id=$1 AND organization_id=$2)").bind(business).bind(org).fetch_one(&mut **tx).await?;
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.customer_profiles WHERE business_id=$1 AND organization_id=$2)").bind(business).bind(org).fetch_one(tx.connection()).await?;
     if !exists {
         return Err(super::missing());
     }
     Ok(())
 }
 async fn owned_schedule(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     id: Uuid,
 ) -> Result<SaleSchedule, WalletError> {
@@ -72,18 +72,18 @@ async fn owned_schedule(
     )))
     .bind(business)
     .bind(id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?
     .ok_or_else(super::missing)?;
     schedule(&row)
 }
 async fn version(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     id: Uuid,
     number: i64,
 ) -> Result<SaleVersion, WalletError> {
-    let row=sqlx::query("SELECT v.version,v.draft_revision,v.published_at,d.models FROM oxsum.sale_versions v JOIN oxsum.sale_drafts d ON d.book_id=v.book_id AND d.revision=v.draft_revision WHERE v.business_id=$1 AND v.book_id=$2 AND v.version=$3").bind(business).bind(id).bind(number).fetch_optional(&mut **tx).await?.ok_or_else(super::missing)?;
+    let row=sqlx::query("SELECT v.version,v.draft_revision,v.published_at,d.models FROM oxsum.sale_versions v JOIN oxsum.sale_drafts d ON d.book_id=v.book_id AND d.revision=v.draft_revision WHERE v.business_id=$1 AND v.book_id=$2 AND v.version=$3").bind(business).bind(id).bind(number).fetch_optional(tx.connection()).await?.ok_or_else(super::missing)?;
     Ok(SaleVersion {
         version: row.try_get("version")?,
         draft_revision: row.try_get("draft_revision")?,
@@ -92,7 +92,7 @@ async fn version(
     })
 }
 async fn end(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     current: &SaleSchedule,
     until: OffsetDateTime,
     now: OffsetDateTime,
@@ -109,7 +109,7 @@ async fn end(
         "SELECT EXISTS(SELECT 1 FROM oxsum.sale_schedule_ends WHERE schedule_id=$1)",
     )
     .bind(current.id)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     if exists {
         return Err(WalletError::Conflict(
@@ -121,12 +121,12 @@ async fn end(
     )
     .bind(current.id)
     .bind(until)
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     Ok(())
 }
 async fn add_schedule(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     next: SaleSchedule,
     replaces: Option<Uuid>,
@@ -173,13 +173,13 @@ async fn add_schedule(
     }
     // The business row serializes all schedule writes and current role changes.
     // Half-open windows and cancelled empty windows are compared consistently.
-    let overlap: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.sale_schedules s LEFT JOIN oxsum.sale_schedule_ends e USING (schedule_id) WHERE s.business_id=$1 AND s.kind=$2 AND s.organization_id IS NOT DISTINCT FROM $3 AND s.model IS NOT DISTINCT FROM $4 AND (COALESCE(e.effective_until,s.scheduled_until) IS NULL OR COALESCE(e.effective_until,s.scheduled_until)>s.effective_from) AND (COALESCE(e.effective_until,s.scheduled_until) IS NULL OR COALESCE(e.effective_until,s.scheduled_until)>$5) AND ($6::timestamptz IS NULL OR s.effective_from<$6))").bind(business).bind(&next.kind).bind(next.organization_id).bind(&next.model).bind(next.effective_from).bind(next.effective_until).fetch_one(&mut **tx).await?;
+    let overlap: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.sale_schedules s LEFT JOIN oxsum.sale_schedule_ends e USING (schedule_id) WHERE s.business_id=$1 AND s.kind=$2 AND s.organization_id IS NOT DISTINCT FROM $3 AND s.model IS NOT DISTINCT FROM $4 AND (COALESCE(e.effective_until,s.scheduled_until) IS NULL OR COALESCE(e.effective_until,s.scheduled_until)>s.effective_from) AND (COALESCE(e.effective_until,s.scheduled_until) IS NULL OR COALESCE(e.effective_until,s.scheduled_until)>$5) AND ($6::timestamptz IS NULL OR s.effective_from<$6))").bind(business).bind(&next.kind).bind(next.organization_id).bind(&next.model).bind(next.effective_from).bind(next.effective_until).fetch_one(tx.connection()).await?;
     if overlap {
         return Err(WalletError::Conflict(
             "overlapping sale windows in the same scope".into(),
         ));
     }
-    sqlx::query("INSERT INTO oxsum.sale_schedules (business_id,schedule_id,kind,organization_id,model,book_id,version,terms,effective_from,scheduled_until) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)").bind(business).bind(next.id).bind(next.kind).bind(next.organization_id).bind(next.model).bind(next.book_id).bind(next.version).bind(next.terms.map(|t|json!(t))).bind(next.effective_from).bind(next.scheduled_until).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO oxsum.sale_schedules (business_id,schedule_id,kind,organization_id,model,book_id,version,terms,effective_from,scheduled_until) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)").bind(business).bind(next.id).bind(next.kind).bind(next.organization_id).bind(next.model).bind(next.book_id).bind(next.version).bind(next.terms.map(|t|json!(t))).bind(next.effective_from).bind(next.scheduled_until).execute(tx.connection()).await?;
     Ok(next.id)
 }
 fn new_schedule(
@@ -218,7 +218,7 @@ impl Db {
         request: &SaleChangeRequest,
     ) -> Result<SaleMutationResult, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = super::read_authority(&mut tx, business, token).await?;
         let capability = if let SaleChange::EndSchedule { schedule_id, .. } = &request.change {
@@ -250,7 +250,7 @@ impl Db {
                 "SELECT resource_id,revision FROM oxsum.sale_mutation_results WHERE mutation_id=$1",
             )
             .bind(id)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
             let result = SaleMutationResult {
                 id,
@@ -261,7 +261,7 @@ impl Db {
             return Ok(result);
         }
         let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
         let (resource_id, revision) = match &request.change {
             SaleChange::CreateBook { name } => {
@@ -270,7 +270,7 @@ impl Db {
                         "book name must contain 1 to 200 characters without surrounding whitespace",
                     ));
                 }
-                let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.sale_books WHERE business_id=$1 AND name=$2)").bind(business).bind(name).fetch_one(&mut *tx).await?;
+                let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.sale_books WHERE business_id=$1 AND name=$2)").bind(business).bind(name).fetch_one(tx.connection()).await?;
                 if exists {
                     return Err(WalletError::Conflict(
                         "sale book name is already used".into(),
@@ -283,7 +283,7 @@ impl Db {
                 .bind(business)
                 .bind(id)
                 .bind(name)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 (id, None)
             }
@@ -298,7 +298,7 @@ impl Db {
                     "SELECT COALESCE(max(revision),0) FROM oxsum.sale_drafts WHERE book_id=$1",
                 )
                 .bind(book_id)
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
                 if current != *expected_revision {
                     return Err(WalletError::Conflict("draft revision changed".into()));
@@ -312,7 +312,7 @@ impl Db {
                 .bind(book_id)
                 .bind(next)
                 .bind(json!(models))
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 (*book_id, Some(next))
             }
@@ -326,11 +326,11 @@ impl Db {
                 )
                 .bind(book_id)
                 .bind(draft_revision)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?
                 .ok_or_else(super::missing)?;
                 super::types::validate_models(&super::stored(models)?)?;
-                let published:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.sale_versions WHERE book_id=$1 AND draft_revision=$2)").bind(book_id).bind(draft_revision).fetch_one(&mut *tx).await?;
+                let published:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.sale_versions WHERE book_id=$1 AND draft_revision=$2)").bind(book_id).bind(draft_revision).fetch_one(tx.connection()).await?;
                 if published {
                     return Err(WalletError::Conflict(
                         "draft revision is already published".into(),
@@ -340,12 +340,12 @@ impl Db {
                     "SELECT COALESCE(max(version),0) FROM oxsum.sale_versions WHERE book_id=$1",
                 )
                 .bind(book_id)
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
                 let next = current
                     .checked_add(1)
                     .ok_or_else(|| super::invalid("sale version exhausted"))?;
-                sqlx::query("INSERT INTO oxsum.sale_versions (business_id,book_id,version,draft_revision) VALUES ($1,$2,$3,$4)").bind(business).bind(book_id).bind(next).bind(draft_revision).execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO oxsum.sale_versions (business_id,book_id,version,draft_revision) VALUES ($1,$2,$3,$4)").bind(business).bind(book_id).bind(next).bind(draft_revision).execute(tx.connection()).await?;
                 (*book_id, Some(next))
             }
             SaleChange::ScheduleDefault {
@@ -416,7 +416,7 @@ impl Db {
         )
         .await?
         .id;
-        sqlx::query("INSERT INTO oxsum.sale_mutation_results (mutation_id,resource_id,revision) VALUES ($1,$2,$3)").bind(id).bind(resource_id).bind(revision).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO oxsum.sale_mutation_results (mutation_id,resource_id,revision) VALUES ($1,$2,$3)").bind(id).bind(resource_id).bind(revision).execute(tx.connection()).await?;
         tx.commit().await?;
         Ok(SaleMutationResult {
             id,
@@ -441,10 +441,10 @@ impl Db {
         if !(1..=100).contains(&limit) {
             return Err(super::invalid("limit must be 1..=100"));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         super::read_authority(&mut tx, business, token).await?;
-        let rows=sqlx::query("SELECT * FROM oxsum.sale_books WHERE business_id=$1 AND ($2::uuid IS NULL OR book_id>$2) ORDER BY book_id LIMIT $3").bind(business).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
+        let rows=sqlx::query("SELECT * FROM oxsum.sale_books WHERE business_id=$1 AND ($2::uuid IS NULL OR book_id>$2) ORDER BY book_id LIMIT $3").bind(business).bind(after).bind(limit+1).fetch_all(tx.connection()).await?;
         let mut books = rows.iter().map(book).collect::<Result<Vec<_>, _>>()?;
         let more = books.len() > limit as usize;
         books.truncate(limit as usize);
@@ -468,11 +468,11 @@ impl Db {
         token: &str,
         id: Uuid,
     ) -> Result<SaleBookHistory, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         super::read_authority(&mut tx, business, token).await?;
         let book = owned_book(&mut tx, business, id).await?;
-        let rows=sqlx::query("SELECT revision,models,created_at FROM oxsum.sale_drafts WHERE book_id=$1 ORDER BY revision").bind(id).fetch_all(&mut *tx).await?;
+        let rows=sqlx::query("SELECT revision,models,created_at FROM oxsum.sale_drafts WHERE book_id=$1 ORDER BY revision").bind(id).fetch_all(tx.connection()).await?;
         let drafts = rows
             .iter()
             .map(|r| {
@@ -483,7 +483,7 @@ impl Db {
                 })
             })
             .collect::<Result<Vec<_>, WalletError>>()?;
-        let rows=sqlx::query("SELECT v.version,v.draft_revision,v.published_at,d.models FROM oxsum.sale_versions v JOIN oxsum.sale_drafts d ON d.book_id=v.book_id AND d.revision=v.draft_revision WHERE v.business_id=$1 AND v.book_id=$2 ORDER BY v.version").bind(business).bind(id).fetch_all(&mut *tx).await?;
+        let rows=sqlx::query("SELECT v.version,v.draft_revision,v.published_at,d.models FROM oxsum.sale_versions v JOIN oxsum.sale_drafts d ON d.book_id=v.book_id AND d.revision=v.draft_revision WHERE v.business_id=$1 AND v.book_id=$2 ORDER BY v.version").bind(business).bind(id).fetch_all(tx.connection()).await?;
         let versions = rows
             .iter()
             .map(|r| {
@@ -495,7 +495,7 @@ impl Db {
                 })
             })
             .collect::<Result<Vec<_>, WalletError>>()?;
-        let rows=sqlx::query(sqlx::AssertSqlSafe(format!("{SCHEDULES} WHERE s.business_id=$1 AND s.book_id=$2 ORDER BY s.effective_from,s.schedule_id"))).bind(business).bind(id).fetch_all(&mut *tx).await?;
+        let rows=sqlx::query(sqlx::AssertSqlSafe(format!("{SCHEDULES} WHERE s.business_id=$1 AND s.book_id=$2 ORDER BY s.effective_from,s.schedule_id"))).bind(business).bind(id).fetch_all(tx.connection()).await?;
         let schedules = rows.iter().map(schedule).collect::<Result<Vec<_>, _>>()?;
         tx.commit().await?;
         Ok(SaleBookHistory {
@@ -517,11 +517,11 @@ impl Db {
         token: &str,
         org: Uuid,
     ) -> Result<Vec<SaleSchedule>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         super::read_authority(&mut tx, business, token).await?;
         customer(&mut tx, business, org).await?;
-        let rows=sqlx::query(sqlx::AssertSqlSafe(format!("{SCHEDULES} WHERE s.business_id=$1 AND s.organization_id=$2 ORDER BY s.effective_from,s.schedule_id"))).bind(business).bind(org).fetch_all(&mut *tx).await?;
+        let rows=sqlx::query(sqlx::AssertSqlSafe(format!("{SCHEDULES} WHERE s.business_id=$1 AND s.organization_id=$2 ORDER BY s.effective_from,s.schedule_id"))).bind(business).bind(org).fetch_all(tx.connection()).await?;
         let schedules = rows.iter().map(schedule).collect::<Result<Vec<_>, _>>()?;
         tx.commit().await?;
         Ok(schedules)
@@ -538,13 +538,13 @@ impl Db {
         token: &str,
         request: &SalePreviewRequest,
     ) -> Result<SalePricePreview, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         super::read_authority(&mut tx, business, token).await?;
         customer(&mut tx, business, request.organization_id).await?;
         super::model_name(&request.model)?;
         let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
         let at = super::instant(request.at.unwrap_or(now))?;
         let mut snapshot = match &request.source {
@@ -560,7 +560,7 @@ impl Db {
             }
             SalePreviewSource::Draft { book_id, revision } => {
                 owned_book(&mut tx, business, *book_id).await?;
-                let row=sqlx::query("SELECT models,created_at FROM oxsum.sale_drafts WHERE book_id=$1 AND revision=$2").bind(book_id).bind(revision).fetch_optional(&mut *tx).await?.ok_or_else(super::missing)?;
+                let row=sqlx::query("SELECT models,created_at FROM oxsum.sale_drafts WHERE book_id=$1 AND revision=$2").bind(book_id).bind(revision).fetch_optional(tx.connection()).await?.ok_or_else(super::missing)?;
                 let mut models: SaleModelMap = super::stored(row.try_get("models")?)?;
                 let terms = models.remove(&request.model).ok_or_else(super::missing)?;
                 SalePriceSnapshot {
@@ -583,7 +583,7 @@ impl Db {
                 if *version < 1 || *version > i64::from(i32::MAX) {
                     return Err(super::invalid("legacy version must be 1..=2147483647"));
                 }
-                let row=sqlx::query("SELECT p.* FROM oxsum.channel_prices p JOIN oxsum.channels c USING (channel_id) WHERE c.business_id=$1 AND c.name=$2 AND p.model=$3 AND p.version=$4").bind(business).bind(channel).bind(&request.model).bind(*version as i32).fetch_optional(&mut *tx).await?.ok_or_else(super::missing)?;
+                let row=sqlx::query("SELECT p.* FROM oxsum.channel_prices p JOIN oxsum.channels c USING (channel_id) WHERE c.business_id=$1 AND c.name=$2 AND p.model=$3 AND p.version=$4").bind(business).bind(channel).bind(&request.model).bind(*version as i32).fetch_optional(tx.connection()).await?.ok_or_else(super::missing)?;
                 let terms = SaleTerms {
                     price: SalePrice::legacy(crate::channels::price_from_row(&row)?)?,
                     discount_percent: 0,
@@ -619,7 +619,7 @@ impl Db {
         model: &str,
         at: OffsetDateTime,
     ) -> Result<SalePriceSnapshot, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         if authority::lock_business(&mut tx).await? != business {
             return Err(super::missing());
         }
@@ -645,7 +645,7 @@ impl Db {
         model: &str,
         at: OffsetDateTime,
     ) -> Result<crate::SaleGate, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         if authority::lock_business(&mut tx).await? != business {
             return Err(super::missing());
         }
@@ -655,7 +655,7 @@ impl Db {
             "SELECT EXISTS(SELECT 1 FROM oxsum.sale_schedules WHERE business_id=$1)",
         )
         .bind(business)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         let gate = if !any {
             crate::SaleGate::Wholesale
@@ -754,12 +754,12 @@ impl Db {
                 "sale-head needs a digest or organizationId and model",
             ));
         };
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         customer(&mut tx, business, org).await?;
         super::model_name(model)?;
         let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
         let snapshot = resolve(
             &mut tx,
@@ -794,7 +794,7 @@ impl Db {
         models: &[String],
         at: OffsetDateTime,
     ) -> Result<Option<std::collections::BTreeSet<String>>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         if authority::lock_business(&mut tx).await? != business {
             return Err(super::missing());
         }
@@ -803,7 +803,7 @@ impl Db {
             "SELECT EXISTS(SELECT 1 FROM oxsum.sale_schedules WHERE business_id=$1)",
         )
         .bind(business)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if !any {
             tx.commit().await?;
@@ -824,7 +824,7 @@ impl Db {
     }
 }
 async fn resolve(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     org: Uuid,
     model: &str,
@@ -842,14 +842,14 @@ async fn resolve(
 /// Resolves the same published terms without recording a digest or taking a second connection.
 /// The caller must authorize the exact business/customer and choose its snapshot clock.
 pub(crate) async fn read_effective_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     org: Uuid,
     model: &str,
     at: OffsetDateTime,
 ) -> Result<Option<SalePriceSnapshot>, WalletError> {
     let at = super::instant(at)?;
-    let rows=sqlx::query(sqlx::AssertSqlSafe(format!("{SCHEDULES} WHERE s.business_id=$1 AND (s.kind='default' OR (s.organization_id=$2 AND (s.kind='assigned' OR s.model=$3))) AND s.effective_from<=$4 AND (COALESCE(e.effective_until,s.scheduled_until) IS NULL OR $4<COALESCE(e.effective_until,s.scheduled_until)) ORDER BY CASE s.kind WHEN 'override' THEN 0 WHEN 'assigned' THEN 1 ELSE 2 END LIMIT 4"))).bind(business).bind(org).bind(model).bind(at).fetch_all(&mut **tx).await?;
+    let rows=sqlx::query(sqlx::AssertSqlSafe(format!("{SCHEDULES} WHERE s.business_id=$1 AND (s.kind='default' OR (s.organization_id=$2 AND (s.kind='assigned' OR s.model=$3))) AND s.effective_from<=$4 AND (COALESCE(e.effective_until,s.scheduled_until) IS NULL OR $4<COALESCE(e.effective_until,s.scheduled_until)) ORDER BY CASE s.kind WHEN 'override' THEN 0 WHEN 'assigned' THEN 1 ELSE 2 END LIMIT 4"))).bind(business).bind(org).bind(model).bind(at).fetch_all(tx.connection()).await?;
     let schedules = rows.iter().map(schedule).collect::<Result<Vec<_>, _>>()?;
     // Refuse corrupted ambiguity instead of relying on row order to choose a bill.
     for kind in ["override", "assigned", "default"] {
@@ -902,7 +902,7 @@ pub(crate) async fn read_effective_in(
 /// row is stored, never re-rendered, because the checkpoint's root commits to
 /// those exact bytes.
 async fn record_digest(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     snapshot: &SalePriceSnapshot,
 ) -> Result<crate::Hash, WalletError> {
     let canonical = crate::canonical_sale_snapshot(snapshot)?;
@@ -919,7 +919,7 @@ async fn record_digest(
     .bind(&snapshot.model)
     .bind(&canonical)
     .bind(snapshot.version.unwrap_or(0))
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     Ok(digest)
 }

@@ -7,7 +7,7 @@ use crate::{Db, User, WalletError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use uuid::Uuid;
 
 /// A staff role within the business; each role grants an explicit capability
@@ -282,10 +282,10 @@ pub struct BusinessMutationResult {
     pub id: Uuid,
 }
 
-pub(crate) async fn lock_business(tx: &mut Transaction<'_, Postgres>) -> Result<Uuid, WalletError> {
+pub(crate) async fn lock_business(tx: &mut crate::FinancialOp) -> Result<Uuid, WalletError> {
     Ok(
         sqlx::query_scalar("SELECT business_id FROM oxsum.businesses WHERE singleton FOR UPDATE")
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?,
     )
 }
@@ -296,12 +296,9 @@ pub(crate) struct Identity {
     pub(crate) context: String,
     second_factor_satisfied: bool,
 }
-async fn identity(
-    tx: &mut Transaction<'_, Postgres>,
-    token: &str,
-) -> Result<Identity, WalletError> {
+async fn identity(tx: &mut crate::FinancialOp, token: &str) -> Result<Identity, WalletError> {
     let row=sqlx::query("SELECT s.session_id,s.user_id,s.organization_id,s.context,(s.totp_verified_at IS NOT NULL OR NOT EXISTS(SELECT 1 FROM oxsum.user_totp t WHERE t.user_id=s.user_id AND t.confirmed_at IS NOT NULL)) AS second_factor_satisfied,u.email,(u.email_verified_at IS NOT NULL) AS verified FROM oxsum.sessions s JOIN oxsum.users u USING (user_id) WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.password_hash<>'!deleted' FOR SHARE OF s")
-        .bind(Sha256::digest(token.as_bytes()).to_vec()).fetch_optional(&mut **tx).await?.ok_or(WalletError::InvalidCredentials)?;
+        .bind(Sha256::digest(token.as_bytes()).to_vec()).fetch_optional(tx.connection()).await?.ok_or(WalletError::InvalidCredentials)?;
     Ok(Identity {
         session: row.try_get("session_id")?,
         user: User {
@@ -316,7 +313,7 @@ async fn identity(
 }
 /// Personal consent and team writes use the current session inside the mutation.
 pub(crate) async fn personal_identity(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     token: &str,
 ) -> Result<Identity, WalletError> {
     let actor = identity(tx, token).await?;
@@ -328,12 +325,12 @@ pub(crate) async fn personal_identity(
     Ok(actor)
 }
 async fn staff(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     user: Uuid,
 ) -> Result<BusinessPrincipal, WalletError> {
     let role:String=sqlx::query_scalar("SELECT s.role FROM oxsum.business_staff s JOIN oxsum.businesses b USING (business_id) WHERE s.business_id=$1 AND s.user_id=$2 AND b.initialized_at IS NOT NULL")
-        .bind(business).bind(user).fetch_optional(&mut **tx).await?.ok_or_else(||WalletError::Forbidden("current business staff membership is required".into()))?;
+        .bind(business).bind(user).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::Forbidden("current business staff membership is required".into()))?;
     let role = BusinessRole::parse(&role)?;
     Ok(BusinessPrincipal {
         business_id: business,
@@ -345,7 +342,7 @@ async fn staff(
 /// Authorization inside the caller's business-locked transaction. Future business
 /// services must use this guard in the same transaction as their mutation.
 pub(crate) async fn require_capability(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     token: &str,
     capability: BusinessCapability,
@@ -370,7 +367,7 @@ pub(crate) async fn require_capability(
     Ok(principal)
 }
 async fn context_info(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     actor: Identity,
 ) -> Result<SessionContextInfo, WalletError> {
@@ -393,7 +390,7 @@ async fn context_info(
     )
     .bind(actor.user.id)
     .bind(actor.organization)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     // The staff principal answers in either context — the console nav needs a
     // membership signal before the session selects business authority (#615).
@@ -410,7 +407,7 @@ async fn context_info(
     )
     .bind(business)
     .bind(actor.user.id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     let principal = seat
         .map(|role| {
@@ -444,14 +441,14 @@ pub(crate) fn validate(key: &str, reason: Option<&str>) -> Result<(), WalletErro
     Ok(())
 }
 pub(crate) async fn replay(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     scope: Uuid,
     actor: Uuid,
     key: &str,
     action: &str,
     request: &Value,
 ) -> Result<Option<Uuid>, WalletError> {
-    let row=sqlx::query("SELECT mutation_id,action,request FROM oxsum.business_mutations WHERE scope_id=$1 AND actor_id=$2 AND idempotency_key=$3").bind(scope).bind(actor).bind(key).fetch_optional(&mut **tx).await?;
+    let row=sqlx::query("SELECT mutation_id,action,request FROM oxsum.business_mutations WHERE scope_id=$1 AND actor_id=$2 AND idempotency_key=$3").bind(scope).bind(actor).bind(key).fetch_optional(tx.connection()).await?;
     let Some(row) = row else { return Ok(None) };
     if row.try_get::<String, _>("action")? != action
         || row.try_get::<Value, _>("request")? != *request
@@ -463,7 +460,7 @@ pub(crate) async fn replay(
     Ok(Some(row.try_get("mutation_id")?))
 }
 pub(crate) async fn record(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     scope: Uuid,
     actor: Uuid,
     key: &str,
@@ -471,8 +468,8 @@ pub(crate) async fn record(
     request: &Value,
 ) -> Result<BusinessMutationResult, WalletError> {
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO oxsum.business_mutations (mutation_id,scope_id,actor_id,idempotency_key,action,request) VALUES ($1,$2,$3,$4,$5,$6)").bind(id).bind(scope).bind(actor).bind(key).bind(action).bind(request).execute(&mut **tx).await?;
-    sqlx::query("INSERT INTO oxsum.admin_audit (action,actor,target,detail,idempotency_key) VALUES ($1,$2,$3,$4,$5)").bind(action).bind(format!("user:{actor}")).bind(scope.to_string()).bind(request).bind(format!("security:{id}")).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO oxsum.business_mutations (mutation_id,scope_id,actor_id,idempotency_key,action,request) VALUES ($1,$2,$3,$4,$5,$6)").bind(id).bind(scope).bind(actor).bind(key).bind(action).bind(request).execute(tx.connection()).await?;
+    sqlx::query("INSERT INTO oxsum.admin_audit (action,actor,target,detail,idempotency_key) VALUES ($1,$2,$3,$4,$5)").bind(action).bind(format!("user:{actor}")).bind(scope.to_string()).bind(request).bind(format!("security:{id}")).execute(tx.connection()).await?;
     Ok(BusinessMutationResult { id })
 }
 
@@ -480,12 +477,12 @@ impl Db {
     /// Personal account settings are independent of the selected commercial
     /// context. This resolution grants no customer or business permissions.
     pub async fn session_user(&self, token: &str) -> Result<User, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         Ok(identity(&mut tx, token).await?.user)
     }
     /// Resolves the session's current context, user and available authorities.
     pub async fn session_context(&self, token: &str) -> Result<SessionContextInfo, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = lock_business(&mut tx).await?;
         let actor = identity(&mut tx, token).await?;
         context_info(&mut tx, business, actor).await
@@ -503,7 +500,7 @@ impl Db {
                 "business context cannot name a customer".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = lock_business(&mut tx).await?;
         let mut actor = identity(&mut tx, token).await?;
         let detail = json!(request);
@@ -530,7 +527,7 @@ impl Db {
                 }
                 SessionContext::Customer => {
                     actor.organization = request.organization_id.or(actor.organization);
-                    let member:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.memberships WHERE user_id=$1 AND organization_id=$2)").bind(actor.user.id).bind(actor.organization).fetch_one(&mut *tx).await?;
+                    let member:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.memberships WHERE user_id=$1 AND organization_id=$2)").bind(actor.user.id).bind(actor.organization).fetch_one(tx.connection()).await?;
                     if !member {
                         return Err(WalletError::NotFound(
                             "customer membership is not known".into(),
@@ -544,7 +541,7 @@ impl Db {
             .bind(actor.session)
             .bind(request.context.as_str())
             .bind(actor.organization)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
             record(
                 &mut tx,
@@ -568,16 +565,16 @@ impl Db {
         token: &str,
         capability: BusinessCapability,
     ) -> Result<BusinessPrincipal, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = lock_business(&mut tx).await?;
         require_capability(&mut tx, business, token, capability).await
     }
     /// Lists the business's staff members in seat order.
     pub async fn business_staff(&self, token: &str) -> Result<Vec<BusinessStaff>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = lock_business(&mut tx).await?;
         require_capability(&mut tx, business, token, BusinessCapability::StaffManage).await?;
-        let rows=sqlx::query("SELECT s.user_id,u.email,s.role FROM oxsum.business_staff s JOIN oxsum.users u USING (user_id) WHERE s.business_id=$1 ORDER BY s.created_at,s.user_id").bind(business).fetch_all(&mut *tx).await?;
+        let rows=sqlx::query("SELECT s.user_id,u.email,s.role FROM oxsum.business_staff s JOIN oxsum.users u USING (user_id) WHERE s.business_id=$1 ORDER BY s.created_at,s.user_id").bind(business).fetch_all(tx.connection()).await?;
         rows.iter()
             .map(|r| {
                 Ok(BusinessStaff {
@@ -600,7 +597,7 @@ impl Db {
                 "use ownership transfer to appoint an owner".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = lock_business(&mut tx).await?;
         let actor =
             require_capability(&mut tx, business, token, BusinessCapability::StaffManage).await?;
@@ -617,11 +614,11 @@ impl Db {
         {
             return Ok(BusinessMutationResult { id });
         }
-        let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.users WHERE user_id=$1 AND password_hash<>'!deleted')").bind(request.user_id).fetch_one(&mut *tx).await?;
+        let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.users WHERE user_id=$1 AND password_hash<>'!deleted')").bind(request.user_id).fetch_one(tx.connection()).await?;
         if !exists {
             return Err(WalletError::NotFound("user is not known".into()));
         }
-        let changed=sqlx::query("INSERT INTO oxsum.business_staff (business_id,user_id,role) VALUES ($1,$2,$3) ON CONFLICT (business_id,user_id) DO UPDATE SET role=EXCLUDED.role WHERE business_staff.role<>'owner'").bind(business).bind(request.user_id).bind(request.role.as_str()).execute(&mut *tx).await?.rows_affected();
+        let changed=sqlx::query("INSERT INTO oxsum.business_staff (business_id,user_id,role) VALUES ($1,$2,$3) ON CONFLICT (business_id,user_id) DO UPDATE SET role=EXCLUDED.role WHERE business_staff.role<>'owner'").bind(business).bind(request.user_id).bind(request.role.as_str()).execute(tx.connection()).await?.rows_affected();
         if changed == 0 {
             return Err(WalletError::Conflict(
                 "use ownership transfer before changing an owner".into(),
@@ -646,7 +643,7 @@ impl Db {
         request: &BusinessStaffRevokeRequest,
     ) -> Result<BusinessMutationResult, WalletError> {
         validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = lock_business(&mut tx).await?;
         let actor =
             require_capability(&mut tx, business, token, BusinessCapability::StaffManage).await?;
@@ -668,7 +665,7 @@ impl Db {
         )
         .bind(business)
         .bind(request.user_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         if role.as_deref() == Some("owner") {
             return Err(WalletError::Conflict(
@@ -681,7 +678,7 @@ impl Db {
         sqlx::query("DELETE FROM oxsum.business_staff WHERE business_id=$1 AND user_id=$2")
             .bind(business)
             .bind(request.user_id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let result = record(
             &mut tx,
@@ -703,7 +700,7 @@ impl Db {
         request: &BusinessOwnershipRequest,
     ) -> Result<BusinessMutationResult, WalletError> {
         validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = lock_business(&mut tx).await?;
         let actor = require_capability(
             &mut tx,
@@ -731,7 +728,7 @@ impl Db {
             ));
         }
         staff(&mut tx, business, request.user_id).await?;
-        sqlx::query("UPDATE oxsum.business_staff SET role=CASE WHEN user_id=$2 THEN 'owner' ELSE 'admin' END WHERE business_id=$1 AND user_id IN ($2,$3)").bind(business).bind(request.user_id).bind(actor.user_id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE oxsum.business_staff SET role=CASE WHEN user_id=$2 THEN 'owner' ELSE 'admin' END WHERE business_id=$1 AND user_id IN ($2,$3)").bind(business).bind(request.user_id).bind(actor.user_id).execute(tx.connection()).await?;
         let result = record(
             &mut tx,
             business,
@@ -751,7 +748,7 @@ impl Db {
         request: &BusinessRegistrationRequest,
     ) -> Result<BusinessMutationResult, WalletError> {
         validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = lock_business(&mut tx).await?;
         let actor = require_capability(
             &mut tx,
@@ -776,7 +773,7 @@ impl Db {
         sqlx::query("UPDATE oxsum.businesses SET registration_mode=$2 WHERE business_id=$1")
             .bind(business)
             .bind(request.mode.as_str())
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let result = record(
             &mut tx,
@@ -794,9 +791,9 @@ impl Db {
 /// Held until account creation commits, so closing registration cannot race a
 /// checked-but-not-yet-created password or OAuth account.
 pub(crate) async fn require_open_registration(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
 ) -> Result<(), WalletError> {
-    let open:bool=sqlx::query_scalar("SELECT initialized_at IS NOT NULL AND registration_mode='open' FROM oxsum.businesses WHERE singleton FOR SHARE").fetch_one(&mut **tx).await?;
+    let open:bool=sqlx::query_scalar("SELECT initialized_at IS NOT NULL AND registration_mode='open' FROM oxsum.businesses WHERE singleton FOR SHARE").fetch_one(tx.connection()).await?;
     if !open {
         return Err(WalletError::Forbidden(
             "this business registers by invitation only".into(),
@@ -807,7 +804,7 @@ pub(crate) async fn require_open_registration(
 /// Same business-first order as setup, transfer and staff mutation. A business
 /// owner must transfer before deleting their personal account.
 pub(crate) async fn remove_staff_for_deletion(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     user: Uuid,
 ) -> Result<(), WalletError> {
     let business = lock_business(tx).await?;
@@ -816,7 +813,7 @@ pub(crate) async fn remove_staff_for_deletion(
     )
     .bind(business)
     .bind(user)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     if role.as_deref() == Some("owner") {
         return Err(WalletError::Conflict(
@@ -827,7 +824,7 @@ pub(crate) async fn remove_staff_for_deletion(
         sqlx::query("DELETE FROM oxsum.business_staff WHERE business_id=$1 AND user_id=$2")
             .bind(business)
             .bind(user)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         record(
             tx,

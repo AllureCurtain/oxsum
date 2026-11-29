@@ -300,8 +300,8 @@ impl Db {
         let api_key = crate::channels::credential_text(api_key)?;
         let sealed = key.seal(api_key)?;
         let last4 = crate::channels::last_chars(api_key, LAST4);
-        let mut tx = self.pool().begin().await?;
-        crate::channels::lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        crate::channels::lock_configuration(tx.connection()).await?;
         let row = sqlx::query(
             "INSERT INTO oxsum.channel_credentials \
                  (credential_id, channel_id, api_key_sealed, api_key_last4, position) \
@@ -317,7 +317,7 @@ impl Db {
         .bind(sealed)
         .bind(last4)
         .bind(channel)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             return Err(WalletError::InvalidInput(format!(
@@ -355,8 +355,8 @@ impl Db {
                 "status must be active or disabled, got {status:?}"
             )));
         }
-        let mut tx = self.pool().begin().await?;
-        crate::channels::lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        crate::channels::lock_configuration(tx.connection()).await?;
         let touched = sqlx::query(
             "UPDATE oxsum.channel_credentials cr SET status = $3 \
              FROM oxsum.channels c \
@@ -365,7 +365,7 @@ impl Db {
         .bind(credential_id)
         .bind(channel)
         .bind(status)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         tx.commit().await?;
@@ -386,8 +386,8 @@ impl Db {
         channel: &str,
         credential_id: Uuid,
     ) -> Result<bool, WalletError> {
-        let mut tx = self.pool().begin().await?;
-        crate::channels::lock_configuration(&mut tx).await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        crate::channels::lock_configuration(tx.connection()).await?;
         // What the drop would leave pickable: rows still `active` besides the
         // one going — a cooling credential counts, because its cool-down ends
         // on its own. `disabled` does not: it stays out until an operator puts
@@ -399,7 +399,7 @@ impl Db {
         )
         .bind(channel)
         .bind(credential_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         let owns: bool = sqlx::query_scalar(
             "SELECT EXISTS ( \
@@ -409,7 +409,7 @@ impl Db {
         )
         .bind(channel)
         .bind(credential_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if !owns {
             tx.rollback().await?;
@@ -425,7 +425,7 @@ impl Db {
         }
         sqlx::query("DELETE FROM oxsum.channel_credentials WHERE credential_id = $1")
             .bind(credential_id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         tx.commit().await?;
         Ok(true)

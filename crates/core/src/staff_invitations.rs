@@ -74,7 +74,7 @@ impl Db {
         after: Option<Uuid>,
         limit: i64,
     ) -> Result<StaffInvitationPage, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::StaffManage)
             .await?;
@@ -90,7 +90,7 @@ impl Db {
         .bind(business)
         .bind(after)
         .bind(limit + 1)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         let mut invitations = Vec::with_capacity(rows.len());
         for row in rows.iter().take(limit as usize) {
@@ -157,7 +157,7 @@ impl Db {
         secret: &str,
         mail_configured: bool,
     ) -> Result<Option<StaffMailTarget>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::StaffManage)
             .await?;
@@ -170,7 +170,7 @@ impl Db {
         .bind(invitation_id)
         .bind(business)
         .bind(super::invitations::hash_token_pub(secret))
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             tx.commit().await?;
@@ -185,7 +185,7 @@ impl Db {
         )
         .bind(invitation_id)
         .bind(mail_configured)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         if claimed == 0 || !mail_configured {
@@ -242,7 +242,7 @@ impl Db {
         if !send_email_requested {
             return Ok(InvitationDeliveryState::NotRequested);
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::StaffManage)
             .await?;
@@ -250,7 +250,7 @@ impl Db {
             "SELECT attempted_at,submitted_at FROM oxsum.staff_invitation_mail WHERE invitation_id=$1",
         )
         .bind(invitation_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(match row {

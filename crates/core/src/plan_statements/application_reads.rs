@@ -1,7 +1,6 @@
 //! Complete bounded statement snapshots for explicitly authorized applications.
 use super::{PlanStatementDetail, PlanStatementPage, STATEMENT_COLS, statement_from_row};
 use crate::WalletError;
-use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 const MAX_BYTES: i64 = 4 * 1024 * 1024;
@@ -14,7 +13,7 @@ fn oversized() -> WalletError {
 
 /// Read an entire bounded page only after measuring its source rows in PostgreSQL.
 pub(crate) async fn application_page_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
     after: Option<Uuid>,
     limit: i64,
@@ -22,7 +21,7 @@ pub(crate) async fn application_page_in(
     let cursor = if let Some(id) = after {
         Some(sqlx::query_as::<_, (time::OffsetDateTime, Uuid)>(
             "SELECT created_at,statement_id FROM oxsum.plan_statements WHERE organization_id=$1 AND statement_id=$2 AND state<>'open'",
-        ).bind(organization).bind(id).fetch_optional(&mut **tx).await?
+        ).bind(organization).bind(id).fetch_optional(tx.connection()).await?
             .ok_or_else(|| WalletError::NotFound("statement cursor not found".into()))?)
     } else {
         None
@@ -32,7 +31,7 @@ pub(crate) async fn application_page_in(
     // Measure the lookahead too: no variable-sized source reaches the client first.
     let bytes: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COALESCE(sum(octet_length(to_jsonb(s)::text)+512),0)::bigint FROM (SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE {condition}) s"
-    ))).bind(organization).bind(cursor.map(|v|v.0)).bind(cursor.map(|v|v.1)).bind(limit+1).fetch_one(&mut **tx).await?;
+    ))).bind(organization).bind(cursor.map(|v|v.0)).bind(cursor.map(|v|v.1)).bind(limit+1).fetch_one(tx.connection()).await?;
     if bytes + 128 > MAX_BYTES {
         return Err(oversized());
     }
@@ -43,7 +42,7 @@ pub(crate) async fn application_page_in(
     .bind(cursor.map(|v| v.0))
     .bind(cursor.map(|v| v.1))
     .bind(limit + 1)
-    .fetch_all(&mut **tx)
+    .fetch_all(tx.connection())
     .await?;
     let mut statements = rows
         .iter()
@@ -64,13 +63,13 @@ pub(crate) async fn application_page_in(
 
 /// Read complete header/lines from the caller's repeatable snapshot after bounds.
 pub(crate) async fn application_detail_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
     statement: Uuid,
 ) -> Result<PlanStatementDetail, WalletError> {
     let header_bytes: i64 = sqlx::query_scalar(
         "SELECT octet_length(to_jsonb(s)::text)::bigint FROM oxsum.plan_statements s WHERE organization_id=$1 AND statement_id=$2 AND state<>'open'",
-    ).bind(organization).bind(statement).fetch_optional(&mut **tx).await?
+    ).bind(organization).bind(statement).fetch_optional(tx.connection()).await?
         .ok_or_else(|| WalletError::NotFound("statement not found".into()))?;
     if header_bytes + 640 > MAX_BYTES {
         return Err(oversized());
@@ -79,7 +78,7 @@ pub(crate) async fn application_detail_in(
     // before the complete accepted set has a measured, bounded serialized size.
     let (count, bytes): (i64,i64) = sqlx::query_as(
         "SELECT count(*),COALESCE(sum(octet_length(to_jsonb(l)::text)+512),0)::bigint FROM (SELECT * FROM oxsum.plan_statement_lines WHERE statement_id=$1 ORDER BY created_at,line_id LIMIT 1001) l",
-    ).bind(statement).fetch_one(&mut **tx).await?;
+    ).bind(statement).fetch_one(tx.connection()).await?;
     if count > 1000 || header_bytes + bytes + 640 > MAX_BYTES {
         return Err(oversized());
     }

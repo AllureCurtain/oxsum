@@ -2,7 +2,7 @@
 
 use doubleentry::{Direction, Layer};
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::Date;
 use uuid::Uuid;
 
@@ -102,7 +102,7 @@ pub(crate) fn validate(order: &PaymentOrder) -> Result<&StatementPaymentTerms, W
 
 /// Bind incoming cash to an exact retained authenticated success, not just status.
 pub(crate) async fn payment_receipt_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     order: &PaymentOrder,
 ) -> Result<Uuid, WalletError> {
     let receipt: Option<Uuid> = sqlx::query_scalar(
@@ -124,7 +124,7 @@ pub(crate) async fn payment_receipt_in(
     .bind(order.organization_id)
     .bind(order.display_amount_minor.to_string())
     .bind(&order.display_currency)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     receipt.ok_or_else(|| {
         WalletError::Conflict("paid statement order has no exact verified merchant receipt".into())
@@ -132,11 +132,11 @@ pub(crate) async fn payment_receipt_in(
 }
 
 pub(crate) async fn effects_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     order: Uuid,
 ) -> Result<Vec<Effect>, WalletError> {
-    let rows=sqlx::query("SELECT * FROM oxsum.statement_payment_effects WHERE order_id=$1 ORDER BY kind,source_ref,journal_id,effect_id LIMIT 1001").bind(order).fetch_all(&mut **tx).await?;
+    let rows=sqlx::query("SELECT * FROM oxsum.statement_payment_effects WHERE order_id=$1 ORDER BY kind,source_ref,journal_id,effect_id LIMIT 1001").bind(order).fetch_all(tx.connection()).await?;
     if rows.len() > 1000 {
         return Err(error::invalid("statement effect limit exceeded"));
     }
@@ -147,7 +147,7 @@ pub(crate) async fn effects_in(
     let tenant: String =
         sqlx::query_scalar("SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1")
             .bind(original.organization_id)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
     if tenant != wallet.tenant_id() {
         return Err(error::invalid("statement source wallet differs"));
@@ -199,15 +199,19 @@ pub(crate) async fn effects_in(
         if *crate::entry_id_for(&k).as_uuid() != e.entry || e.id != e.entry {
             return Err(error::invalid("statement effect identity differs"));
         }
-        let entry = crate::ledger_source::entry_in(tx, wallet.tenant_id(), crate::entry_id_for(&k))
-            .await?
-            .ok_or_else(|| error::invalid("statement cash entry is missing"))?;
+        let entry = crate::ledger_source::entry_in(
+            tx.connection(),
+            wallet.tenant_id(),
+            crate::entry_id_for(&k),
+        )
+        .await?
+        .ok_or_else(|| error::invalid("statement cash entry is missing"))?;
         let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT EXISTS(SELECT 1 FROM ledger_{}.entries WHERE reverses=$1)",
             wallet.tenant_id()
         )))
         .bind(e.entry)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         if entry.content_hash.to_hex() != e.hash
             || entry.index.is_none()
@@ -313,7 +317,7 @@ pub(crate) async fn effects_in(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn insert_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     order: &PaymentOrder,
     kind: &str,
@@ -343,11 +347,11 @@ pub(crate) async fn insert_in(
         .await?;
     let id = *entry.entry_id.as_uuid();
     let hash = wallet
-        .verified_source_hash_in(tx, id)
+        .verified_source_hash_in(tx.connection(), id)
         .await?
         .ok_or_else(|| error::invalid("statement cash hash missing"))?;
     sqlx::query("INSERT INTO oxsum.statement_payment_effects(effect_id,order_id,organization_id,statement_id,journal_id,kind,source_ref,original_effect_id,event_receipt_id,cash_minor,receivable_minor,payable_minor,suspense_minor,entry_id,entry_hash,booked_on,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$1,$14,$15,$16)")
-        .bind(id).bind(order.order_id).bind(order.organization_id).bind(terms.statement_id).bind(journal).bind(kind).bind(source).bind(original).bind(receipt).bind(cash).bind(receivable).bind(payable).bind(suspense).bind(&hash).bind(on).bind(serde_json::json!({"terms":terms,"originalEffectId":original})).execute(&mut **tx).await?;
+        .bind(id).bind(order.order_id).bind(order.organization_id).bind(terms.statement_id).bind(journal).bind(kind).bind(source).bind(original).bind(receipt).bind(cash).bind(receivable).bind(payable).bind(suspense).bind(&hash).bind(on).bind(serde_json::json!({"terms":terms,"originalEffectId":original})).execute(tx.connection()).await?;
     Ok(Effect {
         id,
         order: order.order_id,
@@ -374,7 +378,7 @@ impl crate::Db {
         token: &str,
         order: Uuid,
     ) -> Result<Vec<Effect>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = crate::business_staff::lock_business(&mut tx).await?;
         crate::business_staff::require_capability(
             &mut tx,
@@ -383,14 +387,14 @@ impl crate::Db {
             crate::BusinessCapability::ReportsRead,
         )
         .await?;
-        let tenant:Option<String>=sqlx::query_scalar("SELECT o.tenant_id FROM oxsum.payment_orders p JOIN oxsum.organizations o USING(organization_id) WHERE p.order_id=$1 AND p.business_id=$2 AND p.purpose='statement_repayment'").bind(order).bind(business).fetch_optional(&mut *tx).await?;
+        let tenant:Option<String>=sqlx::query_scalar("SELECT o.tenant_id FROM oxsum.payment_orders p JOIN oxsum.organizations o USING(organization_id) WHERE p.order_id=$1 AND p.business_id=$2 AND p.purpose='statement_repayment'").bind(order).bind(business).fetch_optional(tx.connection()).await?;
         let tenant =
             tenant.ok_or_else(|| WalletError::NotFound("statement payment not found".into()))?;
         // Load only existing account handles outside the effect transaction;
         // one-connection pools need no bootstrap or nested connection.
         tx.commit().await?;
         let wallet = Wallet::open_existing(self.pool().clone(), &tenant).await?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         crate::business_staff::require_capability(
             &mut tx,
             business,

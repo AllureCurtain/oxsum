@@ -461,18 +461,18 @@ impl Db {
             return Err(invalid("currency must be a three-letter uppercase code"));
         }
         let plan_id = new.plan_id.unwrap_or_else(Uuid::new_v4);
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         // Serialize version minting per plan: two publishes cannot both claim
         // `max(version)+1`.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
             .bind(format!("sold-plan:{plan_id}"))
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let version = sqlx::query_scalar::<_, i32>(
             "SELECT COALESCE(MAX(version), 0) + 1 FROM oxsum.sold_plans WHERE plan_id = $1",
         )
         .bind(plan_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         let row = sqlx::query(
             "INSERT INTO oxsum.sold_plans \
@@ -494,7 +494,7 @@ impl Db {
         .bind(new.period_kind.as_str())
         .bind(new.overage_enabled)
         .bind(new.sort_order)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         let plan = sold_plan_from_row(&row)?;
         tx.commit().await?;
@@ -626,12 +626,12 @@ impl Db {
                 return Err(invalid("a priced plan cannot activate on a grant"));
             }
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.customer_plan' || $1::text, 0))",
         )
         .bind(organization_id.to_string())
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         let live = sqlx::query(
             "SELECT customer_plan_id, state FROM oxsum.customer_plans \
@@ -640,7 +640,7 @@ impl Db {
              FOR UPDATE",
         )
         .bind(organization_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         if live.is_some() {
             return Err(WalletError::Conflict(
@@ -665,7 +665,7 @@ impl Db {
         .bind(plan_version_id)
         .bind(state)
         .bind(activated_at)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         if let PeriodAuthorization::Complimentary(_) = auth {
             // Open period 0 and the quota engine row under the grant — the
@@ -677,7 +677,7 @@ impl Db {
             )
             .bind(customer_plan_id)
             .bind(subscription_id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
             insert_plan_period(
                 &mut tx,
@@ -743,7 +743,7 @@ impl Db {
         customer_plan_id: Uuid,
         controlled_now: Option<OffsetDateTime>,
     ) -> Result<CustomerPlan, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         // Match the paid fact before taking entitlement locks. The subscription
         // advisory lock precedes its row and the customer-plan row, matching
         // admission and the boundary worker so renewal cannot deadlock them.
@@ -764,10 +764,10 @@ impl Db {
             "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text,0))",
         )
         .bind(organization_id.to_string())
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         sqlx::query("SELECT subscription_id FROM oxsum.org_subscriptions WHERE organization_id=$1 AND state='active' FOR UPDATE")
-            .bind(organization_id).fetch_optional(&mut *tx).await?;
+            .bind(organization_id).fetch_optional(tx.connection()).await?;
         let plan_row = sqlx::query(
             "SELECT customer_plan_id, organization_id, plan_version_id, subscription_id, \
                     state, activated_at, cancel_at_period_end, scheduled_change \
@@ -775,7 +775,7 @@ impl Db {
         )
         .bind(customer_plan_id)
         .bind(organization_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or_else(|| WalletError::NotFound("no such customer plan".into()))?;
         // Historical fulfilled periods retain their original authorization. A
@@ -785,7 +785,7 @@ impl Db {
              WHERE authorization_kind='payment_order' AND authorization_ref=$1",
         )
         .bind(order_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         if let Some(owner) = replayed {
             if owner != customer_plan_id {
@@ -798,7 +798,7 @@ impl Db {
             return standing.ok_or_else(|| invalid("the customer plan did not land"));
         }
         let returning_funds: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.refunds WHERE order_id=$1 AND (state IN ('requested','provider_pending','succeeded') OR EXISTS(SELECT 1 FROM oxsum.plan_refund_effects e WHERE e.refund_id=refunds.refund_id)))")
-            .bind(order_id).fetch_one(&mut *tx).await?;
+            .bind(order_id).fetch_one(tx.connection()).await?;
         if returning_funds {
             return Err(WalletError::Conflict(
                 "a refund-reserved payment cannot activate a new period".into(),
@@ -834,7 +834,7 @@ impl Db {
             Some(now) => now,
             None => {
                 sqlx::query_scalar("SELECT clock_timestamp()")
-                    .fetch_one(&mut *tx)
+                    .fetch_one(tx.connection())
                     .await?
             }
         };
@@ -864,7 +864,7 @@ impl Db {
                 .bind(customer_plan_id)
                 .bind(subscription_id)
                 .bind(now)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 insert_plan_period(
                     &mut tx,
@@ -889,7 +889,7 @@ impl Db {
                      WHERE customer_plan_id = $1 ORDER BY period_index DESC LIMIT 1",
                 )
                 .bind(customer_plan_id)
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
                 let index = last
                     .try_get::<i32, _>("period_index")?
@@ -926,7 +926,7 @@ impl Db {
                      WHERE customer_plan_id = $1",
                 )
                 .bind(customer_plan_id)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 insert_plan_period(
                     &mut tx,
@@ -973,7 +973,7 @@ impl Db {
         &self,
         organization_id: Uuid,
     ) -> Result<CustomerPlan, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         lock_plan_change_in(&mut tx, organization_id).await?;
         let n = sqlx::query(
             "UPDATE oxsum.customer_plans \
@@ -981,7 +981,7 @@ impl Db {
              WHERE organization_id = $1 AND state IN ('active','renewal_pending','past_due')",
         )
         .bind(organization_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         if n.rows_affected() == 0 {
             return Err(WalletError::NotFound(
@@ -1017,7 +1017,7 @@ impl Db {
                 "the plan version is not on sale".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         lock_plan_change_in(&mut tx, organization_id).await?;
         let n = sqlx::query(
             "UPDATE oxsum.customer_plans \
@@ -1026,7 +1026,7 @@ impl Db {
         )
         .bind(organization_id)
         .bind(plan_version_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         if n.rows_affected() == 0 {
             return Err(WalletError::NotFound(
@@ -1063,7 +1063,7 @@ impl Db {
     /// Storage failures surface as [`WalletError`].
     pub(crate) async fn plan_rollover_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         subscription_id: Uuid,
         wallet: Option<&crate::Wallet>,
     ) -> Result<bool, WalletError> {
@@ -1075,7 +1075,7 @@ impl Db {
                AND state IN ('active','renewal_pending','past_due') FOR UPDATE",
         )
         .bind(subscription_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?
         else {
             // Not plan-bound: the caller runs the legacy free-rolling path.
@@ -1089,7 +1089,7 @@ impl Db {
              WHERE customer_plan_id = $1 ORDER BY period_index DESC LIMIT 1",
         )
         .bind(customer_plan_id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         let next_index: i32 = last.try_get::<i32, _>("period_index")? + 1;
         if cancel_at_end {
@@ -1109,21 +1109,21 @@ impl Db {
                    AND s.subscription_id = $1 AND p.outcome = 'open'",
             )
             .bind(subscription_id)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             sqlx::query(
                 "UPDATE oxsum.customer_plans \
                  SET state = 'cancelled', updated_at = now() WHERE customer_plan_id = $1",
             )
             .bind(customer_plan_id)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             sqlx::query(
                 "UPDATE oxsum.org_subscriptions \
                  SET state = 'cancelled', updated_at = now() WHERE subscription_id = $1",
             )
             .bind(subscription_id)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             return Ok(false);
         }
@@ -1139,7 +1139,7 @@ impl Db {
         )
         .bind(customer_plan_id)
         .bind(next_index)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         if authorized.is_some() {
             return Ok(true);
@@ -1161,7 +1161,7 @@ impl Db {
             )
             .bind(customer_plan_id)
             .bind(target)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             return Ok(false);
         }
@@ -1174,7 +1174,7 @@ impl Db {
              SET state = 'past_due', updated_at = now() WHERE customer_plan_id = $1",
         )
         .bind(customer_plan_id)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         // The subscription stays bound to its ended window: the period's
         // remaining quota still draws (past-due service), but no fresh quota
@@ -1187,14 +1187,14 @@ impl Db {
     /// row, so a close or an activation never reaches outside its org.
     pub(crate) async fn journal_wallet(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         organization_id: Uuid,
     ) -> Result<crate::Wallet, WalletError> {
         let tenant: Option<String> = sqlx::query_scalar(
             "SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1",
         )
         .bind(organization_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         let tenant = tenant.ok_or_else(|| invalid("the organization has no tenant"))?;
         crate::Wallet::open(self.pool().clone(), &tenant).await
@@ -1215,7 +1215,7 @@ impl Db {
     /// journal-derived keys.
     async fn write_close_journal(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         plan_row: &sqlx::postgres::PgRow,
         admitted_wallet: Option<&crate::Wallet>,
     ) -> Result<(), WalletError> {
@@ -1232,7 +1232,7 @@ impl Db {
 
     async fn write_close_journal_with_wallet(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         plan_row: &sqlx::postgres::PgRow,
         wallet: &crate::Wallet,
     ) -> Result<(), WalletError> {
@@ -1248,7 +1248,7 @@ impl Db {
              FROM oxsum.sold_plans WHERE plan_version_id=$1",
         )
         .bind(plan_version_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(sold) = sold.as_ref().map(sold_plan_from_row).transpose()? else {
             return Err(invalid("the bound plan version is gone"));
@@ -1269,14 +1269,14 @@ impl Db {
 /// A captured period-payment intent must resolve before changing its assignment.
 /// Lock the assignment like the quote writer; order reads need no row lock.
 async fn lock_plan_change_in(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
 ) -> Result<(), WalletError> {
     let plan: Option<Uuid> = sqlx::query_scalar("SELECT customer_plan_id FROM oxsum.customer_plans WHERE organization_id=$1 AND state IN ('active','renewal_pending','past_due') FOR UPDATE")
-        .bind(organization).fetch_optional(&mut **tx).await?;
+        .bind(organization).fetch_optional(tx.connection()).await?;
     let plan = plan.ok_or_else(|| WalletError::NotFound("the customer has no live plan".into()))?;
     let pending: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.payment_orders WHERE purpose='plan_period' AND purpose_ref=$1 AND status IN ('created','provider_pending','paid','needs_attention') AND plan_payment IS NOT NULL AND NOT EXISTS(SELECT 1 FROM oxsum.plan_periods p WHERE p.authorization_kind='payment_order' AND p.authorization_ref=payment_orders.order_id))")
-        .bind(plan).fetch_one(&mut **tx).await?;
+        .bind(plan).fetch_one(tx.connection()).await?;
     if pending {
         return Err(WalletError::Conflict(
             "resolve the existing period payment before changing or cancelling the plan".into(),
@@ -1289,7 +1289,7 @@ async fn lock_plan_change_in(
 /// `Some` when the subscription is driven by `plan_periods`, `None` for a
 /// legacy free-rolling row.
 pub(crate) async fn plan_bound_subscription(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut crate::FinancialOp,
     subscription_id: Uuid,
 ) -> Result<Option<Uuid>, WalletError> {
     let row = sqlx::query_scalar::<_, Uuid>(
@@ -1298,7 +1298,7 @@ pub(crate) async fn plan_bound_subscription(
            AND state IN ('pending_payment','active','renewal_pending','past_due')",
     )
     .bind(subscription_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     Ok(row)
 }
@@ -1314,7 +1314,7 @@ pub(crate) async fn plan_bound_subscription(
 /// [`roll_subscription_window_in`]), so the free-rolling cadence must not also
 /// fire — `never` gives it no boundary to roll on its own.
 async fn open_subscription_in(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut crate::FinancialOp,
     organization_id: Uuid,
     sold: &SoldPlan,
     now: OffsetDateTime,
@@ -1343,7 +1343,7 @@ async fn open_subscription_in(
     .bind(end)
     .bind(sold.quota_minor)
     .bind(sold.overage_enabled)
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     sqlx::query(
         "INSERT INTO oxsum.subscription_periods \
@@ -1358,14 +1358,14 @@ async fn open_subscription_in(
     .bind(now)
     .bind(end)
     .bind(sold.quota_minor)
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     Ok(subscription_id)
 }
 
 /// Resolve the quota engine's immutable mirror of the sold version.
 async fn mirror_sold_plan_in(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut crate::FinancialOp,
     sold: &SoldPlan,
 ) -> Result<Uuid, WalletError> {
     let plan_version_id = sold.plan_version_id;
@@ -1384,7 +1384,7 @@ async fn mirror_sold_plan_in(
     .bind(sold.overage_enabled)
     .bind(sold.price_minor)
     .bind(sold.sort_order)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     Ok(plan_id)
 }
@@ -1394,7 +1394,7 @@ async fn mirror_sold_plan_in(
 /// `(authorization_kind, authorization_ref)` uniques make a replayed
 /// fulfillment a no-op rather than a second grant.
 async fn insert_plan_period(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut crate::FinancialOp,
     customer_plan_id: Uuid,
     period_index: i32,
     start: OffsetDateTime,
@@ -1418,7 +1418,7 @@ async fn insert_plan_period(
     .bind(quota_minor)
     .bind(auth.kind())
     .bind(auth.reference())
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     Ok(id)
 }
@@ -1427,7 +1427,7 @@ async fn insert_plan_period(
 /// the authorization ledger, paired with the `subscription_periods` row the
 /// quota engine closes.
 async fn close_open_plan_period(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut crate::FinancialOp,
     customer_plan_id: Uuid,
     state: &str,
 ) -> Result<(), WalletError> {
@@ -1437,7 +1437,7 @@ async fn close_open_plan_period(
     )
     .bind(customer_plan_id)
     .bind(state)
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     Ok(())
 }
@@ -1447,7 +1447,7 @@ async fn close_open_plan_period(
 /// write on the legacy audit table, kept in step with the `plan_periods` row
 /// the same transaction opens.
 async fn roll_subscription_window_in(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut crate::FinancialOp,
     organization_id: Uuid,
     start: OffsetDateTime,
     end: OffsetDateTime,
@@ -1459,7 +1459,7 @@ async fn roll_subscription_window_in(
          WHERE organization_id = $1 AND state = 'active' FOR UPDATE",
     )
     .bind(organization_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     let Some(sub) = sub else {
         return Ok(());
@@ -1474,7 +1474,7 @@ async fn roll_subscription_window_in(
     )
     .bind(subscription_id)
     .bind(consumed)
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     sqlx::query(
         "UPDATE oxsum.org_subscriptions \
@@ -1488,7 +1488,7 @@ async fn roll_subscription_window_in(
     .bind(sold.quota_minor)
     .bind(plan_id)
     .bind(sold.overage_enabled)
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     sqlx::query(
         "INSERT INTO oxsum.subscription_periods \
@@ -1503,14 +1503,14 @@ async fn roll_subscription_window_in(
     .bind(start)
     .bind(end)
     .bind(sold.quota_minor)
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     Ok(())
 }
 
 /// The live `customer_plans` row inside the caller's transaction.
 async fn customer_plan_in(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut crate::FinancialOp,
     customer_plan_id: Uuid,
 ) -> Result<Option<CustomerPlan>, WalletError> {
     let row = sqlx::query(
@@ -1520,7 +1520,7 @@ async fn customer_plan_in(
          FROM oxsum.customer_plans WHERE customer_plan_id = $1",
     )
     .bind(customer_plan_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     row.as_ref().map(customer_plan_from_row).transpose()
 }

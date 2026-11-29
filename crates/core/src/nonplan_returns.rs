@@ -6,7 +6,7 @@ use doubleentry::storage::postgres::PostgresError;
 use doubleentry::{Direction, Layer};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -19,13 +19,13 @@ const ACTIVITY_LIMIT: usize = 20_000;
 /// Claim a source without parking a pooled connection behind independent grants.
 /// The caller rolls back on `PoolBusy`; retained event/request retries remain safe.
 pub(crate) async fn lock_source_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     order: Uuid,
 ) -> Result<(), WalletError> {
     let claimed: bool =
         sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))")
             .bind(format!("oxsum.nonplan-return:{order}"))
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
     if claimed {
         Ok(())
@@ -38,13 +38,13 @@ pub(crate) async fn lock_source_in(
 pub(crate) async fn fulfillment_guard(
     db: &crate::Db,
     order: Uuid,
-) -> Result<Transaction<'_, Postgres>, WalletError> {
+) -> Result<crate::FinancialOp, WalletError> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if Instant::now() >= deadline {
             return Err(WalletError::PoolBusy);
         }
-        let mut tx = tokio::time::timeout_at(deadline, db.pool().begin())
+        let mut tx = tokio::time::timeout_at(deadline, crate::FinancialOp::begin(db.pool()))
             .await
             .map_err(|_| WalletError::PoolBusy)??;
         match tokio::time::timeout_at(deadline, lock_source_in(&mut tx, order))
@@ -63,11 +63,11 @@ pub(crate) async fn fulfillment_guard(
 
 /// A lost charge cannot subsequently grant funds or authorize another payout.
 pub(crate) async fn guard_lost_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     order: Uuid,
 ) -> Result<(), WalletError> {
     let lost: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.disputes d JOIN oxsum.payment_orders p USING(order_id) WHERE d.order_id=$1 AND d.state='lost' AND p.purpose<>'plan_period')")
-        .bind(order).fetch_one(&mut **tx).await?;
+        .bind(order).fetch_one(tx.connection()).await?;
     if lost {
         return Err(WalletError::Conflict(
             "non-plan order has lost chargeback cash; explicit source review is required".into(),
@@ -78,7 +78,7 @@ pub(crate) async fn guard_lost_in(
 
 /// Actual refund Cash before fulfillment prevents an unperformed purchase grant.
 pub(crate) async fn guard_grant_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     order: Uuid,
 ) -> Result<(), WalletError> {
     guard_lost_in(tx, order).await?;
@@ -86,7 +86,7 @@ pub(crate) async fn guard_grant_in(
         "SELECT EXISTS(SELECT 1 FROM oxsum.nonplan_refund_effects WHERE order_id=$1)",
     )
     .bind(order)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     if returned {
         return Err(WalletError::Conflict(
@@ -163,7 +163,7 @@ impl SourceEvidence {
 /// Inspect the original source while source and append locks exclude new writers.
 /// Later Wallet credits never refill the original source's conservative bound.
 pub(crate) async fn inspect_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     order: Uuid,
     organization: Uuid,
@@ -185,7 +185,7 @@ pub(crate) async fn inspect_in(
 
 /// Inspect a refund at the current boundary or immediately before its old entry.
 pub(crate) async fn inspect_refund_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     order: Uuid,
     organization: Uuid,
@@ -208,7 +208,7 @@ pub(crate) async fn inspect_refund_in(
 
 #[allow(clippy::too_many_arguments)]
 async fn inspect_source_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     order: Uuid,
     organization: Uuid,
@@ -225,7 +225,7 @@ async fn inspect_source_in(
         ..SourceEvidence::default()
     };
     let row = sqlx::query("SELECT p.organization_id,p.purpose,p.status,p.amount_minor,p.paid_at,f.fulfillment_id,f.purpose AS fulfilled_purpose,f.purpose_payload FROM oxsum.payment_orders p LEFT JOIN oxsum.payment_fulfillments f USING(order_id) WHERE p.order_id=$1")
-        .bind(order).fetch_one(&mut **tx).await?;
+        .bind(order).fetch_one(tx.connection()).await?;
     let purpose: String = row.try_get("purpose")?;
     let total: i64 = row.try_get("amount_minor")?;
     proof.fulfillment_id = row.try_get("fulfillment_id")?;
@@ -262,7 +262,7 @@ async fn inspect_source_in(
     }
     let tenant = wallet.tenant_id();
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT entry_id,idempotency_key,encode(content_hash,'hex') AS hash,reverses,log_index FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2")))
-        .bind(id).bind(key.as_bytes()).fetch_all(&mut **tx).await?;
+        .bind(id).bind(key.as_bytes()).fetch_all(tx.connection()).await?;
     if rows.len() != 1
         || rows[0].try_get::<Uuid, _>("entry_id")? != id
         || rows[0].try_get::<Vec<u8>, _>("idempotency_key")? != key.as_bytes()
@@ -273,7 +273,12 @@ async fn inspect_source_in(
     }
     proof.entry_id = Some(id);
     let hash: String = rows[0].try_get("hash")?;
-    if wallet.verified_source_hash_in(tx, id).await?.as_deref() != Some(hash.as_str()) {
+    if wallet
+        .verified_source_hash_in(tx.connection(), id)
+        .await?
+        .as_deref()
+        != Some(hash.as_str())
+    {
         return Ok(proof.uncertain("originalEntryHashUnproven"));
     }
     proof.content_hash = Some(hash);
@@ -281,13 +286,13 @@ async fn inspect_source_in(
         "SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)"
     )))
     .bind(id)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     if reversed {
         return Ok(proof.uncertain("originalEntryReversed"));
     }
     let postings = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1")))
-        .bind(id).fetch_all(&mut **tx).await?;
+        .bind(id).fetch_all(tx.connection()).await?;
     let mut cash = 0i64;
     for posting in postings {
         let minor: i64 = posting.try_get("amount_minor")?;
@@ -332,7 +337,7 @@ async fn inspect_source_in(
     // An unknown old refund may have an interrupted Cash leg. Only a verified
     // immutable effect makes its source consumption safe to count automatically.
     let refunds = sqlx::query("SELECT refund_id,amount_minor,state,cash_policy_version FROM oxsum.refunds WHERE order_id=$1 AND ($2::uuid IS NULL OR refund_id<>$2) ORDER BY refund_id")
-        .bind(order).bind(refund).fetch_all(&mut **tx).await?;
+        .bind(order).bind(refund).fetch_all(tx.connection()).await?;
     for previous in refunds {
         let id: Uuid = previous.try_get("refund_id")?;
         // A later return cannot consume source at the old return's boundary,
@@ -342,7 +347,7 @@ async fn inspect_source_in(
             "SELECT log_index FROM ledger_{tenant}.entries WHERE entry_id=$1"
         )))
         .bind(return_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?
         .flatten();
         if before.is_some_and(|upper| position.is_some_and(|position| position >= upper)) {
@@ -391,7 +396,7 @@ async fn inspect_source_in(
             "SELECT log_index FROM ledger_{tenant}.entries WHERE entry_id=$1"
         )))
         .bind(effect.cash_entry_id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         if before.is_none_or(|upper| position < upper) {
             proof.prior_returns.push(serde_json::json!({"refundId":id,"entryId":effect.cash_entry_id,"contentHash":effect.cash_entry_hash,"cashMinor":effect.cash_minor,"logIndex":position}));
@@ -402,7 +407,7 @@ async fn inspect_source_in(
         }
     }
     let previous = sqlx::query("SELECT dispute_id,amount_minor,state,recharge_entry_id FROM oxsum.disputes WHERE order_id=$1 AND ($2::uuid IS NULL OR dispute_id<>$2) ORDER BY dispute_id")
-        .bind(order).bind(dispute).fetch_all(&mut **tx).await?;
+        .bind(order).bind(dispute).fetch_all(tx.connection()).await?;
     for prior in previous {
         let prior_id: Uuid = prior.try_get("dispute_id")?;
         let expected: i64 = prior.try_get("amount_minor")?;
@@ -440,19 +445,19 @@ async fn inspect_source_in(
         return Ok(proof.uncertain("originalEntryAfterReturn"));
     }
     proof.ledger_boundary=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT MAX(log_index) FROM ledger_{tenant}.entries WHERE $1::bigint IS NULL OR log_index<$1")))
-        .bind(before).fetch_one(&mut **tx).await?;
+        .bind(before).fetch_one(tx.connection()).await?;
     let wallet_account = wallet.source_account("Liabilities:Wallet")?;
     // Verify every entry before the boundary: selecting only current Wallet
     // postings would miss a corrupted posting whose account ID was changed.
     let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT e.entry_id FROM ledger_{tenant}.entries e WHERE e.log_index IS NOT NULL AND ($1::bigint IS NULL OR e.log_index<$1) ORDER BY e.log_index LIMIT $2")))
-        .bind(before).bind((ACTIVITY_LIMIT + 1) as i64).fetch_all(&mut **tx).await?;
+        .bind(before).bind((ACTIVITY_LIMIT + 1) as i64).fetch_all(tx.connection()).await?;
     if ids.len() > ACTIVITY_LIMIT {
         return Ok(proof.uncertain("walletActivityReviewLimit"));
     }
     let mut activity = Vec::new();
     let mut pending = 0i64;
     for chunk in ids.chunks(ACTIVITY_LIMIT) {
-        let entries = match crate::ledger_source::entries_in(tx, tenant, chunk).await {
+        let entries = match crate::ledger_source::entries_in(tx.connection(), tenant, chunk).await {
             Ok(entries) => entries,
             Err(PostgresError::Integrity(_) | PostgresError::Malformed(_)) => {
                 return Ok(proof.uncertain("walletActivityUnproven"));
@@ -551,7 +556,7 @@ struct PriorCash {
 /// Count actual complete prior Cash returns, irrespective of interrupted state.
 /// Legacy wrong-direction or incompatible effects cannot authorize pool debits.
 async fn prior_cash_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     dispute: Uuid,
     expected: i64,
@@ -567,7 +572,7 @@ async fn prior_cash_in(
             wallet.tenant_id()
         )))
         .bind(effect.original_entry_id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         return Ok((effect.actual_loss_minor == expected).then_some(PriorCash {
             cash:effect.actual_loss_minor,position,
@@ -578,7 +583,7 @@ async fn prior_cash_in(
     let key = format!("dispute-recharge/{dispute}");
     let id = *crate::entry_id_for(&key).as_uuid();
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT entry_id,idempotency_key,reverses,log_index FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2")))
-        .bind(id).bind(key.as_bytes()).fetch_all(&mut **tx).await?;
+        .bind(id).bind(key.as_bytes()).fetch_all(tx.connection()).await?;
     if rows.is_empty() {
         return Ok(Some(PriorCash {
             cash: 0,
@@ -591,7 +596,10 @@ async fn prior_cash_in(
         || rows[0].try_get::<Vec<u8>, _>("idempotency_key")? != key.as_bytes()
         || rows[0].try_get::<Option<Uuid>, _>("reverses")?.is_some()
         || rows[0].try_get::<Option<i64>, _>("log_index")?.is_none()
-        || wallet.verified_source_hash_in(tx, id).await?.is_none()
+        || wallet
+            .verified_source_hash_in(tx.connection(), id)
+            .await?
+            .is_none()
     {
         return Ok(None);
     }
@@ -600,13 +608,13 @@ async fn prior_cash_in(
         "SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)"
     )))
     .bind(id)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     if reversed {
         return Ok(None);
     }
     let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1")))
-        .bind(id).fetch_all(&mut **tx).await?;
+        .bind(id).fetch_all(tx.connection()).await?;
     let mut cash = 0i64;
     let mut allocated = 0i64;
     for row in rows {
@@ -639,6 +647,6 @@ async fn prior_cash_in(
     }
     Ok((cash == expected && allocated == cash && cash > 0).then_some(PriorCash {
         cash,position:rows_position,
-        evidence:serde_json::json!({"disputeId":dispute,"entryId":id,"contentHash":wallet.verified_source_hash_in(tx,id).await?,"cashMinor":cash,"logIndex":rows_position}),
+        evidence:serde_json::json!({"disputeId":dispute,"entryId":id,"contentHash":wallet.verified_source_hash_in(tx.connection(),id).await?,"cashMinor":cash,"logIndex":rows_position}),
     }))
 }

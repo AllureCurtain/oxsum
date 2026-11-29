@@ -2,7 +2,7 @@
 
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::Date;
 use uuid::Uuid;
 
@@ -24,13 +24,13 @@ impl Db {
         on: Date,
     ) -> Result<PlanUsageCorrection, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor =
             authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)
                 .await?;
         let scope = sqlx::query("SELECT j.organization_id,j.customer_plan_id,o.tenant_id FROM oxsum.invoice_journals j JOIN oxsum.organizations o USING(organization_id) WHERE j.journal_id=$1 AND j.business_id=$2")
-            .bind(request.journal_id).bind(business).fetch_optional(&mut *tx).await?
+            .bind(request.journal_id).bind(business).fetch_optional(tx.connection()).await?
             .ok_or_else(|| WalletError::NotFound("unknown plan journal".into()))?;
         let organization: Uuid = scope.try_get("organization_id")?;
         let plan: Uuid = scope.try_get("customer_plan_id")?;
@@ -42,7 +42,7 @@ impl Db {
         }
         let request_json = serde_json::to_value(request).map_err(error::invalid)?;
         if let Some(row) = sqlx::query("SELECT detail FROM oxsum.finance_audit WHERE business_id=$1 AND action='plan_usage.correct' AND idempotency_key=$2")
-            .bind(business).bind(&request.idempotency_key).fetch_optional(&mut *tx).await? {
+            .bind(business).bind(&request.idempotency_key).fetch_optional(tx.connection()).await? {
             let detail: serde_json::Value = row.try_get("detail")?;
             if detail["request"] != request_json {
                 return Err(WalletError::Conflict("correction key names different request terms".into()));
@@ -58,18 +58,18 @@ impl Db {
             "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text,0))",
         )
         .bind(organization.to_string())
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         sqlx::query("SELECT subscription_id FROM oxsum.org_subscriptions WHERE organization_id=$1 AND state='active' FOR UPDATE")
-            .bind(organization).fetch_optional(&mut *tx).await?;
+            .bind(organization).fetch_optional(tx.connection()).await?;
         sqlx::query("SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE")
-            .bind(plan).fetch_one(&mut *tx).await?;
+            .bind(plan).fetch_one(tx.connection()).await?;
         let journal = sqlx::query("SELECT j.*,p.authorization_kind,p.authorization_ref,p.period_start,p.period_end,p.customer_plan_id AS period_plan FROM oxsum.invoice_journals j JOIN oxsum.plan_periods p USING(plan_period_id) WHERE journal_id=$1 FOR UPDATE OF j")
-            .bind(request.journal_id).fetch_one(&mut *tx).await?;
+            .bind(request.journal_id).fetch_one(tx.connection()).await?;
         if let Some(row) =
             sqlx::query("SELECT report FROM oxsum.plan_usage_corrections WHERE journal_id=$1")
                 .bind(request.journal_id)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?
         {
             let mut report: PlanUsageCorrection =
@@ -105,7 +105,7 @@ impl Db {
                     .bind(report.original_entry_id).bind(report.entry_id).bind(report.duplicate_minor)
                     .bind(report.receivable_minor).bind(report.payable_minor)
                     .bind(serde_json::to_value(&report).map_err(error::invalid)?).bind(actor.user_id)
-                    .bind(&request.reason).bind(&request.idempotency_key).execute(&mut *tx).await?;
+                    .bind(&request.reason).bind(&request.idempotency_key).execute(tx.connection()).await?;
                 let sources = report.evidence["orderCashSources"]
                     .as_array()
                     .ok_or_else(|| error::invalid("validated funding sources missing"))?;
@@ -113,7 +113,7 @@ impl Db {
                     let order: Uuid = serde_json::from_value(source["orderId"].clone())
                         .map_err(error::invalid)?;
                     sqlx::query("INSERT INTO oxsum.plan_usage_correction_sources(journal_id,order_id) VALUES($1,$2)")
-                        .bind(report.journal_id).bind(order).execute(&mut *tx).await?;
+                        .bind(report.journal_id).bind(order).execute(tx.connection()).await?;
                 }
             }
             record_audit(&mut tx, business, actor.user_id, request, &report).await?;
@@ -126,7 +126,7 @@ impl Db {
 }
 
 async fn record_audit(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     actor: Uuid,
     request: &PlanUsageCorrectionRequest,
@@ -135,12 +135,12 @@ async fn record_audit(
     sqlx::query("INSERT INTO oxsum.finance_audit(audit_id,business_id,actor_user_id,action,target,detail,idempotency_key) VALUES($1,$2,$3,'plan_usage.correct',$4,$5,$6)")
         .bind(Uuid::new_v4()).bind(business).bind(actor).bind(request.journal_id.to_string())
         .bind(json!({"request":request,"report":report})).bind(&request.idempotency_key)
-        .execute(&mut **tx).await?;
+        .execute(tx.connection()).await?;
     Ok(())
 }
 
 async fn apply_documents(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     report: &PlanUsageCorrection,
 ) -> Result<(), WalletError> {
     let statement = report
@@ -150,26 +150,26 @@ async fn apply_documents(
     // erroneous usage line without relabeling it as a PSP refund or discount.
     sqlx::query("INSERT INTO oxsum.invoice_journal_lines(line_id,journal_id,kind,amount_minor,description,source_ref) VALUES($1,$2,'usage_overage',$3,'Correction of previously settled usage billed twice',$4)")
         .bind(Uuid::new_v4()).bind(report.journal_id).bind(-report.duplicate_minor).bind(report.correction_id)
-        .execute(&mut **tx).await?;
+        .execute(tx.connection()).await?;
     sqlx::query("UPDATE oxsum.invoice_journals SET total_minor=$2,settled_minor=$3,updated_at=now() WHERE journal_id=$1")
-        .bind(report.journal_id).bind(report.after_total_minor).bind(report.after_settled_minor).execute(&mut **tx).await?;
+        .bind(report.journal_id).bind(report.after_total_minor).bind(report.after_settled_minor).execute(tx.connection()).await?;
     if report.after_total_minor == report.after_settled_minor {
         sqlx::query("UPDATE oxsum.invoice_journals SET state='paid',paid_at=COALESCE(paid_at,now()),updated_at=now() WHERE journal_id=$1 AND state='posted'")
-            .bind(report.journal_id).execute(&mut **tx).await?;
+            .bind(report.journal_id).execute(tx.connection()).await?;
     }
     sqlx::query("INSERT INTO oxsum.plan_statement_lines(line_id,statement_id,kind,amount_minor,description,source_ref) VALUES($1,$2,'usage',$3,'Correction of previously settled usage billed twice',$4)")
         .bind(Uuid::new_v4()).bind(statement).bind(-report.duplicate_minor).bind(report.correction_id)
-        .execute(&mut **tx).await?;
+        .execute(tx.connection()).await?;
     if report.payable_minor > 0 {
         sqlx::query("INSERT INTO oxsum.plan_statement_lines(line_id,statement_id,kind,amount_minor,description,source_ref) VALUES($1,$2,'payment_applied',$3,'Excess collection moved to refund payable; cash has not been returned',$4)")
             .bind(Uuid::new_v4()).bind(statement).bind(report.payable_minor).bind(report.correction_id)
-            .execute(&mut **tx).await?;
+            .execute(tx.connection()).await?;
     }
     sqlx::query("UPDATE oxsum.plan_statements SET total_minor=$2,paid_minor=$3,updated_at=now() WHERE statement_id=$1")
-        .bind(statement).bind(report.after_total_minor).bind(report.after_settled_minor).execute(&mut **tx).await?;
+        .bind(statement).bind(report.after_total_minor).bind(report.after_settled_minor).execute(tx.connection()).await?;
     if report.after_total_minor == report.after_settled_minor {
         sqlx::query("UPDATE oxsum.plan_statements SET state='paid',paid_at=COALESCE(paid_at,now()),updated_at=now() WHERE statement_id=$1 AND state IN ('issued','past_due')")
-            .bind(statement).execute(&mut **tx).await?;
+            .bind(statement).execute(tx.connection()).await?;
         // The caller already locked this plan before journal/ledger/statement.
         // Retained document-only voids remain debt; renewal and manual flags
         // are independent of this correction's debt-restoration decision.
@@ -177,7 +177,7 @@ async fn apply_documents(
             "SELECT customer_plan_id FROM oxsum.invoice_journals WHERE journal_id=$1",
         )
         .bind(report.journal_id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         crate::plan_debt::refresh_in(tx, plan).await?;
     }

@@ -3,7 +3,7 @@
 use serde::Serialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::Date;
 use uuid::Uuid;
 
@@ -63,7 +63,7 @@ pub(super) struct ExactEntry {
 
 /// Validate the old wrong entry or the new compensation, never a general reversal.
 pub(super) async fn entry_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     dispute: Uuid,
     correction: bool,
@@ -79,7 +79,7 @@ pub(super) async fn entry_in(
     let id = *crate::entry_id_for(&key).as_uuid();
     let tenant = wallet.tenant_id();
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT entry_id,idempotency_key,reverses,log_index,booking_date FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2")))
-        .bind(id).bind(key.as_bytes()).fetch_all(&mut **tx).await?;
+        .bind(id).bind(key.as_bytes()).fetch_all(tx.connection()).await?;
     if rows.is_empty() {
         return Ok(None);
     }
@@ -95,9 +95,9 @@ pub(super) async fn entry_in(
         "SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)"
     )))
     .bind(id)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
-    let hash = wallet.verified_source_hash_in(tx, id).await?;
+    let hash = wallet.verified_source_hash_in(tx.connection(), id).await?;
     if reversed || hash.is_none() {
         return Err(review("entry is reversed or canonical bytes are unproven"));
     }
@@ -112,7 +112,7 @@ pub(super) async fn entry_in(
         credit: 0,
     };
     let postings=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1")))
-        .bind(id).fetch_all(&mut **tx).await?;
+        .bind(id).fetch_all(tx.connection()).await?;
     if (!correction && postings.len() != 2) || (correction && !(2..=3).contains(&postings.len())) {
         return Err(review("entry posting count differs"));
     }
@@ -159,12 +159,12 @@ pub(super) async fn entry_in(
 
 /// Check current immutable terminal ownership and the original approval audit.
 pub(super) async fn source_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     dispute: Uuid,
 ) -> Result<Source, WalletError> {
     let row=sqlx::query("SELECT d.*,p.business_id,p.organization_id AS order_customer,p.merchant_id AS order_merchant,p.merchant_version_id,p.provider_payment_id,p.purpose,p.status,p.paid_at,p.amount_minor AS order_amount,p.display_amount_minor,p.display_currency,m.business_id AS merchant_business,m.account_id AS provider_account,m.mode AS merchant_mode,o.tenant_id FROM oxsum.disputes d JOIN oxsum.payment_orders p USING(order_id) JOIN oxsum.merchant_accounts m ON m.merchant_id=d.merchant_id JOIN oxsum.organizations o ON o.organization_id=d.organization_id WHERE d.dispute_id=$1 FOR UPDATE OF d")
-        .bind(dispute).fetch_optional(&mut **tx).await?.ok_or_else(||WalletError::NotFound("unknown dispute".into()))?;
+        .bind(dispute).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("unknown dispute".into()))?;
     let business: Uuid = row.try_get("business_id")?;
     let organization: Uuid = row.try_get("organization_id")?;
     let order: Uuid = row.try_get("order_id")?;
@@ -212,7 +212,7 @@ pub(super) async fn source_in(
         .try_get::<Option<Uuid>, _>("resolved_by")?
         .ok_or_else(|| review("original resolution actor is missing"))?;
     let audit=sqlx::query("SELECT actor_user_id,action,target,detail,note_id FROM oxsum.finance_audit WHERE audit_id=$1 AND business_id=$2")
-        .bind(audit_id).bind(business).fetch_optional(&mut **tx).await?.ok_or_else(||review("original resolution audit is missing"))?;
+        .bind(audit_id).bind(business).fetch_optional(tx.connection()).await?.ok_or_else(||review("original resolution audit is missing"))?;
     let detail: serde_json::Value = audit.try_get("detail")?;
     if audit.try_get::<Uuid, _>("actor_user_id")? != actor
         || actor.is_nil()
@@ -264,7 +264,7 @@ pub(super) async fn source_in(
 }
 
 pub(super) async fn event_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     source: &Source,
     receipt: Uuid,
 ) -> Result<serde_json::Value, WalletError> {
@@ -272,7 +272,7 @@ pub(super) async fn event_in(
         return Err(review("receipt is not the original exact case receipt"));
     }
     let row=sqlx::query("SELECT e.*,b.payment_id AS bound_payment,b.organization_id AS bound_customer,b.amount_minor AS bound_amount,b.currency AS bound_currency,b.purpose AS bound_purpose FROM oxsum.merchant_event_inbox e LEFT JOIN oxsum.merchant_payment_refs r ON r.merchant_id=e.merchant_id AND r.provider_payment_id=e.normalized->>'providerPaymentId' LEFT JOIN oxsum.merchant_payment_bindings b ON b.payment_id=r.payment_id AND b.merchant_id=e.merchant_id AND b.version_id=e.version_id WHERE e.receipt_id=$1")
-        .bind(receipt).fetch_optional(&mut **tx).await?.ok_or_else(||review("exact authenticated receipt is missing"))?;
+        .bind(receipt).fetch_optional(tx.connection()).await?.ok_or_else(||review("exact authenticated receipt is missing"))?;
     let normalized: serde_json::Value = row.try_get("normalized")?;
     let mut event: VerifiedMerchantEvent =
         serde_json::from_value(normalized.clone()).map_err(error::invalid)?;
