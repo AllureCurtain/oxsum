@@ -2493,7 +2493,7 @@ async fn settlement_fault_world(slug: &str, stream: bool, before_evidence: bool)
     } else {
         "CREATE TRIGGER fail_financial_write BEFORE UPDATE OF closed_at ON oxsum.usage_recovery FOR EACH ROW EXECUTE FUNCTION oxsum.fail_financial_write();"
     };
-    sqlx::raw_sql(&format!("CREATE FUNCTION oxsum.fail_financial_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture persistence failure'; END $$; {statement}"))
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.fail_financial_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture persistence failure'; END $$; {statement}")))
         .execute(&world.pool).await.unwrap();
     world
 }

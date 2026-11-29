@@ -308,9 +308,9 @@ async fn refund_order_in(
     tx: &mut Transaction<'_, Postgres>,
     order_id: Uuid,
 ) -> Result<Option<RefundOrder>, WalletError> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {REFUND_ORDER_COLS} FROM oxsum.payment_orders WHERE order_id=$1 FOR UPDATE"
-    ))
+    )))
     .bind(order_id)
     .fetch_optional(&mut **tx)
     .await?;
@@ -321,9 +321,9 @@ async fn refund_in(
     tx: &mut Transaction<'_, Postgres>,
     refund_id: Uuid,
 ) -> Result<Option<OrderRefund>, WalletError> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{REFUND_SELECT} WHERE r.refund_id=$1 FOR UPDATE OF r"
-    ))
+    )))
     .bind(refund_id)
     .fetch_optional(&mut **tx)
     .await?;
@@ -449,9 +449,9 @@ impl Db {
             .execute(&mut *tx)
             .await?;
         // A replayed request answers its own refund before anything else.
-        if let Some(row) = sqlx::query(&format!(
+        if let Some(row) = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{REFUND_SELECT} WHERE r.organization_id=$1 AND r.request_key=$2"
-        ))
+        )))
         .bind(organization)
         .bind(&request.request_key)
         .fetch_optional(&mut *tx)
@@ -591,9 +591,9 @@ impl Db {
         organization: Uuid,
         order_id: Uuid,
     ) -> Result<Vec<OrderRefund>, WalletError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{REFUND_SELECT} WHERE r.order_id=$1 AND r.organization_id=$2 ORDER BY r.created_at"
-        ))
+        )))
         .bind(order_id)
         .bind(organization)
         .fetch_all(self.pool())
@@ -1098,18 +1098,18 @@ impl Db {
             return Ok(None);
         };
         let rows = if let Some(provider_refund) = event.refund_id.as_deref() {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "{REFUND_SELECT} WHERE r.order_id=$1 AND (r.provider_refund_id=$2 OR \
                  (r.provider_refund_id IS NULL AND r.hyperswitch_body_id AND r.refund_id::text=$2)) FOR UPDATE OF r"
-            )).bind(order_id).bind(provider_refund).fetch_all(&mut **tx).await?
+            ))).bind(order_id).bind(provider_refund).fetch_all(&mut **tx).await?
         } else {
-            let retained = sqlx::query(&format!(
+            let retained = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "{REFUND_SELECT} WHERE r.order_id=$1 AND (EXISTS(SELECT 1 FROM oxsum.nonplan_refund_effects e WHERE e.refund_id=r.refund_id AND e.event_receipt_id=$2) OR EXISTS(SELECT 1 FROM oxsum.statement_payment_effects e WHERE e.source_ref=r.refund_id AND e.kind='refund' AND e.event_receipt_id=$2)) FOR UPDATE OF r"
-            )).bind(order_id).bind(receipt.id).fetch_all(&mut **tx).await?;
+            ))).bind(order_id).bind(receipt.id).fetch_all(&mut **tx).await?;
             if retained.is_empty() {
-                sqlx::query(&format!(
+                sqlx::query(sqlx::AssertSqlSafe(format!(
                     "{REFUND_SELECT} WHERE r.order_id=$1 AND r.state='provider_pending' FOR UPDATE OF r"
-                ))
+                )))
                 .bind(order_id)
                 .fetch_all(&mut **tx)
                 .await?
@@ -1278,11 +1278,11 @@ impl Db {
         if !(1..=100).contains(&limit) {
             return Err(invalid("limit must be 1..100"));
         }
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{REFUND_SELECT} WHERE r.state='provider_pending' AND r.next_retry_at <= now() AND e.refund_id IS NULL \
              AND EXISTS(SELECT 1 FROM oxsum.payment_orders p WHERE p.order_id=r.order_id AND p.source='provider' AND p.merchant_id IS NOT NULL AND p.merchant_version_id IS NOT NULL AND p.provider_payment_id IS NOT NULL) \
              ORDER BY r.next_retry_at LIMIT $1"
-        ))
+        )))
         .bind(limit)
         .fetch_all(self.pool())
         .await?;
@@ -1351,10 +1351,12 @@ impl Db {
         &self,
         refund_id: Uuid,
     ) -> Result<Option<RefundRetryTarget>, WalletError> {
-        let row = sqlx::query(&format!("{REFUND_SELECT} WHERE r.refund_id=$1"))
-            .bind(refund_id)
-            .fetch_optional(self.pool())
-            .await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{REFUND_SELECT} WHERE r.refund_id=$1"
+        )))
+        .bind(refund_id)
+        .fetch_optional(self.pool())
+        .await?;
         let Some(refund) = row.as_ref().map(refund_from_row).transpose()? else {
             return Ok(None);
         };
@@ -1391,10 +1393,10 @@ impl Db {
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{REFUND_SELECT} WHERE r.business_id=$1 AND ($2::uuid IS NULL OR r.refund_id>$2) \
              ORDER BY r.refund_id LIMIT $3"
-        ))
+        )))
         .bind(business)
         .bind(after)
         .bind(limit + 1)

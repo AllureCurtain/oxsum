@@ -32,11 +32,11 @@ pub(crate) async fn standing_in(
     connection: &mut sqlx::PgConnection,
     plan: Uuid,
 ) -> Result<(i64, Option<OffsetDateTime>), WalletError> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{DEBTS} SELECT COALESCE(SUM(outstanding),0)::bigint AS outstanding,\
          MIN(due_at) FILTER(WHERE outstanding>0) AS next_due \
          FROM plan_debts WHERE customer_plan_id=$1"
-    ))
+    )))
     .bind(plan)
     .fetch_one(connection)
     .await?;
@@ -47,10 +47,10 @@ pub(crate) async fn organization_outstanding_in(
     connection: &mut sqlx::PgConnection,
     organization: Uuid,
 ) -> Result<i64, WalletError> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "{DEBTS} SELECT COALESCE(SUM(outstanding),0)::bigint FROM plan_debts \
          WHERE organization_id=$1"
-    ))
+    )))
     .bind(organization)
     .fetch_one(connection)
     .await?)
@@ -62,13 +62,13 @@ pub(crate) async fn refresh_in(
     tx: &mut Transaction<'_, Postgres>,
     plan: Uuid,
 ) -> Result<(), WalletError> {
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "{DEBTS} UPDATE oxsum.customer_plans p SET dunning_suspended_at=\
          CASE WHEN EXISTS(SELECT 1 FROM plan_debts d WHERE d.customer_plan_id=p.customer_plan_id \
            AND d.outstanding>0 AND d.due_at+(p.grace_days*interval '1 day')<=now()) \
          THEN COALESCE(p.dunning_suspended_at,now()) ELSE NULL END,updated_at=now() \
          WHERE p.customer_plan_id=$1"
-    ))
+    )))
     .bind(plan)
     .execute(&mut **tx)
     .await?;
@@ -79,13 +79,13 @@ pub(crate) async fn admission_suspended_in(
     connection: &mut sqlx::PgConnection,
     organization: Uuid,
 ) -> Result<bool, WalletError> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "{DEBTS} SELECT EXISTS(SELECT 1 FROM oxsum.customer_plans p \
          WHERE p.organization_id=$1 AND p.state IN ('pending_payment','active','renewal_pending','past_due') \
            AND (p.dunning_suspended_at IS NOT NULL OR EXISTS(\
              SELECT 1 FROM plan_debts d WHERE d.customer_plan_id=p.customer_plan_id \
                AND d.outstanding>0 AND d.due_at+(p.grace_days*interval '1 day')<=now())))"
-    ))
+    )))
     .bind(organization)
     .fetch_one(connection)
     .await?)

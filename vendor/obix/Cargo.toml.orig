@@ -1,0 +1,79 @@
+[package]
+name = "obix"
+version = "0.21.1"
+edition = "2024"
+license = "Apache-2.0"
+description = "Implementation of outbox backed by PG / sqlx"
+repository = "https://github.com/GaloyMoney/obix"
+documentation = "https://docs.rs/obix"
+categories = ["database"]
+
+[features]
+
+default = ["default-tables"]
+
+fail-on-warnings = ["obix-macros/fail-on-warnings"]
+tracing = [
+  "es-entity/tracing-context",
+  "obix-macros/tracing"
+]
+default-tables = []
+test-utils = ["tokio/time"]
+
+[dependencies]
+obix-macros = { workspace = true }
+
+es-entity = { workspace = true, features = ["errlanes-tracing"] }
+
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+chrono = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+futures = { workspace = true }
+imbl = { workspace = true }
+job = { workspace = true }
+async-trait = { workspace = true }
+bon = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+anyhow = { workspace = true }
+opentelemetry = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
+tracing-opentelemetry = { workspace = true }
+tracing-subscriber = { workspace = true }
+uuid = { workspace = true }
+serial_test = { version = "4", features = ["file_locks"] }
+
+[workspace]
+resolver = "2"
+members = [
+  "obix-macros",
+]
+
+[workspace.dependencies]
+
+obix-macros = { path = "obix-macros", version = "0.21.1" }
+
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["raw_value"] }
+es-entity = "0.24.0"
+anyhow = "1.0"
+tokio = { version = "1.52", features = ["rt-multi-thread", "macros"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["macros", "migrate", "runtime-tokio", "tls-rustls-ring", "postgres", "uuid", "chrono", "json" ] }
+chrono = { version = "0.4", features = ["clock", "serde"], default-features = false }
+tracing = { version = "0.1" }
+futures = "0.3"
+opentelemetry = "0.33"
+opentelemetry_sdk = "0.33"
+tracing-opentelemetry = "0.34"
+tracing-subscriber = "0.3"
+uuid = "1"
+imbl = { version = "7.0", features = ["serde"] }
+job = { version = "0.21.0", features = ["es-entity"] }
+async-trait = "0.1"
+bon = "3"

@@ -236,10 +236,10 @@ async fn issue_in(
         statement_id: statement,
         preview: preview.clone(),
     };
-    let boundary: i64 = sqlx::query_scalar(&format!(
+    let boundary: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COALESCE(MAX(log_index),0)::bigint FROM ledger_{}.entries",
         wallet.tenant_id()
-    ))
+    )))
     .fetch_one(&mut **tx)
     .await?;
     sqlx::query("INSERT INTO oxsum.invoice_corrections(correction_id,business_id,organization_id,actor_user_id,predecessor_journal_id,predecessor_statement_id,journal_id,statement_id,source_revision,idempotency_key,reason,request,result,entry_id,entry_hash,ledger_boundary) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)")

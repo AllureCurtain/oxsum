@@ -401,7 +401,7 @@ impl Db {
              ORDER BY u.settled_at DESC LIMIT $2",
             e = entries(schema)
         );
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
             .bind(&tenant.tenant_id)
             .bind(SAMPLE_LIMIT)
             .fetch_all(self.pool())
@@ -423,7 +423,7 @@ impl Db {
              ORDER BY e.recorded_at DESC LIMIT $1",
             e = entries(schema)
         );
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
             .bind(SAMPLE_LIMIT)
             .fetch_all(self.pool())
             .await?;
@@ -453,11 +453,11 @@ impl Db {
             "SELECT entry_id FROM {e} WHERE entry_id = ANY($1)",
             e = entries(schema)
         );
-        let present: Vec<Uuid> = sqlx::query_scalar(&sql)
+        let present: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(&hold_ids)
             .fetch_all(self.pool())
             .await?;
-        let settled: Vec<Uuid> = sqlx::query_scalar(&sql)
+        let settled: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(&settle_ids)
             .fetch_all(self.pool())
             .await?;
@@ -489,7 +489,9 @@ impl Db {
              WHERE convert_from(e.idempotency_key, 'UTF8') LIKE 'req-%:hold'",
             e = entries(schema)
         );
-        let candidates: Vec<String> = sqlx::query_scalar(&sql).fetch_all(self.pool()).await?;
+        let candidates: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
+            .fetch_all(self.pool())
+            .await?;
         let settle_ids: Vec<Uuid> = candidates
             .iter()
             .map(|k| *entry_id_for(&settlement_key_for(k)).as_uuid())
@@ -498,7 +500,7 @@ impl Db {
             "SELECT entry_id FROM {e} WHERE entry_id = ANY($1)",
             e = entries(schema)
         );
-        let settled: Vec<Uuid> = sqlx::query_scalar(&sql)
+        let settled: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(&settle_ids)
             .fetch_all(self.pool())
             .await?;
@@ -526,7 +528,9 @@ impl Db {
              FROM {e}",
             e = entries(schema)
         );
-        let row = sqlx::query(&sql).fetch_one(self.pool()).await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+            .fetch_one(self.pool())
+            .await?;
         let sequenced: i64 = row.try_get("sequenced")?;
         let top: Option<i64> = row.try_get("top")?;
         let stale: i64 = row.try_get("stale")?;
@@ -616,7 +620,7 @@ impl Db {
                    AND d.status <> 'reversed' AND ({missing}) \
                  ORDER BY d.created_at DESC LIMIT $2"
             );
-            let rows = sqlx::query(&sql)
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
                 .bind(tenant.organization_id)
                 .bind(SAMPLE_LIMIT)
                 .fetch_all(self.pool())

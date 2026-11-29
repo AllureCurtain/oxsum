@@ -363,12 +363,12 @@ async fn opening_a_wallet_tightens_a_ledger_written_under_the_old_rule() {
     // simulated old ledger weakens them the same way.
     // The schema is assembled from this test's own generated tenant id, never
     // from input.
-    let weakened = sqlx::query(&format!(
+    let weakened = sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE ledger_{tenant}.accounts SET balance_limit = CASE \
              WHEN path = 'Assets:CreditFacility' THEN 'unlimited' ELSE 'no_debit' END \
          WHERE path IN ('Liabilities:Wallet', 'Equity:Bonus', 'Equity:Promo', \
                         'Liabilities:CreditLine', 'Assets:CreditFacility')"
-    ))
+    )))
     .execute(&pool)
     .await
     .unwrap();
@@ -377,33 +377,33 @@ async fn opening_a_wallet_tightens_a_ledger_written_under_the_old_rule() {
     // Including the constraint that stored code was allowed by. `CREATE TABLE IF NOT EXISTS`
     // would leave it exactly as it is, so the migration has to widen it — otherwise the limit
     // below cannot be written at all.
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "ALTER TABLE ledger_{tenant}.accounts DROP CONSTRAINT accounts_balance_limit"
-    ))
+    )))
     .execute(&pool)
     .await
     .unwrap();
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "ALTER TABLE ledger_{tenant}.accounts ADD CONSTRAINT accounts_balance_limit \
          CHECK (balance_limit IN ('unlimited', 'no_credit', 'no_debit'))"
-    ))
+    )))
     .execute(&pool)
     .await
     .unwrap();
     // The simulated older engine did not record today's canonical schema.
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE ledger_{tenant}.ledger_meta SET schema_revision = NULL"
-    ))
+    )))
     .execute(&pool)
     .await
     .unwrap();
 
     let w = Wallet::open(pool.clone(), &tenant).await.unwrap();
-    let stored: Vec<String> = sqlx::query_scalar(&format!(
+    let stored: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT balance_limit FROM ledger_{tenant}.accounts \
          WHERE path IN ('Liabilities:Wallet', 'Equity:Bonus', 'Equity:Promo', \
                         'Liabilities:CreditLine', 'Assets:CreditFacility') ORDER BY path"
-    ))
+    )))
     .fetch_all(&pool)
     .await
     .unwrap();
@@ -515,10 +515,10 @@ async fn a_cold_wallet_reopen_does_not_interrupt_an_atomic_settlement() {
     let mut settlement = first_pool.begin().await.unwrap();
     // These are the relation locks an outstanding-hold read retains before
     // appending. Keep them controlled until the independent reopen returns.
-    let entries: i64 = sqlx::query_scalar(&format!(
+    let entries: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(DISTINCT e.entry_id) FROM ledger_{name}.entries e \
          JOIN ledger_{name}.postings p USING (entry_id)"
-    ))
+    )))
     .fetch_one(&mut *settlement)
     .await
     .unwrap();

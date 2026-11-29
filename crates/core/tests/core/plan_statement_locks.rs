@@ -374,12 +374,12 @@ async fn refund_and_staff_review_serialize_without_a_statement_plan_cycle() {
                 .await
                 .unwrap();
         assert_eq!(allocations, 1);
-        let cash: i64 = sqlx::query_scalar(&format!(
+        let cash: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT SUM(CASE WHEN p.direction='D' THEN p.amount_minor ELSE -p.amount_minor END)::bigint \
              FROM ledger_{0}.postings p JOIN ledger_{0}.accounts a USING(account_index) \
              WHERE a.path='Assets:Cash' AND p.layer='settled'",
             w.wallet.tenant_id()
-        ))
+        )))
         .fetch_one(&w.pool)
         .await
         .unwrap();

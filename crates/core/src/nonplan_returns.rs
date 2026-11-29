@@ -261,7 +261,7 @@ async fn inspect_source_in(
         return Ok(proof.uncertain("originalFulfillmentUnproven"));
     }
     let tenant = wallet.tenant_id();
-    let rows = sqlx::query(&format!("SELECT entry_id,idempotency_key,encode(content_hash,'hex') AS hash,reverses,log_index FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2"))
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT entry_id,idempotency_key,encode(content_hash,'hex') AS hash,reverses,log_index FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2")))
         .bind(id).bind(key.as_bytes()).fetch_all(&mut **tx).await?;
     if rows.len() != 1
         || rows[0].try_get::<Uuid, _>("entry_id")? != id
@@ -277,16 +277,16 @@ async fn inspect_source_in(
         return Ok(proof.uncertain("originalEntryHashUnproven"));
     }
     proof.content_hash = Some(hash);
-    let reversed: bool = sqlx::query_scalar(&format!(
+    let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)"
-    ))
+    )))
     .bind(id)
     .fetch_one(&mut **tx)
     .await?;
     if reversed {
         return Ok(proof.uncertain("originalEntryReversed"));
     }
-    let postings = sqlx::query(&format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1"))
+    let postings = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1")))
         .bind(id).fetch_all(&mut **tx).await?;
     let mut cash = 0i64;
     for posting in postings {
@@ -338,9 +338,9 @@ async fn inspect_source_in(
         // A later return cannot consume source at the old return's boundary,
         // regardless of its later allocation or recovery state.
         let return_id = *crate::entry_id_for(&format!("order-refund/{id}")).as_uuid();
-        let position: Option<i64> = sqlx::query_scalar(&format!(
+        let position: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT log_index FROM ledger_{tenant}.entries WHERE entry_id=$1"
-        ))
+        )))
         .bind(return_id)
         .fetch_optional(&mut **tx)
         .await?
@@ -387,9 +387,9 @@ async fn inspect_source_in(
             }
             return Ok(proof.uncertain("priorRefundHistory"));
         };
-        let position: i64 = sqlx::query_scalar(&format!(
+        let position: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT log_index FROM ledger_{tenant}.entries WHERE entry_id=$1"
-        ))
+        )))
         .bind(effect.cash_entry_id)
         .fetch_one(&mut **tx)
         .await?;
@@ -439,12 +439,12 @@ async fn inspect_source_in(
     if before.is_some_and(|upper| position >= upper) {
         return Ok(proof.uncertain("originalEntryAfterReturn"));
     }
-    proof.ledger_boundary=sqlx::query_scalar(&format!("SELECT MAX(log_index) FROM ledger_{tenant}.entries WHERE $1::bigint IS NULL OR log_index<$1"))
+    proof.ledger_boundary=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT MAX(log_index) FROM ledger_{tenant}.entries WHERE $1::bigint IS NULL OR log_index<$1")))
         .bind(before).fetch_one(&mut **tx).await?;
     let wallet_account = wallet.source_account("Liabilities:Wallet")?;
     // Verify every entry before the boundary: selecting only current Wallet
     // postings would miss a corrupted posting whose account ID was changed.
-    let ids: Vec<Uuid> = sqlx::query_scalar(&format!("SELECT e.entry_id FROM ledger_{tenant}.entries e WHERE e.log_index IS NOT NULL AND ($1::bigint IS NULL OR e.log_index<$1) ORDER BY e.log_index LIMIT $2"))
+    let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT e.entry_id FROM ledger_{tenant}.entries e WHERE e.log_index IS NOT NULL AND ($1::bigint IS NULL OR e.log_index<$1) ORDER BY e.log_index LIMIT $2")))
         .bind(before).bind((ACTIVITY_LIMIT + 1) as i64).fetch_all(&mut **tx).await?;
     if ids.len() > ACTIVITY_LIMIT {
         return Ok(proof.uncertain("walletActivityReviewLimit"));
@@ -562,10 +562,10 @@ async fn prior_cash_in(
         Err(error) => return Err(error),
     };
     if let Some(effect) = correction {
-        let position: Option<i64> = sqlx::query_scalar(&format!(
+        let position: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT log_index FROM ledger_{}.entries WHERE entry_id=$1",
             wallet.tenant_id()
-        ))
+        )))
         .bind(effect.original_entry_id)
         .fetch_one(&mut **tx)
         .await?;
@@ -577,7 +577,7 @@ async fn prior_cash_in(
     let tenant = wallet.tenant_id();
     let key = format!("dispute-recharge/{dispute}");
     let id = *crate::entry_id_for(&key).as_uuid();
-    let rows = sqlx::query(&format!("SELECT entry_id,idempotency_key,reverses,log_index FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2"))
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT entry_id,idempotency_key,reverses,log_index FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2")))
         .bind(id).bind(key.as_bytes()).fetch_all(&mut **tx).await?;
     if rows.is_empty() {
         return Ok(Some(PriorCash {
@@ -596,16 +596,16 @@ async fn prior_cash_in(
         return Ok(None);
     }
     let rows_position: Option<i64> = rows[0].try_get("log_index")?;
-    let reversed: bool = sqlx::query_scalar(&format!(
+    let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)"
-    ))
+    )))
     .bind(id)
     .fetch_one(&mut **tx)
     .await?;
     if reversed {
         return Ok(None);
     }
-    let rows=sqlx::query(&format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1"))
+    let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1")))
         .bind(id).fetch_all(&mut **tx).await?;
     let mut cash = 0i64;
     let mut allocated = 0i64;

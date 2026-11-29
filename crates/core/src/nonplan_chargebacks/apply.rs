@@ -85,7 +85,7 @@ pub(crate) async fn effect_in(
     {
         return Err(evidence::review("retained original funding hash differs"));
     }
-    let funding_valid:bool=sqlx::query_scalar(&format!("SELECT EXISTS(SELECT 1 FROM ledger_{}.entries e WHERE entry_id=$1 AND idempotency_key=$2 AND reverses IS NULL AND log_index IS NOT NULL AND log_index<$3 AND NOT EXISTS(SELECT 1 FROM ledger_{}.entries r WHERE r.reverses=e.entry_id))",wallet.tenant_id(),wallet.tenant_id()))
+    let funding_valid:bool=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT EXISTS(SELECT 1 FROM ledger_{}.entries e WHERE entry_id=$1 AND idempotency_key=$2 AND reverses IS NULL AND log_index IS NOT NULL AND log_index<$3 AND NOT EXISTS(SELECT 1 FROM ledger_{}.entries r WHERE r.reverses=e.entry_id))",wallet.tenant_id(),wallet.tenant_id())))
         .bind(funding).bind(format!("payment-order:{}",effect.order_id).as_bytes()).bind(source.original.position).fetch_one(&mut **tx).await?;
     if !funding_valid {
         return Err(evidence::review(
@@ -153,10 +153,10 @@ pub(super) async fn inspect_in(
             "original funding, activity or prior returns are unproven",
         ));
     }
-    let funding_position: Option<i64> = sqlx::query_scalar(&format!(
+    let funding_position: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT log_index FROM ledger_{}.entries WHERE entry_id=$1",
         wallet.tenant_id()
-    ))
+    )))
     .bind(allocation.entry_id)
     .fetch_optional(&mut **tx)
     .await?

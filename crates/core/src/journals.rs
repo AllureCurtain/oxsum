@@ -303,13 +303,13 @@ impl Db {
         if !(1..=100).contains(&limit) {
             return Err(invalid("limit must be 1..100"));
         }
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals \
              WHERE organization_id=$1 AND state <> 'draft' \
                AND ($2::uuid IS NULL OR (created_at, journal_id) < \
                     (SELECT created_at, journal_id FROM oxsum.invoice_journals WHERE journal_id=$2)) \
              ORDER BY created_at DESC, journal_id DESC LIMIT $3"
-        ))
+        )))
         .bind(organization_id)
         .bind(after)
         .bind(limit + 1)
@@ -369,10 +369,10 @@ impl Db {
         &self,
         journal_id: Uuid,
     ) -> Result<Vec<InvoiceJournalLine>, WalletError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {LINE_COLS} FROM oxsum.invoice_journal_lines \
              WHERE journal_id=$1 ORDER BY created_at, line_id"
-        ))
+        )))
         .bind(journal_id)
         .fetch_all(self.pool())
         .await?;
@@ -415,7 +415,7 @@ impl Db {
             crate::BusinessCapability::ReportsRead,
         )
         .await?;
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals \
              WHERE business_id=$1 AND state <> 'draft' \
                AND ($3::text IS NULL OR state=$3) \
@@ -424,7 +424,7 @@ impl Db {
                AND ($2::uuid IS NULL OR (created_at, journal_id) < \
                     (SELECT created_at, journal_id FROM oxsum.invoice_journals WHERE journal_id=$2)) \
              ORDER BY created_at DESC, journal_id DESC LIMIT $6"
-        ))
+        )))
         .bind(business)
         .bind(after)
         .bind(state)
@@ -727,9 +727,9 @@ pub(crate) async fn journal_in(
     tx: &mut Transaction<'_, Postgres>,
     journal_id: Uuid,
 ) -> Result<Option<InvoiceJournal>, WalletError> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals WHERE journal_id=$1 FOR UPDATE"
-    ))
+    )))
     .bind(journal_id)
     .fetch_optional(&mut **tx)
     .await?;
@@ -742,7 +742,7 @@ pub(crate) async fn journal_snapshot_in(
     organization: Uuid,
     journal: Uuid,
 ) -> Result<Option<InvoiceJournalDetail>, WalletError> {
-    let row=sqlx::query(&format!("SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals WHERE journal_id=$1 AND organization_id=$2 AND state<>'draft'"))
+    let row=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals WHERE journal_id=$1 AND organization_id=$2 AND state<>'draft'")))
         .bind(journal).bind(organization).fetch_optional(&mut **tx).await?;
     let Some(row) = row else { return Ok(None) };
     Ok(Some(InvoiceJournalDetail {
@@ -773,10 +773,10 @@ async fn journal_lines_in(
     tx: &mut Transaction<'_, Postgres>,
     journal_id: Uuid,
 ) -> Result<Vec<InvoiceJournalLine>, WalletError> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {LINE_COLS} FROM oxsum.invoice_journal_lines \
          WHERE journal_id=$1 ORDER BY created_at, line_id"
-    ))
+    )))
     .bind(journal_id)
     .fetch_all(&mut **tx)
     .await?;
@@ -836,9 +836,9 @@ impl Db {
 
     /// Reads one journal by id — the row the detail and staff reads project.
     async fn journal_row(&self, journal_id: Uuid) -> Result<Option<InvoiceJournal>, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals WHERE journal_id=$1"
-        ))
+        )))
         .bind(journal_id)
         .fetch_optional(self.pool())
         .await?;
@@ -1407,7 +1407,7 @@ impl Db {
             }
             return Ok(Some(*original_journal));
         }
-        let row=sqlx::query(&format!("SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals j WHERE EXISTS(SELECT 1 FROM oxsum.plan_periods p WHERE p.plan_period_id=j.plan_period_id AND p.authorization_kind='payment_order' AND p.authorization_ref=$1) AND j.state IN ('posted','paid','void') ORDER BY j.created_at DESC LIMIT 1 FOR UPDATE OF j"))
+        let row=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {JOURNAL_COLS} FROM oxsum.invoice_journals j WHERE EXISTS(SELECT 1 FROM oxsum.plan_periods p WHERE p.plan_period_id=j.plan_period_id AND p.authorization_kind='payment_order' AND p.authorization_ref=$1) AND j.state IN ('posted','paid','void') ORDER BY j.created_at DESC LIMIT 1 FOR UPDATE OF j")))
             .bind(order_id).fetch_optional(&mut **tx).await?;
         let Some(journal) = row.as_ref().map(journal_from_row).transpose()? else {
             return Ok(None);

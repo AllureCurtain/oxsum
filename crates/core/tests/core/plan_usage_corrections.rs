@@ -259,7 +259,7 @@ async fn run(w: &World, apply: bool) -> PlanUsageCorrection {
     .unwrap()
 }
 async fn net(w: &World, path: &str) -> i64 {
-    sqlx::query_scalar(&format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path=$1 AND p.layer='settled'",w.tenant,w.tenant)).bind(path).fetch_one(w.db.pool()).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path=$1 AND p.layer='settled'",w.tenant,w.tenant))).bind(path).fetch_one(w.db.pool()).await.unwrap()
 }
 async fn effects(w: &World) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM oxsum.plan_usage_corrections WHERE journal_id=$1")
@@ -618,8 +618,8 @@ async fn failed_document_write_rolls_back_cashless_entry_and_audit() {
     // Use a permanent selected identity in the fixture trigger to reach every
     // pooled connection, with a unique trigger per test's isolated statement.
     let function = format!("fail_usage_{}", w.statement.simple());
-    sqlx::query(&format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.statement_id='{}'::uuid AND NEW.description='Correction of previously settled usage billed twice' THEN RAISE EXCEPTION 'injected document write failure'; END IF; RETURN NEW; END $$",w.statement)).execute(w.db.pool()).await.unwrap();
-    sqlx::query(&format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.plan_statement_lines FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()" )).execute(w.db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.statement_id='{}'::uuid AND NEW.description='Correction of previously settled usage billed twice' THEN RAISE EXCEPTION 'injected document write failure'; END IF; RETURN NEW; END $$",w.statement))).execute(w.db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.plan_statement_lines FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()" ))).execute(w.db.pool()).await.unwrap();
     let before = w.wallet.log_size().await.unwrap();
     assert!(
         w.db.correct_legacy_plan_usage(
@@ -636,9 +636,9 @@ async fn failed_document_write_rolls_back_cashless_entry_and_audit() {
     assert_eq!(effects(&w).await, 0);
     let j = w.db.plan_journal(w.org, w.journal).await.unwrap().unwrap();
     assert_eq!(j.journal.total_minor, FEE + USAGE);
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "DROP TRIGGER {function} ON oxsum.plan_statement_lines"
-    ))
+    )))
     .execute(w.db.pool())
     .await
     .unwrap();
@@ -913,9 +913,9 @@ async fn corrected_source_chargeback_rolls_back_when_resolution_audit_fails() {
     let suspense = net(&w, "Equity:Adjustments").await;
     let log = w.wallet.log_size().await.unwrap();
     let function = format!("fail_corrected_dispute_{}", Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='dispute.resolve' AND NEW.target='{dispute}' THEN RAISE EXCEPTION 'injected corrected-source audit failure'; END IF; RETURN NEW; END $$"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='dispute.resolve' AND NEW.target='{dispute}' THEN RAISE EXCEPTION 'injected corrected-source audit failure'; END IF; RETURN NEW; END $$")))
         .execute(w.db.pool()).await.unwrap();
-    sqlx::query(&format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()")))
         .execute(w.db.pool()).await.unwrap();
     let key = format!("corrected-dispute-{dispute}");
     assert!(
@@ -941,14 +941,18 @@ async fn corrected_source_chargeback_rolls_back_when_resolution_audit_fails() {
         .await
         .unwrap();
     assert_eq!(state, "opened");
-    sqlx::query(&format!("DROP TRIGGER {function} ON oxsum.finance_audit"))
-        .execute(w.db.pool())
-        .await
-        .unwrap();
-    sqlx::query(&format!("DROP FUNCTION oxsum.{function}()"))
-        .execute(w.db.pool())
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP TRIGGER {function} ON oxsum.finance_audit"
+    )))
+    .execute(w.db.pool())
+    .await
+    .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP FUNCTION oxsum.{function}()"
+    )))
+    .execute(w.db.pool())
+    .await
+    .unwrap();
     for _ in 0..2 {
         w.db.resolve_order_dispute(
             &w.wallet,

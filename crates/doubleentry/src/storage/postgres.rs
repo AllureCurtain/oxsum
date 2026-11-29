@@ -476,7 +476,8 @@ impl<const P: u8> PostgresStore<P> {
     async fn begin(&self) -> Result<Transaction<'static, Postgres>, PostgresError> {
         let mut tx = self.pool.begin().await?;
         // The transaction's first statement, before any name can be resolved.
-        sqlx::query(&set_local_search_path(&self.schema))
+        // oxsum change (not upstream): SQLx 0.9; identifiers are quoted and values bound.
+        sqlx::query(sqlx::AssertSqlSafe(set_local_search_path(&self.schema)))
             .execute(&mut *tx)
             .await?;
         Ok(tx)
@@ -498,7 +499,8 @@ impl<const P: u8> PostgresStore<P> {
     /// Callers keep their own writes schema-qualified, which oxsum's always
     /// are (`oxsum.*`), so the pin is transparent to them.
     async fn pin_schema_in(&self, tx: &mut Transaction<'_, Postgres>) -> Result<(), PostgresError> {
-        sqlx::query(&set_local_search_path(&self.schema))
+        // oxsum change (not upstream): SQLx 0.9; identifiers are quoted and values bound.
+        sqlx::query(sqlx::AssertSqlSafe(set_local_search_path(&self.schema)))
             .execute(&mut **tx)
             .await?;
         Ok(())
@@ -614,10 +616,11 @@ impl<const P: u8> PostgresStore<P> {
             .bind(MIGRATE_LOCK)
             .execute(&mut *tx)
             .await?;
-        sqlx::query(&format!(
+        // oxsum change (not upstream): SQLx 0.9; identifiers are quoted and values bound.
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE SCHEMA IF NOT EXISTS \"{}\"",
             self.schema.replace('"', "\"\"")
-        ))
+        )))
         .execute(&mut *tx)
         .await?;
 
@@ -868,7 +871,8 @@ impl<const P: u8> PostgresStore<P> {
                AND p.layer = {layer}{bound}{predicate}"
         );
         let mut tx = self.begin().await?;
-        let row = sql.apply(sqlx::query(&text)).fetch_one(&mut *tx).await?;
+        // oxsum change (not upstream): SQLx 0.9; identifiers are quoted and values bound.
+        let row = sql.apply(sqlx::query(sqlx::AssertSqlSafe(text))).fetch_one(&mut *tx).await?;
         tx.rollback().await?;
         Ok(Balance::<P> {
             debits: Amount::from_minor(row.try_get::<i64, _>("debits")?),
@@ -1271,7 +1275,8 @@ impl<const P: u8> PostgresStore<P> {
                AND p.layer = {layer}{predicate}"
         );
         let mut tx = self.begin().await?;
-        let row = sql.apply(sqlx::query(&text)).fetch_one(&mut *tx).await?;
+        // oxsum change (not upstream): SQLx 0.9; identifiers are quoted and values bound.
+        let row = sql.apply(sqlx::query(sqlx::AssertSqlSafe(text))).fetch_one(&mut *tx).await?;
         tx.rollback().await?;
 
         Ok(Balance {
@@ -1759,7 +1764,8 @@ impl<const P: u8> LedgerStore<P> for PostgresStore<P> {
     async fn get(&self, id: EntryId) -> Result<Option<StoredEntry<P>>, Self::Error> {
         let mut tx = self.begin().await?;
         let sql = format!("SELECT {ENTRY_COLUMNS} FROM entries WHERE entry_id = $1");
-        let Some(row) = sqlx::query(&sql)
+        // oxsum change (not upstream): SQLx 0.9; identifiers are quoted and values bound.
+        let Some(row) = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(id.as_uuid())
             .fetch_optional(&mut *tx)
             .await?
@@ -1781,7 +1787,8 @@ impl<const P: u8> LedgerStore<P> for PostgresStore<P> {
         // The same unique index that makes the append idempotent.
         let mut tx = self.begin().await?;
         let sql = format!("SELECT {ENTRY_COLUMNS} FROM entries WHERE idempotency_key = $1");
-        let Some(row) = sqlx::query(&sql)
+        // oxsum change (not upstream): SQLx 0.9; identifiers are quoted and values bound.
+        let Some(row) = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(key.as_bytes())
             .fetch_optional(&mut *tx)
             .await?
@@ -1804,10 +1811,11 @@ impl<const P: u8> LedgerStore<P> for PostgresStore<P> {
         let limit = i64::try_from(cursor.effective_limit()).unwrap_or(i64::MAX);
 
         let mut tx = self.begin().await?;
-        let rows = sqlx::query(&format!(
+        // oxsum change (not upstream): SQLx 0.9; identifiers are quoted and values bound.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {ENTRY_COLUMNS} FROM entries \
              WHERE log_index IS NOT NULL AND log_index > $1 ORDER BY log_index LIMIT $2"
-        ))
+        )))
         .bind(after)
         .bind(limit)
         .fetch_all(&mut *tx)
@@ -1908,7 +1916,8 @@ impl<const P: u8> LedgerStore<P> for PostgresStore<P> {
              ORDER BY p.account_index, p.currency, p.layer"
         );
         let mut tx = self.begin().await?;
-        let rows = sql.apply(sqlx::query(&text)).fetch_all(&mut *tx).await?;
+        // oxsum change (not upstream): SQLx 0.9; identifiers are quoted and values bound.
+        let rows = sql.apply(sqlx::query(sqlx::AssertSqlSafe(text))).fetch_all(&mut *tx).await?;
         tx.rollback().await?;
         build_trial_balance::<P>(&rows)
     }
@@ -2471,7 +2480,8 @@ impl<const P: u8> LedgerStore<P> for PostgresStore<P> {
              GROUP BY p.account_index"
         );
         let mut tx = self.begin().await?;
-        let rows = sql.apply(sqlx::query(&text)).fetch_all(&mut *tx).await?;
+        // oxsum change (not upstream): SQLx 0.9; identifiers are quoted and values bound.
+        let rows = sql.apply(sqlx::query(sqlx::AssertSqlSafe(text))).fetch_all(&mut *tx).await?;
         tx.rollback().await?;
 
         let mut out = std::collections::BTreeMap::new();
@@ -2533,7 +2543,8 @@ impl<const P: u8> LedgerStore<P> for PostgresStore<P> {
              ORDER BY e.log_index, p.posting_index LIMIT {probe_bind}"
         );
         let mut tx = self.begin().await?;
-        let mut rows = sql.apply(sqlx::query(&text)).fetch_all(&mut *tx).await?;
+        // oxsum change (not upstream): SQLx 0.9; identifiers are quoted and values bound.
+        let mut rows = sql.apply(sqlx::query(sqlx::AssertSqlSafe(text))).fetch_all(&mut *tx).await?;
         tx.rollback().await?;
         let has_more = rows.len() > limit;
         rows.truncate(limit);

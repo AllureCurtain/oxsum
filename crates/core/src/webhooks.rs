@@ -581,12 +581,12 @@ impl Db {
         let mut dedup: Vec<String> = events.to_vec();
         dedup.sort();
         dedup.dedup();
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO oxsum.webhook_endpoints \
              (endpoint_id, organization_id, url, secret_sealed, secret_last4, events, \
               balance_low_minor, budget_thresholds) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {ENDPOINT_COLS}"
-        ))
+        )))
         .bind(Uuid::new_v4())
         .bind(organization)
         .bind(&url)
@@ -612,10 +612,10 @@ impl Db {
         &self,
         organization: Uuid,
     ) -> Result<Vec<WebhookEndpoint>, WalletError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {ENDPOINT_COLS} FROM oxsum.webhook_endpoints \
              WHERE organization_id = $1 ORDER BY created_at DESC"
-        ))
+        )))
         .bind(organization)
         .fetch_all(self.pool())
         .await?;
@@ -635,10 +635,10 @@ impl Db {
         organization: Uuid,
         endpoint: Uuid,
     ) -> Result<Option<WebhookEndpoint>, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM oxsum.webhook_endpoints \
              WHERE endpoint_id = $1 AND organization_id = $2 RETURNING {ENDPOINT_COLS}"
-        ))
+        )))
         .bind(endpoint)
         .bind(organization)
         .fetch_optional(self.pool())
@@ -668,10 +668,10 @@ impl Db {
         if !owns {
             return Ok(None);
         }
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {DELIVERY_COLS} FROM oxsum.webhook_deliveries \
              WHERE endpoint_id = $1 ORDER BY created_at DESC LIMIT {DELIVERY_PAGE}"
-        ))
+        )))
         .bind(endpoint)
         .fetch_all(self.pool())
         .await?;
@@ -1063,7 +1063,7 @@ impl Db {
         &self,
         organization: Option<Uuid>,
     ) -> Result<Vec<DueDelivery>, WalletError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "WITH due AS ( \
                  SELECT d.delivery_id FROM oxsum.webhook_deliveries d \
                  WHERE ((d.status = 'pending' AND d.next_attempt_at <= now()) \
@@ -1080,7 +1080,7 @@ impl Db {
                        d.delivered_at, d.claimed_at, d.payload, \
                        (SELECT e.url FROM oxsum.webhook_endpoints e WHERE e.endpoint_id = d.endpoint_id) AS url, \
                        (SELECT e.secret_sealed FROM oxsum.webhook_endpoints e WHERE e.endpoint_id = d.endpoint_id) AS secret_sealed"
-        ))
+        )))
         .bind(organization)
         .fetch_all(self.pool())
         .await?;

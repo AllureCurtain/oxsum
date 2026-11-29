@@ -378,10 +378,10 @@ async fn day_row(f: &Fixture, end_user: &str, day: Date) -> Option<(i64, Vec<u8>
 async fn expected_root(f: &Fixture, entry_ids: &[Uuid]) -> Vec<u8> {
     let mut accumulator = oxsum_core::MerkleAccumulator::new();
     for entry_id in entry_ids {
-        let hash: Vec<u8> = sqlx::query_scalar(&format!(
+        let hash: Vec<u8> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT content_hash FROM ledger_{}.entries WHERE entry_id = $1",
             f.org.tenant_id
-        ))
+        )))
         .bind(entry_id)
         .fetch_one(f.db.pool())
         .await
@@ -512,10 +512,10 @@ async fn the_anchor_pass_commits_the_map_root_once() {
     assert_eq!(map_root, expected.as_bytes().to_vec());
 
     // The anchor entry sequenced in the organization's log.
-    let log_index: Option<i64> = sqlx::query_scalar(&format!(
+    let log_index: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT log_index FROM ledger_{}.entries WHERE entry_id = $1",
         f.org.tenant_id
-    ))
+    )))
     .bind(entry_id)
     .fetch_one(f.db.pool())
     .await

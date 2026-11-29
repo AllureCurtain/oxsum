@@ -1674,9 +1674,9 @@ async fn a_credited_deposit_reverses_once() {
             .fetch_one(&pool)
             .await
             .unwrap();
-    let description: String = sqlx::query_scalar(&format!(
+    let description: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT description FROM ledger_{tenant_id}.entries WHERE entry_id = $1"
-    ))
+    )))
     .bind(uuid::Uuid::parse_str(&reversal_entry).unwrap())
     .fetch_one(&pool)
     .await

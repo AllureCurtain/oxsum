@@ -109,7 +109,7 @@ impl crate::Db {
         to: time::Date,
     ) -> Result<Vec<UsageReportRow>, WalletError> {
         use sqlx::Row;
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT u.entry_id, e.log_index, e.content_hash \
              FROM oxsum.usage_records u \
              JOIN ledger_{tenant_id}.entries e ON e.entry_id = u.entry_id \
@@ -117,7 +117,7 @@ impl crate::Db {
                AND e.booking_date >= $3 AND e.booking_date <= $4 \
                AND u.status = 'settled' \
              ORDER BY e.log_index"
-        ))
+        )))
         .bind(tenant_id)
         .bind(end_user)
         .bind(from)
@@ -290,14 +290,14 @@ impl crate::Db {
         from: time::Date,
         to: time::Date,
     ) -> Result<i64, WalletError> {
-        let total: i64 = sqlx::query_scalar(&format!(
+        let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT COALESCE(SUM(u.charged_minor), 0)::bigint \
              FROM oxsum.usage_records u \
              JOIN ledger_{tenant_id}.entries e ON e.entry_id = u.entry_id \
              WHERE u.tenant_id = $1 AND u.end_user = $2 \
                AND e.booking_date >= $3 AND e.booking_date <= $4 \
                AND u.status = 'settled'"
-        ))
+        )))
         .bind(tenant_id)
         .bind(end_user)
         .bind(from)

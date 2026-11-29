@@ -1,0 +1,822 @@
+//! Batched job execution — one runner invocation handles many claimed jobs.
+//!
+//! A job type registered via [`Jobs::add_batched_initializer`](crate::Jobs::add_batched_initializer)
+//! is dispatched in *batches*: the poller hands a [`BatchedJobRunner`] every job
+//! of that type it claimed in one poll, so the use case can be executed once for
+//! the whole set — typically inside a single transaction.
+//!
+//! Spawning and awaiting are **unchanged**: a batched job is spawned with the
+//! same [`JobSpawner`] methods and awaited with the same
+//! [`Jobs::await_completion`](crate::Jobs::await_completion), because batching
+//! only changes *how* the framework executes claimed rows, never what it writes
+//! per job.
+//!
+//! # The batch invariant
+//!
+//! The poll query already selects at most one job per `queue_id` per poll (and
+//! never one whose queue has a job running), so **a batch never contains two
+//! jobs sharing a `queue_id`**. Items are handed over sorted by
+//! `queue_id` (falling back to job id) so that concurrent batches acquire
+//! domain locks in the same order.
+//!
+//! # Guidance for implementors
+//!
+//! - A batch of one is the ordinary case under light load — write `run_batch`
+//!   so it is correct for any length, including 1 and 0.
+//! - Treat a batch as *equivalent to running its items one at a time, in order,
+//!   inside one transaction* — later items may observe earlier items' writes.
+//! - `queue_id` uniqueness is not the same as entity disjointness: two items
+//!   can touch the same aggregate if the queue key isn't that aggregate's id.
+//!   Pick `queue_id` to be whatever you need serialized.
+//! - **Do not perform external calls** (HTTP, mail, RPC) inside a shared batch
+//!   transaction — keep those job types on the per-job [`JobRunner`](crate::JobRunner).
+//! - A per-item **DB** error (a constraint violation, say) run straight
+//!   against the batch's `op` aborts the whole transaction. To isolate it —
+//!   so batch-mates still commit — run that item's work through
+//!   [`CurrentBatchedJob::run_isolated`], which wraps each item in its own
+//!   `SAVEPOINT` via [`es_entity::DbOp::with_savepoint`]. Rolling back to a
+//!   savepoint DOES release the locks taken since it (row and table alike --
+//!   verified against Postgres), so a failed item leaves nothing pinned. What
+//!   savepoints do not shorten is how long a *successful* item's locks are
+//!   held: those live until the shared transaction commits, exactly as they
+//!   would without one. Savepoints are therefore a lever for isolating
+//!   failures, not for raising batch size under lock pressure.
+//! - A **true batch** (batch-load, mutate, batch-persist as one statement)
+//!   has no per-item loop for `run_isolated` to wrap. For that shape, use
+//!   [`CurrentBatchedJob::run_bisected`] instead: it probes the whole batch
+//!   in one savepoint and, only on failure, auto-bisects into smaller
+//!   sub-ranges until each culprit is isolated — clean items still commit
+//!   in this dispatch instead of every item failing through to solo retry.
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use es_entity::clock::ClockHandle;
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::Value as JsonValue;
+use sqlx::PgPool;
+
+use std::sync::Arc;
+
+use super::{
+    JobId,
+    entity::{Job, JobType},
+    error::{CouldNotSerialize, JobFault},
+    outcome::JobReturnValue,
+    repo::JobRepo,
+    runner::RetrySettings,
+    spawner::JobSpawner,
+};
+
+/// Default upper bound on the number of jobs handed to one `run_batch` call.
+///
+/// Kept well below `max_jobs_per_process` so several batches of a type can be
+/// in flight at once rather than one giant transaction serializing the type.
+pub const DEFAULT_MAX_BATCH_SIZE: usize = 25;
+
+/// Default number of batches of one type that may run concurrently per process.
+///
+/// Two gives pipelining — one batch commits while the next executes — without
+/// claiming rows that no batch is ready to work on. The poller claims at most
+/// `max_batch_size × free batch slots` rows of a batched type per poll, so the
+/// rest of a backlog stays *unclaimed*: visible to other poller instances and
+/// accumulating into fuller future batches instead of sitting locked here.
+pub const DEFAULT_MAX_CONCURRENT_BATCHES: usize = 2;
+
+pub(crate) type ShutdownRx =
+    tokio::sync::broadcast::Receiver<tokio::sync::mpsc::Sender<tokio::sync::oneshot::Receiver<()>>>;
+
+/// Describes how to construct a [`BatchedJobRunner`] for a given job type.
+///
+/// The batched counterpart of [`JobInitializer`](crate::JobInitializer). Note
+/// that `init` receives no `&Job`: a runner serves a whole batch, so per-job
+/// configuration is read from [`BatchedJobItem::config`] instead.
+pub trait BatchedJobInitializer: Send + Sync + 'static {
+    /// The configuration type for jobs of this type.
+    type Config: Serialize + DeserializeOwned + Send + Sync + 'static;
+
+    /// Returns the job type identifier.
+    fn job_type(&self) -> JobType;
+
+    /// Retry settings applied to **each** job in a batch that fails.
+    fn retry_on_error_settings(&self) -> RetrySettings {
+        Default::default()
+    }
+
+    /// Upper bound on how many jobs are handed to a single `run_batch` call.
+    ///
+    /// Claims beyond this are split into further batches, each dispatched
+    /// concurrently. Owned by the implementor because the right bound is a
+    /// property of the use case (transaction duration, lock footprint), not of
+    /// the process.
+    fn max_batch_size(&self) -> usize {
+        DEFAULT_MAX_BATCH_SIZE
+    }
+
+    /// How many batches of this type may run concurrently in one process.
+    ///
+    /// This is the claim throttle: each poll may claim at most
+    /// `max_batch_size × free slots` rows of this type, so rows are only taken
+    /// out of the shared table when a batch can actually start. While every
+    /// slot is busy the backlog stays claimable by other poller instances and
+    /// grows into fuller batches. The default of
+    /// [`DEFAULT_MAX_CONCURRENT_BATCHES`] keeps one batch committing while the
+    /// next executes.
+    ///
+    /// The unit here is a *batch* (one execution unit), unlike the plain
+    /// [`JobInitializer::max_concurrent_per_process`](crate::JobInitializer::max_concurrent_per_process),
+    /// whose unit is a job — both bound "concurrent execution units per
+    /// process" for their respective job shapes.
+    fn max_concurrent_per_process(&self) -> usize {
+        DEFAULT_MAX_CONCURRENT_BATCHES
+    }
+
+    /// Whether a due-now spawn or completion of this type may take the
+    /// head-swap short-circuit path (a batch slot claimed and dispatched
+    /// with no poll in between). See
+    /// [`crate::JobInitializer::short_circuit`] for the full trade-off --
+    /// identical here, just counted in batches (one unit) rather than rows.
+    /// Defaults to `true`.
+    fn short_circuit(&self) -> bool {
+        true
+    }
+
+    /// Produce a runner instance for a batch.
+    ///
+    /// The spawner allows the runner to spawn additional jobs of the same type.
+    fn init(
+        &self,
+        spawner: JobSpawner<Self::Config>,
+    ) -> Result<
+        Box<dyn BatchedJobRunner<Config = Self::Config>>,
+        Box<dyn std::error::Error + Send + Sync>,
+    >;
+}
+
+/// Implemented by executors that process many jobs of one type together.
+#[async_trait]
+pub trait BatchedJobRunner: Send + Sync + 'static {
+    /// The configuration type carried by each job in the batch.
+    type Config: DeserializeOwned + Send + Sync + 'static;
+
+    /// Execute every job in the batch and report how each should be progressed.
+    async fn run_batch(
+        &self,
+        current_batch: CurrentBatchedJob<Self::Config>,
+    ) -> Result<JobBatchCompletion, Box<dyn std::error::Error + Send + Sync>>;
+}
+
+/// How a single job within a batch should be progressed.
+#[derive(Debug)]
+pub enum BatchItemOutcome {
+    /// Mark this job completed.
+    Complete,
+    /// Schedule this job's next run after a delay. Resets the attempt counter.
+    RescheduleIn(std::time::Duration),
+    /// Schedule this job's next run at an exact time. Resets the attempt counter.
+    RescheduleAt(DateTime<Utc>),
+    /// This attempt failed: the item is retried per the type's
+    /// [`RetrySettings`]. The error is classified exactly like a single job's
+    /// `Err(e)` (`Fault::classify`, `Denied` narrowed to `Fatal`), so its lane
+    /// picks the band. It never ends the item; use [`BatchItemOutcome::Fail`]
+    /// for that.
+    ///
+    /// For failures detected without poisoning the shared transaction
+    /// (validation, missing precondition, a domain rule saying "no"), just
+    /// return this outcome directly. A failed SQL statement run straight
+    /// against the batch's `op` still aborts the whole transaction — return
+    /// `Err` from `run_batch` in that case so the entire batch is retried.
+    /// To let a per-item **DB** error resolve to this outcome too, without
+    /// taking batch-mates down with it, run that item's work through
+    /// [`CurrentBatchedJob::run_isolated`] (or
+    /// [`es_entity::DbOp::with_savepoint`] directly): the savepoint rolls
+    /// back only that item's writes, and the shared transaction stays usable
+    /// for the rest of the batch.
+    Errored(Box<dyn std::error::Error + Send + Sync>),
+    /// Terminal for this item: the same verdict as
+    /// [`JobCompletion::Fail`](crate::JobCompletion::Fail). No retry.
+    Fail {
+        error: Box<dyn std::error::Error + Send + Sync>,
+    },
+}
+
+/// Per-job dispositions returned by a batched runner.
+pub type BatchOutcomes = Vec<(JobId, BatchItemOutcome)>;
+
+/// How many probes [`CurrentBatchedJob::run_bisected_with`] may spend on one
+/// batch. Re-exported from es-entity, whose [`BatchIsolation`](es_entity::BatchIsolation)
+/// trait now owns the bisect search this budget governs — see its docs for
+/// the full contract (`Auto`'s formula, `MaxProbes`' clamping, `FullResolution`'s
+/// cost).
+pub use es_entity::BisectBudget;
+
+/// Result returned by [`BatchedJobRunner::run_batch`].
+///
+/// Every variant commits **all** of the batch's bookkeeping in a single
+/// transaction — one commit for K jobs instead of K commits.
+///
+/// Returning `Err` instead fails *every* job in the batch through the type's
+/// retry policy. Jobs on their second or later attempt are never batched, so a
+/// job that keeps failing is retried on its own rather than repeatedly taking
+/// its batch-mates down with it.
+pub enum JobBatchCompletion {
+    /// Every job in the batch completed; the service opens and commits its own
+    /// operation.
+    CompleteAll,
+    /// Per-job dispositions; the service opens and commits its own operation.
+    WithOutcomes(BatchOutcomes),
+    #[cfg(feature = "es-entity")]
+    /// Every job completed, committed together with the runner's `DbOp`.
+    CompleteAllWithOp(es_entity::DbOp<'static>),
+    #[cfg(feature = "es-entity")]
+    /// Per-job dispositions, committed together with the runner's `DbOp`.
+    WithOutcomesWithOp(es_entity::DbOp<'static>, BatchOutcomes),
+    /// Every job completed, committed together with the runner's transaction.
+    CompleteAllWithTx(sqlx::Transaction<'static, sqlx::Postgres>),
+    /// Per-job dispositions, committed together with the runner's transaction.
+    WithOutcomesWithTx(sqlx::Transaction<'static, sqlx::Postgres>, BatchOutcomes),
+}
+
+/// One job inside a batch: its identity, attempt, typed config and per-job
+/// execution state.
+pub struct BatchedJobItem<C> {
+    id: JobId,
+    attempt: u32,
+    queue_id: Option<String>,
+    config: C,
+    execution_state_json: Option<JsonValue>,
+    pool: PgPool,
+    clock: ClockHandle,
+    repo: Arc<JobRepo>,
+}
+
+impl<C> BatchedJobItem<C> {
+    /// This job's id — the same id the spawner returned and awaiters wait on.
+    pub fn id(&self) -> JobId {
+        self.id
+    }
+
+    /// The attempt number for this job. Always `1` inside a batch of more than
+    /// one: retries are dispatched on their own.
+    pub fn attempt(&self) -> u32 {
+        self.attempt
+    }
+
+    /// The queue this job was spawned into, if any.
+    pub fn queue_id(&self) -> Option<&str> {
+        self.queue_id.as_deref()
+    }
+
+    /// This job's typed configuration.
+    pub fn config(&self) -> &C {
+        &self.config
+    }
+
+    /// Deserialize this job's persisted execution state.
+    pub fn execution_state<T: DeserializeOwned>(&self) -> Result<Option<T>, serde_json::Error> {
+        match self.execution_state_json.as_ref() {
+            Some(value) => serde_json::from_value(value.clone()).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Update this job's execution state as part of an existing operation.
+    pub async fn update_execution_state_in_op<T: Serialize>(
+        &mut self,
+        op: &mut (impl es_entity::AtomicOperation + ?Sized),
+        execution_state: &T,
+    ) -> Result<(), JobFault> {
+        let execution_state_json =
+            serde_json::to_value(execution_state).map_err(CouldNotSerialize::ExecutionState)?;
+        sqlx::query!(
+            r#"
+          INSERT INTO job_execution_states (id, execution_state_json)
+          VALUES ($1, $2)
+          ON CONFLICT (id) DO UPDATE SET execution_state_json = EXCLUDED.execution_state_json
+        "#,
+            &self.id as &JobId,
+            execution_state_json,
+        )
+        .execute(op.as_executor())
+        .await?;
+        self.execution_state_json = Some(execution_state_json);
+        Ok(())
+    }
+
+    /// Update this job's execution state in its own transaction.
+    pub async fn update_execution_state<T: Serialize>(
+        &mut self,
+        execution_state: &T,
+    ) -> Result<(), JobFault> {
+        let execution_state_json =
+            serde_json::to_value(execution_state).map_err(CouldNotSerialize::ExecutionState)?;
+        sqlx::query!(
+            r#"
+          INSERT INTO job_execution_states (id, execution_state_json)
+          VALUES ($1, $2)
+          ON CONFLICT (id) DO UPDATE SET execution_state_json = EXCLUDED.execution_state_json
+        "#,
+            &self.id as &JobId,
+            execution_state_json,
+        )
+        .execute(&self.pool)
+        .await?;
+        self.execution_state_json = Some(execution_state_json);
+        Ok(())
+    }
+
+    /// Attach or update this job's result value as part of an existing
+    /// operation, so awaiters see it via
+    /// [`JobOutcome::result`](crate::JobOutcome::result).
+    pub async fn set_result_in_op(
+        &self,
+        op: &mut (impl es_entity::AtomicOperation + ?Sized),
+        result: &impl Serialize,
+    ) -> Result<(), JobFault> {
+        let job_result =
+            JobReturnValue::try_from(result).map_err(CouldNotSerialize::ReturnValue)?;
+        let mut job = self.repo.find_by_id_in_op(&mut *op, self.id).await?;
+        if job.update_return_value(job_result).did_execute() {
+            self.repo.update_in_op(op, &mut job).await?;
+        }
+        Ok(())
+    }
+
+    /// Attach or update this job's result value in its own transaction.
+    pub async fn set_result(&self, result: &impl Serialize) -> Result<(), JobFault> {
+        let job_result =
+            JobReturnValue::try_from(result).map_err(CouldNotSerialize::ReturnValue)?;
+        let mut op = self.repo.begin_op_with_clock(&self.clock).await?;
+        let mut job = self.repo.find_by_id_in_op(&mut op, self.id).await?;
+        if job.update_return_value(job_result).did_execute() {
+            self.repo.update_in_op(&mut op, &mut job).await?;
+            op.commit().await?;
+        }
+        Ok(())
+    }
+}
+
+/// Context handed to a [`BatchedJobRunner`] for one batch.
+pub struct CurrentBatchedJob<C> {
+    items: Vec<BatchedJobItem<C>>,
+    job_type: JobType,
+    pool: PgPool,
+    clock: ClockHandle,
+    shutdown_rx: ShutdownRx,
+}
+
+impl<C> CurrentBatchedJob<C> {
+    pub fn job_type(&self) -> &JobType {
+        &self.job_type
+    }
+
+    /// The jobs in this batch, ordered by `queue_id` (job id when unqueued) so
+    /// concurrent batches take domain locks in a consistent order.
+    ///
+    /// Never contains two jobs with the same `queue_id`.
+    pub fn items(&self) -> &[BatchedJobItem<C>] {
+        &self.items
+    }
+
+    /// Mutable access, for [`BatchedJobItem::update_execution_state_in_op`].
+    pub fn items_mut(&mut self) -> &mut [BatchedJobItem<C>] {
+        &mut self.items
+    }
+
+    /// Consume the context and take ownership of its items.
+    pub fn into_items(self) -> Vec<BatchedJobItem<C>> {
+        self.items
+    }
+
+    /// Number of jobs in this batch.
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    /// Whether the batch is empty. Never true as dispatched.
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// Every job id in this batch, in item order.
+    pub fn ids(&self) -> Vec<JobId> {
+        self.items.iter().map(|item| item.id).collect()
+    }
+
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    /// The clock configured on the job service.
+    pub fn clock(&self) -> &ClockHandle {
+        &self.clock
+    }
+
+    /// Begin a new database operation using the job service's clock.
+    #[cfg(feature = "es-entity")]
+    pub async fn begin_op(&self) -> Result<es_entity::DbOp<'static>, JobFault> {
+        Ok(es_entity::DbOp::init_with_clock(&self.pool, &self.clock).await?)
+    }
+
+    /// Run `f` once per item, each inside its own `SAVEPOINT` on `op`, and
+    /// collect a [`BatchOutcomes`] — the batch-loop counterpart of
+    /// [`es_entity::DbOp::with_savepoint`].
+    ///
+    /// A failing item is rolled back to its own savepoint without poisoning
+    /// `op`: earlier and later items still commit in the same transaction.
+    /// `f`'s `Ok(outcome)` is recorded as-is — usually
+    /// [`BatchItemOutcome::Complete`], though a successfully-released
+    /// savepoint can still resolve to `RescheduleIn`/`RescheduleAt` if the
+    /// item wants to run again later. `f`'s `Err` is translated to
+    /// [`BatchItemOutcome::Errored`] carrying `E` itself, so the item is
+    /// retried per the type's [`RetrySettings`], on the band `E`'s lane
+    /// selects, like any other failure.
+    ///
+    /// Typical use, feeding the result into
+    /// [`JobBatchCompletion::WithOutcomesWithOp`]:
+    ///
+    /// ```rust,ignore
+    /// let mut op = current_batch.begin_op().await?;
+    /// let outcomes = current_batch
+    ///     .run_isolated(&mut op, |op, item| async move {
+    ///         self.execute_in_op(op, item.config()).await?;
+    ///         Ok(BatchItemOutcome::Complete)
+    ///     })
+    ///     .await?;
+    /// Ok(JobBatchCompletion::WithOutcomesWithOp(op, outcomes))
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The returned `Err` is the *outer* layer of
+    /// [`with_savepoint`](es_entity::DbOp::with_savepoint): the savepoint
+    /// machinery itself failed (e.g. a dead connection), not any one item's
+    /// domain logic. That failure isn't attributable to a single item —
+    /// propagate it with `?` and let the whole batch retry, exactly like a
+    /// whole-batch `Err` returned from `run_batch` today. It is classified
+    /// by errlanes' sqlx lane table: a lost connection or a deadlock on the
+    /// savepoint statement itself arrives as `Transient`, anything else as
+    /// `Fatal`.
+    ///
+    /// Use only `*_in_op` methods against the savepoint inside `f`. The
+    /// pool-backed [`BatchedJobItem::update_execution_state`] /
+    /// [`BatchedJobItem::set_result`] commit in their own transaction
+    /// outside `op` entirely, so they do **not** unwind if this item's
+    /// savepoint rolls back.
+    ///
+    /// A thin proxy over [`es_entity::BatchIsolation::run_isolated`], which
+    /// owns the actual per-item savepoint loop; this method just adapts it to
+    /// [`BatchOutcomes`] so existing callers see no change in shape.
+    #[cfg(feature = "es-entity")]
+    pub async fn run_isolated<E>(
+        &self,
+        op: &mut impl es_entity::SavepointOperation,
+        f: impl AsyncFn(
+            &mut es_entity::SavepointOp<'_>,
+            &BatchedJobItem<C>,
+        ) -> Result<BatchItemOutcome, E>
+        + Clone
+        + Sync,
+    ) -> Result<BatchOutcomes, JobFault>
+    where
+        E: std::error::Error + Send + Sync + 'static,
+    {
+        use es_entity::BatchIsolation;
+
+        let results = op.run_isolated(&self.items, f).await?;
+        Ok(self
+            .items
+            .iter()
+            .zip(results)
+            .map(|(item, result)| {
+                let outcome = result.unwrap_or_else(|e| BatchItemOutcome::Errored(Box::new(e)));
+                (item.id, outcome)
+            })
+            .collect())
+    }
+
+    /// Run the whole batch as one unit inside a single `SAVEPOINT`; on
+    /// failure, auto-bisect: roll back and probe smaller contiguous
+    /// sub-ranges — largest pending range first — until each culprit is
+    /// isolated (or [`BisectBudget`] runs out). Clean items resolve to
+    /// [`BatchItemOutcome::Complete`] in this very dispatch; each culprit to
+    /// [`BatchItemOutcome::Errored`] carrying `E` itself, from its own
+    /// singleton probe — so the error is attributable.
+    ///
+    /// The counterpart of [`run_isolated`](Self::run_isolated) for **true
+    /// batch** implementations: a batch-load/mutate/batch-persist runner has
+    /// no per-item loop for `run_isolated` to wrap, and without a slice
+    /// probe its only failure shape is "every item fails, all N retry
+    /// solo". `f` here takes a *slice* of items — probe them with one
+    /// statement, the same shape a true batch already uses.
+    ///
+    /// Equivalent to [`run_bisected_with`](Self::run_bisected_with) with
+    /// [`BisectBudget::default()`] (`Auto`).
+    ///
+    /// # Cost
+    ///
+    /// Happy path: one extra `SAVEPOINT`/`RELEASE` pair for the whole batch.
+    /// With `k` culprits in `N` items: roughly `2k·log₂(N/k)` probes. If a
+    /// type's dominant failure mode is "everything fails together" (a
+    /// shared upstream precondition), returning `Err` from `run_batch`
+    /// directly is still cheaper — this helper targets `k ≪ N`.
+    ///
+    /// # Contract on `f`
+    ///
+    /// - **Must tolerate re-execution over arbitrary contiguous sub-slices,
+    ///   in non-positional order.** Each probe's DB writes unwind with its
+    ///   savepoint on failure, but *host-side* state (counters, caches) does
+    ///   not — derive everything `f` needs from `(sp, slice)`. In the worst
+    ///   case `f` runs `2N-1` times; any single item is re-probed at most
+    ///   `⌈log₂ N⌉+1` times.
+    /// - **No external calls** (HTTP, mail, RPC) — already the rule for
+    ///   shared batch transactions; bisection would repeat them per probe.
+    /// - **Only `*_in_op` methods against `sp`.** The pool-backed
+    ///   [`BatchedJobItem::update_execution_state`] /
+    ///   [`BatchedJobItem::set_result`] commit outside this transaction and
+    ///   will NOT unwind with a rolled-back probe.
+    /// - **Set semantics, not sequence semantics.** A bisected batch gives
+    ///   up the positional "equivalent to running in order" guarantee the
+    ///   module documents for `run_isolated`/plain loops: probes run
+    ///   largest-range-first, so two items with a real dependency between
+    ///   them (a shared unique key, a read-your-write coupling) resolve
+    ///   deterministically by probe order, not item order. Only use this
+    ///   for batches whose items are safe to probe in any grouping —
+    ///   i.e. the module's existing entity-disjointness guidance
+    ///   (`queue_id` is the serialization unit).
+    /// - **The search does not run against a frozen snapshot.** A failed
+    ///   probe's rollback releases the locks it took, so rows it touched are
+    ///   free for other transactions to change before the next probe reaches
+    ///   them. A probe's result is a fact about the moment it ran, not a
+    ///   standing one.
+    /// - Locks a *successful* probe takes are held until the shared
+    ///   transaction commits, so bisecting extends how long they are held —
+    ///   by the probes still to run — without widening the set. The set is
+    ///   the rows that were going to be committed anyway.
+    ///
+    /// # Errors
+    ///
+    /// An outer `Err` means the batch could not be dispositioned here at all:
+    /// either the savepoint machinery itself failed (a dead connection), or
+    /// the search's transient allowance ran out before anything could be
+    /// attributed to a range (`Fatal(Exhausted)`). Propagate it with `?` and
+    /// let the whole batch retry, exactly like
+    /// [`run_isolated`](Self::run_isolated); it is classified the same way.
+    ///
+    /// A `40P01` deadlock or `40001` serialization failure never drives the
+    /// search. It is not attributable to any item, so splitting on one cannot
+    /// isolate anything — and splitting can *provoke* it, since there are lock
+    /// sets that succeed taken at once and deadlock taken in halves. Such a
+    /// probe is re-run against the same range instead: its rollback released
+    /// its locks, and the partner that won the cycle has moved on, so a retry
+    /// usually succeeds and settles the batch in this dispatch. Only after
+    /// they keep recurring does the bisect give up — which bounds the total
+    /// `deadlock_timeout` one batch can pay, since Postgres makes every
+    /// conflicting probe wait one out before reporting it.
+    ///
+    /// ```rust,ignore
+    /// let mut op = current_batch.begin_op().await?;
+    /// let outcomes = current_batch
+    ///     .run_bisected(&mut op, |sp, slice| async move {
+    ///         self.execute_many_in_op(sp, slice).await
+    ///     })
+    ///     .await?;
+    /// Ok(JobBatchCompletion::WithOutcomesWithOp(op, outcomes))
+    /// ```
+    #[cfg(feature = "es-entity")]
+    pub async fn run_bisected<E>(
+        &self,
+        op: &mut impl es_entity::SavepointOperation,
+        f: impl AsyncFn(&mut es_entity::SavepointOp<'_>, &[BatchedJobItem<C>]) -> Result<(), E>
+        + Clone
+        + Sync,
+    ) -> Result<BatchOutcomes, JobFault>
+    where
+        E: std::error::Error + Send + Sync + 'static,
+    {
+        self.run_bisected_with(op, BisectBudget::default(), f).await
+    }
+
+    /// [`run_bisected`](Self::run_bisected) with an explicit [`BisectBudget`]
+    /// instead of the default `Auto`. See `run_bisected`'s doc comment for
+    /// the full contract; this is the same helper, just with the probe
+    /// budget spelled out at the call site.
+    ///
+    /// A thin proxy over [`es_entity::BatchIsolation::run_bisected`], which
+    /// owns the actual search (largest-pending-range-first, with the
+    /// transient-conflict re-probe and refund); this method just adapts its
+    /// [`es_entity::BisectOutcomes`] to [`BatchOutcomes`] so existing callers
+    /// see no change in shape or search behavior.
+    #[cfg(feature = "es-entity")]
+    pub async fn run_bisected_with<E>(
+        &self,
+        op: &mut impl es_entity::SavepointOperation,
+        budget: BisectBudget,
+        f: impl AsyncFn(&mut es_entity::SavepointOp<'_>, &[BatchedJobItem<C>]) -> Result<(), E>
+        + Clone
+        + Sync,
+    ) -> Result<BatchOutcomes, JobFault>
+    where
+        E: std::error::Error + Send + Sync + 'static,
+    {
+        use es_entity::{BatchIsolation, ItemOutcome};
+
+        let n_items = self.items.len();
+        let es_entity::BisectOutcomes {
+            items,
+            probes_used,
+            transient_retries,
+            last_error,
+        } = op
+            .run_bisected(&self.items, budget, f)
+            .await
+            .inspect_err(|e| {
+                tracing::warn!(
+                    target: "job.batch_bisect",
+                    n_items,
+                    error = %e,
+                    "bisect abandoned after repeated transient conflicts; \
+                     whole batch will retry"
+                );
+            })?;
+
+        if probes_used > 1 || transient_retries > 0 {
+            tracing::warn!(
+                target: "job.batch_bisect",
+                n_items,
+                probes_used,
+                transient_retries,
+                "batch failed; bisected"
+            );
+        }
+
+        let budget_exhausted_message = last_error.map(|e| {
+            format!("bisect probe budget exhausted after {probes_used} probes; last error: {e}")
+        });
+
+        Ok(self
+            .items
+            .iter()
+            .zip(items)
+            .map(|(item, outcome)| {
+                let disposition = match outcome {
+                    ItemOutcome::Complete => BatchItemOutcome::Complete,
+                    ItemOutcome::Failed(e) => BatchItemOutcome::Errored(Box::new(e)),
+                    ItemOutcome::Unresolved => BatchItemOutcome::Errored(Box::new(
+                        es_entity::errlanes::Transient::new(
+                            es_entity::errlanes::TransientKind::Other,
+                        )
+                        .with_context(
+                            budget_exhausted_message.clone().unwrap_or_else(|| {
+                                format!("bisect probe budget exhausted after {probes_used} probes")
+                            }),
+                        ),
+                    )),
+                };
+                (item.id, disposition)
+            })
+            .collect())
+    }
+
+    /// Build a [`BatchOutcomes`] by deciding an outcome for every item.
+    ///
+    /// Applying the closure to each item makes it impossible to leave a job
+    /// undispositioned, which the dispatcher would otherwise reject.
+    pub fn outcomes_for_each(
+        &self,
+        mut f: impl FnMut(&BatchedJobItem<C>) -> BatchItemOutcome,
+    ) -> BatchOutcomes {
+        self.items.iter().map(|item| (item.id, f(item))).collect()
+    }
+
+    /// Wait for a shutdown signal. Returns `true` if shutdown was requested.
+    pub async fn shutdown_requested(&mut self) -> bool {
+        self.shutdown_rx.recv().await.is_ok()
+    }
+
+    /// Non-blocking check for a shutdown request.
+    pub fn is_shutdown_requested(&mut self) -> bool {
+        self.shutdown_rx.try_recv().is_ok()
+    }
+}
+
+/// A claimed row plus its hydrated entity, before the config is typed.
+pub(crate) struct RawBatchItem {
+    pub job: Job,
+    pub attempt: u32,
+    pub queue_id: Option<String>,
+    pub execution_state_json: Option<JsonValue>,
+}
+
+/// Everything a batch needs from the service, independent of `Config`.
+pub(crate) struct BatchRunCtx {
+    pub pool: PgPool,
+    pub clock: ClockHandle,
+    pub repo: Arc<JobRepo>,
+    pub job_type: JobType,
+    pub shutdown_rx: ShutdownRx,
+}
+
+/// Object-safe view of a [`BatchedJobRunner`], with `Config` erased.
+#[async_trait]
+pub(crate) trait AnyBatchedJobRunner: Send + Sync + 'static {
+    async fn run_batch_erased(
+        &self,
+        items: Vec<RawBatchItem>,
+        ctx: BatchRunCtx,
+    ) -> Result<JobBatchCompletion, Box<dyn std::error::Error + Send + Sync>>;
+}
+
+pub(crate) struct ErasedBatchedRunner<C> {
+    inner: Box<dyn BatchedJobRunner<Config = C>>,
+}
+
+impl<C> ErasedBatchedRunner<C> {
+    pub(crate) fn new(inner: Box<dyn BatchedJobRunner<Config = C>>) -> Self {
+        Self { inner }
+    }
+}
+
+#[async_trait]
+impl<C> AnyBatchedJobRunner for ErasedBatchedRunner<C>
+where
+    C: DeserializeOwned + Send + Sync + 'static,
+{
+    async fn run_batch_erased(
+        &self,
+        items: Vec<RawBatchItem>,
+        ctx: BatchRunCtx,
+    ) -> Result<JobBatchCompletion, Box<dyn std::error::Error + Send + Sync>> {
+        let BatchRunCtx {
+            pool,
+            clock,
+            repo,
+            job_type,
+            shutdown_rx,
+        } = ctx;
+
+        let mut typed = Vec::with_capacity(items.len());
+        for raw in items {
+            typed.push(BatchedJobItem {
+                id: raw.job.id,
+                attempt: raw.attempt,
+                queue_id: raw.queue_id,
+                config: raw.job.config::<C>()?,
+                execution_state_json: raw.execution_state_json,
+                pool: pool.clone(),
+                clock: clock.clone(),
+                repo: Arc::clone(&repo),
+            });
+        }
+
+        self.inner
+            .run_batch(CurrentBatchedJob {
+                items: typed,
+                job_type,
+                pool,
+                clock,
+                shutdown_rx,
+            })
+            .await
+    }
+}
+
+/// Object-safe view of a [`BatchedJobInitializer`].
+pub(crate) trait AnyBatchedJobInitializer: Send + Sync + 'static {
+    fn init_erased(
+        &self,
+        repo: Arc<JobRepo>,
+        router: Arc<crate::notification_router::JobNotificationRouter>,
+        clock: ClockHandle,
+        notifier: Arc<crate::notifier::JobEventNotifier>,
+    ) -> Result<Box<dyn AnyBatchedJobRunner>, Box<dyn std::error::Error + Send + Sync>>;
+}
+
+impl<T: BatchedJobInitializer> AnyBatchedJobInitializer for T {
+    fn init_erased(
+        &self,
+        repo: Arc<JobRepo>,
+        router: Arc<crate::notification_router::JobNotificationRouter>,
+        clock: ClockHandle,
+        notifier: Arc<crate::notifier::JobEventNotifier>,
+    ) -> Result<Box<dyn AnyBatchedJobRunner>, Box<dyn std::error::Error + Send + Sync>> {
+        // Always-empty POLLER handle: fan-out spawns from within a batch
+        // runner take the ordinary insert path. The router is real, so a
+        // handle returned by such a spawn can await.
+        let handle_ops = Arc::new(crate::handle::HandleOps {
+            waiters: crate::waiters::JobWaiters::new(repo.pool()),
+            notifier: Arc::clone(&notifier),
+            poller_ref: Arc::new(std::sync::OnceLock::new()),
+        });
+        let spawner = JobSpawner::<T::Config>::new(
+            repo,
+            handle_ops,
+            self.job_type(),
+            router,
+            clock,
+            notifier,
+            Arc::new(std::sync::OnceLock::new()),
+        );
+        let runner = BatchedJobInitializer::init(self, spawner)?;
+        Ok(Box::new(ErasedBatchedRunner::new(runner)))
+    }
+}

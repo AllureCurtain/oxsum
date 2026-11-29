@@ -76,16 +76,16 @@ pub(crate) async fn entries_in(
     if !exists {
         return Ok(Vec::new());
     }
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM {schema}.entries WHERE entry_id=ANY($1) ORDER BY entry_id"
-    ))
+    )))
     .bind(ids)
     .fetch_all(&mut *connection)
     .await?;
-    let postings = sqlx::query(&format!(
+    let postings = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM {schema}.postings WHERE entry_id=ANY($1) \
          ORDER BY entry_id,posting_index LIMIT $2"
-    ))
+    )))
     .bind(ids)
     .bind(POSTING_LIMIT + 1)
     .fetch_all(&mut *connection)
@@ -93,10 +93,10 @@ pub(crate) async fn entries_in(
     if postings.len() as i64 > POSTING_LIMIT {
         return Err(malformed("ledger source posting limit exceeded"));
     }
-    let dimensions = sqlx::query(&format!(
+    let dimensions = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM {schema}.posting_dimensions WHERE entry_id=ANY($1) \
          ORDER BY entry_id,posting_index,axis LIMIT $2"
-    ))
+    )))
     .bind(ids)
     .bind(DIMENSION_LIMIT + 1)
     .fetch_all(&mut *connection)

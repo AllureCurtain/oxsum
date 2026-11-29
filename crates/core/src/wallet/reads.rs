@@ -526,7 +526,7 @@ impl Wallet {
              WHERE p.account_index = $1 AND p.layer = 'settled' AND e.log_index IS NOT NULL",
             schema = self.tenant_id,
         );
-        let net: i64 = sqlx::query_scalar(&sql)
+        let net: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(account.index() as i32)
             .fetch_one(&mut *conn)
             .await?;
@@ -554,7 +554,7 @@ impl Wallet {
              WHERE p.account_index = $1 AND e.log_index IS NOT NULL",
             schema = self.tenant_id,
         );
-        let available: i64 = sqlx::query_scalar(&sql)
+        let available: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(account.index() as i32)
             .fetch_one(&mut *conn)
             .await?;

@@ -313,10 +313,10 @@ impl Wallet {
         // IF NOT EXISTS sees the committed schema. Holding an advisory lock across
         // migrate would pin a pooled connection while migrate waits for more of
         // the same pool — a starvation deadlock on a small pool.
-        match sqlx::query(&format!(
+        match sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE SCHEMA \"{}\"",
             schema.replace('"', "\"\"")
-        ))
+        )))
         .execute(&pool)
         .await
         {

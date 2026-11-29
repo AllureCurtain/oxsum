@@ -384,7 +384,10 @@ async fn corrupt(w: &World, sql: &str) {
         .execute(&mut *tx)
         .await
         .unwrap();
-    sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -1943,7 +1946,7 @@ async fn statement_repayment_effect_failure_rolls_back_cash_documents_and_outbox
     let size = w.wallet.log_size().await.unwrap();
     // Task-owned rejecting trigger exercises a real failure after cash and
     // documents but before fulfillment commit. No integrity guard is disabled.
-    sqlx::raw_sql(&format!("CREATE FUNCTION oxsum.reject_statement_test() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW.order_id='{}'::uuid THEN RAISE EXCEPTION 'statement test fault'; END IF; RETURN NEW; END $f$; CREATE TRIGGER statement_test_fault BEFORE INSERT ON oxsum.payment_fulfillments FOR EACH ROW EXECUTE FUNCTION oxsum.reject_statement_test()",order.order_id)).execute(w.db.pool()).await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.reject_statement_test() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW.order_id='{}'::uuid THEN RAISE EXCEPTION 'statement test fault'; END IF; RETURN NEW; END $f$; CREATE TRIGGER statement_test_fault BEFORE INSERT ON oxsum.payment_fulfillments FOR EACH ROW EXECUTE FUNCTION oxsum.reject_statement_test()",order.order_id))).execute(w.db.pool()).await.unwrap();
     let result =
         w.db.fulfill_payment_order(order.order_id, &w.wallet, OffsetDateTime::now_utc().date())
             .await;
@@ -2607,7 +2610,7 @@ async fn mixed_source_void_fences_other_source_intents_and_rolls_back_all_eviden
             .unwrap()
             .statement;
     let constraint = format!("fixture_void_{}", Uuid::new_v4().simple());
-    sqlx::query(&format!("ALTER TABLE oxsum.statement_source_voids ADD CONSTRAINT {constraint} CHECK(journal_id<>'{unreserved}'::uuid) NOT VALID")).execute(w.db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE oxsum.statement_source_voids ADD CONSTRAINT {constraint} CHECK(journal_id<>'{unreserved}'::uuid) NOT VALID"))).execute(w.db.pool()).await.unwrap();
     let failed =
         w.db.void_invoice_journal(
             &w.owner,
@@ -2618,9 +2621,9 @@ async fn mixed_source_void_fences_other_source_intents_and_rolls_back_all_eviden
             OffsetDateTime::now_utc().date(),
         )
         .await;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "ALTER TABLE oxsum.statement_source_voids DROP CONSTRAINT {constraint}"
-    ))
+    )))
     .execute(w.db.pool())
     .await
     .unwrap();
@@ -2721,7 +2724,7 @@ async fn mixed_source_void_fences_other_source_intents_and_rolls_back_all_eviden
 }
 
 async fn source_void_cash(w: &World) -> i64 {
-    sqlx::query_scalar(&format!("SELECT COALESCE(SUM(CASE WHEN p.direction='D' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) JOIN ledger_{}.entries e USING(entry_id) WHERE a.path='Assets:Cash' AND p.layer='settled' AND e.log_index IS NOT NULL",w.tenant,w.tenant,w.tenant)).fetch_one(w.db.pool()).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(CASE WHEN p.direction='D' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) JOIN ledger_{}.entries e USING(entry_id) WHERE a.path='Assets:Cash' AND p.layer='settled' AND e.log_index IS NOT NULL",w.tenant,w.tenant,w.tenant))).fetch_one(w.db.pool()).await.unwrap()
 }
 
 #[tokio::test]

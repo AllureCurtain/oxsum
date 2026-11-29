@@ -161,10 +161,10 @@ async fn canonical_roundtrip_preserves_raw_keys_metadata_dimensions_and_unsequen
             captured.entry.idempotency_key().as_bytes(),
             &[0, 255, 128, 42, u8::from(verifiable)]
         );
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE ledger_{}.entries SET log_index=NULL WHERE entry_id=$1",
             w.tenant
-        ))
+        )))
         .bind(id.as_uuid())
         .execute(&mut *tx)
         .await
@@ -223,10 +223,10 @@ async fn each_hashed_field_rejects_tampering_and_malformed_rows_keep_their_ident
     ];
     for (table, change) in changes {
         let mut tx = w.pool.begin().await.unwrap();
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE ledger_{}.{table} SET {change} WHERE entry_id=$1",
             w.tenant
-        ))
+        )))
         .bind(id.as_uuid())
         .execute(&mut *tx)
         .await
@@ -287,10 +287,10 @@ async fn missing_foreign_and_broken_storage_remain_distinct() {
             .await
             .is_err()
     );
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "ALTER TABLE ledger_{}.postings RENAME TO unavailable_postings",
         w.tenant
-    ))
+    )))
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -319,10 +319,10 @@ async fn repeatable_read_keeps_one_snapshot_and_sees_its_own_uncommitted_entries
         .unwrap()
         .unwrap();
     let later = w.wallet.top_up("later", 200, DAY).await.unwrap();
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE ledger_{}.entries SET description='tampered after snapshot' WHERE entry_id=$1",
         w.tenant
-    ))
+    )))
     .bind(initial.entry_id.as_uuid())
     .execute(&w.pool)
     .await
@@ -459,7 +459,7 @@ async fn borrowed_calendar_and_day_seals_refuse_writes_in_the_callers_transactio
         return;
     };
     let mut tx = w.pool.begin().await.unwrap();
-    sqlx::query(&format!("INSERT INTO ledger_{}.periods(period_id,starts_on,ends_on,state) VALUES('october','2026-10-01','2026-10-31','sealed')", w.tenant))
+    sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO ledger_{}.periods(period_id,starts_on,ends_on,state) VALUES('october','2026-10-01','2026-10-31','sealed')", w.tenant)))
         .execute(&mut *tx).await.unwrap();
     assert!(
         w.wallet

@@ -36,10 +36,10 @@ pub struct ServiceCredential {
 impl Db {
     /// Every credential, newest first. Metadata only.
     pub async fn list_service_credentials(&self) -> Result<Vec<ServiceCredential>, WalletError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {CREDENTIAL_COLS} FROM oxsum.service_credentials \
              ORDER BY created_at DESC, credential_id"
-        ))
+        )))
         .fetch_all(self.pool())
         .await?;
         rows.iter().map(credential_from_row).collect()
@@ -52,11 +52,11 @@ impl Db {
         &self,
         credential_id: Uuid,
     ) -> Result<Option<ServiceCredential>, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE oxsum.service_credentials SET revoked_at = now() \
              WHERE credential_id = $1 AND revoked_at IS NULL \
              RETURNING {CREDENTIAL_COLS}"
-        ))
+        )))
         .bind(credential_id)
         .fetch_optional(self.pool())
         .await?;

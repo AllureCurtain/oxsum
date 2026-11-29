@@ -27,7 +27,8 @@ async fn baseline() -> Option<Db> {
         }
         let mut tx = db.pool().begin().await.unwrap();
         tx.execute("SET LOCAL search_path = ''").await.unwrap();
-        tx.execute(std::fs::read_to_string(&file).unwrap().as_str())
+        sqlx::raw_sql(sqlx::AssertSqlSafe(std::fs::read_to_string(&file).unwrap()))
+            .execute(&mut *tx)
             .await
             .unwrap();
         sqlx::query("INSERT INTO oxsum._migrations (version,name) VALUES ($1,$1)")
@@ -60,7 +61,7 @@ async fn identity_snapshot(db: &Db) -> Value {
         // is absent from `to_jsonb` before the migration and `NULL` after, so it
         // is stripped to compare the *history content* the snapshot exists for —
         // a migration adding a column is schema change, not history change.
-        let rows:Value=sqlx::query_scalar(&format!("SELECT COALESCE(jsonb_agg(v ORDER BY v::text),'[]'::jsonb) FROM (SELECT to_jsonb(t)-'cost_basis' AS v FROM oxsum.{table} t) s")).fetch_one(db.pool()).await.unwrap();
+        let rows:Value=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(jsonb_agg(v ORDER BY v::text),'[]'::jsonb) FROM (SELECT to_jsonb(t)-'cost_basis' AS v FROM oxsum.{table} t) s"))).fetch_one(db.pool()).await.unwrap();
         out.insert(table.into(), rows);
     }
     Value::Object(out)

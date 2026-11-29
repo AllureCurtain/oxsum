@@ -654,7 +654,7 @@ impl Db {
                 ));
             }
             KeyScope::Own(user_id) => {
-                sqlx::query(&format!(
+                sqlx::query(sqlx::AssertSqlSafe(format!(
                     "UPDATE oxsum.api_keys \
                      SET spend_limit_minor = $4, budget_duration = $5, model_allowlist = $6, \
                          requests_per_minute = $7, max_concurrent_holds = $8, \
@@ -664,7 +664,7 @@ impl Db {
                          budget_forecast_sent_for = NULL \
                      WHERE organization_id = $1 AND key_id = $2 AND created_by = $3 \
                      RETURNING {KEY_COLS}"
-                ))
+                )))
                 .bind(organization_id)
                 .bind(key_id)
                 .bind(user_id)
@@ -682,7 +682,7 @@ impl Db {
                 .await?
             }
             KeyScope::Organization | KeyScope::All => {
-                sqlx::query(&format!(
+                sqlx::query(sqlx::AssertSqlSafe(format!(
                     "UPDATE oxsum.api_keys \
                      SET spend_limit_minor = $3, budget_duration = $4, model_allowlist = $5, \
                          requests_per_minute = $6, max_concurrent_holds = $7, \
@@ -692,7 +692,7 @@ impl Db {
                          budget_forecast_sent_for = NULL \
                      WHERE organization_id = $1 AND key_id = $2 \
                      RETURNING {KEY_COLS}"
-                ))
+                )))
                 .bind(organization_id)
                 .bind(key_id)
                 .bind(constraints.spend_limit_minor)
@@ -770,30 +770,30 @@ impl Db {
     ) -> Result<Vec<ApiKey>, WalletError> {
         let rows =
             match scope {
-                KeyScope::Key(id) => sqlx::query(&format!(
+                KeyScope::Key(id) => sqlx::query(sqlx::AssertSqlSafe(format!(
                     "SELECT {KEY_COLS} FROM oxsum.api_keys WHERE organization_id=$1 AND key_id=$2"
-                ))
+                )))
                 .bind(organization_id)
                 .bind(id)
                 .fetch_all(self.pool())
                 .await?,
                 KeyScope::Own(user_id) => {
-                    sqlx::query(&format!(
+                    sqlx::query(sqlx::AssertSqlSafe(format!(
                         "SELECT {KEY_COLS} FROM oxsum.api_keys \
                  WHERE organization_id = $1 AND created_by = $2 \
                  ORDER BY created_at DESC, key_id"
-                    ))
+                    )))
                     .bind(organization_id)
                     .bind(user_id)
                     .fetch_all(self.pool())
                     .await?
                 }
                 KeyScope::Organization | KeyScope::All => {
-                    sqlx::query(&format!(
+                    sqlx::query(sqlx::AssertSqlSafe(format!(
                         "SELECT {KEY_COLS} FROM oxsum.api_keys \
                  WHERE organization_id = $1 \
                  ORDER BY created_at DESC, key_id"
-                    ))
+                    )))
                     .bind(organization_id)
                     .fetch_all(self.pool())
                     .await?
@@ -875,9 +875,9 @@ impl Db {
         if !has_ledger {
             return Ok(Vec::new());
         }
-        let pools: Vec<i32> = sqlx::query_scalar(&format!(
+        let pools: Vec<i32> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT account_index FROM \"{ledger}\".accounts WHERE path = ANY($1)",
-        ))
+        )))
         .bind(vec![
             WALLET.to_owned(),
             BONUS.to_owned(),
@@ -893,14 +893,14 @@ impl Db {
         for (key_id, limit, duration) in keys {
             let duration = BudgetDuration::parse(&duration)?;
             let window_start = duration.period_start(today);
-            let committed: i64 = sqlx::query_scalar(&format!(
+            let committed: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
                                       ELSE -p.amount_minor END), 0)::bigint \
                  FROM \"{ledger}\".postings p \
                  JOIN \"{ledger}\".entries e ON e.entry_id = p.entry_id \
                  WHERE p.account_index = ANY($1) AND e.provenance_actor = $2 \
                    AND (p.layer = 'pending' OR e.booking_date >= $3)",
-            ))
+            )))
             .bind(&pools)
             .bind(key_id.as_simple().to_string())
             .bind(window_start)
@@ -971,11 +971,11 @@ impl Db {
                 ));
             }
             KeyScope::Own(user_id) => {
-                sqlx::query(&format!(
+                sqlx::query(sqlx::AssertSqlSafe(format!(
                     "UPDATE oxsum.api_keys SET revoked_at = COALESCE(revoked_at, now()) \
                      WHERE organization_id = $1 AND key_id = $2 AND created_by = $3 \
                      RETURNING {KEY_COLS}"
-                ))
+                )))
                 .bind(organization_id)
                 .bind(key_id)
                 .bind(user_id)
@@ -983,11 +983,11 @@ impl Db {
                 .await?
             }
             KeyScope::Organization | KeyScope::All => {
-                sqlx::query(&format!(
+                sqlx::query(sqlx::AssertSqlSafe(format!(
                     "UPDATE oxsum.api_keys SET revoked_at = COALESCE(revoked_at, now()) \
                      WHERE organization_id = $1 AND key_id = $2 \
                      RETURNING {KEY_COLS}"
-                ))
+                )))
                 .bind(organization_id)
                 .bind(key_id)
                 .fetch_optional(&mut *tx)
@@ -1016,7 +1016,7 @@ pub(crate) async fn insert(
     // `model_allowlist` moves into its bind, so the scopes JSON — a borrow of the
     // whole struct — is built before any field leaves.
     let scopes = scopes_json(&constraints);
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO oxsum.api_keys \
              (key_id, organization_id, name, prefix, secret_hash, created_by, expires_at, \
               spend_limit_minor, budget_duration, model_allowlist, \
@@ -1024,7 +1024,7 @@ pub(crate) async fn insert(
               tokens_per_minute_scopes, required_policies) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) \
          RETURNING {KEY_COLS}"
-    ))
+    )))
     .bind(Uuid::new_v4())
     .bind(organization_id)
     .bind(name.as_deref())

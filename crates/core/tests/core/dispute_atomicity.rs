@@ -244,9 +244,9 @@ async fn blocked(pool: &PgPool, owner: i32) -> i32 {
 
 async fn snapshot(w: &World) -> serde_json::Value {
     let tenant = w.wallet.tenant_id();
-    let accounts: serde_json::Value = sqlx::query_scalar(&format!(
+    let accounts: serde_json::Value = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COALESCE(jsonb_object_agg(path,net),'{{}}'::jsonb) FROM (SELECT a.path,COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint AS net FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) JOIN ledger_{tenant}.entries e USING(entry_id) WHERE p.layer='settled' AND e.log_index IS NOT NULL GROUP BY a.path) n"
-    )).fetch_one(w.db.pool()).await.unwrap();
+    ))).fetch_one(w.db.pool()).await.unwrap();
     let journals: serde_json::Value = sqlx::query_scalar("SELECT COALESCE(jsonb_agg(to_jsonb(j) ORDER BY journal_id),'[]'::jsonb) FROM oxsum.invoice_journals j WHERE organization_id=$1")
         .bind(w.org).fetch_one(w.db.pool()).await.unwrap();
     let statements: serde_json::Value = sqlx::query_scalar("SELECT COALESCE(jsonb_agg(to_jsonb(s) ORDER BY statement_id),'[]'::jsonb) FROM oxsum.plan_statements s WHERE organization_id=$1")
@@ -377,20 +377,24 @@ async fn failed_audit_rolls_back_cash_documents_terminal_state_and_key() {
         let before = snapshot(&w).await;
         let key = format!("rollback-and-retry-{}", w.dispute);
         let function = format!("fail_dispute_{}", Uuid::new_v4().simple());
-        sqlx::query(&format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='dispute.resolve' AND NEW.target='{}' THEN RAISE EXCEPTION 'injected audit failure after ledger append'; END IF; RETURN NEW; END $$", w.dispute))
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='dispute.resolve' AND NEW.target='{}' THEN RAISE EXCEPTION 'injected audit failure after ledger append'; END IF; RETURN NEW; END $$", w.dispute)))
             .execute(w.db.pool()).await.unwrap();
-        sqlx::query(&format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()")))
             .execute(w.db.pool()).await.unwrap();
         assert!(resolve(&w, DisputeResolution::Lost, &key).await.is_err());
         assert_eq!(snapshot(&w).await, before);
-        sqlx::query(&format!("DROP TRIGGER {function} ON oxsum.finance_audit"))
-            .execute(w.db.pool())
-            .await
-            .unwrap();
-        sqlx::query(&format!("DROP FUNCTION oxsum.{function}()"))
-            .execute(w.db.pool())
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP TRIGGER {function} ON oxsum.finance_audit"
+        )))
+        .execute(w.db.pool())
+        .await
+        .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP FUNCTION oxsum.{function}()"
+        )))
+        .execute(w.db.pool())
+        .await
+        .unwrap();
         resolve(&w, DisputeResolution::Lost, &key).await.unwrap();
         let after = snapshot(&w).await;
         resolve(&w, DisputeResolution::Lost, &key).await.unwrap();

@@ -184,10 +184,12 @@ pub(crate) async fn data_in(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
 ) -> Result<Option<VerifiedMerchantEvent>, WalletError> {
-    let row = sqlx::query(&format!("{EVENT_SELECT} WHERE e.receipt_id=$1"))
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{EVENT_SELECT} WHERE e.receipt_id=$1"
+    )))
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
     row.as_ref().map(event_data).transpose()
 }
 
@@ -482,9 +484,9 @@ impl Db {
             ))
             .execute(&mut *tx)
             .await?;
-        let existing = sqlx::query(&format!(
+        let existing = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{EVENT_SELECT} WHERE e.merchant_id=$1 AND e.event_id=$2 FOR UPDATE OF e"
-        ))
+        )))
         .bind(context.merchant_id)
         .bind(&event.event_id)
         .fetch_optional(&mut *tx)
@@ -523,10 +525,12 @@ impl Db {
         )
         .await?;
         sqlx::query("UPDATE oxsum.merchant_event_inbox SET state=$2,reason=$3,updated_at=now() WHERE receipt_id=$1").bind(id).bind(state).bind(reason).execute(&mut *tx).await?;
-        let row = sqlx::query(&format!("{EVENT_SELECT} WHERE e.receipt_id=$1"))
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{EVENT_SELECT} WHERE e.receipt_id=$1"
+        )))
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
         let result = receipt(&row)?;
         tx.commit().await?;
         Ok(result)
@@ -537,9 +541,9 @@ impl Db {
         id: Uuid,
     ) -> Result<MerchantEventReceipt, WalletError> {
         let mut tx = self.pool().begin().await?;
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{EVENT_SELECT} WHERE e.receipt_id=$1 FOR UPDATE OF e"
-        ))
+        )))
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?
@@ -578,9 +582,9 @@ impl Db {
         if !(1..=100).contains(&limit) {
             return Err(invalid("limit must be 1..100"));
         }
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{EVENT_SELECT} WHERE e.state IN ('pending','accepted') ORDER BY e.updated_at,e.receipt_id LIMIT $1"
-        ))
+        )))
         .bind(limit)
         .fetch_all(self.pool())
         .await?;
@@ -593,10 +597,12 @@ impl Db {
         &self,
         id: Uuid,
     ) -> Result<Option<VerifiedMerchantEvent>, WalletError> {
-        let row = sqlx::query(&format!("{EVENT_SELECT} WHERE e.receipt_id=$1"))
-            .bind(id)
-            .fetch_optional(self.pool())
-            .await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{EVENT_SELECT} WHERE e.receipt_id=$1"
+        )))
+        .bind(id)
+        .fetch_optional(self.pool())
+        .await?;
         row.as_ref().map(event_data).transpose()
     }
     /// Lists a merchant's event inbox for business reports. Requires the
@@ -619,7 +625,7 @@ impl Db {
         if !exists {
             return Err(WalletError::NotFound("unknown merchant".into()));
         }
-        let rows=sqlx::query(&format!("{EVENT_SELECT} WHERE e.merchant_id=$1 AND ($2::uuid IS NULL OR e.receipt_id>$2) ORDER BY e.receipt_id LIMIT $3")).bind(merchant).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
+        let rows=sqlx::query(sqlx::AssertSqlSafe(format!("{EVENT_SELECT} WHERE e.merchant_id=$1 AND ($2::uuid IS NULL OR e.receipt_id>$2) ORDER BY e.receipt_id LIMIT $3"))).bind(merchant).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
         let mut events = rows.iter().map(receipt).collect::<Result<Vec<_>, _>>()?;
         let more = events.len() > limit as usize;
         events.truncate(limit as usize);

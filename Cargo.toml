@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["vendor/job", "vendor/obix", "vendor/cala-ledger", "vendor/cala-ledger-core-types"]
 members = ["crates/doubleentry", "crates/core", "crates/server", "crates/verify", "crates/web", "crates/integrations", "crates/testkit"]
 default-members = ["crates/core", "crates/server"]
 
@@ -108,7 +109,10 @@ serde_json = { version = "1", features = ["raw_value"] }
 # needs the `time`/`Date` and `uuid`/`Uuid` Encode/Decode impls (storage/postgres.rs
 # binds both), so the union lives here and doubleentry inherits it — keeping the
 # two declaration sites from drifting apart and forcing duplicate sqlx builds.
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "time", "uuid"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "time", "chrono", "uuid", "rust_decimal", "json", "sqlx-toml"] }
+cala-ledger = "=0.37.0"
+rust_decimal = "=1.42.0"
+chrono = { version = "0.4", features = ["serde"] }
 thiserror = "2"
 time = { version = "0.3", features = ["macros", "serde-well-known"] }
 # `log` is what sqlx's ConnectOptions::log_slow_statements takes; the workspace does not
@@ -178,3 +182,9 @@ missing_docs = "warn"
 [workspace.lints.clippy]
 unwrap_used = "warn"
 expect_used = "warn"
+
+[patch.crates-io]
+cala-ledger-core-types = { path = "vendor/cala-ledger-core-types" }
+job = { path = "vendor/job" }
+obix = { path = "vendor/obix" }
+cala-ledger = { path = "vendor/cala-ledger" }

@@ -901,7 +901,8 @@ async fn previous_version_fixture_upgrades_intact() {
         }
         let mut tx = db.pool().begin().await.unwrap();
         tx.execute("SET LOCAL search_path = ''").await.unwrap();
-        tx.execute(std::fs::read_to_string(&file).unwrap().as_str())
+        sqlx::raw_sql(sqlx::AssertSqlSafe(std::fs::read_to_string(&file).unwrap()))
+            .execute(&mut *tx)
             .await
             .unwrap();
         sqlx::query("INSERT INTO oxsum._migrations (version,name) VALUES ($1,$1)")
@@ -1083,9 +1084,11 @@ async fn backup_and_restore_between_databases_preserves_state() {
         Some(oxsum_core::Db::latest_schema_version())
     );
 
-    sqlx::query(&format!("DROP DATABASE IF EXISTS {target} WITH (FORCE)"))
-        .execute(db.pool())
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE IF EXISTS {target} WITH (FORCE)"
+    )))
+    .execute(db.pool())
+    .await
+    .unwrap();
     std::fs::remove_dir_all(&workdir).unwrap();
 }

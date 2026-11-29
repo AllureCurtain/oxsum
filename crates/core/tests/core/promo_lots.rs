@@ -50,13 +50,13 @@ async fn world() -> Option<(Db, Uuid, String, sqlx::PgPool, Arc<Wallet>)> {
 
 /// The promo pool's settled balance — `Equity:Promo` net of debits and credits.
 async fn promo_settled(pool: &sqlx::PgPool, tenant: &str) -> i64 {
-    sqlx::query_scalar(&format!(
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint \
          FROM ledger_{tenant}.postings p \
          JOIN ledger_{tenant}.entries e ON e.entry_id=p.entry_id \
          JOIN ledger_{tenant}.accounts a ON a.account_index=p.account_index \
          WHERE a.path='Equity:Promo' AND p.layer='settled' AND e.log_index IS NOT NULL"
-    ))
+    )))
     .fetch_one(pool)
     .await
     .unwrap()
@@ -64,13 +64,13 @@ async fn promo_settled(pool: &sqlx::PgPool, tenant: &str) -> i64 {
 
 /// The promo-expiry sink's balance — what expired/cancelled lots burned.
 async fn promo_expired_total(pool: &sqlx::PgPool, tenant: &str) -> i64 {
-    sqlx::query_scalar(&format!(
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint \
          FROM ledger_{tenant}.postings p \
          JOIN ledger_{tenant}.entries e ON e.entry_id=p.entry_id \
          JOIN ledger_{tenant}.accounts a ON a.account_index=p.account_index \
          WHERE a.path='Equity:PromoExpiry' AND p.layer='settled' AND e.log_index IS NOT NULL"
-    ))
+    )))
     .fetch_one(pool)
     .await
     .unwrap()

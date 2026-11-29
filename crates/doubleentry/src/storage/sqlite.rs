@@ -416,7 +416,8 @@ impl<const P: u8> SqliteStore<P> {
             "SELECT node_index, node FROM log_nodes WHERE node_index IN ({})",
             placeholders.join(",")
         );
-        let rows = sql.apply(sqlx::query(&text)).fetch_all(executor).await?;
+        // oxsum change (not upstream): SQLx 0.9 trust assertion; SQL structure is internal and data stays bound.
+        let rows = sql.apply(sqlx::query(sqlx::AssertSqlSafe(text.clone()))).fetch_all(executor).await?;
 
         let mut found: BTreeMap<u64, Hash> = BTreeMap::new();
         for row in &rows {
@@ -519,7 +520,8 @@ impl<const P: u8> SqliteStore<P> {
                AND EXISTS (SELECT 1 FROM postings p WHERE p.account_index = a.account_index) \
              ORDER BY a.account_index LIMIT 1"
         );
-        let mut query = sqlx::query(&sql);
+        // oxsum change (not upstream): SQLx 0.9 trust assertion; SQL structure is internal and data stays bound.
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.clone()));
         for ancestor in &ancestors {
             query = query.bind(ancestor.to_string());
         }
@@ -837,7 +839,8 @@ impl<const P: u8> SqliteStore<P> {
              WHERE p.account_index = {account} AND p.currency = {currency} \
                AND p.layer = {layer}{bound}{predicate}"
         );
-        let row = sql.apply(sqlx::query(&text)).fetch_one(&self.pool).await?;
+        // oxsum change (not upstream): SQLx 0.9 trust assertion; SQL structure is internal and data stays bound.
+        let row = sql.apply(sqlx::query(sqlx::AssertSqlSafe(text.clone()))).fetch_one(&self.pool).await?;
         Ok(Balance::<P> {
             debits: Amount::from_minor(row.try_get::<i64, _>("debits")?),
             credits: Amount::from_minor(row.try_get::<i64, _>("credits")?),
@@ -866,7 +869,8 @@ impl<const P: u8> SqliteStore<P> {
              layer \
              FROM postings WHERE entry_id IN ({placeholders}) ORDER BY entry_id, posting_index"
         );
-        let mut query = sqlx::query(&sql);
+        // oxsum change (not upstream): SQLx 0.9 trust assertion; SQL structure is internal and data stays bound.
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.clone()));
         for id in ids {
             query = query.bind(id.clone());
         }
@@ -876,7 +880,8 @@ impl<const P: u8> SqliteStore<P> {
             "SELECT entry_id, posting_index, axis, value FROM posting_dimensions \
              WHERE entry_id IN ({placeholders}) ORDER BY entry_id, posting_index, axis"
         );
-        let mut dim_query = sqlx::query(&dim_sql);
+        // oxsum change (not upstream): SQLx 0.9 trust assertion; SQL structure is internal and data stays bound.
+        let mut dim_query = sqlx::query(sqlx::AssertSqlSafe(dim_sql.clone()));
         for id in ids {
             dim_query = dim_query.bind(id.clone());
         }
@@ -1041,10 +1046,11 @@ impl Sql {
     }
 
     /// Applies every recorded bind, in order.
+    // oxsum change (not upstream): SQLx 0.9 owns SQLite argument buffers without a lifetime.
     fn apply<'q>(
         self,
-        query: sqlx::query::Query<'q, Sqlite, sqlx::sqlite::SqliteArguments<'q>>,
-    ) -> sqlx::query::Query<'q, Sqlite, sqlx::sqlite::SqliteArguments<'q>> {
+        query: sqlx::query::Query<'q, Sqlite, sqlx::sqlite::SqliteArguments>,
+    ) -> sqlx::query::Query<'q, Sqlite, sqlx::sqlite::SqliteArguments> {
         let mut query = query;
         for bind in self.binds {
             query = match bind {
@@ -1409,7 +1415,8 @@ impl<const P: u8> LedgerStore<P> for SqliteStore<P> {
 
     async fn get(&self, id: EntryId) -> Result<Option<StoredEntry<P>>, Self::Error> {
         let sql = format!("SELECT {ENTRY_COLUMNS} FROM entries WHERE entry_id = ?1");
-        let Some(row) = sqlx::query(&sql)
+        // oxsum change (not upstream): SQLx 0.9 trust assertion; SQL structure is internal and data stays bound.
+        let Some(row) = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
             .bind(uuid_bytes(id))
             .fetch_optional(&self.pool)
             .await?
@@ -1430,7 +1437,8 @@ impl<const P: u8> LedgerStore<P> for SqliteStore<P> {
     ) -> Result<Option<StoredEntry<P>>, Self::Error> {
         // The same unique index that makes the append idempotent.
         let sql = format!("SELECT {ENTRY_COLUMNS} FROM entries WHERE idempotency_key = ?1");
-        let Some(row) = sqlx::query(&sql)
+        // oxsum change (not upstream): SQLx 0.9 trust assertion; SQL structure is internal and data stays bound.
+        let Some(row) = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
             .bind(key.as_bytes())
             .fetch_optional(&self.pool)
             .await?
@@ -1454,7 +1462,8 @@ impl<const P: u8> LedgerStore<P> for SqliteStore<P> {
         let sql = format!(
             "SELECT {ENTRY_COLUMNS} FROM entries WHERE log_index > ?1 ORDER BY log_index LIMIT ?2"
         );
-        let rows = sqlx::query(&sql)
+        // oxsum change (not upstream): SQLx 0.9 trust assertion; SQL structure is internal and data stays bound.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
             .bind(after)
             .bind(limit)
             .fetch_all(&self.pool)
@@ -1542,7 +1551,8 @@ impl<const P: u8> LedgerStore<P> for SqliteStore<P> {
              WHERE p.account_index = {account} AND p.currency = {currency} \
                AND p.layer = {layer}{predicate}"
         );
-        let row = sql.apply(sqlx::query(&text)).fetch_one(&self.pool).await?;
+        // oxsum change (not upstream): SQLx 0.9 trust assertion; SQL structure is internal and data stays bound.
+        let row = sql.apply(sqlx::query(sqlx::AssertSqlSafe(text.clone()))).fetch_one(&self.pool).await?;
 
         Ok(Balance {
             debits: Amount::from_minor(row.try_get::<i64, _>("debits")?),
@@ -1563,7 +1573,8 @@ impl<const P: u8> LedgerStore<P> for SqliteStore<P> {
              GROUP BY p.account_index, p.currency, p.layer \
              ORDER BY p.account_index, p.currency, p.layer"
         );
-        let rows = sql.apply(sqlx::query(&text)).fetch_all(&self.pool).await?;
+        // oxsum change (not upstream): SQLx 0.9 trust assertion; SQL structure is internal and data stays bound.
+        let rows = sql.apply(sqlx::query(sqlx::AssertSqlSafe(text.clone()))).fetch_all(&self.pool).await?;
         build_trial_balance::<P>(&rows)
     }
 
@@ -2068,7 +2079,8 @@ impl<const P: u8> LedgerStore<P> for SqliteStore<P> {
                AND p.account_index IN ({placeholders}){predicate} \
              GROUP BY p.account_index"
         );
-        for row in &sql.apply(sqlx::query(&text)).fetch_all(&self.pool).await? {
+        // oxsum change (not upstream): SQLx 0.9 trust assertion; SQL structure is internal and data stays bound.
+        for row in &sql.apply(sqlx::query(sqlx::AssertSqlSafe(text.clone()))).fetch_all(&self.pool).await? {
             let account: i64 = row.try_get("account_index")?;
             out.insert(
                 AccountId::from_index(u32::try_from(account).unwrap_or(0)),
@@ -2124,7 +2136,8 @@ impl<const P: u8> LedgerStore<P> for SqliteStore<P> {
                         AND p.posting_index > {after_posting_bind})){predicate} \
              ORDER BY e.log_index, p.posting_index LIMIT {probe_bind}"
         );
-        let mut rows = sql.apply(sqlx::query(&text)).fetch_all(&self.pool).await?;
+        // oxsum change (not upstream): SQLx 0.9 trust assertion; SQL structure is internal and data stays bound.
+        let mut rows = sql.apply(sqlx::query(sqlx::AssertSqlSafe(text.clone()))).fetch_all(&self.pool).await?;
         let has_more = rows.len() > limit;
         rows.truncate(limit);
 
