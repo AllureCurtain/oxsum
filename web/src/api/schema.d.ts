@@ -18937,6 +18937,92 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Versioned customer evidence projected from complete actual Cala entries. This P1 schema is reserved until the full runtime conversion passes acceptance. */
+        AccountingEvidenceRecord: {
+            /** @constant */
+            protocol: "oxsum/accounting-evidence/v1";
+            /** Format: uuid */
+            deploymentId: string;
+            /** Format: uuid */
+            businessId: string;
+            /** Format: uuid */
+            customerId: string;
+            generation: number;
+            /** Format: uuid */
+            eventId: string;
+            position: number;
+            /** @enum {string} */
+            eventKind: "financial" | "zeroClosure" | "usageAnchor" | "reportMarker" | "statementMarker" | "manifestMarker" | "periodSeal";
+            /** @description Signed days since 1970-01-01. */
+            bookingDay: number;
+            /** @description Signed Unix microseconds. */
+            recordedMicros: number;
+            source: {
+                kind: string;
+                /** Format: uuid */
+                id: string;
+                action: string;
+                revision: number;
+                fingerprint: string;
+            };
+            /** @description Digest of an immutable typed billing artifact; unknown schema/version is unsupported. */
+            payload: {
+                /** @enum {string} */
+                schema: "settlement" | "financialSource" | "usageAnchor" | "usageReport" | "statement" | "evidenceManifest" | "periodSeal";
+                version: number;
+                digest: string;
+            };
+            /** @description Ordered by transaction UUID bytes; empty for evidence-only events. */
+            transactions: {
+                /** Format: uuid */
+                journalId: string;
+                /** Format: uuid */
+                transactionId: string;
+                templateCode: string;
+                templateDigest: string;
+                entries: {
+                    /** Format: uuid */
+                    entryId: string;
+                    ordinal: number;
+                    /** Format: uuid */
+                    accountId: string;
+                    /** @enum {string} */
+                    purpose: "Liabilities:Wallet" | "Equity:Bonus" | "Equity:Promo" | "Equity:PromoExpiry" | "Liabilities:CreditLine" | "Assets:CreditFacility" | "Assets:Cash" | "Income:Usage" | "Equity:Adjustments" | "Assets:Receivables" | "Income:PlanFees" | "Income:Discounts" | "Liabilities:UnearnedPlanFees" | "Liabilities:RefundPayable";
+                    /** @enum {string} */
+                    owner: "customer" | "business";
+                    /** @constant */
+                    unit: "OXSUM_CREDIT_MINOR";
+                    /** @enum {string} */
+                    layer: "settled" | "pending" | "encumbrance";
+                    /** @enum {string} */
+                    direction: "debit" | "credit";
+                    minor: number;
+                }[];
+            }[];
+            /** @description Ordered by (kind tag, UUID bytes, optional purpose tag); duplicates rejected. Purpose distinguishes a hold's original per-pool allocations, and absence sorts before presence. */
+            references: {
+                /** @enum {string} */
+                kind: "hold" | "promoLot" | "subscription" | "operation" | "attempt" | "terms" | "usage" | "correction" | "artifact";
+                /** Format: uuid */
+                id: string;
+                digest: string;
+                reservedMinor: number;
+                releasedMinor: number;
+                chargedMinor: number;
+                /** @description Account purpose for an allocation; absent for nonmonetary references. */
+                purpose?: string;
+            }[];
+        };
+        AccountingEvidenceProof: {
+            record: components["schemas"]["AccountingEvidenceRecord"];
+            contentHash: string;
+            head: components["schemas"]["TreeHead"];
+            proof: {
+                leafIndex: number;
+                treeSize: number;
+                path: string[];
+            };
+        };
         OperatorDiagnostics: {
             /** @description Built package version. */
             version: string;

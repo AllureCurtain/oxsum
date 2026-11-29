@@ -27,6 +27,7 @@ crate-type = ["cdylib", "rlib"]
 wasm = ["dep:wasm-bindgen"]
 
 [dependencies]
+uuid.workspace = true
 # Path + version: the workspace builds against the local tree, and crates.io
 # resolves the published version (the path is stripped on publish). The
 # `postgres` feature is deliberately not enabled — the verifier only needs the

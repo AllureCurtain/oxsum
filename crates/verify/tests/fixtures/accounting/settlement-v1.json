@@ -1,0 +1,128 @@
+{
+  "protocol": "oxsum/accounting-evidence/v1",
+  "deploymentId": "00000000-0000-0000-0000-000000000001",
+  "businessId": "00000000-0000-0000-0000-000000000002",
+  "customerId": "00000000-0000-0000-0000-000000000003",
+  "generation": 1,
+  "eventId": "00000000-0000-0000-0000-000000000028",
+  "position": 0,
+  "eventKind": "financial",
+  "bookingDay": 20786,
+  "recordedMicros": 1795900000000000,
+  "source": {
+    "kind": "operation",
+    "id": "00000000-0000-0000-0000-000000000005",
+    "action": "close",
+    "revision": 0,
+    "fingerprint": "1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "payload": {
+    "schema": "settlement",
+    "version": 15,
+    "digest": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "transactions": [
+    {
+      "journalId": "00000000-0000-0000-0000-000000000009",
+      "transactionId": "00000000-0000-0000-0000-00000000000a",
+      "templateCode": "oxsum/settle/v1",
+      "templateDigest": "3333333333333333333333333333333333333333333333333333333333333333",
+      "entries": [
+        {
+          "entryId": "00000000-0000-0000-0000-000000000065",
+          "ordinal": 1,
+          "accountId": "00000000-0000-0000-0000-00000000001f",
+          "purpose": "Liabilities:Wallet",
+          "owner": "customer",
+          "unit": "OXSUM_CREDIT_MINOR",
+          "layer": "pending",
+          "direction": "credit",
+          "minor": 60
+        },
+        {
+          "entryId": "00000000-0000-0000-0000-000000000066",
+          "ordinal": 2,
+          "accountId": "00000000-0000-0000-0000-000000000020",
+          "purpose": "Equity:Bonus",
+          "owner": "customer",
+          "unit": "OXSUM_CREDIT_MINOR",
+          "layer": "pending",
+          "direction": "credit",
+          "minor": 20
+        },
+        {
+          "entryId": "00000000-0000-0000-0000-000000000067",
+          "ordinal": 3,
+          "accountId": "00000000-0000-0000-0000-000000000021",
+          "purpose": "Income:Usage",
+          "owner": "business",
+          "unit": "OXSUM_CREDIT_MINOR",
+          "layer": "pending",
+          "direction": "debit",
+          "minor": 80
+        },
+        {
+          "entryId": "00000000-0000-0000-0000-000000000068",
+          "ordinal": 4,
+          "accountId": "00000000-0000-0000-0000-00000000001f",
+          "purpose": "Liabilities:Wallet",
+          "owner": "customer",
+          "unit": "OXSUM_CREDIT_MINOR",
+          "layer": "settled",
+          "direction": "debit",
+          "minor": 10
+        },
+        {
+          "entryId": "00000000-0000-0000-0000-000000000069",
+          "ordinal": 5,
+          "accountId": "00000000-0000-0000-0000-000000000020",
+          "purpose": "Equity:Bonus",
+          "owner": "customer",
+          "unit": "OXSUM_CREDIT_MINOR",
+          "layer": "settled",
+          "direction": "debit",
+          "minor": 20
+        },
+        {
+          "entryId": "00000000-0000-0000-0000-00000000006a",
+          "ordinal": 6,
+          "accountId": "00000000-0000-0000-0000-000000000021",
+          "purpose": "Income:Usage",
+          "owner": "business",
+          "unit": "OXSUM_CREDIT_MINOR",
+          "layer": "settled",
+          "direction": "credit",
+          "minor": 30
+        }
+      ]
+    }
+  ],
+  "references": [
+    {
+      "kind": "hold",
+      "id": "00000000-0000-0000-0000-000000000032",
+      "digest": "4444444444444444444444444444444444444444444444444444444444444444",
+      "reservedMinor": 60,
+      "releasedMinor": 60,
+      "chargedMinor": 10,
+      "purpose": "Liabilities:Wallet"
+    },
+    {
+      "kind": "hold",
+      "id": "00000000-0000-0000-0000-000000000032",
+      "digest": "4444444444444444444444444444444444444444444444444444444444444444",
+      "reservedMinor": 20,
+      "releasedMinor": 20,
+      "chargedMinor": 20,
+      "purpose": "Equity:Bonus"
+    },
+    {
+      "kind": "operation",
+      "id": "00000000-0000-0000-0000-000000000005",
+      "digest": "5555555555555555555555555555555555555555555555555555555555555555",
+      "reservedMinor": 0,
+      "releasedMinor": 0,
+      "chargedMinor": 0
+    }
+  ]
+}

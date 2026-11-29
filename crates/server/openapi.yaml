@@ -13646,6 +13646,103 @@ components:
       description: "`hit` when the semantic cache answered instead of upstream (issue #497): the stored body re-served, billed at the cache-read rate, the settlement's v10 `cache` block naming the original turn's entry. Absent on a miss, a stream, or a channel that never opted in."
       schema: { type: string, enum: [hit] }
   schemas:
+    AccountingEvidenceRecord:
+      type: object
+      additionalProperties: false
+      description: Versioned customer evidence projected from complete actual Cala entries. This P1 schema is reserved until the full runtime conversion passes acceptance.
+      required: [protocol, deploymentId, businessId, customerId, generation, eventId, position, eventKind, bookingDay, recordedMicros, source, payload, transactions, references]
+      properties:
+        protocol: { type: string, const: oxsum/accounting-evidence/v1 }
+        deploymentId: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        customerId: { type: string, format: uuid }
+        generation: { type: integer, minimum: 1 }
+        eventId: { type: string, format: uuid }
+        position: { type: integer, minimum: 0 }
+        eventKind: { type: string, enum: [financial, zeroClosure, usageAnchor, reportMarker, statementMarker, manifestMarker, periodSeal] }
+        bookingDay: { type: integer, description: Signed days since 1970-01-01. }
+        recordedMicros: { type: integer, description: Signed Unix microseconds. }
+        source:
+          type: object
+          additionalProperties: false
+          required: [kind, id, action, revision, fingerprint]
+          properties:
+            kind: { type: string, minLength: 1 }
+            id: { type: string, format: uuid }
+            action: { type: string, minLength: 1 }
+            revision: { type: integer, minimum: 0 }
+            fingerprint: { type: string, pattern: '^[0-9a-f]{64}$' }
+        payload:
+          type: object
+          additionalProperties: false
+          description: Digest of an immutable typed billing artifact; unknown schema/version is unsupported.
+          required: [schema, version, digest]
+          properties:
+            schema: { type: string, enum: [settlement, financialSource, usageAnchor, usageReport, statement, evidenceManifest, periodSeal] }
+            version: { type: integer, minimum: 1 }
+            digest: { type: string, pattern: '^[0-9a-f]{64}$' }
+        transactions:
+          type: array
+          description: Ordered by transaction UUID bytes; empty for evidence-only events.
+          items:
+            type: object
+            additionalProperties: false
+            required: [journalId, transactionId, templateCode, templateDigest, entries]
+            properties:
+              journalId: { type: string, format: uuid }
+              transactionId: { type: string, format: uuid }
+              templateCode: { type: string, minLength: 1 }
+              templateDigest: { type: string, pattern: '^[0-9a-f]{64}$' }
+              entries:
+                type: array
+                minItems: 2
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [entryId, ordinal, accountId, purpose, owner, unit, layer, direction, minor]
+                  properties:
+                    entryId: { type: string, format: uuid }
+                    ordinal: { type: integer, minimum: 1 }
+                    accountId: { type: string, format: uuid }
+                    purpose: { type: string, enum: ['Liabilities:Wallet', 'Equity:Bonus', 'Equity:Promo', 'Equity:PromoExpiry', 'Liabilities:CreditLine', 'Assets:CreditFacility', 'Assets:Cash', 'Income:Usage', 'Equity:Adjustments', 'Assets:Receivables', 'Income:PlanFees', 'Income:Discounts', 'Liabilities:UnearnedPlanFees', 'Liabilities:RefundPayable'] }
+                    owner: { type: string, enum: [customer, business] }
+                    unit: { type: string, const: OXSUM_CREDIT_MINOR }
+                    layer: { type: string, enum: [settled, pending, encumbrance] }
+                    direction: { type: string, enum: [debit, credit] }
+                    minor: { type: integer, minimum: 1, maximum: 9223372036854775807 }
+        references:
+          type: array
+          description: Ordered by (kind tag, UUID bytes, optional purpose tag); duplicates rejected. Purpose distinguishes a hold's original per-pool allocations, and absence sorts before presence.
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, id, digest, reservedMinor, releasedMinor, chargedMinor]
+            properties:
+              kind: { type: string, enum: [hold, promoLot, subscription, operation, attempt, terms, usage, correction, artifact] }
+              id: { type: string, format: uuid }
+              digest: { type: string, pattern: '^[0-9a-f]{64}$' }
+              reservedMinor: { type: integer, minimum: 0 }
+              releasedMinor: { type: integer, minimum: 0 }
+              chargedMinor: { type: integer, minimum: 0 }
+              purpose: { type: string, description: Account purpose for an allocation; absent for nonmonetary references. }
+    AccountingEvidenceProof:
+      type: object
+      additionalProperties: false
+      required: [record, contentHash, head, proof]
+      properties:
+        record: { $ref: '#/components/schemas/AccountingEvidenceRecord' }
+        contentHash: { type: string, pattern: '^[0-9a-f]{64}$' }
+        head: { $ref: '#/components/schemas/TreeHead' }
+        proof:
+          type: object
+          additionalProperties: false
+          required: [leafIndex, treeSize, path]
+          properties:
+            leafIndex: { type: integer, minimum: 0 }
+            treeSize: { type: integer, minimum: 1 }
+            path:
+              type: array
+              items: { type: string, pattern: '^[0-9a-f]{64}$' }
     OperatorDiagnostics:
       type: object
       additionalProperties: false

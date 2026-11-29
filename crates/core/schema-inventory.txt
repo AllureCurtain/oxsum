@@ -6,6 +6,10 @@
 #     it with `information_schema.tables` after migrating a real database.
 # A migration that adds, drops or renames a table updates this file in the same PR.
 _migrations
+accounting_accounts
+accounting_effect_entries
+accounting_effects
+accounting_runtime
 admin_audit
 api_keys
 application_checkout_orders
@@ -46,6 +50,11 @@ evidence_mint_inputs
 evidence_share_tokens
 experiments
 finance_audit
+financial_evidence_effects
+financial_evidence_nodes
+financial_evidence_records
+financial_evidence_streams
+financial_period_seals
 group_channels
 groups
 guardrail_bindings

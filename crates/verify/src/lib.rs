@@ -13,6 +13,7 @@
 
 #![warn(missing_docs)]
 
+pub mod accounting;
 mod anchor;
 mod bill;
 mod bundle;
