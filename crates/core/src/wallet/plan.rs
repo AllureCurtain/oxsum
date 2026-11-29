@@ -288,7 +288,7 @@ impl Wallet {
             "SELECT a.path,p.direction,p.amount_minor FROM ledger_{}.postings p JOIN ledger_{}.accounts a ON a.account_index=p.account_index JOIN ledger_{}.entries e ON e.entry_id=p.entry_id WHERE p.entry_id=$1 AND p.layer='settled' AND e.log_index IS NOT NULL",
             self.tenant_id, self.tenant_id, self.tenant_id
         );
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
             .bind(entry_id)
             .fetch_all(&mut **tx)
             .await?;
@@ -356,7 +356,7 @@ impl Wallet {
             "SELECT COALESCE(SUM(p.amount_minor),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a ON a.account_index=p.account_index JOIN ledger_{}.entries e ON e.entry_id=p.entry_id WHERE p.entry_id=$1 AND a.path=$2 AND p.layer='settled' AND p.direction=$3 AND e.log_index IS NOT NULL",
             self.tenant_id, self.tenant_id, self.tenant_id
         );
-        Ok(sqlx::query_scalar(&sql)
+        Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(entry_id_for(key).as_uuid())
             .bind(path)
             .bind(direction)

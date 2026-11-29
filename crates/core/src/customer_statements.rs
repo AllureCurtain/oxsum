@@ -81,7 +81,7 @@ impl Db {
             .execute(&mut *tx)
             .await?;
         authorize(&mut tx, token, customer).await?;
-        let rows=sqlx::query(&format!("SELECT {} FROM oxsum.statements WHERE organization_id=$1 AND ($2::text IS NULL OR period=$2) AND ($3::uuid IS NULL OR statement_id>$3) ORDER BY statement_id LIMIT $4",statements::STATEMENT_COLS))
+        let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {} FROM oxsum.statements WHERE organization_id=$1 AND ($2::text IS NULL OR period=$2) AND ($3::uuid IS NULL OR statement_id>$3) ORDER BY statement_id LIMIT $4",statements::STATEMENT_COLS)))
             .bind(customer).bind(period).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
         let mut documents = rows
             .iter()
@@ -116,10 +116,10 @@ impl Db {
             .execute(&mut *tx)
             .await?;
         authorize(&mut tx, token, customer).await?;
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {} FROM oxsum.statements WHERE organization_id=$1 AND statement_id=$2",
             statements::STATEMENT_COLS
-        ))
+        )))
         .bind(customer)
         .bind(statement)
         .fetch_optional(&mut *tx)

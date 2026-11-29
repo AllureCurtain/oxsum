@@ -347,10 +347,10 @@ impl Db {
         organization_id: Uuid,
         task_id: Uuid,
     ) -> Result<Option<Task>, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {TASK_COLS} {TASK_JOIN} \
              WHERE t.task_id = $1 AND t.organization_id = $2"
-        ))
+        )))
         .bind(task_id)
         .bind(organization_id)
         .fetch_optional(self.pool())
@@ -365,10 +365,10 @@ impl Db {
         key_id: Uuid,
         task_id: Uuid,
     ) -> Result<Option<Task>, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {TASK_COLS} {TASK_JOIN} \
              WHERE t.task_id = $1 AND t.organization_id = $2 AND t.key_id = $3"
-        ))
+        )))
         .bind(task_id)
         .bind(organization_id)
         .bind(key_id)
@@ -386,12 +386,12 @@ impl Db {
         &self,
         limit: i64,
     ) -> Result<Vec<TaskPollTarget>, WalletError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {TASK_COLS}, t.provider_endpoint \
              {TASK_JOIN} \
              WHERE t.state IN ('submitted', 'running') \
              ORDER BY t.submitted_at LIMIT $1"
-        ))
+        )))
         .bind(limit)
         .fetch_all(self.pool())
         .await?;

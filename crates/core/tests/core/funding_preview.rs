@@ -324,17 +324,17 @@ async fn scope_alias_group_customer_and_current_key_state_are_enforced() {
 async fn suspension_and_concurrency_restrict_even_free_calls() {
     let Some(f) = fixture().await else { return };
     for column in ["suspended_at", "dunning_suspended_at"] {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE oxsum.organizations SET {column}=now() WHERE organization_id=$1"
-        ))
+        )))
         .bind(f.reg.organization.id)
         .execute(f.db.pool())
         .await
         .unwrap();
         assert_eq!(preview(&f, 0).await.reason, Some("restricted"));
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE oxsum.organizations SET {column}=NULL WHERE organization_id=$1"
-        ))
+        )))
         .bind(f.reg.organization.id)
         .execute(f.db.pool())
         .await

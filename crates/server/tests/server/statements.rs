@@ -864,7 +864,7 @@ async fn window_hashes(pool: &PgPool, tenant_id: &str, first: Date, last: Date) 
          WHERE u.tenant_id = $1 AND e.booking_date >= $2 AND e.booking_date <= $3 \
          ORDER BY e.log_index"
     );
-    sqlx::query_scalar::<_, Vec<u8>>(&sql)
+    sqlx::query_scalar::<_, Vec<u8>>(sqlx::AssertSqlSafe(sql.clone()))
         .bind(tenant_id)
         .bind(first)
         .bind(last)

@@ -420,7 +420,7 @@ impl Db {
             "SELECT {RATED_COLS} FROM oxsum.usage_records u \
              WHERE u.status = 'settled'{clauses}"
         );
-        let query = bind_all(sqlx::query(&sql), &binds);
+        let query = bind_all(sqlx::query(sqlx::AssertSqlSafe(sql.clone())), &binds);
         let rows = query.fetch_all(self.pool()).await?;
         let mut usage_minor = 0_i64;
         let mut rated: Vec<RatedRow> = Vec::with_capacity(rows.len());
@@ -479,7 +479,7 @@ impl Db {
                 sql.push_str(&w.clause(" AND e.booking_date <= ?"));
                 binds.push(Bind::Date(to));
             }
-            let query = bind_all(sqlx::query(&sql), &binds);
+            let query = bind_all(sqlx::query(sqlx::AssertSqlSafe(sql.clone())), &binds);
             let rows = query.fetch_all(self.pool()).await?;
             for row in &rows {
                 let r = rated_row(row)?;
@@ -562,7 +562,10 @@ impl Db {
             sql.push_str(&w.clause(" AND d.settled_at::date <= ?"));
             binds.push(Bind::Date(to));
         }
-        let query = bind_scalar(sqlx::query_scalar::<_, i64>(&sql), &binds);
+        let query = bind_scalar(
+            sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql.clone())),
+            &binds,
+        );
         total += query.fetch_one(self.pool()).await?;
 
         let mut w2 = Where::new();
@@ -587,7 +590,10 @@ impl Db {
             sql2.push_str(&w2.clause(" AND pp.period_start::date <= ?"));
             binds2.push(Bind::Date(to));
         }
-        let query2 = bind_scalar(sqlx::query_scalar::<_, i64>(&sql2), &binds2);
+        let query2 = bind_scalar(
+            sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql2.clone())),
+            &binds2,
+        );
         total += query2.fetch_one(self.pool()).await?;
         Ok(total)
     }
@@ -617,7 +623,10 @@ impl Db {
             sql.push_str(&w.clause(&format!(" AND {order_col} <= ?")));
             binds.push(Bind::Date(to));
         }
-        let query = bind_scalar(sqlx::query_scalar::<_, i64>(&sql), &binds);
+        let query = bind_scalar(
+            sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql.clone())),
+            &binds,
+        );
         let mut total = query.fetch_one(self.pool()).await?;
 
         let dep_col = match filter.time_basis {
@@ -648,7 +657,10 @@ impl Db {
             sql2.push_str(&w2.clause(&format!(" AND {dep_col} <= ?")));
             binds2.push(Bind::Date(to));
         }
-        let query2 = bind_scalar(sqlx::query_scalar::<_, i64>(&sql2), &binds2);
+        let query2 = bind_scalar(
+            sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql2.clone())),
+            &binds2,
+        );
         total += query2.fetch_one(self.pool()).await?;
         Ok(total)
     }
@@ -675,7 +687,7 @@ impl Db {
             sql.push_str(&w.clause(" AND j.posted_at::date <= ?"));
             binds.push(Bind::Date(to));
         }
-        let query = bind_all(sqlx::query(&sql), &binds);
+        let query = bind_all(sqlx::query(sqlx::AssertSqlSafe(sql.clone())), &binds);
         let row = query.fetch_one(self.pool()).await?;
         Ok((row.try_get("earned")?, row.try_get("collected")?))
     }
@@ -702,9 +714,10 @@ impl Db {
             sql.push_str(&w.clause(" AND e.cash_on<=?"));
             binds.push(Bind::Date(to));
         }
-        let mut total: i64 = bind_scalar(sqlx::query_scalar(&sql), &binds)
-            .fetch_one(self.pool())
-            .await?;
+        let mut total: i64 =
+            bind_scalar(sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone())), &binds)
+                .fetch_one(self.pool())
+                .await?;
         for tenant in self.fact_tenants(filter.organization_id).await? {
             let schema = format!("ledger_{}", tenant.replace('"', "\"\""));
             let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
@@ -729,9 +742,10 @@ impl Db {
                 sql.push_str(&w.clause(" AND e.booking_date<=?"));
                 binds.push(Bind::Date(to));
             }
-            let cash: i64 = bind_scalar(sqlx::query_scalar(&sql), &binds)
-                .fetch_one(self.pool())
-                .await?;
+            let cash: i64 =
+                bind_scalar(sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone())), &binds)
+                    .fetch_one(self.pool())
+                    .await?;
             total = total
                 .checked_add(cash)
                 .ok_or_else(|| error::invalid("refund total overflows"))?;
@@ -757,9 +771,11 @@ impl Db {
             sql.push_str(&w.clause(" AND l.created_at::date<=?"));
             binds.push(Bind::Date(to));
         }
-        Ok(bind_scalar(sqlx::query_scalar(&sql), &binds)
-            .fetch_one(self.pool())
-            .await?)
+        Ok(
+            bind_scalar(sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone())), &binds)
+                .fetch_one(self.pool())
+                .await?,
+        )
     }
 
     async fn daily_plan_figures(
@@ -788,7 +804,7 @@ impl Db {
             sql.push_str(&w.clause(&format!(" AND {clock}<=?")));
             binds.push(Bind::Date(to));
         }
-        let row = bind_all(sqlx::query(&sql), &binds)
+        let row = bind_all(sqlx::query(sqlx::AssertSqlSafe(sql.clone())), &binds)
             .fetch_one(self.pool())
             .await?;
         Ok(crate::plan_recognition::Effect {
@@ -841,7 +857,10 @@ impl Db {
             sql.push_str(&w.clause(" AND s.issued_at::date <= ?"));
             binds.push(Bind::Date(to));
         }
-        let query = bind_scalar(sqlx::query_scalar::<_, i64>(&sql), &binds);
+        let query = bind_scalar(
+            sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql.clone())),
+            &binds,
+        );
         let mut total = query.fetch_one(self.pool()).await?;
 
         let mut w2 = Where::new();
@@ -865,7 +884,10 @@ impl Db {
             sql2.push_str(&w2.clause(" AND j.posted_at::date <= ?"));
             binds2.push(Bind::Date(to));
         }
-        let query2 = bind_scalar(sqlx::query_scalar::<_, i64>(&sql2), &binds2);
+        let query2 = bind_scalar(
+            sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql2.clone())),
+            &binds2,
+        );
         total += query2.fetch_one(self.pool()).await?;
         Ok(total)
     }
@@ -1009,7 +1031,7 @@ impl Db {
             binds.push(Bind::Date(to));
         }
         sql.push_str(" GROUP BY basis, u.status");
-        let query = bind_all(sqlx::query(&sql), &binds);
+        let query = bind_all(sqlx::query(sqlx::AssertSqlSafe(sql.clone())), &binds);
         let rows = query.fetch_all(self.pool()).await?;
         for row in &rows {
             let basis: String = row.try_get("basis")?;
@@ -1059,7 +1081,7 @@ impl Db {
         sql2.push_str(
             " GROUP BY service_date, u.channel, u.model ORDER BY service_date, u.channel, u.model",
         );
-        let query2 = bind_all(sqlx::query(&sql2), &binds2);
+        let query2 = bind_all(sqlx::query(sqlx::AssertSqlSafe(sql2.clone())), &binds2);
         let days = query2.fetch_all(self.pool()).await?;
         for row in &days {
             coverage.by_provider_day.push(CostCoverageDay {
@@ -1302,11 +1324,11 @@ impl Db {
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
         tx.commit().await?;
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {RUN_COLS} FROM oxsum.reconciliation_runs \
              WHERE ($1::uuid IS NULL OR run_id < $1) \
              ORDER BY run_id DESC LIMIT $2"
-        ))
+        )))
         .bind(after)
         .bind(limit.clamp(1, 200))
         .fetch_all(self.pool())
@@ -1329,9 +1351,9 @@ impl Db {
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
         tx.commit().await?;
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {RUN_COLS} FROM oxsum.reconciliation_runs WHERE run_id = $1"
-        ))
+        )))
         .bind(run_id)
         .fetch_optional(self.pool())
         .await?;
@@ -1356,12 +1378,12 @@ impl Db {
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
         tx.commit().await?;
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {EXCEPTION_COLS} FROM oxsum.reconciliation_exceptions \
              WHERE ($1::uuid IS NULL OR run_id = $1) \
                AND ($2::bool = false OR state = 'open') \
              ORDER BY created_at DESC LIMIT 500"
-        ))
+        )))
         .bind(run_id)
         .bind(only_open)
         .fetch_all(self.pool())
@@ -1461,9 +1483,9 @@ impl Db {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {EXCEPTION_COLS} FROM oxsum.reconciliation_exceptions WHERE exception_id = $1"
-        ))
+        )))
         .bind(exception_id)
         .fetch_one(self.pool())
         .await?;
@@ -1512,10 +1534,10 @@ impl Db {
             authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)
                 .await?;
         // The exception must be open and its source row fetchable.
-        let exception = sqlx::query(&format!(
+        let exception = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {EXCEPTION_COLS} FROM oxsum.reconciliation_exceptions \
              WHERE exception_id=$1 AND state='open' FOR UPDATE"
-        ))
+        )))
         .bind(exception_id)
         .fetch_optional(&mut *tx)
         .await?

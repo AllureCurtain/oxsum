@@ -579,7 +579,7 @@ impl Db {
                         *wallet::entry_id_for(&hold).as_uuid(),
                         *wallet::entry_id_for(&wallet::settlement_key_for(&hold)).as_uuid(),
                     ];
-                    legacy_candidate = sqlx::query_scalar(&format!("SELECT EXISTS (SELECT 1 FROM ledger_{tenant}.entries WHERE entry_id=ANY($1))"))
+                    legacy_candidate = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT EXISTS (SELECT 1 FROM ledger_{tenant}.entries WHERE entry_id=ANY($1))")))
                         .bind(ids).fetch_one(self.pool()).await?;
                 }
             }

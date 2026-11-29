@@ -422,13 +422,13 @@ async fn application_binding_failure_rolls_back_order_and_payment_binding() {
     let secret = SecretKey::from_bytes([71; 32]);
     let request = request(&w).await;
     let constraint = format!("fixture_app_{}", Uuid::new_v4().simple());
-    sqlx::query(&format!("ALTER TABLE oxsum.application_checkout_orders ADD CONSTRAINT {constraint} CHECK(organization_id<>'{}'::uuid) NOT VALID",w.org)).execute(w.db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE oxsum.application_checkout_orders ADD CONSTRAINT {constraint} CHECK(organization_id<>'{}'::uuid) NOT VALID",w.org))).execute(w.db.pool()).await.unwrap();
     let result =
         w.db.create_application_checkout(&w.service, w.org, &request, &secret)
             .await;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "ALTER TABLE oxsum.application_checkout_orders DROP CONSTRAINT {constraint}"
-    ))
+    )))
     .execute(w.db.pool())
     .await
     .unwrap();

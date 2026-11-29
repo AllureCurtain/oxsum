@@ -204,7 +204,7 @@ async fn credential(
     business: Uuid,
     id: Uuid,
 ) -> Result<IntegrationCredential, WalletError> {
-    let row = sqlx::query(&format!("SELECT {COLUMNS} FROM oxsum.integration_credentials c WHERE c.business_id=$1 AND c.credential_id=$2"))
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM oxsum.integration_credentials c WHERE c.business_id=$1 AND c.credential_id=$2")))
         .bind(business).bind(id).fetch_optional(&mut **tx).await?.ok_or_else(|| WalletError::NotFound("credential is not known".into()))?;
     from_row(&row)
 }
@@ -375,7 +375,7 @@ impl Db {
             BusinessCapability::IntegrationsManage,
         )
         .await?;
-        let rows=sqlx::query(&format!("SELECT {COLUMNS} FROM oxsum.integration_credentials c WHERE c.business_id=$1 AND ($2::uuid IS NULL OR c.credential_id>$2) ORDER BY c.credential_id LIMIT $3"))
+        let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM oxsum.integration_credentials c WHERE c.business_id=$1 AND ($2::uuid IS NULL OR c.credential_id>$2) ORDER BY c.credential_id LIMIT $3")))
             .bind(business).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
         let mut credentials = rows.iter().map(from_row).collect::<Result<Vec<_>, _>>()?;
         let next_cursor = if credentials.len() > limit as usize {

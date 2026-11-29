@@ -294,16 +294,16 @@ impl Wallet {
         let schema = &self.tenant_id;
         let amount = {
             let mut conn = self.store.pool().acquire().await?;
-            let done: bool = sqlx::query_scalar(&format!(
+            let done: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT EXISTS (SELECT 1 FROM ledger_{schema}.entries WHERE idempotency_key = $1)"
-            ))
+            )))
             .bind(RECLASS_KEY.as_bytes())
             .fetch_one(&mut *conn)
             .await?;
             if done {
                 return Ok(false);
             }
-            let grants: i64 = sqlx::query_scalar(&format!(
+            let grants: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT COALESCE(SUM(p.amount_minor), 0)::bigint \
                  FROM ledger_{schema}.postings p \
                  JOIN ledger_{schema}.entries e ON e.entry_id = p.entry_id \
@@ -312,29 +312,29 @@ impl Wallet {
                    AND EXISTS (SELECT 1 FROM ledger_{schema}.postings q \
                        WHERE q.entry_id = p.entry_id AND q.account_index = $2 \
                          AND q.direction = 'D' AND q.layer = 'settled')"
-            ))
+            )))
             .bind(self.wallet.index() as i32)
             .bind(self.adjustments.index() as i32)
             .fetch_one(&mut *conn)
             .await?;
-            let outflow: i64 = sqlx::query_scalar(&format!(
+            let outflow: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT COALESCE(SUM(p.amount_minor), 0)::bigint \
                  FROM ledger_{schema}.postings p \
                  JOIN ledger_{schema}.entries e ON e.entry_id = p.entry_id \
                  WHERE p.account_index = $1 AND p.direction = 'D' AND p.layer = 'settled' \
                    AND e.log_index IS NOT NULL AND e.idempotency_key <> $2"
-            ))
+            )))
             .bind(self.wallet.index() as i32)
             .bind(RECLASS_KEY.as_bytes())
             .fetch_one(&mut *conn)
             .await?;
-            let balance: i64 = sqlx::query_scalar(&format!(
+            let balance: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT COALESCE(SUM(CASE WHEN p.direction = 'C' THEN p.amount_minor \
                                           ELSE -p.amount_minor END), 0)::bigint \
                  FROM ledger_{schema}.postings p \
                  JOIN ledger_{schema}.entries e ON e.entry_id = p.entry_id \
                  WHERE p.account_index = $1 AND p.layer = 'settled' AND e.log_index IS NOT NULL"
-            ))
+            )))
             .bind(self.wallet.index() as i32)
             .fetch_one(&mut *conn)
             .await?;
@@ -363,9 +363,9 @@ impl Wallet {
             // and has nothing to do.
             Err(e) => {
                 let mut conn = self.store.pool().acquire().await?;
-                let done: bool = sqlx::query_scalar(&format!(
+                let done: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                     "SELECT EXISTS (SELECT 1 FROM ledger_{schema}.entries WHERE idempotency_key = $1)"
-                ))
+                )))
                 .bind(RECLASS_KEY.as_bytes())
                 .fetch_one(&mut *conn)
                 .await?;
@@ -394,9 +394,9 @@ impl Wallet {
         let schema = &self.tenant_id;
         let amount = {
             let mut conn = self.store.pool().acquire().await?;
-            let done: bool = sqlx::query_scalar(&format!(
+            let done: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT EXISTS (SELECT 1 FROM ledger_{schema}.entries WHERE idempotency_key = $1)"
-            ))
+            )))
             .bind(LEGACY_PROMO_KEY.as_bytes())
             .fetch_one(&mut *conn)
             .await?;
@@ -458,9 +458,9 @@ impl Wallet {
                 // A racing open may have committed while this one read; the
                 // fixed key is the arbiter, like `reclassify_grants`.
                 let mut conn = self.store.pool().acquire().await?;
-                let done: bool = sqlx::query_scalar(&format!(
+                let done: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                     "SELECT EXISTS (SELECT 1 FROM ledger_{schema}.entries WHERE idempotency_key = $1)"
-                ))
+                )))
                 .bind(LEGACY_PROMO_KEY.as_bytes())
                 .fetch_one(&mut *conn)
                 .await?;

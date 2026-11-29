@@ -97,12 +97,12 @@ async fn verify_restitution_in(
         return Err(evidence::review("restitution identity or hash differs"));
     }
     let tenant = wallet.tenant_id();
-    let valid: bool=sqlx::query_scalar(&format!("SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries e WHERE entry_id=$1 AND idempotency_key=$2 AND reverses IS NULL AND log_index IS NOT NULL AND NOT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1))"))
+    let valid: bool=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries e WHERE entry_id=$1 AND idempotency_key=$2 AND reverses IS NULL AND log_index IS NOT NULL AND NOT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1))")))
         .bind(id).bind(key.as_bytes()).fetch_one(&mut **tx).await?;
     if !valid {
         return Err(evidence::review("restitution is missing or reversed"));
     }
-    let rows=sqlx::query(&format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1"))
+    let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1")))
         .bind(id).fetch_all(&mut **tx).await?;
     if rows.len() != 2 {
         return Err(evidence::review("restitution posting shape differs"));

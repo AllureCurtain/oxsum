@@ -235,11 +235,13 @@ async fn verified_consent_preserves_accounts_context_money_and_terminal_authorit
         "application_link_resolutions",
     ] {
         assert!(
-            sqlx::query(&format!("DELETE FROM oxsum.{table} WHERE invitation_id=$1"))
-                .bind(made.invitation_id)
-                .execute(db.pool())
-                .await
-                .is_err()
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "DELETE FROM oxsum.{table} WHERE invitation_id=$1"
+            )))
+            .bind(made.invitation_id)
+            .execute(db.pool())
+            .await
+            .is_err()
         );
     }
 }
@@ -424,7 +426,7 @@ async fn audit_failure_rolls_back_first_owner_and_revoke_races_accept() {
         .unwrap();
     let secret = made.token.as_deref().unwrap();
     let trigger = format!("fail_link_{}", org.simple());
-    sqlx::raw_sql(&format!("CREATE FUNCTION oxsum.{trigger}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.target='{}' AND NEW.action='customer.application.link.accept' THEN RAISE EXCEPTION 'fixture audit fault'; END IF; RETURN NEW; END $$; CREATE TRIGGER {trigger} BEFORE INSERT ON oxsum.admin_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{trigger}();",org)).execute(db.pool()).await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{trigger}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.target='{}' AND NEW.action='customer.application.link.accept' THEN RAISE EXCEPTION 'fixture audit fault'; END IF; RETURN NEW; END $$; CREATE TRIGGER {trigger} BEFORE INSERT ON oxsum.admin_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{trigger}();",org))).execute(db.pool()).await.unwrap();
     assert!(db.accept_application_link(&session, secret).await.is_err());
     assert_eq!(members(&db, org).await, 0);
     let count: i64 = sqlx::query_scalar(
@@ -435,9 +437,9 @@ async fn audit_failure_rolls_back_first_owner_and_revoke_races_accept() {
     .await
     .unwrap();
     assert_eq!(count, 0);
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "DROP TRIGGER {trigger} ON oxsum.admin_audit; DROP FUNCTION oxsum.{trigger}();"
-    ))
+    )))
     .execute(db.pool())
     .await
     .unwrap();

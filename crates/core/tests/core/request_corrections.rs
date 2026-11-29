@@ -151,7 +151,7 @@ async fn audit_failure_rolls_back_credit_and_retry_identity() {
         .preview_request_correction(&owner, org, source)
         .await
         .unwrap();
-    sqlx::query(&format!("CREATE FUNCTION oxsum.reject_correction_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='business.request.correct' AND NEW.detail->'request'->>'sourceEntryId'='{source}' THEN RAISE EXCEPTION 'injected audit failure'; END IF; RETURN NEW; END $$")).execute(db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.reject_correction_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='business.request.correct' AND NEW.detail->'request'->>'sourceEntryId'='{source}' THEN RAISE EXCEPTION 'injected audit failure'; END IF; RETURN NEW; END $$"))).execute(db.pool()).await.unwrap();
     sqlx::query("CREATE TRIGGER correction_audit_fail BEFORE INSERT ON oxsum.admin_audit FOR EACH ROW EXECUTE FUNCTION oxsum.reject_correction_audit()").execute(db.pool()).await.unwrap();
     let request = input(source, &preview.source_hash, "rollback", 50, 0);
     assert!(
@@ -310,10 +310,10 @@ async fn manual_key_and_corrupt_sources_refuse() {
             .await,
         Err(WalletError::Conflict(_))
     ));
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE ledger_{}.entries SET content_hash=decode(repeat('00',32),'hex') WHERE entry_id=$1",
         wallet.tenant_id()
-    ))
+    )))
     .bind(source)
     .execute(db.pool())
     .await
@@ -333,7 +333,7 @@ async fn finance_audit_failure_rolls_back_credit() {
         .await
         .unwrap();
     // Only this source fails, so concurrent tests on this suite's database remain independent.
-    sqlx::query(&format!("CREATE FUNCTION oxsum.reject_credit_finance() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.target='{source}' THEN RAISE EXCEPTION 'injected finance failure'; END IF; RETURN NEW; END $$")).execute(db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.reject_credit_finance() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.target='{source}' THEN RAISE EXCEPTION 'injected finance failure'; END IF; RETURN NEW; END $$"))).execute(db.pool()).await.unwrap();
     sqlx::query("CREATE TRIGGER credit_finance_fail BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.reject_credit_finance()").execute(db.pool()).await.unwrap();
     let request = input(source, &p.source_hash, "finance-rollback", 50, 0);
     assert!(

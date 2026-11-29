@@ -88,10 +88,12 @@ fn revoke(key: &str) -> InvitationRevokeRequest {
     }
 }
 async fn count(db: &Db, table: &str) -> i64 {
-    sqlx::query_scalar(&format!("SELECT count(*) FROM oxsum.{table}"))
-        .fetch_one(db.pool())
-        .await
-        .unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*) FROM oxsum.{table}"
+    )))
+    .fetch_one(db.pool())
+    .await
+    .unwrap()
 }
 #[tokio::test]
 async fn business_invites_preserve_existing_identity_and_bind_the_new_customer() {

@@ -523,11 +523,11 @@ impl Db {
             .execute(&mut *tx)
             .await?;
         if collector.bounded {
-            let sizes:Vec<i64>=sqlx::query_scalar(&format!("SELECT octet_length(to_jsonb(u)::text)::bigint FROM oxsum.usage_records u JOIN ledger_{tenant_id}.entries e ON e.entry_id=u.entry_id WHERE u.tenant_id=$1 AND e.booking_date >= $2 AND e.booking_date <= $3 AND u.status='settled' ORDER BY e.log_index LIMIT 1001"))
+            let sizes:Vec<i64>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT octet_length(to_jsonb(u)::text)::bigint FROM oxsum.usage_records u JOIN ledger_{tenant_id}.entries e ON e.entry_id=u.entry_id WHERE u.tenant_id=$1 AND e.booking_date >= $2 AND e.booking_date <= $3 AND u.status='settled' ORDER BY e.log_index LIMIT 1001")))
                 .bind(tenant_id).bind(from).bind(to).fetch_all(&mut *tx).await?;
             application_publication::check_sizes(&sizes)?;
         }
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT u.request_id, u.entry_id, u.model, u.channel, u.price_version, u.kind, \
                     u.charged_minor, u.freeze_minor, u.input_tokens, u.output_tokens, \
                     u.cached_tokens, u.reasoning_tokens, u.end_user, u.service_tier, \
@@ -537,7 +537,7 @@ impl Db {
              WHERE u.tenant_id = $1 AND e.booking_date >= $2 AND e.booking_date <= $3 \
                AND u.status = 'settled' \
              ORDER BY e.log_index LIMIT $4"
-        ))
+        )))
         .bind(tenant_id)
         .bind(from)
         .bind(to)

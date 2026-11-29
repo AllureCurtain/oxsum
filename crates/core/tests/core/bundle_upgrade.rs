@@ -24,7 +24,8 @@ async fn upgrade_retains_fulfilled_history_and_fences_pending_bundles_and_old_wr
         }
         let mut tx = db.pool().begin().await.unwrap();
         tx.execute("SET LOCAL search_path = ''").await.unwrap();
-        tx.execute(std::fs::read_to_string(&file).unwrap().as_str())
+        sqlx::raw_sql(sqlx::AssertSqlSafe(std::fs::read_to_string(&file).unwrap()))
+            .execute(&mut *tx)
             .await
             .unwrap();
         sqlx::query("INSERT INTO oxsum._migrations(version,name) VALUES($1,$1)")

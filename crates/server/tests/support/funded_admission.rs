@@ -655,8 +655,8 @@ async fn crash_recovery_of_funded_and_free_calls_is_atomic_and_replay_safe_with_
         let now = OffsetDateTime::now_utc();
         // Failure after the receipt append must roll back every sibling effect.
         let function = format!("fixture_{}", Uuid::new_v4().simple());
-        sqlx::query(&format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.request_id='{}' THEN RAISE EXCEPTION 'sweep rollback fixture'; END IF; RETURN NEW; END $$", input.watch.request_id)).execute(&world.pool).await.unwrap();
-        sqlx::query(&format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.usage_records FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()")) .execute(&world.pool).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.request_id='{}' THEN RAISE EXCEPTION 'sweep rollback fixture'; END IF; RETURN NEW; END $$", input.watch.request_id))).execute(&world.pool).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.usage_records FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()"))) .execute(&world.pool).await.unwrap();
         let report = tokio::time::timeout(
             Duration::from_secs(3),
             oxsum_core::sweep_stale_holds(
@@ -679,14 +679,18 @@ async fn crash_recovery_of_funded_and_free_calls_is_atomic_and_replay_safe_with_
                 .is_none()
         );
         assert!(db.open_hold(&input.watch.hold_key).await.unwrap().is_some());
-        sqlx::query(&format!("DROP TRIGGER {function} ON oxsum.usage_records"))
-            .execute(&world.pool)
-            .await
-            .unwrap();
-        sqlx::query(&format!("DROP FUNCTION oxsum.{function}()"))
-            .execute(&world.pool)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP TRIGGER {function} ON oxsum.usage_records"
+        )))
+        .execute(&world.pool)
+        .await
+        .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP FUNCTION oxsum.{function}()"
+        )))
+        .execute(&world.pool)
+        .await
+        .unwrap();
         let report = tokio::time::timeout(
             Duration::from_secs(3),
             oxsum_core::sweep_stale_holds(
@@ -920,20 +924,24 @@ async fn a_failed_watch_write_rolls_back_quota_wallet_and_operation() {
     let input = reservation(&world, 40).await;
     let wallet = world.wallet().await;
     let function = format!("fixture_{}", Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.request_id='{}' THEN RAISE EXCEPTION 'admission rollback fixture'; END IF; RETURN NEW; END $$", input.watch.request_id)).execute(&world.pool).await.unwrap();
-    sqlx::query(&format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.open_holds FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()" )).execute(&world.pool).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.request_id='{}' THEN RAISE EXCEPTION 'admission rollback fixture'; END IF; RETURN NEW; END $$", input.watch.request_id))).execute(&world.pool).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.open_holds FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()" ))).execute(&world.pool).await.unwrap();
     assert!(admit(&world.db, &wallet, &input).await.is_err());
     assert_eq!(remaining_draw(&world).await, 0);
     assert_eq!(world.wallet().await.available().await.unwrap(), 100);
     no_reservations(&world).await;
-    sqlx::query(&format!("DROP TRIGGER {function} ON oxsum.open_holds"))
-        .execute(&world.pool)
-        .await
-        .unwrap();
-    sqlx::query(&format!("DROP FUNCTION oxsum.{function}()"))
-        .execute(&world.pool)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP TRIGGER {function} ON oxsum.open_holds"
+    )))
+    .execute(&world.pool)
+    .await
+    .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP FUNCTION oxsum.{function}()"
+    )))
+    .execute(&world.pool)
+    .await
+    .unwrap();
     let admitted = admit(&world.db, &wallet, &input).await.unwrap();
     assert_eq!(admitted.subscription.drawn_minor, 20);
     assert_eq!(admitted.wallet_minor, 20);
@@ -962,8 +970,8 @@ async fn a_racing_legacy_watch_cannot_become_an_authorized_reservation() {
         .await
         .unwrap();
     // Pause after the existence check, immediately before the unique insert.
-    sqlx::query(&format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.request_id='{}' THEN PERFORM pg_advisory_xact_lock({gate}::bigint); END IF; RETURN NEW; END $$", input.watch.request_id)).execute(&world.pool).await.unwrap();
-    sqlx::query(&format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.open_holds FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()" )).execute(&world.pool).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.request_id='{}' THEN PERFORM pg_advisory_xact_lock({gate}::bigint); END IF; RETURN NEW; END $$", input.watch.request_id))).execute(&world.pool).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.open_holds FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()" ))).execute(&world.pool).await.unwrap();
     let db = world.db.clone();
     let wallet = world.wallet().await;
     let job = tokio::spawn(async move { admit(&db, &wallet, &input).await });
@@ -1005,14 +1013,18 @@ async fn a_racing_legacy_watch_cannot_become_an_authorized_reservation() {
             .await
             .unwrap();
     assert_eq!(wallet_minor, None);
-    sqlx::query(&format!("DROP TRIGGER {function} ON oxsum.open_holds"))
-        .execute(&world.pool)
-        .await
-        .unwrap();
-    sqlx::query(&format!("DROP FUNCTION oxsum.{function}()"))
-        .execute(&world.pool)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP TRIGGER {function} ON oxsum.open_holds"
+    )))
+    .execute(&world.pool)
+    .await
+    .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP FUNCTION oxsum.{function}()"
+    )))
+    .execute(&world.pool)
+    .await
+    .unwrap();
     world.db.clear_open_hold(&legacy.hold_key).await.unwrap();
     no_reservations(&world).await;
 }
@@ -1563,19 +1575,19 @@ async fn both_cancelled_boundary_winners_preserve_old_draws_and_charge_new_calls
         // actually wait behind it; scheduler timing does not select a winner.
         let gate = Uuid::new_v4().as_u128() as i64;
         let function = format!("fixture_{}", Uuid::new_v4().simple());
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ \
              BEGIN IF NEW.customer_plan_id='{}' AND NEW.state='cancelled' THEN \
              PERFORM pg_advisory_xact_lock({gate}); END IF; RETURN NEW; END $$",
             plan.customer_plan_id,
-        ))
+        )))
         .execute(&world.pool)
         .await
         .unwrap();
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE TRIGGER {function} BEFORE UPDATE ON oxsum.customer_plans \
              FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()"
-        ))
+        )))
         .execute(&world.pool)
         .await
         .unwrap();
@@ -1663,14 +1675,18 @@ async fn both_cancelled_boundary_winners_preserve_old_draws_and_charge_new_calls
         assert_eq!(new_draws, 1, "only the pre-boundary draw remains");
         world.db.rollover_due_subscriptions().await.unwrap();
         closed_cancelled_period(&world, &plan, 20).await;
-        sqlx::query(&format!("DROP TRIGGER {function} ON oxsum.customer_plans"))
-            .execute(&world.pool)
-            .await
-            .unwrap();
-        sqlx::query(&format!("DROP FUNCTION oxsum.{function}()"))
-            .execute(&world.pool)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP TRIGGER {function} ON oxsum.customer_plans"
+        )))
+        .execute(&world.pool)
+        .await
+        .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP FUNCTION oxsum.{function}()"
+        )))
+        .execute(&world.pool)
+        .await
+        .unwrap();
     }
 }
 

@@ -180,7 +180,7 @@ pub(super) async fn capture(
             "t.organization_id=$1",
         ),
     ] {
-        let bytes:i64=sqlx::query_scalar(&format!("SELECT COALESCE(SUM(pg_column_size(t)),0)::bigint FROM (SELECT * FROM oxsum.{table} t WHERE {ownership} ORDER BY {identity} LIMIT $2) t"))
+        let bytes:i64=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(pg_column_size(t)),0)::bigint FROM (SELECT * FROM oxsum.{table} t WHERE {ownership} ORDER BY {identity} LIMIT $2) t")))
             .bind(org).bind((SOURCE_LIMIT+1) as i64).fetch_one(&mut *connection).await?;
         sources.bytes = sources
             .bytes
@@ -191,7 +191,7 @@ pub(super) async fn capture(
                 "reconciliation captured source byte limit exceeded",
             ));
         }
-        let rows=sqlx::query(&format!("SELECT t.*,to_jsonb(t) AS evidence_row FROM oxsum.{table} t WHERE {ownership} ORDER BY {identity} LIMIT $2"))
+        let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT t.*,to_jsonb(t) AS evidence_row FROM oxsum.{table} t WHERE {ownership} ORDER BY {identity} LIMIT $2")))
             .bind(org).bind((SOURCE_LIMIT+1) as i64).fetch_all(&mut *connection).await?;
         sources.count += rows.len();
         if sources.count > SOURCE_LIMIT {

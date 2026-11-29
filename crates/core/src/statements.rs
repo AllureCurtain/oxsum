@@ -383,7 +383,7 @@ impl Db {
               FROM lines) AS lines FROM covered",
             period_join(tenant_id)
         );
-        let source = sqlx::query(&source_sql)
+        let source = sqlx::query(sqlx::AssertSqlSafe(source_sql.clone()))
             .bind(period.first)
             .bind(period.last)
             .bind(tenant_id)
@@ -609,9 +609,9 @@ impl Db {
         organization: Uuid,
         period: &str,
     ) -> Result<Option<Statement>, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATEMENT_COLS} FROM oxsum.statements WHERE organization_id=$1 AND period=$2"
-        ))
+        )))
         .bind(organization)
         .bind(period)
         .fetch_optional(&mut **tx)
@@ -626,9 +626,9 @@ impl Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn statement_by_id(&self, id: Uuid) -> Result<Option<Statement>, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATEMENT_COLS} FROM oxsum.statements WHERE statement_id = $1"
-        ))
+        )))
         .bind(id)
         .fetch_optional(self.pool())
         .await?;
@@ -698,7 +698,7 @@ impl Db {
             "SELECT e.content_hash {} ORDER BY e.log_index",
             period_join(tenant_id)
         );
-        let hash_rows = sqlx::query(&hashes_sql)
+        let hash_rows = sqlx::query(sqlx::AssertSqlSafe(hashes_sql.clone()))
             .bind(period.first)
             .bind(period.last)
             .bind(tenant_id)
@@ -726,12 +726,12 @@ impl Db {
         organization_id: Option<Uuid>,
         period: Option<&str>,
     ) -> Result<Vec<Statement>, WalletError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATEMENT_COLS} FROM oxsum.statements \
              WHERE ($1::uuid IS NULL OR organization_id = $1) \
                AND ($2::text IS NULL OR period = $2) \
              ORDER BY period DESC, created_at DESC"
-        ))
+        )))
         .bind(organization_id)
         .bind(period)
         .fetch_all(self.pool())
@@ -750,11 +750,11 @@ impl Db {
         &self,
         organization_id: Uuid,
     ) -> Result<Vec<Statement>, WalletError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATEMENT_COLS} FROM oxsum.statements \
              WHERE organization_id = $1 AND status = 'finalized' \
              ORDER BY period DESC"
-        ))
+        )))
         .bind(organization_id)
         .fetch_all(self.pool())
         .await?;
@@ -807,9 +807,9 @@ impl Db {
         let terms = self
             .lock_monthly_statement_in(tx, organization, wallet)
             .await?;
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATEMENT_COLS} FROM oxsum.statements WHERE statement_id=$1 FOR UPDATE"
-        ))
+        )))
         .bind(statement_id)
         .fetch_one(&mut **tx)
         .await?;
@@ -1032,12 +1032,12 @@ impl Db {
     ) -> Result<(), WalletError> {
         self.lock_monthly_statement_in(tx, organization_id, wallet)
             .await?;
-        let open = sqlx::query(&format!(
+        let open = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATEMENT_COLS} FROM oxsum.statements \
              WHERE organization_id = $1 AND status = 'finalized' \
                AND payment_status <> 'paid' \
              ORDER BY period FOR UPDATE"
-        ))
+        )))
         .bind(organization_id)
         .fetch_all(&mut **tx)
         .await?;

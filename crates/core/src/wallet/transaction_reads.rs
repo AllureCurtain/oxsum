@@ -124,10 +124,10 @@ impl Wallet {
         connection: &mut PgConnection,
         draft: Entry<Draft, SCALE>,
     ) -> Result<Entry<Balanced, SCALE>, WalletError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT period_id,starts_on,ends_on,state FROM ledger_{}.periods ORDER BY starts_on",
             self.tenant_id,
-        ))
+        )))
         .fetch_all(connection)
         .await?;
         let mut periods = Vec::with_capacity(rows.len());

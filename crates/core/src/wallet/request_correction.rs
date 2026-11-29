@@ -29,10 +29,10 @@ impl Wallet {
             })?;
         stored.require_index().map_err(crate::error::invalid)?;
         let expected_key = settlement_key_for(&format!("req-{}:hold", record.request));
-        let reversed: bool = sqlx::query_scalar(&format!(
+        let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT EXISTS (SELECT 1 FROM ledger_{}.entries WHERE reverses=$1)",
             self.tenant_id
-        ))
+        )))
         .bind(source)
         .fetch_one(&mut **tx)
         .await?;

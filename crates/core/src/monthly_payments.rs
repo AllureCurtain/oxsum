@@ -20,10 +20,10 @@ impl Db {
         minor: i64,
         today: Date,
     ) -> Result<(Statement, Receipt), WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {} FROM oxsum.statements WHERE statement_id=$1",
             statements::STATEMENT_COLS
-        ))
+        )))
         .bind(statement_id)
         .fetch_optional(&mut **tx)
         .await?
@@ -32,10 +32,10 @@ impl Db {
         self.lock_monthly_organization_in(tx, document.organization_id, wallet)
             .await?;
         wallet.lock_credit_in(tx).await?;
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {} FROM oxsum.statements WHERE statement_id=$1 FOR UPDATE",
             statements::STATEMENT_COLS
-        ))
+        )))
         .bind(statement_id)
         .fetch_one(&mut **tx)
         .await?;
@@ -91,10 +91,10 @@ impl Db {
         .bind(key)
         .execute(&mut *tx)
         .await?;
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {} FROM oxsum.statements WHERE statement_id=$1",
             statements::STATEMENT_COLS
-        ))
+        )))
         .bind(statement_id)
         .fetch_optional(&mut *tx)
         .await?
@@ -105,10 +105,10 @@ impl Db {
         wallet.lock_credit_in(&mut tx).await?;
         // Lock order is organization -> credit -> append -> statement. Re-read
         // document standing only after waiting for any concurrent issuer.
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {} FROM oxsum.statements WHERE statement_id=$1 FOR UPDATE",
             statements::STATEMENT_COLS
-        ))
+        )))
         .bind(statement_id)
         .fetch_one(&mut *tx)
         .await?;
@@ -146,10 +146,10 @@ impl Db {
         };
         self.reconcile_statements_in(&mut tx, statement.organization_id, wallet, today)
             .await?;
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {} FROM oxsum.statements WHERE statement_id=$1",
             statements::STATEMENT_COLS
-        ))
+        )))
         .bind(statement_id)
         .fetch_one(&mut *tx)
         .await?;

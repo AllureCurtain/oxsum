@@ -541,14 +541,14 @@ async fn monthly_stale_review_and_audit_failure_leave_draft_and_no_anchor() {
     assert_eq!(wallet.log_size().await.unwrap(), size);
     let current = review(&db, &owner, org, id, "current").await;
     let name = format!("monthly_fail_{}", Uuid::new_v4().simple());
-    sqlx::raw_sql(&format!("CREATE FUNCTION oxsum.{name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='business.customer.monthly_statement' AND NEW.detail->>'organizationId'='{org}' THEN RAISE EXCEPTION 'injected audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {name} BEFORE INSERT ON oxsum.admin_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{name}();"))
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='business.customer.monthly_statement' AND NEW.detail->>'organizationId'='{org}' THEN RAISE EXCEPTION 'injected audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {name} BEFORE INSERT ON oxsum.admin_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{name}();")))
         .execute(db.pool()).await.unwrap();
     let failed = db
         .mutate_business_monthly_statement(&owner, &tenants, org, &current)
         .await;
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "DROP TRIGGER {name} ON oxsum.admin_audit; DROP FUNCTION oxsum.{name}();"
-    ))
+    )))
     .execute(db.pool())
     .await
     .unwrap();
@@ -1025,7 +1025,7 @@ async fn monthly_payment_reference_race_and_failure_preserve_money() {
     assert_eq!(wallet.credit_repaid().await.unwrap(), 100);
     let request = repayment(100);
     let trigger = format!("fail_repay_{}", Uuid::new_v4().simple());
-    sqlx::raw_sql(&format!("CREATE FUNCTION oxsum.{trigger}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.reference='{}' THEN RAISE EXCEPTION 'injected receipt failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {trigger} BEFORE INSERT ON oxsum.monthly_repayments FOR EACH ROW EXECUTE FUNCTION oxsum.{trigger}()",request.reference)).execute(db.pool()).await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{trigger}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.reference='{}' THEN RAISE EXCEPTION 'injected receipt failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {trigger} BEFORE INSERT ON oxsum.monthly_repayments FOR EACH ROW EXECUTE FUNCTION oxsum.{trigger}()",request.reference))).execute(db.pool()).await.unwrap();
     let size = wallet.log_size().await.unwrap();
     assert!(
         db.record_business_monthly_payment(&owner, &tenants, org, id, &request)
@@ -1042,9 +1042,9 @@ async fn monthly_payment_reference_race_and_failure_preserve_money() {
     .await
     .unwrap();
     assert_eq!(claims, 0);
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "DROP TRIGGER {trigger} ON oxsum.monthly_repayments; DROP FUNCTION oxsum.{trigger}()"
-    ))
+    )))
     .execute(db.pool())
     .await
     .unwrap();

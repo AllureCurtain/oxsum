@@ -64,12 +64,12 @@ async fn simultaneous_statement_and_period_publishers_return_identical_retained_
     let barrier: i64 = 891_001;
     // This suite uses one database per nextest process. Both actual publishers
     // must reach the final INSERT after their early descriptor reads.
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "CREATE FUNCTION oxsum.wait_evidence_publish() RETURNS trigger LANGUAGE plpgsql AS $$
          BEGIN PERFORM pg_advisory_xact_lock_shared({barrier}); RETURN NEW; END $$;
          CREATE TRIGGER wait_evidence_publish BEFORE INSERT ON oxsum.evidence_bundles
          FOR EACH ROW EXECUTE FUNCTION oxsum.wait_evidence_publish();"
-    ))
+    )))
     .execute(db.pool())
     .await
     .unwrap();
@@ -147,12 +147,12 @@ async fn a_different_marker_identity_is_not_adopted_after_publication() {
     // Inject a competing identity at the publication boundary, after the
     // initial lookup. The reread must demand the expected marker, not any row.
     let foreign = Uuid::new_v4();
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "CREATE FUNCTION oxsum.replace_evidence_id() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN NEW.bundle_id := '{foreign}'::uuid; RETURN NEW; END $$;
         CREATE TRIGGER replace_evidence_id BEFORE INSERT ON oxsum.evidence_bundles
         FOR EACH ROW EXECUTE FUNCTION oxsum.replace_evidence_id();"
-    ))
+    )))
     .execute(db.pool())
     .await
     .unwrap();

@@ -421,10 +421,10 @@ impl Db {
         order_id: Uuid,
         paid_minor: i64,
     ) -> Result<(), WalletError> {
-        let Some(statement) = sqlx::query(&format!(
+        let Some(statement) = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATEMENT_COLS} FROM oxsum.plan_statements \
              WHERE journal_id=$1 AND state <> 'void' LIMIT 1 FOR UPDATE"
-        ))
+        )))
         .bind(journal.journal_id)
         .fetch_optional(&mut **tx)
         .await?
@@ -491,7 +491,7 @@ impl Db {
         credit: i64,
         reason: &str,
     ) -> Result<(), WalletError> {
-        let row=sqlx::query(&format!("SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE journal_id=$1 AND period_index=$2 AND state<>'void' ORDER BY created_at LIMIT 1 FOR UPDATE"))
+        let row=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE journal_id=$1 AND period_index=$2 AND state<>'void' ORDER BY created_at LIMIT 1 FOR UPDATE")))
             .bind(journal.journal_id).bind(journal.period_index).fetch_optional(&mut **tx).await?;
         let Some(row) = row else {
             return Err(WalletError::Conflict(
@@ -553,10 +553,10 @@ impl Db {
         tx: &mut Transaction<'_, Postgres>,
         journal: &InvoiceJournal,
     ) -> Result<(), WalletError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATEMENT_COLS} FROM oxsum.plan_statements \
              WHERE journal_id=$1 ORDER BY created_at,statement_id FOR UPDATE"
-        ))
+        )))
         .bind(journal.journal_id)
         .fetch_all(&mut **tx)
         .await?;
@@ -672,10 +672,10 @@ impl Db {
         journal_id: Uuid,
         reason: &str,
     ) -> Result<(), WalletError> {
-        let statement = sqlx::query(&format!(
+        let statement = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATEMENT_COLS} FROM oxsum.plan_statements \
              WHERE journal_id=$1 AND state <> 'void' LIMIT 1 FOR UPDATE"
-        ))
+        )))
         .bind(journal_id)
         .fetch_optional(&mut **tx)
         .await?
@@ -757,11 +757,11 @@ impl Db {
         // already `paid` whenever the dispute can recharge it — a lost dispute
         // only re-opens a settled bill — so the earliest open document is the
         // correct surface.
-        let open = sqlx::query(&format!(
+        let open = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATEMENT_COLS} FROM oxsum.plan_statements \
              WHERE customer_plan_id=$1 AND state IN ('issued','past_due','open') \
              ORDER BY COALESCE(due_at, created_at) LIMIT 1 FOR UPDATE"
-        ))
+        )))
         .bind(journal.customer_plan_id)
         .fetch_optional(&mut **tx)
         .await?;
@@ -806,10 +806,10 @@ impl Db {
             .bind(net_terms.to_string())
             .execute(&mut **tx)
             .await?;
-            let row = sqlx::query(&format!(
+            let row = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "SELECT {STATEMENT_COLS} FROM oxsum.plan_statements \
                  WHERE statement_id=$1 FOR UPDATE"
-            ))
+            )))
             .bind(statement_id)
             .fetch_one(&mut **tx)
             .await?;
@@ -851,13 +851,13 @@ impl Db {
         if !(1..=100).contains(&limit) {
             return Err(invalid("limit must be 1..100"));
         }
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATEMENT_COLS} FROM oxsum.plan_statements \
              WHERE organization_id=$1 AND state <> 'open' \
                AND ($2::uuid IS NULL OR (created_at, statement_id) < \
                     (SELECT created_at, statement_id FROM oxsum.plan_statements WHERE statement_id=$2)) \
              ORDER BY created_at DESC, statement_id DESC LIMIT $3"
-        ))
+        )))
         .bind(organization_id)
         .bind(after)
         .bind(limit + 1)
@@ -944,7 +944,7 @@ impl Db {
             crate::BusinessCapability::ReportsRead,
         )
         .await?;
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATEMENT_COLS} FROM oxsum.plan_statements \
              WHERE business_id=$1 AND state <> 'open' \
                AND ($3::text IS NULL OR state=$3) \
@@ -952,7 +952,7 @@ impl Db {
                AND ($2::uuid IS NULL OR (created_at, statement_id) < \
                     (SELECT created_at, statement_id FROM oxsum.plan_statements WHERE statement_id=$2)) \
              ORDER BY created_at DESC, statement_id DESC LIMIT $5"
-        ))
+        )))
         .bind(business)
         .bind(after)
         .bind(state)
@@ -1279,9 +1279,9 @@ pub(crate) async fn statement_in(
     tx: &mut Transaction<'_, Postgres>,
     statement_id: Uuid,
 ) -> Result<Option<PlanStatement>, WalletError> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE statement_id=$1 FOR UPDATE"
-    ))
+    )))
     .bind(statement_id)
     .fetch_optional(&mut **tx)
     .await?;
@@ -1294,7 +1294,7 @@ pub(crate) async fn statement_snapshot_in(
     organization: Uuid,
     statement: Uuid,
 ) -> Result<Option<PlanStatementDetail>, WalletError> {
-    let row=sqlx::query(&format!("SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE statement_id=$1 AND organization_id=$2 AND state<>'open'"))
+    let row=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE statement_id=$1 AND organization_id=$2 AND state<>'open'")))
         .bind(statement).bind(organization).fetch_optional(&mut **tx).await?;
     let Some(row) = row else { return Ok(None) };
     Ok(Some(PlanStatementDetail {
@@ -1308,10 +1308,10 @@ async fn lines_in(
     tx: &mut Transaction<'_, Postgres>,
     statement_id: Uuid,
 ) -> Result<Vec<PlanStatementLine>, WalletError> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {LINE_COLS} FROM oxsum.plan_statement_lines \
          WHERE statement_id=$1 ORDER BY created_at, line_id"
-    ))
+    )))
     .bind(statement_id)
     .fetch_all(&mut **tx)
     .await?;
@@ -1350,9 +1350,9 @@ impl Db {
         &self,
         statement_id: Uuid,
     ) -> Result<Option<PlanStatement>, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE statement_id=$1"
-        ))
+        )))
         .bind(statement_id)
         .fetch_optional(self.pool())
         .await?;
@@ -1370,10 +1370,10 @@ impl Db {
         &self,
         statement_id: Uuid,
     ) -> Result<Vec<PlanStatementLine>, WalletError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {LINE_COLS} FROM oxsum.plan_statement_lines \
              WHERE statement_id=$1 ORDER BY created_at, line_id"
-        ))
+        )))
         .bind(statement_id)
         .fetch_all(self.pool())
         .await?;

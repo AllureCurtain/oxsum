@@ -982,7 +982,7 @@ async fn a_dispute_retains_complete_cash_without_repaying_credit() {
     assert_eq!(body["data"]["state"].as_str().unwrap(), "lost");
     assert!(body["data"]["rechargeEntryId"].is_string(), "{body}");
     assert_eq!(wallet.credit_used().await.unwrap(), 500_000_000);
-    let cash: i64 = sqlx::query_scalar(&format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path='Assets:Cash' AND p.entry_id=$1",wallet.tenant_id(),wallet.tenant_id()))
+    let cash: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path='Assets:Cash' AND p.entry_id=$1",wallet.tenant_id(),wallet.tenant_id())))
         .bind(Uuid::parse_str(body["data"]["rechargeEntryId"].as_str().unwrap()).unwrap()).fetch_one(db.pool()).await.unwrap();
     assert_eq!(cash, 1_500_000_000);
     let entry = body["data"]["rechargeEntryId"].clone();

@@ -379,14 +379,14 @@ impl Db {
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         operation: &NewOperation,
     ) -> Result<(RequestOperation, bool), WalletError> {
-        let inserted = sqlx::query(&format!(
+        let inserted = sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO oxsum.request_operations \
              (operation_id, organization_id, key_id, surface, fingerprint, \
               bound_minor, model, channel, customer_id, terms_version) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
              ON CONFLICT (organization_id, fingerprint) DO NOTHING \
              RETURNING {OPERATION_COLS}"
-        ))
+        )))
         .bind(operation.operation_id)
         .bind(operation.organization_id)
         .bind(operation.key_id)
@@ -405,10 +405,10 @@ impl Db {
         // The conflict won: a replay landed first, or the same fingerprint was
         // written before. Re-read the winner's row and hand it back marked
         // not-fresh — the caller binds to it rather than starting over.
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {OPERATION_COLS} FROM oxsum.request_operations \
              WHERE organization_id = $1 AND fingerprint = $2"
-        ))
+        )))
         .bind(operation.organization_id)
         .bind(&operation.fingerprint)
         .fetch_one(&mut **tx)
@@ -431,10 +431,10 @@ impl Db {
         organization_id: Uuid,
         fingerprint: &str,
     ) -> Result<Option<RequestOperation>, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {OPERATION_COLS} FROM oxsum.request_operations \
              WHERE organization_id = $1 AND fingerprint = $2"
-        ))
+        )))
         .bind(organization_id)
         .bind(fingerprint)
         .fetch_optional(self.pool())
@@ -455,10 +455,10 @@ impl Db {
         organization_id: Uuid,
         operation_id: Uuid,
     ) -> Result<Option<RequestOperation>, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {OPERATION_COLS} FROM oxsum.request_operations \
              WHERE operation_id = $1 AND organization_id = $2"
-        ))
+        )))
         .bind(operation_id)
         .bind(organization_id)
         .fetch_optional(self.pool())
@@ -473,10 +473,10 @@ impl Db {
         organization_id: Uuid,
         operation_id: Uuid,
     ) -> Result<Option<RequestOperation>, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {OPERATION_COLS} FROM oxsum.request_operations \
              WHERE operation_id=$1 AND organization_id=$2",
-        ))
+        )))
         .bind(operation_id)
         .bind(organization_id)
         .fetch_optional(&mut **tx)
@@ -498,10 +498,10 @@ impl Db {
         key_id: Uuid,
         operation_id: Uuid,
     ) -> Result<Option<RequestOperation>, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {OPERATION_COLS} FROM oxsum.request_operations \
              WHERE operation_id = $1 AND organization_id = $2 AND key_id = $3"
-        ))
+        )))
         .bind(operation_id)
         .bind(organization_id)
         .bind(key_id)
@@ -532,7 +532,7 @@ impl Db {
         let (after_at, after_id) = after
             .map(|(at, id)| (Some(at), Some(id)))
             .unwrap_or((None, None));
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {OPERATION_COLS} FROM oxsum.request_operations \
              WHERE ($1::uuid IS NULL OR organization_id = $1) \
                AND ($5::uuid IS NULL OR key_id = $5) \
@@ -540,7 +540,7 @@ impl Db {
                AND ($2::timestamptz IS NULL OR (created_at, operation_id) < ($2, $3)) \
              ORDER BY created_at DESC, operation_id DESC \
              LIMIT $4"
-        ))
+        )))
         .bind(organization_id)
         .bind(after_at)
         .bind(after_id)
@@ -921,13 +921,13 @@ impl Db {
         &self,
         limit: i64,
     ) -> Result<Vec<RequestOperation>, WalletError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {OPERATION_COLS} FROM oxsum.request_operations \
              WHERE surface <> $3 AND NOT EXISTS(SELECT 1 FROM oxsum.usage_recovery r WHERE r.operation_id=request_operations.operation_id) \
                AND ((state IN ('leased', 'running') AND leased_until < now()) \
                 OR (state = 'created' AND created_at < now() - ($1 || ' seconds')::interval)) \
              ORDER BY created_at LIMIT $2"
-        ))
+        )))
         .bind(LEASE_SECS)
         .bind(limit)
         .bind(METERING_SURFACE)

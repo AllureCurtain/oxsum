@@ -121,7 +121,7 @@ async fn suspended(w: &World) -> bool {
     sqlx::query_scalar("SELECT dunning_suspended_at IS NOT NULL FROM oxsum.customer_plans WHERE customer_plan_id=$1").bind(w.plan).fetch_one(&w.pool).await.unwrap()
 }
 async fn net(w: &World, path: &str) -> i64 {
-    sqlx::query_scalar(&format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{0}.postings p JOIN ledger_{0}.accounts a USING(account_index) JOIN ledger_{0}.entries e USING(entry_id) WHERE a.path=$1 AND p.layer='settled' AND e.log_index IS NOT NULL",w.wallet.tenant_id())).bind(path).fetch_one(&w.pool).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{0}.postings p JOIN ledger_{0}.accounts a USING(account_index) JOIN ledger_{0}.entries e USING(entry_id) WHERE a.path=$1 AND p.layer='settled' AND e.log_index IS NOT NULL",w.wallet.tenant_id()))).bind(path).fetch_one(&w.pool).await.unwrap()
 }
 async fn review(
     w: &World,
@@ -423,8 +423,8 @@ async fn foreign_chargeback_document_refuses_without_partial_financial_effects()
 async fn failed_statement_write_rolls_back_journal_ledger_and_review_audit() {
     let Some(w) = world(DEBT).await else { return };
     let function = format!("fail_review_{}", w.statement.statement_id.simple());
-    sqlx::query(&format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.statement_id='{}'::uuid AND NEW.state='void' THEN RAISE EXCEPTION 'injected review write failure'; END IF; RETURN NEW; END $$",w.statement.statement_id)).execute(&w.pool).await.unwrap();
-    sqlx::query(&format!("CREATE TRIGGER {function} BEFORE UPDATE ON oxsum.plan_statements FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()" )).execute(&w.pool).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.statement_id='{}'::uuid AND NEW.state='void' THEN RAISE EXCEPTION 'injected review write failure'; END IF; RETURN NEW; END $$",w.statement.statement_id))).execute(&w.pool).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER {function} BEFORE UPDATE ON oxsum.plan_statements FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()" ))).execute(&w.pool).await.unwrap();
     let before = w.wallet.log_size().await.unwrap();
     let key = Uuid::new_v4().to_string();
     assert!(
@@ -436,10 +436,12 @@ async fn failed_statement_write_rolls_back_journal_ledger_and_review_audit() {
     assert_eq!(net(&w, "Assets:Receivables").await, -DEBT);
     let audits:i64=sqlx::query_scalar("SELECT COUNT(*) FROM oxsum.finance_audit WHERE action='statement.release' AND idempotency_key=$1").bind(&key).fetch_one(&w.pool).await.unwrap();
     assert_eq!(audits, 0);
-    sqlx::query(&format!("DROP TRIGGER {function} ON oxsum.plan_statements"))
-        .execute(&w.pool)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP TRIGGER {function} ON oxsum.plan_statements"
+    )))
+    .execute(&w.pool)
+    .await
+    .unwrap();
     let (a, b) = tokio::join!(
         review(&w, w.statement.statement_id, "void", &key),
         review(&w, w.statement.statement_id, "void", &key)

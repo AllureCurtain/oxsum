@@ -111,9 +111,11 @@ impl Db {
                 .await?;
             if exists {
                 // Table names are a fixed internal inventory, never caller input.
-                counts[index] = sqlx::query_scalar(&format!("SELECT count(*) FROM oxsum.{table}"))
-                    .fetch_one(&mut *tx)
-                    .await?;
+                counts[index] = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                    "SELECT count(*) FROM oxsum.{table}"
+                )))
+                .fetch_one(&mut *tx)
+                .await?;
             }
         }
         let already_mapped =

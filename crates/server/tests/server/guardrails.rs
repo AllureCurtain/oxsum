@@ -1323,14 +1323,14 @@ async fn a_full_reason_usage_fault_rolls_back_ledger_settlement_and_terminal_sta
     let suffix = Uuid::new_v4().simple().to_string();
     let function = format!("guardrail_fault_{suffix}");
     let trigger = format!("guardrail_fault_{suffix}");
-    sqlx::raw_sql(&format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.tenant_id=TG_ARGV[0] THEN RAISE EXCEPTION 'injected full reason write fault'; END IF; RETURN NEW; END $$; CREATE TRIGGER {trigger} BEFORE INSERT ON oxsum.usage_records FOR EACH ROW EXECUTE FUNCTION oxsum.{function}('{}');",world.tenant_id)).execute(world.db.pool()).await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.tenant_id=TG_ARGV[0] THEN RAISE EXCEPTION 'injected full reason write fault'; END IF; RETURN NEW; END $$; CREATE TRIGGER {trigger} BEFORE INSERT ON oxsum.usage_records FOR EACH ROW EXECUTE FUNCTION oxsum.{function}('{}');",world.tenant_id))).execute(world.db.pool()).await.unwrap();
     let response = chat(&world, "go", "reason-row-fault").await;
     let status = response.status();
     let request = request_id(&response);
     response.into_body().collect().await.unwrap();
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "DROP TRIGGER {trigger} ON oxsum.usage_records; DROP FUNCTION oxsum.{function}();"
-    ))
+    )))
     .execute(world.db.pool())
     .await
     .unwrap();

@@ -701,12 +701,12 @@ async fn issuance_rolls_back_anchor_document_lines_and_event_on_failure() {
         ),
     ] {
         let name = fresh("fail_monthly");
-        sqlx::raw_sql(&format!("CREATE FUNCTION oxsum.{name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF {condition} THEN RAISE EXCEPTION 'injected monthly issuance failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {name} BEFORE INSERT OR UPDATE ON oxsum.{table} FOR EACH ROW EXECUTE FUNCTION oxsum.{name}();"))
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF {condition} THEN RAISE EXCEPTION 'injected monthly issuance failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {name} BEFORE INSERT OR UPDATE ON oxsum.{table} FOR EACH ROW EXECUTE FUNCTION oxsum.{name}();")))
             .execute(f.db.pool()).await.unwrap();
         let result = f.db.finalize_statement(draft.id, &f.wallet, today()).await;
-        sqlx::raw_sql(&format!(
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "DROP TRIGGER {name} ON oxsum.{table}; DROP FUNCTION oxsum.{name}();"
-        ))
+        )))
         .execute(f.db.pool())
         .await
         .unwrap();
@@ -871,10 +871,10 @@ async fn late_usage_cannot_split_the_lines_totals_and_window_snapshot() {
             .await
             .unwrap();
     let mut pin = f.db.pool().begin().await.unwrap();
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "LOCK TABLE ledger_{}.postings IN ACCESS EXCLUSIVE MODE",
         f.org.tenant_id
-    ))
+    )))
     .execute(&mut *pin)
     .await
     .unwrap();
@@ -1132,7 +1132,7 @@ async fn monthly_payment_audit_failure_rolls_back_cash_standing_and_key() {
     let (f, id) = issued_credit_fixture(&url, "payment_rollback").await;
     let key = fresh("fail_audit");
     let function = fresh("fail_monthly_audit");
-    sqlx::raw_sql(&format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.idempotency_key = '{key}' THEN RAISE EXCEPTION 'injected monthly audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {function} BEFORE INSERT ON oxsum.admin_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()"))
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.idempotency_key = '{key}' THEN RAISE EXCEPTION 'injected monthly audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {function} BEFORE INSERT ON oxsum.admin_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()")))
         .execute(f.db.pool()).await.unwrap();
     assert!(
         f.db.record_monthly_statement_payment(&f.wallet, id, &key, 100, today())
@@ -1144,9 +1144,9 @@ async fn monthly_payment_audit_failure_rolls_back_cash_standing_and_key() {
         f.db.statement_by_id(id).await.unwrap().unwrap().paid_minor,
         0
     );
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "DROP TRIGGER {function} ON oxsum.admin_audit; DROP FUNCTION oxsum.{function}()"
-    ))
+    )))
     .execute(f.db.pool())
     .await
     .unwrap();
@@ -1209,16 +1209,16 @@ async fn monthly_payment_delivery_failure_rolls_back_audit_and_cash() {
     .unwrap();
     let key = fresh("event_payment");
     let function = fresh("fail_payment_event");
-    sqlx::raw_sql(&format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.organization_id = '{}' THEN RAISE EXCEPTION 'injected monthly event failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {function} BEFORE INSERT ON oxsum.webhook_deliveries FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()", f.org.id))
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.organization_id = '{}' THEN RAISE EXCEPTION 'injected monthly event failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {function} BEFORE INSERT ON oxsum.webhook_deliveries FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()", f.org.id)))
         .execute(f.db.pool()).await.unwrap();
     assert!(
         f.db.record_monthly_statement_payment(&f.wallet, id, &key, 100, today())
             .await
             .is_err()
     );
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "DROP TRIGGER {function} ON oxsum.webhook_deliveries; DROP FUNCTION oxsum.{function}()"
-    ))
+    )))
     .execute(f.db.pool())
     .await
     .unwrap();

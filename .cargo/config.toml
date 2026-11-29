@@ -27,3 +27,9 @@ rustflags = ["-C", "link-arg=-fuse-ld=mold"]
 # budget. `-j N` on any cargo invocation overrides this when the box is idle.
 [build]
 jobs = 4
+
+# Cala/job/obix ship query metadata with the pinned source. Do not inspect a
+# developer's DATABASE_URL at compile time: it may name a legacy database.
+# An explicit SQLX_OFFLINE=false remains available for intentional cache work.
+[env]
+SQLX_OFFLINE = "true"

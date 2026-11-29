@@ -67,9 +67,9 @@ async fn owned_schedule(
     business: Uuid,
     id: Uuid,
 ) -> Result<SaleSchedule, WalletError> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{SCHEDULES} WHERE s.business_id=$1 AND s.schedule_id=$2"
-    ))
+    )))
     .bind(business)
     .bind(id)
     .fetch_optional(&mut **tx)
@@ -495,7 +495,7 @@ impl Db {
                 })
             })
             .collect::<Result<Vec<_>, WalletError>>()?;
-        let rows=sqlx::query(&format!("{SCHEDULES} WHERE s.business_id=$1 AND s.book_id=$2 ORDER BY s.effective_from,s.schedule_id")).bind(business).bind(id).fetch_all(&mut *tx).await?;
+        let rows=sqlx::query(sqlx::AssertSqlSafe(format!("{SCHEDULES} WHERE s.business_id=$1 AND s.book_id=$2 ORDER BY s.effective_from,s.schedule_id"))).bind(business).bind(id).fetch_all(&mut *tx).await?;
         let schedules = rows.iter().map(schedule).collect::<Result<Vec<_>, _>>()?;
         tx.commit().await?;
         Ok(SaleBookHistory {
@@ -521,7 +521,7 @@ impl Db {
         let business = authority::lock_business(&mut tx).await?;
         super::read_authority(&mut tx, business, token).await?;
         customer(&mut tx, business, org).await?;
-        let rows=sqlx::query(&format!("{SCHEDULES} WHERE s.business_id=$1 AND s.organization_id=$2 ORDER BY s.effective_from,s.schedule_id")).bind(business).bind(org).fetch_all(&mut *tx).await?;
+        let rows=sqlx::query(sqlx::AssertSqlSafe(format!("{SCHEDULES} WHERE s.business_id=$1 AND s.organization_id=$2 ORDER BY s.effective_from,s.schedule_id"))).bind(business).bind(org).fetch_all(&mut *tx).await?;
         let schedules = rows.iter().map(schedule).collect::<Result<Vec<_>, _>>()?;
         tx.commit().await?;
         Ok(schedules)
@@ -849,7 +849,7 @@ pub(crate) async fn read_effective_in(
     at: OffsetDateTime,
 ) -> Result<Option<SalePriceSnapshot>, WalletError> {
     let at = super::instant(at)?;
-    let rows=sqlx::query(&format!("{SCHEDULES} WHERE s.business_id=$1 AND (s.kind='default' OR (s.organization_id=$2 AND (s.kind='assigned' OR s.model=$3))) AND s.effective_from<=$4 AND (COALESCE(e.effective_until,s.scheduled_until) IS NULL OR $4<COALESCE(e.effective_until,s.scheduled_until)) ORDER BY CASE s.kind WHEN 'override' THEN 0 WHEN 'assigned' THEN 1 ELSE 2 END LIMIT 4")).bind(business).bind(org).bind(model).bind(at).fetch_all(&mut **tx).await?;
+    let rows=sqlx::query(sqlx::AssertSqlSafe(format!("{SCHEDULES} WHERE s.business_id=$1 AND (s.kind='default' OR (s.organization_id=$2 AND (s.kind='assigned' OR s.model=$3))) AND s.effective_from<=$4 AND (COALESCE(e.effective_until,s.scheduled_until) IS NULL OR $4<COALESCE(e.effective_until,s.scheduled_until)) ORDER BY CASE s.kind WHEN 'override' THEN 0 WHEN 'assigned' THEN 1 ELSE 2 END LIMIT 4"))).bind(business).bind(org).bind(model).bind(at).fetch_all(&mut **tx).await?;
     let schedules = rows.iter().map(schedule).collect::<Result<Vec<_>, _>>()?;
     // Refuse corrupted ambiguity instead of relying on row order to choose a bill.
     for kind in ["override", "assigned", "default"] {

@@ -69,7 +69,7 @@ impl Wallet {
             .map(|(id, _)| id.as_simple().to_string())
             .collect();
         let sinces: Vec<Option<Date>> = keys.iter().map(|(_, since)| *since).collect();
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
             .bind(vec![
                 self.wallet.index() as i32,
                 self.bonus.index() as i32,
@@ -123,7 +123,7 @@ impl Wallet {
                AND (p.layer = 'pending' OR $3::date IS NULL OR e.booking_date >= $3)",
             schema = self.tenant_id,
         );
-        let committed: i64 = sqlx::query_scalar(&sql)
+        let committed: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(vec![
                 self.wallet.index() as i32,
                 self.bonus.index() as i32,
@@ -167,7 +167,7 @@ impl Wallet {
              WHERE p.account_index = ANY($1) AND e.provenance_actor = ANY($2)",
             schema = self.tenant_id,
         );
-        let committed: i64 = sqlx::query_scalar(&sql)
+        let committed: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(vec![
                 self.wallet.index() as i32,
                 self.bonus.index() as i32,
@@ -230,7 +230,7 @@ impl Wallet {
              WHERE p.account_index = ANY($1) AND e.provenance_actor = ANY($2)",
             schema = self.tenant_id,
         );
-        let committed: i64 = sqlx::query_scalar(&sql)
+        let committed: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(vec![
                 self.wallet.index() as i32,
                 self.bonus.index() as i32,
@@ -271,7 +271,7 @@ impl Wallet {
              ) per_entry",
             schema = self.tenant_id,
         );
-        let open: i64 = sqlx::query_scalar(&sql)
+        let open: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(vec![
                 self.promo.index() as i32,
                 self.wallet.index() as i32,
@@ -310,7 +310,7 @@ impl Wallet {
              WHERE p.account_index = ANY($1) AND e.provenance_correlation = $2",
             schema = self.tenant_id,
         );
-        let committed: i64 = sqlx::query_scalar(&sql)
+        let committed: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(vec![
                 self.wallet.index() as i32,
                 self.bonus.index() as i32,
