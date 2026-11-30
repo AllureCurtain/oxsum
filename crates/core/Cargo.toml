@@ -34,6 +34,9 @@ serde_json.workspace = true
 sha1.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
+# DbOp exposes its connection but no awaited rollback; use the same SQLx
+# transaction manager to close the root transaction and maintain its depth.
+sqlx-core = { version = "0.9.1", default-features = false }
 subtle.workspace = true
 thiserror.workspace = true
 tiktoken-rs.workspace = true

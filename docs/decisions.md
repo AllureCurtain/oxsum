@@ -5492,3 +5492,15 @@ dependency change. Both updated crates support the repository's Rust 1.98 MSRV.
 The [upstream advisory](https://rustsec.org/advisories/RUSTSEC-2026-0620.html)
 is specific to x86_64 AVX-512 and lists 5.1.0 as the patched minimum. Local
 aarch64 tests establish compatibility, not reproduction of the affected backend.
+
+## 2026-11-30 — Await explicit financial rollback before returning (#1273)
+
+`FinancialOp::rollback` must await PostgreSQL's rollback acknowledgement. Merely
+dropping `DbOp` queues SQLx cleanup, so a subsequent operation on another pooled
+connection can still encounter the previous authority lock and return `POOL_BUSY`.
+Use SQLx's PostgreSQL transaction manager to roll back the owned root transaction
+and update its depth, then discard the unexecuted hook buffer. This preserves
+normal cancellation cleanup, propagates rollback errors and does not execute
+commit hooks. Regression coverage checks cross-connection lock release, discarded
+writes/hooks and a terminated backend; supplier-statement HTTP coverage exercises
+the sequential reader/writer path that exposed the race in CI.

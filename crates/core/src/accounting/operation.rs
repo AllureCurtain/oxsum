@@ -4,7 +4,9 @@
 use cala_ledger::es_entity::operation::SavepointOp;
 use cala_ledger::es_entity::{AtomicOperation, DbOp};
 use sha2::{Digest, Sha256};
+use sqlx::postgres::PgTransactionManager;
 use sqlx::{PgConnection, PgPool};
+use sqlx_core::transaction::TransactionManager;
 
 use super::AccountingScope;
 
@@ -179,11 +181,13 @@ impl FinancialOp {
         self.inner.begin_savepoint().await
     }
 
-    /// Abandon the owned operation and its unexecuted hooks. SQLx rolls the
-    /// transaction back when the owner is dropped, before the connection is reused.
-    pub async fn rollback(self) -> Result<(), sqlx::Error> {
-        drop(self);
-        Ok(())
+    /// Await SQL rollback before discarding the operation's unexecuted hooks.
+    /// A following operation on another connection can immediately take its locks.
+    pub async fn rollback(mut self) -> Result<(), sqlx::Error> {
+        // DbOp exposes its connection but no consuming rollback. Use SQLx's
+        // manager so its transaction depth is updated as well as PostgreSQL's;
+        // dropping DbOp afterward discards hooks without queuing another rollback.
+        PgTransactionManager::rollback(self.inner.connection()).await
     }
 
     /// An error may be an uncertain COMMIT. Confirm the original durable source

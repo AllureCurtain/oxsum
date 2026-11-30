@@ -56,6 +56,88 @@ async fn post(ledger: &CalaLedger, op: &mut impl AtomicOperation, code: &str, am
 }
 
 #[tokio::test]
+async fn explicit_rollback_releases_locks_and_discards_work() {
+    let Some(url) = oxsum_testkit::suite_db_url("cala_rollback") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    sqlx::query("CREATE TABLE public.oxsum_cala_hook_probe(id uuid PRIMARY KEY)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut observer = pool.acquire().await.unwrap();
+    let mut op = FinancialOp::begin(&pool).await.unwrap();
+    let key = 7_413_932_i64;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(key)
+        .execute(op.connection())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO public.oxsum_cala_hook_probe(id) VALUES ($1)")
+        .bind(Uuid::new_v4())
+        .execute(op.connection())
+        .await
+        .unwrap();
+    let committed = Arc::new(AtomicUsize::new(0));
+    op.engine_op()
+        .add_commit_hook(Probe {
+            id: Uuid::new_v4(),
+            fail: false,
+            committed: committed.clone(),
+        })
+        .unwrap();
+    op.rollback().await.unwrap();
+
+    let released: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
+        .bind(key)
+        .fetch_one(&mut *observer)
+        .await
+        .unwrap();
+    assert!(
+        released,
+        "rollback must finish before returning to its caller"
+    );
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM public.oxsum_cala_hook_probe")
+        .fetch_one(&mut *observer)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+    assert_eq!(committed.load(Ordering::SeqCst), 0);
+
+    let mut next = FinancialOp::begin(&pool).await.unwrap();
+    next.engine_op()
+        .add_commit_hook(Probe {
+            id: Uuid::new_v4(),
+            fail: false,
+            committed: committed.clone(),
+        })
+        .unwrap();
+    next.commit().await.unwrap();
+    assert_eq!(committed.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn explicit_rollback_reports_a_lost_connection() {
+    let Some(url) = oxsum_testkit::suite_db_url("cala_rollback_disconnect") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    let mut observer = pool.acquire().await.unwrap();
+    let mut op = FinancialOp::begin(&pool).await.unwrap();
+    let backend: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(op.connection())
+        .await
+        .unwrap();
+    let terminated: bool = sqlx::query_scalar("SELECT pg_terminate_backend($1, 5000)")
+        .bind(backend)
+        .fetch_one(&mut *observer)
+        .await
+        .unwrap();
+    assert!(terminated);
+    assert!(op.rollback().await.is_err());
+}
+
+#[tokio::test]
 async fn postgres_custom_unit_and_hook_savepoint_atomicity() {
     // This test deliberately retains its candidate database. Never point it at
     // a legacy deployment or another session's experimental database.
