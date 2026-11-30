@@ -7,6 +7,25 @@ failures remain present; later focused success does not rewrite an earlier log.
 Runtime screening identities and its completed/stopped/unexecuted cases are
 reported separately in the [P4 delivery report](p4-report.md).
 
+## Second prepared-query boundary
+
+The retained v5 legacy hot point has exact financial/proof agreement but unequal
+successful counts (4,701/6,000); it remains a failed comparison. Its reported hot
+control completed 6,000/6,000 with an exact oracle. Remaining candidate points in
+that manifest were not executed after the completed control boundary.
+`hot-sse-closure/v5-KEY_*.json` retains read-only custom/generic plans and values.
+The custom committed-spend plan scanned `key_events` 10,510 times even though
+the facts scan ran once. The `v5-lateral-*` and `v6-KEY_*` diagnostic plans retain
+equivalent event-correlated results, with one scan of the selected event set.
+The regression now checks both boundaries under both prepared-plan modes.
+These are query diagnostics, not new gateway acceptance or a relabeling of v5.
+`hot-sse-closure/v6-checks/` records the passing query-plan regression and all
+59 affected key, mandate, team, settlement, budget, funding-preview and seed
+cases in new retained databases. Strict core all-target Clippy, pinned formatting
+and all four screening-report tests passed. Earlier complete-workspace results
+remain reusable for unchanged paths; this focused single-crate repair does not
+retroactively change their source identities.
+
 ## Hot-SSE query regression and focused repair
 
 `continuation-20261130/hot-sse-closure/` retains the failed hot-SSE diagnosis.

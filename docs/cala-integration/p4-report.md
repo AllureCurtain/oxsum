@@ -4,6 +4,34 @@ Recorded: 2026-11-30 (Asia/Shanghai). Scope: the approved
 [final plan](final-plan.md), implemented in dependent draft PRs #1275–#1278.
 No main merge, deployment, existing database reset or experiment deletion occurred.
 
+## Second hot-SSE query boundary
+
+The v5 candidate at `226fa5a9` completed all four 300-request smokes with exact
+financial/proof agreement. Its legacy hot-SSE primary point then completed
+4,701 of 6,000 offered calls, with 1,299 HTTP errors. The exact oracle passed,
+background recovery was zero and the quiet cohort completed all 1,200 calls.
+Competing compilation occurred during the run, so timing comparisons are noisy;
+the unequal successful counts nevertheless remain a failed screening comparison.
+The new reported hot control completed all 6,000 calls with exact agreement.
+The orchestrator was stopped at that completed boundary; five later candidate
+points remain unexecuted in the retained v5 manifest.
+
+Read-only prepared-query plans on its retained database show that materializing
+facts alone does not bound the posting join. A custom budget plan scanned 704
+selected events 10,510 times, once per customer posting. An event-correlated
+posting read preserves the boundary and returns identical amounts under custom
+and generic plans. Query-plan tests now also check event-scan loops in both modes.
+Raw plans, the boundary-stop record and the original outcomes are retained under
+`continuation-20261130/hot-sse-closure/`. These diagnostic query observations do
+not establish gateway throughput. The next candidate's tests and screening must
+be recorded with their own source identity.
+
+The expanded query-plan regression and all 59 affected business tests passed in
+new retained databases. Strict core Clippy, pinned formatting and four report
+tests passed. These focused results cover the second query repair; the earlier
+complete-workspace execution retains its original identity and unchanged checks
+are reused according to the repository's testing policy.
+
 ## Hot-SSE repair continuation
 
 The v3 continuation completed nine primary windows with exact financial/proof

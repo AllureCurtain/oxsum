@@ -9,8 +9,9 @@ use time::macros::date;
 use super::{KEY_COMMITTED_SQL, KEY_OPEN_HOLDS_SQL};
 use crate::{Db, NewUser, Tenants, Wallet};
 
-fn assert_facts_scanned_once(plan: &serde_json::Value) -> usize {
+fn assert_history_scanned_once(plan: &serde_json::Value) -> (usize, usize) {
     let mut scans = 0;
+    let mut event_scans = 0;
     if plan["Relation Name"] == "financial_evidence_facts" {
         scans += 1;
         assert!(
@@ -18,12 +19,21 @@ fn assert_facts_scanned_once(plan: &serde_json::Value) -> usize {
             "an admission must not rescan customer history for each posting: {plan}"
         );
     }
+    if plan["CTE Name"] == "key_events" {
+        event_scans += 1;
+        assert!(
+            plan["Actual Loops"].as_u64().unwrap() <= 1,
+            "an admission must not rescan selected events for each customer posting: {plan}"
+        );
+    }
     if let Some(children) = plan["Plans"].as_array() {
         for child in children {
-            scans += assert_facts_scanned_once(child);
+            let (facts, events) = assert_history_scanned_once(child);
+            scans += facts;
+            event_scans += events;
         }
     }
-    scans
+    (scans, event_scans)
 }
 
 async fn customer(db: &Db, name: &str) -> (Arc<Wallet>, crate::ActingKey) {
@@ -104,23 +114,34 @@ async fn admission_and_budget_read_actor_history_once() {
         .unwrap();
     assert_eq!(windows[&key.key_id], 96, "pending holds span date windows");
     assert_eq!(windows[&foreign_key.key_id], 0);
-    for sql in [KEY_OPEN_HOLDS_SQL, KEY_COMMITTED_SQL] {
-        let query = format!("EXPLAIN (ANALYZE, FORMAT JSON) {sql}");
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(query))
-            .bind(vec![0_i32, 1, 2, 4])
-            .bind(key.key_id.simple().to_string());
-        if sql == KEY_COMMITTED_SQL {
-            query = query.bind(None::<time::Date>);
-        }
-        let row = query
-            .bind(wallet.store.scope.business)
-            .bind(wallet.store.scope.customer)
-            .fetch_one(&mut *connection)
+    for mode in ["force_custom_plan", "force_generic_plan"] {
+        let setting = format!("SET plan_cache_mode = '{mode}'");
+        sqlx::query(sqlx::AssertSqlSafe(setting))
+            .execute(&mut *connection)
             .await
             .unwrap();
-        let plan: serde_json::Value = row.try_get(0).unwrap();
-        assert_eq!(assert_facts_scanned_once(&plan[0]["Plan"]), 1);
+        for sql in [KEY_OPEN_HOLDS_SQL, KEY_COMMITTED_SQL] {
+            let query = format!("EXPLAIN (ANALYZE, FORMAT JSON) {sql}");
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(query))
+                .bind(vec![0_i32, 1, 2, 4])
+                .bind(key.key_id.simple().to_string());
+            if sql == KEY_COMMITTED_SQL {
+                query = query.bind(None::<time::Date>);
+            }
+            let row = query
+                .bind(wallet.store.scope.business)
+                .bind(wallet.store.scope.customer)
+                .fetch_one(&mut *connection)
+                .await
+                .unwrap();
+            let plan: serde_json::Value = row.try_get(0).unwrap();
+            assert_eq!(assert_history_scanned_once(&plan[0]["Plan"]), (1, 1));
+        }
     }
+    sqlx::query("RESET plan_cache_mode")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
     drop(connection);
     db.stop_accounting().await.unwrap();
 }

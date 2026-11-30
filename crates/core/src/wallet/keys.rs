@@ -12,6 +12,8 @@ use uuid::Uuid;
 
 // Materialize each scoped actor set once. Expanding both shared views in one
 // join can repeatedly scan a hot customer's facts while its financial guard is held.
+// Keep the posting view correlated to one selected event with OFFSET 0: flattening
+// that boundary can scan all customer postings and rescan the event set per posting.
 const KEY_COMMITTED_SQL: &str = "WITH actor_facts AS MATERIALIZED (SELECT event_id \
              FROM oxsum.financial_evidence_facts WHERE business_id=$4 AND customer_id=$5 \
                AND facts_json->>'actor' = $2), \
@@ -20,8 +22,8 @@ const KEY_COMMITTED_SQL: &str = "WITH actor_facts AS MATERIALIZED (SELECT event_
              FROM oxsum.financial_evidence_records r JOIN actor_facts f USING(event_id) \
              WHERE r.business_id=$4 AND r.customer_id=$5) SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
                               ELSE -p.amount_minor END), 0)::bigint AS committed \
-             FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$4 AND customer_id=$5) p \
-             JOIN key_events e ON e.entry_id = p.entry_id \
+             FROM key_events e CROSS JOIN LATERAL (SELECT * FROM oxsum.accounting_posting_rows \
+               WHERE business_id=$4 AND customer_id=$5 AND entry_id=e.entry_id OFFSET 0) p \
              WHERE p.account_index = ANY($1) \
                AND (p.layer = 'pending' OR $3::date IS NULL OR e.booking_date >= $3)";
 
@@ -39,8 +41,8 @@ const KEY_OPEN_HOLDS_SQL: &str = "WITH actor_facts AS MATERIALIZED (SELECT event
                             AS pending_debit, \
                         SUM(CASE WHEN p.direction = 'C' THEN p.amount_minor ELSE 0 END) \
                             AS pending_credit \
-                 FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$3 AND customer_id=$4) p \
-                 JOIN key_events e ON e.entry_id = p.entry_id \
+                 FROM key_events e CROSS JOIN LATERAL (SELECT * FROM oxsum.accounting_posting_rows \
+                   WHERE business_id=$3 AND customer_id=$4 AND entry_id=e.entry_id OFFSET 0) p \
                  WHERE p.account_index = ANY($1) \
                    AND p.layer = 'pending' \
                  GROUP BY e.entry_id \
@@ -99,9 +101,11 @@ impl Wallet {
              FROM unnest($2::text[], $3::date[]) AS actors(actor, since) \
              LEFT JOIN key_events e \
                ON e.provenance_actor = actors.actor \
-             LEFT JOIN (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$4 AND customer_id=$5) p \
-               ON p.entry_id = e.entry_id AND p.account_index = ANY($1) \
-              AND (p.layer = 'pending' OR actors.since IS NULL OR e.booking_date >= actors.since) \
+             LEFT JOIN LATERAL (SELECT * FROM oxsum.accounting_posting_rows \
+               WHERE business_id=$4 AND customer_id=$5 AND entry_id=e.entry_id \
+                 AND account_index = ANY($1) \
+                 AND (layer = 'pending' OR actors.since IS NULL OR e.booking_date >= actors.since) \
+               OFFSET 0) p ON TRUE \
              GROUP BY actors.actor";
         // Scoped shared-table query; all actual values are bound.
 
@@ -202,8 +206,8 @@ impl Wallet {
              FROM oxsum.financial_evidence_records r JOIN actor_facts f USING(event_id) \
              WHERE r.business_id=$3 AND r.customer_id=$4) SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
                               ELSE -p.amount_minor END), 0)::bigint AS committed \
-             FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$3 AND customer_id=$4) p \
-             JOIN key_events e ON e.entry_id = p.entry_id \
+             FROM key_events e CROSS JOIN LATERAL (SELECT * FROM oxsum.accounting_posting_rows \
+               WHERE business_id=$3 AND customer_id=$4 AND entry_id=e.entry_id OFFSET 0) p \
              WHERE p.account_index = ANY($1)";
         // Scoped shared-table query; all actual values are bound.
 
@@ -272,8 +276,8 @@ impl Wallet {
              FROM oxsum.financial_evidence_records r JOIN actor_facts f USING(event_id) \
              WHERE r.business_id=$3 AND r.customer_id=$4) SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
                               ELSE -p.amount_minor END), 0)::bigint AS committed \
-             FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$3 AND customer_id=$4) p \
-             JOIN key_events e ON e.entry_id = p.entry_id \
+             FROM key_events e CROSS JOIN LATERAL (SELECT * FROM oxsum.accounting_posting_rows \
+               WHERE business_id=$3 AND customer_id=$4 AND entry_id=e.entry_id OFFSET 0) p \
              WHERE p.account_index = ANY($1)";
         // Scoped shared-table query; all actual values are bound.
 
@@ -344,8 +348,8 @@ impl Wallet {
              FROM oxsum.financial_evidence_records r JOIN actor_facts f USING(event_id) \
              WHERE r.business_id=$3 AND r.customer_id=$4) SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
                               ELSE -p.amount_minor END), 0)::bigint AS committed \
-             FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$3 AND customer_id=$4) p \
-             JOIN key_events e ON e.entry_id = p.entry_id \
+             FROM key_events e CROSS JOIN LATERAL (SELECT * FROM oxsum.accounting_posting_rows \
+               WHERE business_id=$3 AND customer_id=$4 AND entry_id=e.entry_id OFFSET 0) p \
              WHERE p.account_index = ANY($1)";
         // Scoped shared-table query; all actual values are bound.
 

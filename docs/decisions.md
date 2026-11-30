@@ -5522,3 +5522,22 @@ balance projection, index, engine schema change, larger queue or longer timeout
 is introduced. Query-plan regression coverage checks actual fact-scan loops
 alongside open-hold, committed-spend and foreign-customer results; retained
 before/after plans and a newly frozen workload carry separate evidence identities.
+
+## 2026-11-30 — Correlate posting reads to selected evidence events (#1274)
+
+The v5 repaired legacy hot-SSE window still completed only 4,701 of 6,000
+offered calls. Its exact financial oracle passed, but 1,299 HTTP errors and
+growing admission queues remain a screening failure. Read-only prepared-query
+plans on the retained database revealed another join expansion: although facts
+were scanned once, a custom budget plan rescanned its 704 selected events for
+each of 10,510 customer postings. The previous scan-count regression did not
+check that event boundary.
+
+Use an event-correlated `LATERAL` posting subquery with `OFFSET 0` to preserve
+that boundary under both PostgreSQL custom and generic prepared plans. Apply it
+to individual, batched, member, team and mandate reads. Actual Cala entries,
+scope, accounts, windows, pending releases and empty-key results retain their
+existing semantics. Extend the regression to assert one scan of both the facts
+and selected events under both plan modes. This changes the query plan, not the
+engine schema, monetary authority, queue size or timeout. Newly built artifacts
+and workload evidence are required; the retained v5 failure is not a pass.
