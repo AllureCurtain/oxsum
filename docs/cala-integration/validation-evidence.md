@@ -7,6 +7,22 @@ failures remain present; later focused success does not rewrite an earlier log.
 Runtime screening identities and its completed/stopped/unexecuted cases are
 reported separately in the [P4 delivery report](p4-report.md).
 
+## Continuation source and pending aggregate validation
+
+The current P4 source is rebased onto P3 `86f8f4b6`. Configured security audit,
+strict changed-crate Clippy, formatting, both new rollback regressions, the
+supplier-statement/cache HTTP tests and the 1,000-customer structural regression
+passed. The old disconnected-backend rollback test was also executed against the
+previous implementation and failed as expected. Database object counts at
+10/100/1,000 customers were identical: 2 schemas, 734 relations, 132 non-internal
+triggers, 6 partitions, 55 routines and 0 policies. These are an isolated unit-level
+structural gate, not results of the still-unexecuted new frozen matrix.
+
+Raw logs, the original failed CI/audit logs and statistics-recovery snapshots are
+in `integration-20261129/continuation-20261130/`. Complete workspace validation
+and current-head CI are in progress. Historical results below retain their own
+source identity and do not certify the new binaries.
+
 ## Workspace and targeted verification
 
 | Check | Retained evidence relative to root | Result and scope |

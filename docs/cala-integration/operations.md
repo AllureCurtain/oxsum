@@ -88,3 +88,30 @@ use their own databases and create-new artifacts. Their resource guard and exact
 workload are frozen before execution. Failed or resource-stopped runs remain
 evidence; they do not count as accepted measurements. Formal repeated performance
 and release exact-SHA/image gates remain separate from this branch delivery.
+
+
+## Retained local PostgreSQL startup recovery (2026-11-30)
+
+The original `oxsum-postgres-1` / `oxsum_pgdata` could not start with its unchanged
+1 GiB `/dev/shm`: restoring the 612,038,003-byte `pg_stat/pgstat.stat` snapshot
+exhausted shared memory. Initial `/dev/shm` was empty, so deleting stale shared
+memory segments was not a supported diagnosis. A read-only volume inspection
+confirmed a clean database shutdown and the large cumulative-statistics file.
+
+While PostgreSQL was stopped, copy and hash that exact statistics file into the
+protected experiment evidence, then retain it under an unused off-path name in
+the same volume. In this local recovery the name was
+`pg_stat/pgstat.stat.retained-20261130`; both copies have SHA-256
+`4077d4f0331e807a86860399d40e2cbaaee345a90aeb92f1ad907a83957d17e6`.
+Starting the same container then passed Docker health and TCP SQL; all 4,012
+database entries remained visible. No data/WAL directories, databases, volumes,
+credentials or resource limits were changed. Do not run a second PostgreSQL
+server against a mounted live volume or treat a statistics-only snapshot as a
+financial backup.
+
+This action restarts cumulative monitoring counters. Preserve that boundary in
+new measurement manifests; do not compare new counters to pre-recovery cumulative
+values or relabel prior attempts. Retain the old snapshot for inspection, and do
+not restore it over an active server. Independent financial reconciliation uses
+authoritative stored entries/evidence, not these monitoring counters. This is a
+record of the diagnosed local recovery, not a routine cleanup or deployment step.

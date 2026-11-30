@@ -1,13 +1,38 @@
-# P4 integration delivery and blocked screening report
+# P4 integration delivery and screening report
 
 Recorded: 2026-11-30 (Asia/Shanghai). Scope: the approved
 [final plan](final-plan.md), implemented in dependent draft PRs #1275–#1278.
 No main merge, deployment, existing database reset or experiment deletion occurred.
-Issue #1274 stays open because its frozen structural/smoke/screening acceptance
-has not executed. No latency, throughput, storage-efficiency or speedup claim is
-supported by this attempt.
 
-## Readiness verdict
+## Continuation on 2026-11-30
+
+P4 now includes P3 source `86f8f4b6`: the cache fixture fix from `a773591e`,
+Ed25519/Curve25519 security updates, awaited `FinancialOp` rollback and a
+1,000-customer shared-storage regression. The rollback fix addresses the actual
+`POOL_BUSY` failure in P3 run `46360437311`: returning from a read previously
+queued cleanup without waiting for its Business lock to be released. The new
+lost-connection test fails against that previous implementation and passes with
+the fix. Both rollback tests, the supplier/cache HTTP tests, strict Clippy,
+formatting and configured `cargo audit` passed locally. Complete workspace
+validation and a newly frozen screening attempt are still in progress.
+
+The original PostgreSQL container and volume are healthy after retaining the
+612,038,003-byte cumulative statistics snapshot off the startup path. Its SHA-256
+is `4077d4f0331e807a86860399d40e2cbaaee345a90aeb92f1ad907a83957d17e6`.
+The snapshot remains both in the volume and in the local continuation evidence.
+Monitoring counters restart; no database or volume was reset/deleted and resource
+configuration is unchanged. TCP SQL succeeds and 4,012 databases remain visible.
+The matched control is now `36bdcbd2`, with the same signing security update and
+unchanged legacy accounting/workload. Earlier binaries and attempts are retained
+under their original source identities and are not the revised candidate.
+
+Local continuation evidence is retained under
+`integration-20261129/continuation-20261130/`. The sections below record the
+**original blocked delivery**, not completed acceptance of the revised source.
+Issue #1274 remains open; no performance or release verdict follows from the
+successful unit-level structural regression alone.
+
+## Original delivery readiness verdict (retained)
 
 | Gate | Result | Evidence and limitation |
 | --- | --- | --- |
