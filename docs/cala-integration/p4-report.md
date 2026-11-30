@@ -6,15 +6,23 @@ No main merge, deployment, existing database reset or experiment deletion occurr
 
 ## Continuation on 2026-11-30
 
-P4 now includes P3 source `86f8f4b6`: the cache fixture fix from `a773591e`,
+P4 now includes P3 source `b5d154f2` (production runtime unchanged from
+`86f8f4b6`): the cache fixture fix from `a773591e`,
 Ed25519/Curve25519 security updates, awaited `FinancialOp` rollback and a
 1,000-customer shared-storage regression. The rollback fix addresses the actual
 `POOL_BUSY` failure in P3 run `46360437311`: returning from a read previously
 queued cleanup without waiting for its Business lock to be released. The new
 lost-connection test fails against that previous implementation and passes with
 the fix. Both rollback tests, the supplier/cache HTTP tests, strict Clippy,
-formatting and configured `cargo audit` passed locally. Complete workspace
-validation and a newly frozen screening attempt are still in progress.
+formatting and configured `cargo audit` passed locally. One complete workspace
+run executed 2,735 tests: 2,734 passed, one failed and six were skipped. The sole
+failure was an installer backup drill selecting the original Compose cluster
+while its scratch database lived on the isolated test cluster. Commit `b5d154f2`
+reuses `OXSUM_CALA_TEST_CONTAINER`; the actual backup/restore drill then passed,
+with strict server Clippy and formatting also passing. The original full log
+remains failed; unchanged successful tests are reused under the testing policy.
+Explicit named-database Cala contracts, MSRV/WASM/SDK checks and a new frozen
+screening attempt remain to be completed.
 
 The original PostgreSQL container and volume are healthy after retaining the
 612,038,003-byte cumulative statistics snapshot off the startup path. Its SHA-256

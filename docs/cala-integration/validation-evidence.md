@@ -9,7 +9,8 @@ reported separately in the [P4 delivery report](p4-report.md).
 
 ## Continuation source and pending aggregate validation
 
-The current P4 source is rebased onto P3 `86f8f4b6`. Configured security audit,
+The current P4 source is rebased onto P3 `b5d154f2`; its production runtime
+is unchanged from `86f8f4b6`. Configured security audit,
 strict changed-crate Clippy, formatting, both new rollback regressions, the
 supplier-statement/cache HTTP tests and the 1,000-customer structural regression
 passed. The old disconnected-backend rollback test was also executed against the
@@ -19,8 +20,13 @@ triggers, 6 partitions, 55 routines and 0 policies. These are an isolated unit-l
 structural gate, not results of the still-unexecuted new frozen matrix.
 
 Raw logs, the original failed CI/audit logs and statistics-recovery snapshots are
-in `integration-20261129/continuation-20261130/`. Complete workspace validation
-and current-head CI are in progress. Historical results below retain their own
+in `integration-20261129/continuation-20261130/`. The complete workspace invocation ran 2,735 tests (2,734 passed, one failed,
+six skipped). The one failure selected a different Docker cluster from the
+scratch database. The installer test now honors the lifecycle tests' explicit
+container selection and its real backup/restore focused run passed; formatting
+and strict server Clippy passed again. The original full run remains failed and
+is not retroactively renamed as green. Explicit Cala contracts, MSRV/WASM/SDK
+checks and current-head CI remain in progress. Historical results below retain their own
 source identity and do not certify the new binaries.
 
 ## Workspace and targeted verification
