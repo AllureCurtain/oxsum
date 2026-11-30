@@ -33,30 +33,30 @@
     "@solana/wallet-adapter-base": "^0.9.28",
     "@solana/wallet-standard-wallet-adapter-react": "^1.1.8",
     "@solana/web3.js": "^1.99.0",
-    "@tanstack/react-query": "^5.108.1",
+    "@tanstack/react-query": "^5.108.4",
     "buffer": "^6.0.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "i18next": "^27.2.2",
+    "i18next": "^27.2.9",
     "i18next-browser-languagedetector": "^8.3.1",
-    "lucide-react": "^1.76.0",
+    "lucide-react": "^1.81.0",
     "motion": "^14.14.0",
     "qrcode.react": "4.2.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-i18next": "^18.0.3",
-    "react-router-dom": "^7.18.6",
+    "react-router-dom": "^7.18.7",
     "tailwind-merge": "^3.7.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
-    "@types/react": "^19.2.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.2.1",
     "js-yaml": "5.5.0",
     "openapi-typescript": "^7.10.0",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.9.0",
-    "vite": "^8.3.8"
+    "vite": "^8.4.0"
   }
 }
