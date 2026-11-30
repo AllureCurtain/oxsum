@@ -108,7 +108,8 @@ def main():
                 equal = a['errors_in_denominator'] == b['errors_in_denominator']
                 noisy = any(r['summary']['load_system_limited'] for r in (a,b))
                 passes = correct and equal and b['overhead_p95_below_100ms'] and all(v['passed'] for v in checks.values())
-                pair.update(status='inconclusive' if noisy else 'within_thresholds' if passes else 'regression_or_failure',
+                pair.update(status='regression_or_failure' if not correct or not equal else
+                            'inconclusive' if noisy else 'within_thresholds' if passes else 'regression_or_failure',
                             correct=correct,equal_outcomes=equal,load_system_limited=noisy,
                             candidate_overhead_p95_below_100ms=b['overhead_p95_below_100ms'],checks=checks)
             pairs.append(pair)

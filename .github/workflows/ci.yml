@@ -192,6 +192,10 @@ jobs:
         run: python3 scripts/test-backup-restore.py
       - name: Test artifact recovery refusal boundaries
         run: python3 scripts/test-artifact-recovery.py
+      - name: Test bounded Cala screening evidence
+        run: |
+          python3 scripts/test_cala_guard.py
+          python3 scripts/test_cala_screening_report.py
       - name: Test isolated example runner failure paths
         run: |
           python3 -m venv /tmp/oxsum-example-test-venv

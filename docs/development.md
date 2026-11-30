@@ -1903,8 +1903,12 @@ container must host the isolated database from the test URL.
 
 The frozen matrix is driven by `scripts/cala-screening.py freeze` / `run`; the
 read-only `scripts/cala-screening-report.py` reports retained case status and
-comparison thresholds. Failed/stopped or interrupted cases require diagnosis
-and a new manifest, never overwritten evidence. See the
+comparison thresholds. Financial failures and unequal successful outcomes take
+precedence over measurement noise; noise only makes otherwise correct pairs
+inconclusive. `python3 scripts/test_cala_screening_report.py` checks that boundary
+without a database, and CI runs it alongside the resource-guard tests.
+Failed/stopped or interrupted cases require diagnosis and a new manifest, never
+overwritten evidence. See the
 [P4 report](cala-integration/p4-report.md) for the exact artifact identities,
 blocked 2026-11-30 preflight, and continuation commands. Health, SQL and resource
 readiness must pass together before any new persistent preparation.
