@@ -77,7 +77,10 @@ def main():
         root = Path(cfg['output'])
         result = read(root / 'case-result.json') if (root / 'case-result.json').exists() else {'status': 'unexecuted'}
         row = dict(label=cfg['label'], kind=cfg['kind'], engine=cfg['engine'], profile=cfg['profile'],
-                   surface=cfg['surface'], hot=cfg['hot'], result=result, resources=resources(root))
+                   surface=cfg['surface'], hot=cfg['hot'], output=str(root), result=result, resources=resources(root))
+        for key in ('selected_order', 'reused_from', 'reused_manifest_sha256', 'reuse_reason'):
+            if key in cfg:
+                row[key] = cfg[key]
         if (root / 'safety-stop.json').exists():
             row['stop'] = read(root / 'safety-stop.json')
         if (root / 'summary.json').exists():
