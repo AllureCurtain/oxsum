@@ -107,6 +107,28 @@ live in `delivery-20261130/`; they retain their own exact source SHA. Neither a
 required-check success nor a later documentation push retroactively certifies
 the frozen `232499d1` binaries.
 
+## Dependent PR checks are not uniformly green
+
+A read of all four draft PRs is retained in
+`delivery-20261130/pr-{1275,1276,1277,1278}-status.json`. No PR has an independent
+submitted review. The aggregate's earlier passing checks must not be attributed
+to an intermediate branch.
+
+| Draft PR / exact head | Observed CI | Meaning for delivery |
+| --- | --- | --- |
+| #1275 / `26cb9765` | CI `46228860831`: required WASM failed because the Docker build context lacked `/app/vendor/cala-ledger`; remaining fast/heavy jobs passed. Audit `46228860825` failed with two advisories | Foundation source remains a nondeployable review slice; this head is not all-green |
+| #1276 / `4ac20e8f` | CI `46271162950`: WASM failed for the same vendor copy; Clippy/lib tests/test archive failed with incomplete conversion symbols/types, including `EventView` and `PeriodSeal`; shards/extras/Solana skipped | This intermediate slice is not independently buildable/merge-ready; complete conversion and build fixes exist in P3/P4, not retroactively in P2 |
+| #1277 / `4d7d11eb` | Fast checks and cargo audit passed; rerun shard 2/3 and heavy rollup failed on the cache-hit case above | New unresolved acceptance failure; later aggregate success does not erase this run |
+| #1278 / `dfd9a4dd` | CI `46274438737` job rollup passed; engine conformance step skipped | Supporting aggregate evidence only; final guard/documentation heads have separate CI runs |
+
+Raw failed logs are `delivery-20261130/p1-ci-failed.log`, `p1-audit-failed.log`,
+`p2-ci-failed.log` and `p3-ci-failed.log`. The P1 audit reported
+`RUSTSEC-2026-0594` and `RUSTSEC-2026-0235`; P3's separate successful audit is
+recorded in its PR snapshot, not inferred for the older P1 dependency graph.
+No older branch was silently rebased or patched during this P4 continuation.
+The dependency stack requires review and independently satisfied checks before
+any merge; all four remain draft and no merge is authorized here.
+
 ## Evidence reuse and limitations
 
 Earlier work was developed in the P2 checkout and transferred byte-for-byte to

@@ -32,7 +32,11 @@ for this report. A green CI rollup is not release certification.
 | P4 process validation, frozen artifacts and honest screening result | `test/cala-screening`, [#1278](https://github.com/AllureCurtain/oxsum/pull/1278) | Runtime review baseline `dfd9a4dd`; readiness guard `16271aa2`; subsequent documentation only |
 | Matched control | `test/cala-control` | `b17f4b75`; retained solely for reproduction |
 
-P4 depends on P3, which depends on P2/P1. Review the
+P4 depends on P3, which depends on P2/P1. These are review slices, not four
+independently green merge candidates: P1 still has failed WASM/audit checks, P2
+has incomplete-conversion build/WASM failures, and the P3 rerun has the unresolved
+cache-hit failure. The [validation inventory](validation-evidence.md) records
+the precise runs and missing checks. Review the
 [conversion inventory](conversion-inventory.md),
 [template/lock contracts](template-lock-contracts.md),
 [proof capability map](proof-capabilities.md),
