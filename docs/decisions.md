@@ -5504,3 +5504,21 @@ normal cancellation cleanup, propagates rollback errors and does not execute
 commit hooks. Regression coverage checks cross-connection lock release, discarded
 writes/hooks and a terminated backend; supplier-statement HTTP coverage exercises
 the sequential reader/writer path that exposed the race in CI.
+
+## 2026-11-30 — Bound actor-history joins in Cala admission reads (#1274)
+
+The frozen legacy hot-SSE window exposed repeated customer-history scans in
+`key_open_holds_in`. Expanding both shared compatibility views exceeded the
+planner's ordinary join search and rescanned the actor's facts for each pending
+posting. Read-only EXPLAIN on the retained failed database also reproduced the
+same problem in `key_committed_in`. Their long transactions held the customer
+permit until admissions and completed streams timed out in the bounded queue.
+
+Materialize the scoped actor/correlation event set once before joining the
+authoritative posting view. Apply the same boundary to individual, batched,
+member, team and mandate budget reads. Preserve account filters, pending releases,
+booking windows, customer bindings and the single financial transaction. No
+balance projection, index, engine schema change, larger queue or longer timeout
+is introduced. Query-plan regression coverage checks actual fact-scan loops
+alongside open-hold, committed-spend and foreign-customer results; retained
+before/after plans and a newly frozen workload carry separate evidence identities.

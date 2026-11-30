@@ -1,0 +1,126 @@
+//! Guard against repeated history scans in scoped admission and budget reads.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use sqlx::Row;
+use time::macros::date;
+
+use super::{KEY_COMMITTED_SQL, KEY_OPEN_HOLDS_SQL};
+use crate::{Db, NewUser, Tenants, Wallet};
+
+fn assert_facts_scanned_once(plan: &serde_json::Value) -> usize {
+    let mut scans = 0;
+    if plan["Relation Name"] == "financial_evidence_facts" {
+        scans += 1;
+        assert!(
+            plan["Actual Loops"].as_u64().unwrap() <= 1,
+            "an admission must not rescan customer history for each posting: {plan}"
+        );
+    }
+    if let Some(children) = plan["Plans"].as_array() {
+        for child in children {
+            scans += assert_facts_scanned_once(child);
+        }
+    }
+    scans
+}
+
+async fn customer(db: &Db, name: &str) -> (Arc<Wallet>, crate::ActingKey) {
+    let registration = db
+        .register(NewUser {
+            email: format!("{name}@example.test"),
+            password: "isolated query regression password".into(),
+            organization_name: None,
+        })
+        .await
+        .unwrap();
+    let wallet = Tenants::new(db.pool().clone())
+        .get(&registration.organization.tenant_id)
+        .await
+        .unwrap();
+    let (_, key) = db
+        .authenticate(&registration.api_key.secret)
+        .await
+        .unwrap()
+        .unwrap();
+    wallet
+        .top_up("funding", 10_000, date!(2026 - 11 - 30))
+        .await
+        .unwrap();
+    (wallet, key)
+}
+
+#[tokio::test]
+async fn admission_and_budget_read_actor_history_once() {
+    let Some(url) = oxsum_testkit::suite_db_url("key_query_plan") else {
+        return;
+    };
+    let db = Db::connect(&url, 8).await.unwrap();
+    db.migrate().await.unwrap();
+    let (wallet, key) = customer(&db, "hot").await;
+    let (foreign, foreign_key) = customer(&db, "foreign").await;
+    for index in 0..64 {
+        let hold = format!("hold-{index}");
+        wallet
+            .hold_for_key(&key, None, &hold, "", 3, date!(2026 - 11 - 30), None)
+            .await
+            .unwrap();
+        if index % 2 == 0 {
+            wallet
+                .settle(&hold, "", 2, date!(2026 - 11 - 30))
+                .await
+                .unwrap();
+        }
+    }
+    foreign
+        .hold_for_key(
+            &foreign_key,
+            None,
+            "foreign-hold",
+            "",
+            7,
+            date!(2026 - 11 - 30),
+            None,
+        )
+        .await
+        .unwrap();
+    let mut connection = db.pool().acquire().await.unwrap();
+    assert_eq!(
+        wallet
+            .key_open_holds_in(&mut connection, &key.key_id)
+            .await
+            .unwrap(),
+        32
+    );
+    assert_eq!(wallet.key_committed(&key.key_id).await.unwrap(), 160);
+    assert_eq!(wallet.key_committed(&foreign_key.key_id).await.unwrap(), 0);
+    let windows = wallet
+        .key_committed_windows(&[
+            (key.key_id, Some(date!(2026 - 12 - 01))),
+            (foreign_key.key_id, None),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(windows[&key.key_id], 96, "pending holds span date windows");
+    assert_eq!(windows[&foreign_key.key_id], 0);
+    for sql in [KEY_OPEN_HOLDS_SQL, KEY_COMMITTED_SQL] {
+        let query = format!("EXPLAIN (ANALYZE, FORMAT JSON) {sql}");
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(query))
+            .bind(vec![0_i32, 1, 2, 4])
+            .bind(key.key_id.simple().to_string());
+        if sql == KEY_COMMITTED_SQL {
+            query = query.bind(None::<time::Date>);
+        }
+        let row = query
+            .bind(wallet.store.scope.business)
+            .bind(wallet.store.scope.customer)
+            .fetch_one(&mut *connection)
+            .await
+            .unwrap();
+        let plan: serde_json::Value = row.try_get(0).unwrap();
+        assert_eq!(assert_facts_scanned_once(&plan[0]["Plan"]), 1);
+    }
+    drop(connection);
+    db.stop_accounting().await.unwrap();
+}

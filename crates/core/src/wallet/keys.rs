@@ -10,6 +10,42 @@ use std::collections::{BTreeMap, HashMap};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
+// Materialize each scoped actor set once. Expanding both shared views in one
+// join can repeatedly scan a hot customer's facts while its financial guard is held.
+const KEY_COMMITTED_SQL: &str = "WITH actor_facts AS MATERIALIZED (SELECT event_id \
+             FROM oxsum.financial_evidence_facts WHERE business_id=$4 AND customer_id=$5 \
+               AND facts_json->>'actor' = $2), \
+             key_events AS MATERIALIZED (SELECT r.event_id AS entry_id, \
+               DATE '1970-01-01' + (r.record_json->>'bookingDay')::integer AS booking_date \
+             FROM oxsum.financial_evidence_records r JOIN actor_facts f USING(event_id) \
+             WHERE r.business_id=$4 AND r.customer_id=$5) SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
+                              ELSE -p.amount_minor END), 0)::bigint AS committed \
+             FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$4 AND customer_id=$5) p \
+             JOIN key_events e ON e.entry_id = p.entry_id \
+             WHERE p.account_index = ANY($1) \
+               AND (p.layer = 'pending' OR $3::date IS NULL OR e.booking_date >= $3)";
+
+const KEY_OPEN_HOLDS_SQL: &str = "WITH actor_facts AS MATERIALIZED (SELECT event_id \
+             FROM oxsum.financial_evidence_facts WHERE business_id=$3 AND customer_id=$4 \
+               AND facts_json->>'actor' = $2), \
+             key_events AS MATERIALIZED (SELECT r.event_id AS entry_id, \
+               DATE '1970-01-01' + (r.record_json->>'bookingDay')::integer AS booking_date \
+             FROM oxsum.financial_evidence_records r JOIN actor_facts f USING(event_id) \
+             WHERE r.business_id=$3 AND r.customer_id=$4) SELECT count(*) FILTER (WHERE pending_debit > 0) \
+                  - count(*) FILTER (WHERE pending_credit > 0) \
+             FROM ( \
+                 SELECT e.entry_id, \
+                        SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor ELSE 0 END) \
+                            AS pending_debit, \
+                        SUM(CASE WHEN p.direction = 'C' THEN p.amount_minor ELSE 0 END) \
+                            AS pending_credit \
+                 FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$3 AND customer_id=$4) p \
+                 JOIN key_events e ON e.entry_id = p.entry_id \
+                 WHERE p.account_index = ANY($1) \
+                   AND p.layer = 'pending' \
+                 GROUP BY e.entry_id \
+             ) per_entry";
+
 impl Wallet {
     /// What one API key has committed: settled charges plus outstanding holds attributed
     /// to it, in minor units. Read from the ledger's own postings — the pending release
@@ -52,10 +88,16 @@ impl Wallet {
         // string with its own window start so the per-key `since` rule matches
         // `key_committed_in` — pending postings always count, settled ones only
         // on or after that key's window start.
-        let sql = "SELECT actors.actor, COALESCE(SUM(CASE WHEN p.direction = 'D' \
+        let sql = "WITH actor_facts AS MATERIALIZED (SELECT event_id,facts_json->>'actor' AS provenance_actor \
+             FROM oxsum.financial_evidence_facts WHERE business_id=$4 AND customer_id=$5 \
+               AND facts_json->>'actor' = ANY($2)), \
+             key_events AS MATERIALIZED (SELECT r.event_id AS entry_id,f.provenance_actor, \
+               DATE '1970-01-01' + (r.record_json->>'bookingDay')::integer AS booking_date \
+             FROM oxsum.financial_evidence_records r JOIN actor_facts f USING(event_id) \
+             WHERE r.business_id=$4 AND r.customer_id=$5) SELECT actors.actor, COALESCE(SUM(CASE WHEN p.direction = 'D' \
                               THEN p.amount_minor ELSE -p.amount_minor END), 0)::bigint AS committed \
              FROM unnest($2::text[], $3::date[]) AS actors(actor, since) \
-             LEFT JOIN (SELECT * FROM oxsum.financial_event_rows WHERE business_id=$4 AND customer_id=$5) e \
+             LEFT JOIN key_events e \
                ON e.provenance_actor = actors.actor \
              LEFT JOIN (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$4 AND customer_id=$5) p \
                ON p.entry_id = e.entry_id AND p.account_index = ANY($1) \
@@ -113,17 +155,8 @@ impl Wallet {
         key_id: &Uuid,
         since: Option<Date>,
     ) -> Result<i64, WalletError> {
-        // The schema name is assembled from the validated tenant id, like `Wallet::open`
-        // does; the actor is the key id in uuid simple form, bound as a parameter.
-        let sql = "SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
-                              ELSE -p.amount_minor END), 0)::bigint AS committed \
-             FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$4 AND customer_id=$5) p \
-             JOIN (SELECT * FROM oxsum.financial_event_rows WHERE business_id=$4 AND customer_id=$5) e ON e.entry_id = p.entry_id \
-             WHERE p.account_index = ANY($1) AND e.provenance_actor = $2 \
-               AND (p.layer = 'pending' OR $3::date IS NULL OR e.booking_date >= $3)";
-        // Scoped shared-table query; all actual values are bound.
-
-        let committed: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        // The actor is the key's simple UUID; both ownership coordinates are bound.
+        let committed: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(KEY_COMMITTED_SQL))
             .bind(vec![
                 self.wallet.index() as i32,
                 self.bonus.index() as i32,
@@ -161,11 +194,17 @@ impl Wallet {
         .bind(member)
         .fetch_all(&mut *conn)
         .await?;
-        let sql = "SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
+        let sql = "WITH actor_facts AS MATERIALIZED (SELECT event_id \
+             FROM oxsum.financial_evidence_facts WHERE business_id=$3 AND customer_id=$4 \
+               AND facts_json->>'actor' = ANY($2)), \
+             key_events AS MATERIALIZED (SELECT r.event_id AS entry_id, \
+               DATE '1970-01-01' + (r.record_json->>'bookingDay')::integer AS booking_date \
+             FROM oxsum.financial_evidence_records r JOIN actor_facts f USING(event_id) \
+             WHERE r.business_id=$3 AND r.customer_id=$4) SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
                               ELSE -p.amount_minor END), 0)::bigint AS committed \
              FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$3 AND customer_id=$4) p \
-             JOIN (SELECT * FROM oxsum.financial_event_rows WHERE business_id=$3 AND customer_id=$4) e ON e.entry_id = p.entry_id \
-             WHERE p.account_index = ANY($1) AND e.provenance_actor = ANY($2)";
+             JOIN key_events e ON e.entry_id = p.entry_id \
+             WHERE p.account_index = ANY($1)";
         // Scoped shared-table query; all actual values are bound.
 
         let committed: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
@@ -225,11 +264,17 @@ impl Wallet {
         .bind(team_id)
         .fetch_all(&mut *conn)
         .await?;
-        let sql = "SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
+        let sql = "WITH actor_facts AS MATERIALIZED (SELECT event_id \
+             FROM oxsum.financial_evidence_facts WHERE business_id=$3 AND customer_id=$4 \
+               AND facts_json->>'actor' = ANY($2)), \
+             key_events AS MATERIALIZED (SELECT r.event_id AS entry_id, \
+               DATE '1970-01-01' + (r.record_json->>'bookingDay')::integer AS booking_date \
+             FROM oxsum.financial_evidence_records r JOIN actor_facts f USING(event_id) \
+             WHERE r.business_id=$3 AND r.customer_id=$4) SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
                               ELSE -p.amount_minor END), 0)::bigint AS committed \
              FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$3 AND customer_id=$4) p \
-             JOIN (SELECT * FROM oxsum.financial_event_rows WHERE business_id=$3 AND customer_id=$4) e ON e.entry_id = p.entry_id \
-             WHERE p.account_index = ANY($1) AND e.provenance_actor = ANY($2)";
+             JOIN key_events e ON e.entry_id = p.entry_id \
+             WHERE p.account_index = ANY($1)";
         // Scoped shared-table query; all actual values are bound.
 
         let committed: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
@@ -258,23 +303,9 @@ impl Wallet {
         conn: &mut sqlx::PgConnection,
         key_id: &Uuid,
     ) -> Result<i64, WalletError> {
-        let sql = "SELECT count(*) FILTER (WHERE pending_debit > 0) \
-                  - count(*) FILTER (WHERE pending_credit > 0) \
-             FROM ( \
-                 SELECT e.entry_id, \
-                        SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor ELSE 0 END) \
-                            AS pending_debit, \
-                        SUM(CASE WHEN p.direction = 'C' THEN p.amount_minor ELSE 0 END) \
-                            AS pending_credit \
-                 FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$3 AND customer_id=$4) p \
-                 JOIN (SELECT * FROM oxsum.financial_event_rows WHERE business_id=$3 AND customer_id=$4) e ON e.entry_id = p.entry_id \
-                 WHERE p.account_index = ANY($1) AND e.provenance_actor = $2 \
-                   AND p.layer = 'pending' \
-                 GROUP BY e.entry_id \
-             ) per_entry";
         // Scoped shared-table query; all actual values are bound.
 
-        let open: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        let open: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(KEY_OPEN_HOLDS_SQL))
             .bind(vec![
                 self.promo.index() as i32,
                 self.wallet.index() as i32,
@@ -304,14 +335,18 @@ impl Wallet {
         conn: &mut sqlx::PgConnection,
         mandate_id: &Uuid,
     ) -> Result<i64, WalletError> {
-        // The schema name is assembled from the validated tenant id, like
-        // `Wallet::open` does; the mandate id is the entry's provenance
-        // correlation in uuid simple form, bound as a parameter.
-        let sql = "SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
+        // The mandate id is the event's provenance correlation in simple UUID form.
+        let sql = "WITH actor_facts AS MATERIALIZED (SELECT event_id \
+             FROM oxsum.financial_evidence_facts WHERE business_id=$3 AND customer_id=$4 \
+               AND facts_json->>'correlation' = $2), \
+             key_events AS MATERIALIZED (SELECT r.event_id AS entry_id, \
+               DATE '1970-01-01' + (r.record_json->>'bookingDay')::integer AS booking_date \
+             FROM oxsum.financial_evidence_records r JOIN actor_facts f USING(event_id) \
+             WHERE r.business_id=$3 AND r.customer_id=$4) SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
                               ELSE -p.amount_minor END), 0)::bigint AS committed \
              FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE business_id=$3 AND customer_id=$4) p \
-             JOIN (SELECT * FROM oxsum.financial_event_rows WHERE business_id=$3 AND customer_id=$4) e ON e.entry_id = p.entry_id \
-             WHERE p.account_index = ANY($1) AND e.provenance_correlation = $2";
+             JOIN key_events e ON e.entry_id = p.entry_id \
+             WHERE p.account_index = ANY($1)";
         // Scoped shared-table query; all actual values are bound.
 
         let committed: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
@@ -573,3 +608,7 @@ impl Wallet {
         }))
     }
 }
+
+#[cfg(test)]
+#[path = "key_query_tests.rs"]
+mod query_tests;
