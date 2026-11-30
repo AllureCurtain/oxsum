@@ -70,7 +70,7 @@ async fn admission_and_budget_read_actor_history_once() {
     db.migrate().await.unwrap();
     let (wallet, key) = customer(&db, "hot").await;
     let (foreign, foreign_key) = customer(&db, "foreign").await;
-    for index in 0..64 {
+    for index in 0..16 {
         let hold = format!("hold-{index}");
         wallet
             .hold_for_key(&key, None, &hold, "", 3, date!(2026 - 11 - 30), None)
@@ -98,7 +98,7 @@ async fn admission_and_budget_read_actor_history_once() {
             .await
             .unwrap();
         let (_, sibling_key) = db.authenticate(&created.secret).await.unwrap().unwrap();
-        for index in 0..64 {
+        for index in 0..16 {
             let hold = format!("sibling-{sibling}-{index}");
             wallet
                 .hold_for_key(
@@ -138,9 +138,9 @@ async fn admission_and_budget_read_actor_history_once() {
             .key_open_holds_in(&mut connection, &key.key_id)
             .await
             .unwrap(),
-        32
+        8
     );
-    assert_eq!(wallet.key_committed(&key.key_id).await.unwrap(), 160);
+    assert_eq!(wallet.key_committed(&key.key_id).await.unwrap(), 40);
     assert_eq!(wallet.key_committed(&foreign_key.key_id).await.unwrap(), 0);
     let windows = wallet
         .key_committed_windows(&[
@@ -149,10 +149,24 @@ async fn admission_and_budget_read_actor_history_once() {
         ])
         .await
         .unwrap();
-    assert_eq!(windows[&key.key_id], 96, "pending holds span date windows");
+    assert_eq!(windows[&key.key_id], 24, "pending holds span date windows");
     assert_eq!(windows[&foreign_key.key_id], 0);
-    for mode in ["force_custom_plan", "force_generic_plan"] {
-        let setting = format!("SET plan_cache_mode = '{mode}'");
+    // Exercise a permitted account-first nested-loop plan explicitly. The
+    // default planner can mask the old repeated scan in a small fixture.
+    for (mode, nested) in [
+        ("force_custom_plan", false),
+        ("force_generic_plan", false),
+        ("force_custom_plan", true),
+        ("force_generic_plan", true),
+    ] {
+        let collapse = if nested { "1" } else { "8" };
+        let alternative_joins = if nested { "off" } else { "on" };
+        let setting = format!(
+            "SELECT set_config('plan_cache_mode','{mode}',false), \
+             set_config('join_collapse_limit','{collapse}',false), \
+             set_config('enable_hashjoin','{alternative_joins}',false), \
+             set_config('enable_mergejoin','{alternative_joins}',false)"
+        );
         sqlx::query(sqlx::AssertSqlSafe(setting))
             .execute(&mut *connection)
             .await
@@ -179,6 +193,16 @@ async fn admission_and_budget_read_actor_history_once() {
         .execute(&mut *connection)
         .await
         .unwrap();
+    for setting in [
+        "RESET join_collapse_limit",
+        "RESET enable_hashjoin",
+        "RESET enable_mergejoin",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(setting))
+            .execute(&mut *connection)
+            .await
+            .unwrap();
+    }
     drop(connection);
     db.stop_accounting().await.unwrap();
 }
