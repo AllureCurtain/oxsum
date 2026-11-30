@@ -4,6 +4,39 @@ Recorded: 2026-11-30 (Asia/Shanghai). Scope: the approved
 [final plan](final-plan.md), implemented in dependent draft PRs #1275–#1278.
 No main merge, deployment, existing database reset or experiment deletion occurred.
 
+## Repaired v8 hot-SSE continuation
+
+The v8 matrix rebuilt the candidate from source `26040883261ae2166db32ddee4fd81053c71c00a`
+and kept the approved workload, resource limits and frozen control identity. The
+candidate production binary SHA-256 is
+`98f34ec2e696bae1db2c345f021ff89395530f2206d1f68e61529689cc0a6722`; the
+integration runner SHA-256 is
+`96e5eb51e50b7e0cb9c23a075f8681795a9f1eb95ebeb727792b077554f64810`. The
+manifest, per-case data and generated report are retained under
+`integration-20261129/screening-20261130-repaired-v8-hot-first/`.
+
+The first clean candidate hot-SSE pair did not meet all performance thresholds.
+Legacy completed all 6,000 calls and its financial/proof oracle passed, with no
+system-limit marker. Candidate p95 request overhead was 117,012 μs, above the
+100,000 μs bound. First-content p99 was 339,784 μs versus 278,276 μs for control,
+exceeding the allowed 10%/5 ms change; both completion p95 and p99 remained within
+their pairwise bounds.
+
+The reported hot-SSE candidate completed 5,810 of 6,000 calls; 190 returned
+HTTP 429 `POOL_BUSY`. The candidate run's resource path was clean and its
+financial/proof oracle passed for the recorded work, but unequal successful
+counts make the screening case fail. Its matched control was system-limited, so
+the pair cannot support a clean relative timing conclusion. The frozen runner
+stopped at this failed candidate case; the remaining four candidate primary
+windows were not executed. The v7 attempt is retained separately and excluded
+from the clean result because its legacy hot-SSE window was system-limited.
+
+This is a failed/incomplete initial screening, not performance acceptance. CI
+run `46433945127` passed all checks on screened source SHA `26040883`, including
+the integration shards and heavy-tier job. PR #1278 remains a draft with no
+independent review; the dependent PR stack is not cleared to merge, and no
+release or deployment claim follows from these results.
+
 ## Second hot-SSE query boundary
 
 The v5 candidate at `226fa5a9` completed all four 300-request smokes with exact
@@ -192,7 +225,7 @@ for this report. A green CI rollup is not release certification.
 | P1 dependency, unit, transaction and evidence foundation | `feat/cala-foundation`, [#1275](https://github.com/AllureCurtain/oxsum/pull/1275) | `26cb9765` |
 | P2 real wallet/gateway and actual effects | `feat/cala-wallet`, [#1276](https://github.com/AllureCurtain/oxsum/pull/1276) | `4ac20e8f` |
 | P3 product/proof/lifecycle conversion | `feat/cala-product`, [#1277](https://github.com/AllureCurtain/oxsum/pull/1277) | `4d7d11eb` |
-| P4 process validation, frozen artifacts and honest screening result | `test/cala-screening`, [#1278](https://github.com/AllureCurtain/oxsum/pull/1278) | Runtime review baseline `dfd9a4dd`; readiness guard `16271aa2`; tested code head `5fdde643`; this audit adds documentation only |
+| P4 process validation, frozen artifacts and honest screening result | `test/cala-screening`, [#1278](https://github.com/AllureCurtain/oxsum/pull/1278) | Runtime review baseline `dfd9a4dd`; readiness guard `16271aa2`; screened code head `26040883`; this audit adds documentation only |
 | Matched control | `test/cala-control` | `b17f4b75`; retained solely for reproduction |
 
 P4 depends on P3, which depends on P2/P1. These are review slices, not four
