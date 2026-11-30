@@ -7,6 +7,19 @@ failures remain present; later focused success does not rewrite an earlier log.
 Runtime screening identities and its completed/stopped/unexecuted cases are
 reported separately in the [P4 delivery report](p4-report.md).
 
+## Hot-SSE query regression and focused repair
+
+`continuation-20261130/hot-sse-closure/` retains the failed hot-SSE diagnosis.
+`profile-key-queries.py`, the original source snapshot and the `*-final.json`
+files reproduce read-only original/fixed EXPLAIN and result equivalence against
+the retained failed database. The first query-plan test failed because event-only
+materialization could still rescan facts inside its own view. The final two-stage
+fact/event boundary passes the scan-count regression. `core-focused.log` records
+38 passing key/mandate/team/settlement cases and `budget-consumers.log` records
+21 passing member-budget/funding-preview/seed cases. Original failures remain
+failed evidence; the new production artifact and screening need their own source
+identity. No prior CI or frozen workload is relabeled as execution of this fix.
+
 ## Continuation source and pending aggregate validation
 
 The current P4 source is rebased onto P3 `b5d154f2`; its production runtime
@@ -25,9 +38,45 @@ six skipped). The one failure selected a different Docker cluster from the
 scratch database. The installer test now honors the lifecycle tests' explicit
 container selection and its real backup/restore focused run passed; formatting
 and strict server Clippy passed again. The original full run remains failed and
-is not retroactively renamed as green. Explicit Cala contracts, MSRV/WASM/SDK
-checks and current-head CI remain in progress. Historical results below retain their own
-source identity and do not certify the new binaries.
+is not retroactively renamed as green. The machine reconciliation is
+`resume-20261130/latest-workspace-failure-reconciliation.json` under that directory.
+
+At aggregate source `efc23712`, the explicit named-database foundation contracts
+passed 6/6 and adapter/commercial contracts passed 27/27. Their newly created
+isolated databases and manifests are retained under `resume-20261130/`.
+Rust 1.98 locked all-target workspace and verifier-WASM checks passed. The newly
+compiled WASM passed 9/9 Node-hosted browser-adapter tests. The packed SDK passed
+clean installation and genuine/tampered legacy and Cala verification outside the
+repository with fetch disabled; the exact tested tarball is retained in
+`resume-20261130/packed-sdk/`. OpenAPI codegen and all 16 contract checks passed
+without generated-schema changes, and the guard tests passed 4/4. Commands,
+durations and outcomes are in `resume-20261130/checks.json`. This is new native/
+WASM/package evidence, not a newly executed graphical-browser or release-image
+gate. Production feature inspection again found no doubleentry PostgreSQL or
+SQLite writer. The five evidence-adapter, five retained-head adapter and three
+description-capacity tests also passed.
+
+The guardrail WASM test initially failed with a missing generated fixture, then
+failed again with the actual current fixture because it used the legacy
+`entry.description` field. `guardrail-fixture.log` records the passing real-server
+producer; `guardrail-original-with-fixture.log` preserves that field-shape
+reproduction. The test now requires `oxsum/accounting-evidence/v1`, reads and
+mutates the committed `facts.description`, and accepts an external retained
+fixture through `OXSUM_GUARDRAIL_FIXTURE`. The three corrected tests passed against
+the new module, including all sixteen commitments and malformed/tampered cases.
+`guardrail-accounting-wasm-fixed.json` binds the test and fixture hashes; the
+fixture and `current-wasm/` remain outside the source tree. Together the browser
+adapter/WASM checks cover 25 distinct cases. The failed invocations remain failed
+in their original logs; only their diagnosed fixture/consumer failures are
+reconciled by the later executions.
+
+Exact-head CI is now green for P3 `b5d154f2` (run `46375379701`) and P4 `efc23712`
+(run `46375446212`). Both executed all three integration shards and process-shared
+suites. The recorded P3 conformance step executed successfully; P4's was
+path-skipped. Terminal job snapshots are
+`resume-20261130/pr-{1277,1278}-ci-after-candidate-freeze.json`. The later test/
+documentation delivery keeps its own head/check identity. Historical results
+below retain their own source identity and do not certify the new binaries.
 
 ## Workspace and targeted verification
 

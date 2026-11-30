@@ -4,6 +4,37 @@ Recorded: 2026-11-30 (Asia/Shanghai). Scope: the approved
 [final plan](final-plan.md), implemented in dependent draft PRs #1275–#1278.
 No main merge, deployment, existing database reset or experiment deletion occurred.
 
+## Hot-SSE repair continuation
+
+The v3 continuation completed nine primary windows with exact financial/proof
+agreement, then failed candidate legacy hot SSE. Of 6,000 measured requests,
+1,790 completed, 4,051 returned HTTP errors and 159 had protocol errors. The
+independent oracle could not match those interrupted requests to complete usage.
+Its final open-hold and pending-recovery counts were zero; that does not turn the
+failed independent outcome checks into passes. The remaining two primary windows
+were not started. Three of the four successful smokes and eight of the nine
+successful primary windows were load-system-limited, so they do not establish
+performance acceptance.
+
+Read-only EXPLAIN on retained database `oxsum_cala_integration_cd727dd5_3`
+reproduced repeated history scans in both the concurrency-cap and key-budget
+reads: the original plans touched 922,044 and 1,276,824 shared buffers. Scoped
+fact materialization followed by event and actual-posting joins reduced those
+observations to 5,825 and 6,107, with identical results. These are diagnostic
+single-query observations, not gateway performance claims. The first attempted
+event-only materialization still rescanned facts in a small fresh fixture; that
+failed test is retained. The final regression requires one fact scan and verifies
+pending/settled totals, date windows and foreign-customer exclusion.
+
+The fix applies the same query boundary to individual, batched, member, team and
+mandate reads. All monetary sources, views, account filters, policies, pool sizes
+and timeout budgets remain the same. Thirty-eight key/mandate/team/settlement
+tests and 21 member-budget/funding-preview/seed tests passed, as did the new
+query-plan regression and strict core Clippy. Diagnostic SQL, plans and test logs
+are retained in `continuation-20261130/hot-sse-closure/` under the evidence root.
+A new exact-artifact matrix is required before attributing screening results to
+this repair. The older sections below retain their original source identities.
+
 ## Continuation on 2026-11-30
 
 P4 now includes P3 source `b5d154f2` (production runtime unchanged from
@@ -21,8 +52,37 @@ while its scratch database lived on the isolated test cluster. Commit `b5d154f2`
 reuses `OXSUM_CALA_TEST_CONTAINER`; the actual backup/restore drill then passed,
 with strict server Clippy and formatting also passing. The original full log
 remains failed; unchanged successful tests are reused under the testing policy.
-Explicit named-database Cala contracts, MSRV/WASM/SDK checks and a new frozen
-screening attempt remain to be completed.
+The subsequent aggregate-source verification at `efc23712` executed the explicit
+named-database foundation contracts (6/6) and adapter/commercial contracts
+(27/27), retaining both new isolated databases. Rust 1.98 locked all-target
+workspace and verifier-WASM checks passed. A newly built WASM module passed nine
+Node-hosted browser-adapter tests; the packed SDK verified genuine and tampered
+legacy/Cala fixtures outside the repository with network fetching disabled.
+OpenAPI codegen and its 16 contract tests passed without generated-schema drift;
+all four resource-guard tests also passed. Logs and the exact invocation/source
+record are in `continuation-20261130/resume-20261130/`. The Node-hosted WASM check
+is not a new graphical-browser session; the earlier retained real-browser run
+keeps its original source identity. New optimized artifacts and the frozen
+screening attempt have separate identities below.
+
+The retained head CI runs are now terminal and green: P3 `b5d154f2` ran
+[`46375379701`](https://github.com/AllureCurtain/oxsum/actions/runs/46375379701)
+and P4 `efc23712` ran
+[`46375446212`](https://github.com/AllureCurtain/oxsum/actions/runs/46375446212).
+Both executed all three integration shards and process-shared suites. P3 also
+executed doubleentry PostgreSQL conformance; P4's same step was path-skipped.
+Neither result is retroactively attributed to P1/P2 or the older frozen binaries.
+
+Additional browser checks passed the five evidence-adapter, five retained-head
+adapter and three description-capacity cases. The optional guardrail WASM test
+first lacked its generated fixture; after an actual service test generated a new
+Cala bill, the old JavaScript failed because it read `entry.description` instead
+of `entry.facts.description`. The fixture producer passed, and the corrected
+three-case WASM test verifies all sixteen reason commitments and rejects altered
+facts and reason bytes. It now requires the explicit accounting protocol and
+accepts a retained fixture path. Original failures and the successful rerun are
+retained in `resume-20261130/`; this repair changes a test consumer, not runtime
+accounting or the frozen workload.
 
 The original PostgreSQL container and volume are healthy after retaining the
 612,038,003-byte cumulative statistics snapshot off the startup path. Its SHA-256
@@ -39,6 +99,48 @@ Local continuation evidence is retained under
 **original blocked delivery**, not completed acceptance of the revised source.
 Issue #1274 remains open; no performance or release verdict follows from the
 successful unit-level structural regression alone.
+
+## Repaired v3 artifacts and matrix
+
+The new release artifacts were built with locked dependencies and Rust 1.99.1,
+with separate example and production builds. Their frontend bundles were rebuilt;
+the embedded verifier uses the newly compiled signing dependencies. Original
+generated-file edits were restored after freezing. Only the shared incremental
+compiler cache was manually removed after builds/tests finished; no test
+executable, frozen artifact, source, database or prior experiment was removed.
+
+| Artifact | Candidate | Matched control |
+| --- | --- | --- |
+| Directory under evidence root | `artifacts-candidate-v3` | `artifacts-control-v3` |
+| Source | `efc2371223c6f5dc369e93cae5d73d1f628329a9` | `36bdcbd20244bd2365ae51a883803477c7b09ea4` |
+| Production SHA-256 | `a13e380b3bb6d615b377e802b62be1af9655d2a9d042229cf8e1d300f5ba94d8` | `ea327f2d9a55217f1ba196e439b7bc203de0c0516e15e054a305a428bd2a1f7a` |
+| Runner SHA-256 | `96e5eb51e50b7e0cb9c23a075f8681795a9f1eb95ebeb727792b077554f64810` | `64cdf2563364ca65047c4d957f0a5f875a202c77783ee88b275a6562f6a6fe5b` |
+
+`identity.json` retains each source tree, lockfile, build commands and generated
+frontend/WASM hashes. `resume-20261130/v3-artifact-hash-recheck.json` rechecked all
+four copied binaries. The later guardrail test adaptation and report edits do
+not change production runtime or the frozen runner. Earlier v1/v2 binaries and
+attempts retain their original identities.
+
+The new immutable matrix is `screening-20261130-repaired-v3/manifest.json`.
+The original PostgreSQL container passed health, TCP SQL and resource readiness
+before freezing; no heavy build/test was active. Population, funding, request
+rates, whole/five-second-SSE surfaces, both billing profiles, proof work and all
+guard thresholds remain unchanged from the approved matrix.
+
+Both candidate structural seeds completed with 10/100/1,000 funded customers and
+10 keys each. Every measured catalog family stayed constant: 2 schemas, 736
+relations, 1,496 triggers, 1,064 constraints, 6 partitions, 55 routines, 458 types,
+4 rules, 1 extension, and zero policies/operators. Relation kinds are 218 ordinary
+tables, 1 partitioned table, 510 ordinary indexes, 2 partitioned-index parents,
+1 sequence and 4 views. The earlier unit test counted 734 relations because it
+excluded the two partitioned-index parents, and 132 triggers because it excluded
+internal triggers; those are different documented query scopes, not object
+growth. At 1,000 customers each seed has 14,000 account bindings, 10,000 keys,
+1,000 funding effects/streams/records and 2,000 actual monetary entries. Complete
+object identities and row/catalog/backend-memory measurements are in each seed's
+three `structure-*.json` files. Candidate smoke and primary windows are tracked
+by their create-only case results; no comparison is inferred from these seeds.
 
 ## Original delivery readiness verdict (retained)
 
