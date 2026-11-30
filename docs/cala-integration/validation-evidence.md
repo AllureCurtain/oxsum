@@ -96,16 +96,29 @@ filter and source inspection: cache writes use a detached `tokio::spawn` after
 settlement, but this test immediately sends its second request. The dedicated
 cache suite already waits for the exact cache source receipt. This supports a
 test timing race, but does not rule out an actual cache-store failure without
-runtime reproduction. The existing PostgreSQL startup blocker prevents that
-local check. This new failure is **unresolved**, separate from the 83 earlier
-failures that were reconciled; no repeated rerun, test relaxation or passing
-claim hides it. The fixture and cache path are unchanged in the P4 aggregate.
+runtime reproduction. The exact final P4 head `5fdde643` subsequently passed CI
+run `46337257806`, including all three workspace test shards; shard 2/3, which
+contains the server integration suite, completed successfully. The P4 diff from
+`4d7d11eb` changes no files under `crates/server/src` or
+`crates/server/tests`, so this is a later pass of the same cache code and test.
+The earlier failure therefore did not reproduce, but a single pass does not
+remove the test's timing window. Classify it as an intermittent test failure:
+before treating the P3 branch as merge-ready, make the fixture wait for this
+request's exact `cached_responses.source_entry_id`, following the existing
+`cached_source_within` pattern in `crates/server/tests/server/cache.rs`, then
+rerun the test.
+No production cache policy or assertion should be weakened. The failed P3 run
+remains recorded separately from the 83 earlier failures that were reconciled.
 
 PR #1278 had no submitted independent reviews in
 `p4-review-before-delivery-20261130.json`. Subsequent delivery CI/review snapshots
 live in `delivery-20261130/`; they retain their own exact source SHA. Neither a
 required-check success nor a later documentation push retroactively certifies
-the frozen `232499d1` binaries.
+the frozen `232499d1` binaries. A current recheck of PR #1278 at exact head
+`5fdde643` is retained in `delivery-20261130/rechecked-ci-20261130.json`; run
+`46337257806` completed successfully across its checks, including all three
+workspace test shards and the heavy-tier job. This is a green PR CI result, not
+the skipped engine-conformance or exact-artifact release certification.
 
 ## Dependent PR checks are not uniformly green
 
@@ -118,8 +131,8 @@ to an intermediate branch.
 | --- | --- | --- |
 | #1275 / `26cb9765` | CI `46228860831`: required WASM failed because the Docker build context lacked `/app/vendor/cala-ledger`; remaining fast/heavy jobs passed. Audit `46228860825` failed with two advisories | Foundation source remains a nondeployable review slice; this head is not all-green |
 | #1276 / `4ac20e8f` | CI `46271162950`: WASM failed for the same vendor copy; Clippy/lib tests/test archive failed with incomplete conversion symbols/types, including `EventView` and `PeriodSeal`; shards/extras/Solana skipped | This intermediate slice is not independently buildable/merge-ready; complete conversion and build fixes exist in P3/P4, not retroactively in P2 |
-| #1277 / `4d7d11eb` | Fast checks and cargo audit passed; rerun shard 2/3 and heavy rollup failed on the cache-hit case above | New unresolved acceptance failure; later aggregate success does not erase this run |
-| #1278 / `dfd9a4dd` | CI `46274438737` job rollup passed; engine conformance step skipped | Supporting aggregate evidence only; final guard/documentation heads have separate CI runs |
+| #1277 / `4d7d11eb` | Fast checks and cargo audit passed; rerun shard 2/3 and heavy rollup failed on the cache-hit case above | This exact P3 run remains failed. The later P4 run passed all shards with identical server source/test files; treat the cache test as intermittent and stabilize its async fixture before P3 is merge-ready |
+| #1278 / `5fdde643` | Final exact-head CI `46337257806` passed all checks, including all three test shards and heavy-tier; earlier aggregate run `46274438737` also passed with engine conformance path-skipped | Green PR CI supports this review head; screening, exact-artifact release gates and independent review remain open |
 
 Raw failed logs are `delivery-20261130/p1-ci-failed.log`, `p1-audit-failed.log`,
 `p2-ci-failed.log` and `p3-ci-failed.log`. The P1 audit reported

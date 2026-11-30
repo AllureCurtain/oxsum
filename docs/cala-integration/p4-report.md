@@ -13,7 +13,7 @@ supported by this attempt.
 | --- | --- | --- |
 | Design finalized | Complete | Cala 0.37.0, SQLx 0.9.1, custom `OXSUM_CREDIT_MINOR`, shared tables and one accounting authority; no new engine selection |
 | Integration implemented | Delivered for review | Complete writer/reader, template and proof maps linked below; no production legacy writer or engine selector |
-| Correctness/proof evidence | Retained local/process checks passed after repairs; new P3 CI failure unresolved; final acceptance incomplete | Original full run was red; exact-name focused repairs, actual process recovery, browser/SDK and restore evidence are retained. P3 cache-hit test failed on rerun; frozen structural/smoke and per-window oracles remain unexecuted; independent review is absent |
+| Correctness/proof evidence | Retained local/process checks passed after repairs; final P4-head CI passed; one earlier P3 cache-hit test failure remains intermittent; final acceptance incomplete | Original full run was red; exact-name focused repairs, actual process recovery, browser/SDK and restore evidence are retained. The same server source/test passed in final P4 CI after the P3 failure; frozen structural/smoke and per-window oracles remain unexecuted; independent review is absent |
 | Primary performance measured | Blocked; 0/4 candidate smokes and 0/12 primary windows | PostgreSQL failed before seed preparation; all six comparison pairs incomplete |
 | Release certified | No | No executed exact-artifact full CI including engine conformance, Linux image gate, repeated performance, capacity/endurance or independent approval |
 
@@ -29,7 +29,7 @@ for this report. A green CI rollup is not release certification.
 | P1 dependency, unit, transaction and evidence foundation | `feat/cala-foundation`, [#1275](https://github.com/AllureCurtain/oxsum/pull/1275) | `26cb9765` |
 | P2 real wallet/gateway and actual effects | `feat/cala-wallet`, [#1276](https://github.com/AllureCurtain/oxsum/pull/1276) | `4ac20e8f` |
 | P3 product/proof/lifecycle conversion | `feat/cala-product`, [#1277](https://github.com/AllureCurtain/oxsum/pull/1277) | `4d7d11eb` |
-| P4 process validation, frozen artifacts and honest screening result | `test/cala-screening`, [#1278](https://github.com/AllureCurtain/oxsum/pull/1278) | Runtime review baseline `dfd9a4dd`; readiness guard `16271aa2`; subsequent documentation only |
+| P4 process validation, frozen artifacts and honest screening result | `test/cala-screening`, [#1278](https://github.com/AllureCurtain/oxsum/pull/1278) | Runtime review baseline `dfd9a4dd`; readiness guard `16271aa2`; tested code head `5fdde643`; this audit adds documentation only |
 | Matched control | `test/cala-control` | `b17f4b75`; retained solely for reproduction |
 
 P4 depends on P3, which depends on P2/P1. These are review slices, not four
@@ -225,15 +225,21 @@ its credentials or generated seed keys. The commands are a continuation recipe,
 not a claim they ran. The report command can inspect any retained matrix offline
 using a new output filename and never touches the database.
 
-Open gates include the unresolved P3 cache-hit CI failure, aggregate structural
-counts, four exact-artifact smokes,
+Open gates include stabilizing the intermittent P3 cache-hit test fixture,
+aggregate structural counts, four exact-artifact smokes,
 twelve screened windows and per-window financial/proof reconciliation,
 independent review, and later formal/release gates. The validation inventory
 records completed local checks and precise CI limitations, including the skipped
-engine step on the green P4 run. The P3 rerun at `4d7d11eb` failed its cache-hit assertion (795 passed, one failed,
-101 not run in shard 2/3); the [validation inventory](validation-evidence.md)
-records the supported timing-race diagnosis and its limits. Reproduce, without
-relaxing the cache/evidence assertions, once an isolated database is ready:
+engine step on the earlier green P4 run. The tested code head `5fdde643` has a
+green [exact-head CI run](https://github.com/AllureCurtain/oxsum/actions/runs/46337257806)
+across all checks, including all three test shards and heavy-tier; it does not
+run the frozen performance matrix or release-image gates. The P3 run at
+`4d7d11eb` failed its cache-hit assertion (795 passed, one failed, 101 not run
+in shard 2/3). The same server source and test then passed in P4's successful
+shard 2/3 run, so the failure did not reproduce, but the test still races the
+detached best-effort cache write. Make it wait for the exact source receipt,
+without relaxing cache/evidence assertions, and rerun after an isolated database
+is available:
 
 ```bash
 cargo nextest run -p oxsum-server --test server \
