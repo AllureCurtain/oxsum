@@ -181,6 +181,12 @@ oxsum-server --test statements` is the check.
 
 ### Test database isolation
 
+For Docker-backed tests on an isolated cluster, set `OXSUM_CALA_TEST_CONTAINER`
+to the same container targeted by `DATABASE_URL`. Runtime-role and backup/restore
+drills use that explicit name or service ID, including CI's PostgreSQL service.
+The installer drill only falls back to known local Compose names when the
+variable is absent; an invalid explicit target fails rather than silently skips.
+
 Server integration tests that launch `oxsum` use
 `crates/server/tests/support/binary.rs`: nextest's runtime executable path
 takes precedence over Cargo's build-time path. CI extracts test archives into
