@@ -84,8 +84,23 @@ runs with explicit isolated database URLs, including `p1-postgres-tests.log`,
 logs retain their actual phase/source scopes.
 
 P3 run `46274153123` at `4d7d11eb` initially had a cancelled shard 2/3 and a
-failed rollup. Its requested failed-job rerun was still in progress in
-`p3-rerun-delivery-snapshot-20261130.json`; that snapshot is not a green result.
+failed rollup. The failed-job rerun subsequently **failed** at
+`serving::a_cache_hit_records_cache_reuse_and_no_upstream_call`: the second
+request lacked `x-oxsum-cache: hit`. That shard ran 796/897 tests: 795 passed,
+one failed and 101 were not run after fail-fast. The earlier in-progress snapshot
+remains retained; terminal jobs and logs are `delivery-20261130/p3-ci-first.json`
+and `p3-ci-failed.log`.
+
+`delivery-20261130/p3-cache-failure-diagnosis.json` records the reproduction
+filter and source inspection: cache writes use a detached `tokio::spawn` after
+settlement, but this test immediately sends its second request. The dedicated
+cache suite already waits for the exact cache source receipt. This supports a
+test timing race, but does not rule out an actual cache-store failure without
+runtime reproduction. The existing PostgreSQL startup blocker prevents that
+local check. This new failure is **unresolved**, separate from the 83 earlier
+failures that were reconciled; no repeated rerun, test relaxation or passing
+claim hides it. The fixture and cache path are unchanged in the P4 aggregate.
+
 PR #1278 had no submitted independent reviews in
 `p4-review-before-delivery-20261130.json`. Subsequent delivery CI/review snapshots
 live in `delivery-20261130/`; they retain their own exact source SHA. Neither a

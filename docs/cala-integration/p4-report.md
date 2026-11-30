@@ -13,7 +13,7 @@ supported by this attempt.
 | --- | --- | --- |
 | Design finalized | Complete | Cala 0.37.0, SQLx 0.9.1, custom `OXSUM_CREDIT_MINOR`, shared tables and one accounting authority; no new engine selection |
 | Integration implemented | Delivered for review | Complete writer/reader, template and proof maps linked below; no production legacy writer or engine selector |
-| Correctness/proof evidence | Local checks and process rehearsals passed after recorded repairs; final acceptance incomplete | Original full run was red; exact-name focused repairs, actual process recovery, browser/SDK and restore evidence are retained. Frozen structural/smoke and per-window oracles remain unexecuted; independent review is absent |
+| Correctness/proof evidence | Retained local/process checks passed after repairs; new P3 CI failure unresolved; final acceptance incomplete | Original full run was red; exact-name focused repairs, actual process recovery, browser/SDK and restore evidence are retained. P3 cache-hit test failed on rerun; frozen structural/smoke and per-window oracles remain unexecuted; independent review is absent |
 | Primary performance measured | Blocked; 0/4 candidate smokes and 0/12 primary windows | PostgreSQL failed before seed preparation; all six comparison pairs incomplete |
 | Release certified | No | No executed exact-artifact full CI including engine conformance, Linux image gate, repeated performance, capacity/endurance or independent approval |
 
@@ -221,9 +221,23 @@ its credentials or generated seed keys. The commands are a continuation recipe,
 not a claim they ran. The report command can inspect any retained matrix offline
 using a new output filename and never touches the database.
 
-Open gates are the aggregate structural counts, four exact-artifact smokes,
+Open gates include the unresolved P3 cache-hit CI failure, aggregate structural
+counts, four exact-artifact smokes,
 twelve screened windows and per-window financial/proof reconciliation,
 independent review, and later formal/release gates. The validation inventory
 records completed local checks and precise CI limitations, including the skipped
-engine step on the green P4 run. An updated draft PR is the review deliverable;
-it is not approval to replace a live ledger.
+engine step on the green P4 run. The P3 rerun at `4d7d11eb` failed its cache-hit assertion (795 passed, one failed,
+101 not run in shard 2/3); the [validation inventory](validation-evidence.md)
+records the supported timing-race diagnosis and its limits. Reproduce, without
+relaxing the cache/evidence assertions, once an isolated database is ready:
+
+```bash
+cargo nextest run -p oxsum-server --test server \
+  -E 'test(/^serving::a_cache_hit_records_cache_reuse_and_no_upstream_call$/)'
+```
+
+The final documentation/guard delivery has its own CI run and exact-HEAD status
+in the draft PR and `delivery-20261130/`. Missing/in-progress or failed checks
+remain missing/in-progress or failed even when unchanged earlier checks passed.
+An updated draft PR is the review deliverable; it is not approval to replace a
+live ledger.
