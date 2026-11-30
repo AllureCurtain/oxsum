@@ -55,6 +55,22 @@ async fn customer(db: &Db) -> String {
     tenant
 }
 
+async fn catalog_object_counts(db: &Db) -> serde_json::Value {
+    sqlx::query_scalar(
+        "SELECT jsonb_build_object(\
+            'schemas', (SELECT count(*) FROM pg_namespace WHERE nspname NOT LIKE 'pg_%' AND nspname <> 'information_schema'),\
+            'relations', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema' AND c.relkind IN ('r','p','i','S','v','m','f')) ,\
+            'triggers', (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE NOT t.tgisinternal AND n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'),\
+            'policies', (SELECT count(*) FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'),\
+            'partitions', (SELECT count(*) FROM pg_inherits i JOIN pg_class c ON c.oid=i.inhrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'),\
+            'routines', (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema')\
+        )",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap()
+}
+
 #[tokio::test]
 async fn runtime_role_provisions_posts_reads_and_jobs_without_ddl() {
     let Some((owner, url)) = world().await else {
@@ -178,6 +194,57 @@ async fn runtime_role_provisions_posts_reads_and_jobs_without_ddl() {
         .await
         .unwrap();
     // Keep the isolated role/database with the other experiment evidence.
+}
+
+#[tokio::test]
+async fn one_thousand_customer_wallets_share_database_objects() {
+    let Some(url) = oxsum_testkit::suite_db_url("cala_shared_storage") else {
+        return;
+    };
+    let db = Db::connect(&url, 8).await.unwrap();
+    db.migrate().await.unwrap();
+    let tenants = Tenants::for_database(&db);
+    let mut tenant_ids = Vec::with_capacity(1_000);
+    let mut expected_catalog = None;
+
+    for customer_count in 1..=1_000 {
+        let tenant = customer(&db).await;
+        let wallet = tenants.get(&tenant).await.unwrap();
+        wallet
+            .top_up("structural-funding", 1, date!(2026 - 11 - 01))
+            .await
+            .unwrap();
+        drop(wallet);
+        tenant_ids.push(tenant);
+
+        if [10, 100, 1_000].contains(&customer_count) {
+            let catalog = catalog_object_counts(&db).await;
+            eprintln!("shared storage at {customer_count} customers: {catalog}");
+            if let Some(expected) = &expected_catalog {
+                assert_eq!(
+                    &catalog, expected,
+                    "database objects must stay constant after {customer_count} customers"
+                );
+            } else {
+                expected_catalog = Some(catalog.clone());
+            }
+
+            let mapped_customers: i64 = sqlx::query_scalar(
+                "SELECT count(DISTINCT a.customer_id) \
+                 FROM oxsum.accounting_accounts a \
+                 JOIN oxsum.organizations o ON o.organization_id=a.customer_id \
+                 WHERE o.tenant_id = ANY($1)",
+            )
+            .bind(&tenant_ids)
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+            assert_eq!(
+                mapped_customers, customer_count as i64,
+                "all customers must have rows in the shared account mapping table"
+            );
+        }
+    }
 }
 
 #[tokio::test]
