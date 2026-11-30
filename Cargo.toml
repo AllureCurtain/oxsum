@@ -166,7 +166,7 @@ lettre = { version = "0.11", default-features = false, features = [
 # single-binary deployment is kept. Default features off — the html/layout/images/svg
 # machinery is unused — and the document renders with the standard-14 builtin fonts, so no
 # font bytes ship in the binary.
-printpdf = { version = "0.12", default-features = false }
+printpdf = { version = "0.13", default-features = false }
 # The QR on the statement page, pointing at /verify: rendered as vector rectangles, so no
 # image feature and no PNG encode is needed. Default features off.
 qrcode = { version = "0.15", default-features = false }
