@@ -3,8 +3,10 @@
 The aggregate candidate uses Cala as its sole monetary authority. Wallet keeps
 its public facade; its posting, balances, reservations, actual-effect readers and
 customer proof stream use shared tables. No live doubleentry writer or backend
-selector remains. This is still a nondeployable candidate until the remaining
-process-fault, screening and review gates are recorded.
+selector remains. This is a nondeployable review candidate. Process-fault
+evidence is recorded;
+frozen structural/smoke/screening gates are blocked by PostgreSQL startup and
+independent review remains open. See the [P4 report](p4-report.md).
 
 Commercial payment, credit, promotion, plan, invoice, statement, refund, dispute
 and correction workflows use the same hook-capable FinancialOp. External money
@@ -32,7 +34,9 @@ Evidence root: `.worktrees/cala-evidence/integration-20261129`.
   `p4-packed-sdk-two.log` passed outside the repository with network fetch disabled.
 - Runtime-role, migration/startup refusal, pending-operation backup/restore,
   native/CEL/unit tests and prior affected frontend checks remain recorded in
-  their retained logs. See the final validation inventory for their scope.
+  their retained logs. See the [validation inventory](validation-evidence.md)
+  for exact source scopes,
+  aggregate Rust 1.98 success, actual browser verification and CI limitations.
 
 The historical phase notes are retained in
 [p2-historical-checkpoints.md](p2-historical-checkpoints.md). They include failed

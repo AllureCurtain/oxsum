@@ -1,0 +1,107 @@
+# Correctness and validation evidence inventory
+
+Evidence root (local, retained):
+`/Users/yao/dev/projects/oxsum/.worktrees/cala-evidence/integration-20261129`.
+This index distinguishes commands, retained outcomes and coverage. Original
+failures remain present; later focused success does not rewrite an earlier log.
+Runtime screening identities and its completed/stopped/unexecuted cases are
+reported separately in the [P4 delivery report](p4-report.md).
+
+## Workspace and targeted verification
+
+| Check | Retained evidence relative to root | Result and scope |
+| --- | --- | --- |
+| Complete workspace, enabled legacy engine conformance | `p4-workspace-complete.log` | 2,715 executed: 2,632 passed, 83 failed, 6 skipped; one full invocation retained |
+| Focused repairs | `oxsum_cala_integration_p3_20261129_124944_179fef3f/tests.log`, `oxsum_cala_integration_p3_20261129_125601_e7d2ec98/tests.log` | 332 executed/325 passed/7 failed, then 72/72 passed; exact-name reconciliation resolves all 83 original failures |
+| Reconciliation machine record | `p4-workspace-failure-reconciliation.json` | Every original failed test maps to a later passing execution; no claim that the original workspace invocation was green |
+| Strict changed-crate Clippy | `p4-payments-clippy.log`, `p4-post-rebase-clippy.log`, `p4-freeze-clippy.log` | Core/server all-target and final process-runner checks passed at their recorded source stages |
+| Contract and generated consumers | `p4-codegen.log` | OpenAPI, generated TypeScript and SDK contracts passed |
+| Packed offline SDK | `p4-packed-sdk-two.log`, `p4-packed-sdk/` | Actual Cala bill, manifest and complete funded-period fixtures verified from a package consumer outside the repository, with network fetch disabled |
+| Frontend/WASM adapter | `p4-browser-wasm.log` | 19/19 checks passed |
+| Real browser WASM | `browser-proof/result.json` and retained HTML/JS/WASM/fixture | Chromium 156; 8/8 checks passed, including omission/origin/balance/protocol/facts tampering |
+| Actual frontend bundles | `p4-candidate-frontend.log`, `p4-control-frontend.log` | Both builds passed; final artifact identity records every generated asset hash |
+| Foundation MSRV/native/WASM | `p1-msrv.log`, `p1-final-msrv-wasm-2.log`, `validation-20261129_131020/` | Rust 1.98 foundation graph checks, lib/doc and WASM results; the latter directory's MSRV log names the foundation checkout and is not mislabeled as final aggregate MSRV |
+| Aggregate MSRV | `p4-aggregate-msrv-20261130.log` | Rust 1.98 locked all-target workspace check passed in 2m36s at `dfd9a4dd`; this is the aggregate checkout, separate from foundation MSRV |
+| Readiness guard | `delivery-20261130/guard-tests.log`, `guard-tests.json` | 4/4 tests at `16271aa2`: unhealthy container, SQL refusal, unavailable readiness and unreadable resources never launch the workload |
+| Production dependency reachability | `p4-production-doubleentry-features.txt`, `p4-production-sqlx-features.txt` | Unified SQLx 0.9.1; no production doubleentry PostgreSQL/SQLite writer |
+| Source deletion gate | `p4-production-source-audit.txt` | No PostgresStore/LedgerStore; one production Cala posting call in the adapter; reviewed fixed schema/migration, compatibility names and negative-test matches |
+
+The workspace run exercised aggregate core/server suites as well as enabled
+vendored doubleentry tests. Six skipped selections remain skipped evidence.
+The retained process-shared/generative, jobs and compose-specific results remain
+part of the supporting logs, not an unexecuted claim inferred from compilation.
+
+## Process and lifecycle acceptance
+
+All process faults use new retained databases. The external three-second guard
+keeps VM available memory at least 1.5 GiB, PostgreSQL effective memory below
+5.8 GiB, free disk at least 8 GiB, no new OOM and at most one missed sample.
+Production hold/evidence/retry policies are unchanged.
+
+| Scenario | Evidence | Outcome |
+| --- | --- | --- |
+| SIGKILL before/after admission, dispatch, headers, checkpoint, posting/evidence, deferred COMMIT and settled response | `p4-process-cases.log`, cases under `p4-rehearsal-36b18da8/` | No partial financial closure or duplicate provider execution; interrupted live work recovered within the production policy window |
+| Lost COMMIT reply, including failed confirmation reads | `process-lost_ack-*`, `process-lost_ack_unconfirmed-*`; `p4-lost-ack-rerun.log` | Durable identity resolves uncertainty without redispatch; targeted shared-proxy regressions 2/2 passed |
+| 100 funds / two 80 holds in independent processes | `process-processes-e2b094/summary.json` | Exactly one accepted; charging 30 leaves 70 settled/available and zero pending |
+| Foreign customer deliberately locked | Same process summary | Another process/customer commits reserve/settle while the first financial guard is held |
+| Same request at two real server processes | Same process summary | One provider execution and one charge; raced replay is refused or returns its durable result |
+| Two SSE requests plus separate maintenance process | `process-processes-e2b094/concurrent-maintenance.json` | Both succeed, pending zero, revoked key 401, expiring promo remains source-bound, credit limit 50, subscription rolls once and previous-month seal is recorded |
+| Measurement observer equivalence | `process-processes-e2b094/summary.json`, `p4-concurrent-processes-three.log` | Direct read-only Cala snapshot observer equals Wallet reads for five mixed-state customers; no observer Jobs runtime during timed arrivals |
+| Payment fulfillment death and replay | `process-payments-9a023a/summary.json` | Kill at evidence insertion rolls back partial funding; replay credits exactly 2,500,000 once |
+| External refund caller death, unknown response and internal evidence death | Same payment summary, `p4-payment-processes.log` | One external POST; independent retry waits 60.1636 seconds, looks up original refund UUID, closes internally once; final available 1,000,000,000 and zero pending |
+| Runtime role, incompatible startup and backup/restore | `p3-lifecycle-tests.log`, `p3-backup-operation-tests.log`, `p3-backup-restore-tests.log` and their referenced database directories | Non-owner DDL refusal; new-target restore preserves entries, balances, pending hold/operation and exact proof export; original DB unchanged |
+| Source, native controls and transaction hooks | `accounting::{tests,adapter_tests,commercial_tests}` in workspace/focused logs | Native overspend without app lock; source-bound releases, rollback/savepoints/hooks, fractions/overflow, zero events and replay conflicts |
+
+Process directories in this table are relative to `p4-rehearsal-36b18da8`.
+The synthetic payment processor verifies durable recovery identities, not an
+external rail certification. Process latency numbers include worker polling and
+policy windows, not just SQL execution.
+
+The maintenance fixture initially used an invalid plan quota/type and later
+passed a month-end date to the month-start seal API. Compile/failed rehearsal
+logs remain retained. Corrected fixture `process-processes-e2b094` passes and
+also verifies the independent measurement snapshot reader. Production policy
+was not changed to accommodate these fixture errors.
+
+## CI and independent review
+
+The P4 aggregate at `dfd9a4dda4eeed35b4dd28bcc4859c3eb5a367a2` has a
+[successful CI run](https://github.com/AllureCurtain/oxsum/actions/runs/46274438737).
+The retained `p4-ci-green-dfd9a4dd-jobs.json` records successful fmt, Clippy,
+lib/doc tests, WASM, frontend, three integration shards, process-shared extras,
+Solana end-to-end and the heavy-tier rollup. `p4-ci-extras-green.log` contains
+the executed generative and shared-process tests.
+
+That run's **doubleentry PostgreSQL conformance step was skipped by its path
+filter**. The earlier local complete-workspace run executed legacy conformance;
+that is supporting evidence, not exact-SHA release CI. Foundation and adapter
+lib tests also return early without `OXSUM_CALA_TEST_DATABASE_URL` or
+`OXSUM_CALA_ADAPTER_TEST_DATABASE_URL`. Ordinary green CI does not prove those
+explicit-database checks ran. Their acceptance evidence is the retained local
+runs with explicit isolated database URLs, including `p1-postgres-tests.log`,
+`oxsum_cala_integration_p2_20261129_062422_739b4c0e/tests.log` and
+`oxsum_cala_integration_p2_20261129_085012_6a91e326/tests.log`. The manifests and
+logs retain their actual phase/source scopes.
+
+P3 run `46274153123` at `4d7d11eb` initially had a cancelled shard 2/3 and a
+failed rollup. Its requested failed-job rerun was still in progress in
+`p3-rerun-delivery-snapshot-20261130.json`; that snapshot is not a green result.
+PR #1278 had no submitted independent reviews in
+`p4-review-before-delivery-20261130.json`. Subsequent delivery CI/review snapshots
+live in `delivery-20261130/`; they retain their own exact source SHA. Neither a
+required-check success nor a later documentation push retroactively certifies
+the frozen `232499d1` binaries.
+
+## Evidence reuse and limitations
+
+Earlier work was developed in the P2 checkout and transferred byte-for-byte to
+P3/P4 before restoring the source worktree. `p3-transfer.json` and the retained
+patches record that transfer. Some old manifests identify a then-dirty predecessor
+checkout: their source is the transferred candidate, not merely the old branch
+HEAD. Final optimized artifacts have separate exact SHA/hash identities.
+
+The preliminary `artifacts-*-v1` directories are superseded and retained. Use the
+frozen manifest's identities, never a mutable shared-target executable. Build the
+production binary separately from examples/tests to avoid dev-feature unification.
+Local macOS/Docker evidence is not exact-SHA Linux image certification, independent
+review, five-repeat performance acceptance or endurance certification.

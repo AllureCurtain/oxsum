@@ -1,0 +1,229 @@
+# P4 integration delivery and blocked screening report
+
+Recorded: 2026-11-30 (Asia/Shanghai). Scope: the approved
+[final plan](final-plan.md), implemented in dependent draft PRs #1275–#1278.
+No main merge, deployment, existing database reset or experiment deletion occurred.
+Issue #1274 stays open because its frozen structural/smoke/screening acceptance
+has not executed. No latency, throughput, storage-efficiency or speedup claim is
+supported by this attempt.
+
+## Readiness verdict
+
+| Gate | Result | Evidence and limitation |
+| --- | --- | --- |
+| Design finalized | Complete | Cala 0.37.0, SQLx 0.9.1, custom `OXSUM_CREDIT_MINOR`, shared tables and one accounting authority; no new engine selection |
+| Integration implemented | Delivered for review | Complete writer/reader, template and proof maps linked below; no production legacy writer or engine selector |
+| Correctness/proof evidence | Local checks and process rehearsals passed after recorded repairs; final acceptance incomplete | Original full run was red; exact-name focused repairs, actual process recovery, browser/SDK and restore evidence are retained. Frozen structural/smoke and per-window oracles remain unexecuted; independent review is absent |
+| Primary performance measured | Blocked; 0/4 candidate smokes and 0/12 primary windows | PostgreSQL failed before seed preparation; all six comparison pairs incomplete |
+| Release certified | No | No executed exact-artifact full CI including engine conformance, Linux image gate, repeated performance, capacity/endurance or independent approval |
+
+The correctness priority remains customer scope, one atomic financial/evidence
+commit, durable no-duplicate identity, source-bound reservations and independent
+proof checking. No production timing, retry, proof or resource policy was relaxed
+for this report. A green CI rollup is not release certification.
+
+## Implementation and review entry points
+
+| Deliverable | Branch / draft PR | Source recorded for delivery |
+| --- | --- | --- |
+| P1 dependency, unit, transaction and evidence foundation | `feat/cala-foundation`, [#1275](https://github.com/AllureCurtain/oxsum/pull/1275) | `26cb9765` |
+| P2 real wallet/gateway and actual effects | `feat/cala-wallet`, [#1276](https://github.com/AllureCurtain/oxsum/pull/1276) | `4ac20e8f` |
+| P3 product/proof/lifecycle conversion | `feat/cala-product`, [#1277](https://github.com/AllureCurtain/oxsum/pull/1277) | `4d7d11eb` |
+| P4 process validation, frozen artifacts and honest screening result | `test/cala-screening`, [#1278](https://github.com/AllureCurtain/oxsum/pull/1278) | Runtime review baseline `dfd9a4dd`; readiness guard `16271aa2`; subsequent documentation only |
+| Matched control | `test/cala-control` | `b17f4b75`; retained solely for reproduction |
+
+P4 depends on P3, which depends on P2/P1. Review the
+[conversion inventory](conversion-inventory.md),
+[template/lock contracts](template-lock-contracts.md),
+[proof capability map](proof-capabilities.md),
+[encoding contract](evidence-v1.md), [vendor patch provenance](../../vendor/README.md),
+[operations and restore guide](operations.md), and
+[validation evidence inventory](validation-evidence.md).
+The aggregate uses scoped FinancialOp/Cala posting, actual-entry verification and
+shared customer evidence in one commit; commercial and payment recovery keep
+stable external identities and production policies. These maps identify concrete
+implementation/test symbols rather than infer coverage from successful builds.
+
+## Exact artifacts and source separation
+
+All paths below are relative to the retained local evidence root:
+
+```text
+/Users/yao/dev/projects/oxsum/.worktrees/cala-evidence/integration-20261129
+```
+
+| Identity | Candidate | Control |
+| --- | --- | --- |
+| Directory | `artifacts-candidate-v2` | `artifacts-control-v2` |
+| Source SHA | `232499d18df09b61851b97df22e2caaf44db2972` | `b17f4b75cfa562498fdb57ad5a6da756ff6d7985` |
+| Source tree | `1c65b25ccf3bb09b53897d0bd2c6daf18af00a79` | `e54f4ffbbbf851e25d65576e5bc23a510e8e989e` |
+| Cargo.lock SHA-256 | `2118af26dc1fa148a37f91de6fd15b64d52dc6e6832b7fded38e10151f5726a2` | `e3169a2d54da321069586bc85d2b346e90a63116bc27fb49f3f48572d7f162ae` |
+| Production `oxsum` SHA-256 | `60e8bbdbfa961e5141fe8426cef5d224692fe1a1b38b526a1356d9f6016871ae` | `3cbc42c8e318686e583159b4623ee0922b26d0b19390a8ad63eaf00cc9484521` |
+| `cala_integration` runner SHA-256 | `45381cf6a221055fb50e766f64b2400ea2da961e923a2628bbb4526fc511dfc3` | `7227e19f90d10a5440a00131ee880f82f9b2a447d7606c5e908a832e46463547` |
+
+Both are release builds on macOS/aarch64 using Rust 1.99.1, built with locked
+dependencies. Production and example binaries were built separately to avoid
+unifying test-only dependency features into production. Each `identity.json`
+records generated frontend input hashes and sizes. Delivery rechecked all four
+binary hashes in `delivery-20261130/artifact-hash-recheck.json`. Superseded v1
+artifacts remain untouched.
+
+`p4-frozen-vs-review-20261130.json` retains the complete `232499d1..dfd9a4dd`
+diff: CI service-container selection, a lifecycle test helper, comments/docs and
+the offline report script. Production runtime behavior and the compiled workload
+runner are unchanged. `16271aa2` adds readiness checking and four Python tests;
+it does not alter the frozen binaries. The final report/documentation commits
+must not be used as the binaries' source identity. Earlier process rehearsals
+have their own manifests and transferred-source records (`p3-transfer.json`);
+they are not relabeled as runs of these release artifacts.
+
+## Frozen workload and preserved attempts
+
+Each matrix contains four seed/structure cases, four candidate smokes and twelve
+primary windows. Seed `20261128`, 1,000 customers × 10 keys, funding 1,000,000,000
+minor per customer, and 128+64 tokens charged at 192 minor remain frozen.
+Candidate smokes use 5 offered/s with 30s warmup/60s measured; primary windows use
+20 offered/s with 120s warmup at 10/s and 300s measured. Profiles are accepted
+legacy and provider-reported policy; surfaces are whole, five-second SSE uniform
+and SSE 80%-hot. There is one repetition, open-loop planned arrivals, a 30s
+deadline and 1,024 outstanding ceiling. Pools, listeners, Jobs connections,
+proof work, source identities and thresholds are in each `manifest.json`.
+
+| Retained matrix | Frozen at (UTC) | Actual outcome | Remaining cases |
+| --- | --- | --- | --- |
+| `screening-20261130-primary` | 01:25:06 | First seed preflight failed (exit 1): Docker daemon absent; workload never spawned | 19 unexecuted |
+| `screening-20261130-primary-ready` | 01:27:56 | Frozen while checking recovery; never invoked | 20 unexecuted |
+| `screening-20261130-readiness-gated` | 01:31:31 | First seed preflight stopped (exit 75): original container unhealthy/exited; workload never spawned | 19 unexecuted |
+
+These are three retained manifests, not three measured repetitions. All have the
+same candidate/control identities and workload/guard limits. Old scripts and
+new readiness scripts are copied into `delivery-20261130/` for source retention.
+The old guard hash is `a171e461c4e8daf48af22e1fe1269c917f5594a4b4fae8a041d1a299d30e7d6a`;
+the readiness guard hash is `c870b22139a99c986aa186acbd7d640b3b6311b63cdfa31c3cd7401cf3aa5317`.
+The common matrix runner hash is `b3ade35569b759c6aeb650bb75e0be9afbdd78c0a140719b0fb7db5814a70b50`.
+
+No seed database or workload was created by either preflight attempt. The
+runner's generic “retained case and database” message does not prove a database
+was created. Existing rehearsal/experiment databases and original volume remain
+preserved. Each matrix's `report.json` records its full case list.
+
+The latest readiness-gated matrix has the following per-case reconciliation and
+proof status. “Not run” means no monetary or proof verdict is available; zero
+observations are never treated as exact equality.
+
+| Case | Engine / profile / surface | Execution | Financial/proof oracle |
+| --- | --- | --- | --- |
+| `01-seed-candidate-legacy-whole` | candidate / legacy / whole | stopped before workload | Not run |
+| `02-seed-candidate-reported-whole` | candidate / reported / whole | unexecuted | Not run |
+| `03-smoke-candidate-legacy-whole` | candidate / legacy / whole | unexecuted | Not run |
+| `04-smoke-candidate-legacy-sse` | candidate / legacy / sse | unexecuted | Not run |
+| `05-smoke-candidate-reported-whole` | candidate / reported / whole | unexecuted | Not run |
+| `06-smoke-candidate-reported-sse` | candidate / reported / sse | unexecuted | Not run |
+| `07-seed-control-legacy-whole` | control / legacy / whole | unexecuted | Not run |
+| `08-seed-control-reported-whole` | control / reported / whole | unexecuted | Not run |
+| `09-screening-control-legacy-whole` | control / legacy / whole | unexecuted | Not run |
+| `10-screening-candidate-legacy-whole` | candidate / legacy / whole | unexecuted | Not run |
+| `11-screening-control-reported-whole` | control / reported / whole | unexecuted | Not run |
+| `12-screening-candidate-reported-whole` | candidate / reported / whole | unexecuted | Not run |
+| `13-screening-candidate-legacy-sse` | candidate / legacy / sse | unexecuted | Not run |
+| `14-screening-control-legacy-sse` | control / legacy / sse | unexecuted | Not run |
+| `15-screening-candidate-reported-sse` | candidate / reported / sse | unexecuted | Not run |
+| `16-screening-control-reported-sse` | control / reported / sse | unexecuted | Not run |
+| `17-screening-control-legacy-sse-hot` | control / legacy / sse hot | unexecuted | Not run |
+| `18-screening-candidate-legacy-sse-hot` | candidate / legacy / sse hot | unexecuted | Not run |
+| `19-screening-control-reported-sse-hot` | control / reported / sse hot | unexecuted | Not run |
+| `20-screening-candidate-reported-sse-hot` | candidate / reported / sse hot | unexecuted | Not run |
+
+All six control/candidate pairs are incomplete. Offered, successful, errored and
+timed-out request counts are **unavailable**, as are planned-arrival/content/
+completion p95/p99, completion overhead, drain, quiet-cohort sample counts,
+connection/lock/pool waits, CPU/RSS/job lag, row/WAL growth and bytes per accepted
+operation. The frozen structural counts at 10/100/1,000 customers were not
+produced. Earlier prototype structure counts do not satisfy this aggregate gate.
+
+The unchanged acceptance thresholds are exact independent financial/proof
+agreement, no unauthorized/duplicate execution or leaked holds, no unexplained
+clean-run repairs, equal correct successes, candidate p95 completion overhead
+below 100ms, and p95/p99 non-regression within `max(10%, 5ms)`. None is evaluated
+from this matrix. No five-repeat run, saturation sweep or eight-hour soak ran.
+The historical baseline (26/38 complete, one stop, eleven unexecuted) and Cala
+prototype (seven complete, one stop, two hot windows unexecuted) remain separate.
+
+## Reproducible environment blocker
+
+The original container `4eada77b5652` / `oxsum-postgres-1` and mounted volume
+`oxsum_pgdata` were retained. Docker Desktop and that existing container were
+started without recreating/resetting the database. PostgreSQL 17.12 began startup
+at 2026-11-30 01:29:05 UTC and failed at 01:29:09 UTC:
+
+```text
+FATAL: could not resize shared memory segment "/PostgreSQL.2399496118"
+to 268435456 bytes: No space left on device
+startup process (PID 468) exited with exit code 1
+shutting down due to startup process failure
+```
+
+Docker records exit 1, `OOMKilled=false`, health `unhealthy`, configured shared
+memory 1,073,741,824 bytes, and the unchanged original volume. Host free space
+was about 79GiB; that does not establish free space inside the shared-memory
+mount. This is a confirmed startup failure, not a diagnosed application regression
+or proof that increasing shared memory is safe. SQL readiness and live guard
+resource paths could not be established while the container was stopped.
+
+Raw evidence: `postgres-startup-blocker-20261130/{state.json,resources.json,startup.log}`,
+`p4-screening-preflight-diagnosis.json`, both attempt logs, and the latest
+seed's `guard-preflight.json`, `safety-stop.json`, `guard-result.json` and
+`case-result.json`. Delivery re-read the unchanged stopped state in
+`delivery-20261130/container-state.json`.
+
+Read-only reproduction (no database creation or server restart):
+
+```bash
+docker inspect oxsum-postgres-1 --format '{{json .State}}'
+docker inspect oxsum-postgres-1 --format '{{json .HostConfig.ShmSize}} {{json .Mounts}}'
+docker logs --since 2026-11-30T01:26:00Z oxsum-postgres-1
+python3 scripts/test_cala_guard.py
+```
+
+The readiness guard requires Docker health `healthy`, a successful TCP `SELECT 1`
+and every VM/cgroup/disk resource observation before spawning a seed or workload.
+An isolated successful probe cannot substitute for health. The three-second
+limits remain VM available ≥1.5GiB, PostgreSQL effective <5.8GiB, disk free ≥8GiB,
+no new OOM and at most one missed sample. No limits/resources were raised and
+no shared-memory or database contents were deleted to force this gate through.
+
+## Safe continuation and remaining gates
+
+First diagnose and restore the existing database environment without deleting
+volumes, databases or records. Confirm the original volume, healthy container,
+TCP connectivity and readable resource paths together; a replacement resource
+envelope needs an explicit separate declaration. Do not build concurrently with
+measurement. Then freeze a **new** unique output directory and database/request
+identities; failed/stopped or interrupted manifests are immutable and the runner
+refuses to resume them. Keep the same binary hashes or declare newly built
+artifacts separately.
+
+After readiness has actually passed, the reproduction commands are:
+
+```bash
+# Run from the P4 worktree; NEW_RUN must be a previously unused absolute path.
+EVIDENCE_ROOT=/Users/yao/dev/projects/oxsum/.worktrees/cala-evidence/integration-20261129
+python3 scripts/cala-screening.py freeze \
+  --candidate "$EVIDENCE_ROOT/artifacts-candidate-v2" \
+  --control "$EVIDENCE_ROOT/artifacts-control-v2" \
+  --container oxsum-postgres-1 --output "$NEW_RUN"
+python3 scripts/cala-screening.py run --output "$NEW_RUN" --env-file "$PRIVATE_ENV_FILE"
+python3 scripts/cala-screening-report.py "$NEW_RUN" --output "$NEW_RUN/report.json"
+```
+
+`PRIVATE_ENV_FILE` is the existing protected local configuration; never commit
+its credentials or generated seed keys. The commands are a continuation recipe,
+not a claim they ran. The report command can inspect any retained matrix offline
+using a new output filename and never touches the database.
+
+Open gates are the aggregate structural counts, four exact-artifact smokes,
+twelve screened windows and per-window financial/proof reconciliation,
+independent review, and later formal/release gates. The validation inventory
+records completed local checks and precise CI limitations, including the skipped
+engine step on the green P4 run. An updated draft PR is the review deliverable;
+it is not approval to replace a live ledger.
