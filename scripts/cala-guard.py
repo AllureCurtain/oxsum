@@ -47,6 +47,19 @@ def resources(root, container):
             "disk_available_bytes": shutil.disk_usage(root).free, "memory_raw": raw}
 
 
+def readiness(container):
+    """Require Docker's health gate and a real TCP database session before writes."""
+    state = json.loads(capture(["docker", "inspect", container, "--format", "{{json .State}} "]))
+    if not state.get("Running") or state.get("Health", {}).get("Status") != "healthy":
+        raise RuntimeError("existing PostgreSQL container is not healthy")
+    answer = capture(["docker", "exec", container, "psql", "-X", "-h", "127.0.0.1",
+                      "-U", "postgres", "-d", "postgres", "-At", "-v", "ON_ERROR_STOP=1",
+                      "-c", "SELECT 1"]).strip()
+    if answer != "1":
+        raise RuntimeError("PostgreSQL TCP readiness query failed")
+    return {"container_health": "healthy", "tcp_query": "SELECT 1", "result": answer}
+
+
 def unsafe(sample, initial):
     if any(sample[key] != initial[key] for key in ("oom", "oom_kill")):
         return "new OOM event"
@@ -71,9 +84,20 @@ def main():
         parser.error("a finite wall bound and command are required")
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=True)
-    initial = resources(root, args.container)
+    try:
+        ready = readiness(args.container)
+        initial = resources(root, args.container)
+    except Exception as error:
+        # Keep a machine-readable stopped result even when Docker/PG is absent.
+        reason = f"preflight readiness/resource observation failed: {type(error).__name__}: {error}"
+        save(root / "guard-preflight.json", {"limits": LIMITS, "container": args.container,
+             "command": command, "wall_seconds": args.wall_seconds, "error": reason})
+        save(root / "safety-stop.json", {"reason": reason, "phase": "preflight"})
+        save(root / "guard-result.json", {"exit": None, "stopped": True,
+             "reason": reason, "missed_samples": 0, "elapsed_seconds": 0})
+        raise SystemExit(75)
     save(root / "guard-preflight.json", {"limits": LIMITS, "resources": initial,
-         "container": args.container, "command": command, "wall_seconds": args.wall_seconds,
+         "container": args.container, "readiness": ready, "command": command, "wall_seconds": args.wall_seconds,
          "supervisor_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
          "placement": "macOS gateway/generator; PostgreSQL in local Docker VM"})
     reason = unsafe(initial, initial)
