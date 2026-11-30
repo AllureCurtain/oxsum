@@ -5480,3 +5480,15 @@ the all-target normal/build release dependency guard, which now rejects rkyv as
 well as SQLite. This does not declare rkyv 0.7 safe or supported. Re-evaluate the
 exception on dependency/feature changes; the patched supported upstream line is
 0.8.17 or newer. Upstream advisory records were checked on 2026-11-29.
+
+## 2026-11-30 — Update witness signing dependency for curve25519 advisory
+
+Upgrade the vendored witness-only `ed25519-dalek` dependency from 2.x to 3.0.0
+and lock `curve25519-dalek` at 5.1.0 or newer. This removes the vulnerable 4.x
+and 5.0.0 implementations flagged by RUSTSEC-2026-0620. The note and
+cosignature wire encodings remain the C2SP Ed25519 byte format; verify all
+vendored witness tests and oxsum's signed-head verification before accepting the
+dependency change. Both updated crates support the repository's Rust 1.98 MSRV.
+The [upstream advisory](https://rustsec.org/advisories/RUSTSEC-2026-0620.html)
+is specific to x86_64 AVX-512 and lists 5.1.0 as the patched minimum. Local
+aarch64 tests establish compatibility, not reproduction of the affected backend.
