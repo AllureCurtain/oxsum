@@ -6,7 +6,7 @@ use std::sync::Arc;
 use sqlx::Row;
 use time::macros::date;
 
-use super::{KEY_COMMITTED_SQL, KEY_OPEN_HOLDS_SQL};
+use super::{KEY_ADMISSION_TOTALS_SQL, KEY_COMMITTED_SQL, KEY_OPEN_HOLDS_SQL};
 use crate::{Db, KeyConstraints, NewUser, Tenants, Wallet};
 
 fn assert_history_scanned_once(plan: &serde_json::Value) -> (usize, usize) {
@@ -141,6 +141,47 @@ async fn admission_and_budget_read_actor_history_once() {
         8
     );
     assert_eq!(wallet.key_committed(&key.key_id).await.unwrap(), 40);
+    assert_eq!(
+        wallet
+            .key_admission_totals_in(&mut connection, &key.key_id, None)
+            .await
+            .unwrap(),
+        (40, 8)
+    );
+    assert_eq!(
+        wallet
+            .key_admission_totals_in(&mut connection, &key.key_id, Some(date!(2026 - 12 - 01)),)
+            .await
+            .unwrap(),
+        (24, 8)
+    );
+    db.update_key_constraints(
+        wallet.store.scope.customer,
+        key.key_id,
+        crate::KeyScope::Organization,
+        KeyConstraints {
+            spend_limit_minor: Some(10_000),
+            max_concurrent_holds: Some(16),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let mut operation = crate::FinancialOp::begin(db.pool()).await.unwrap();
+    wallet
+        .authorize_key_snapshot_in(
+            &mut operation,
+            &key,
+            None,
+            1,
+            date!(2026 - 11 - 30),
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+    operation.rollback().await.unwrap();
     assert_eq!(wallet.key_committed(&foreign_key.key_id).await.unwrap(), 0);
     let windows = wallet
         .key_committed_windows(&[
@@ -171,20 +212,29 @@ async fn admission_and_budget_read_actor_history_once() {
             .execute(&mut *connection)
             .await
             .unwrap();
-        for sql in [KEY_OPEN_HOLDS_SQL, KEY_COMMITTED_SQL] {
+        for (sql, has_window, has_open_accounts) in [
+            (KEY_OPEN_HOLDS_SQL, false, false),
+            (KEY_COMMITTED_SQL, true, false),
+            (KEY_ADMISSION_TOTALS_SQL, true, true),
+        ] {
             let query = format!("EXPLAIN (ANALYZE, FORMAT JSON) {sql}");
             let mut query = sqlx::query(sqlx::AssertSqlSafe(query))
-                .bind(vec![0_i32, 1, 2, 4])
+                .bind(if has_window {
+                    vec![0_i32, 1, 4]
+                } else {
+                    vec![0_i32, 1, 2, 4]
+                })
                 .bind(key.key_id.simple().to_string());
-            if sql == KEY_COMMITTED_SQL {
+            if has_window {
                 query = query.bind(None::<time::Date>);
             }
-            let row = query
+            query = query
                 .bind(wallet.store.scope.business)
-                .bind(wallet.store.scope.customer)
-                .fetch_one(&mut *connection)
-                .await
-                .unwrap();
+                .bind(wallet.store.scope.customer);
+            if has_open_accounts {
+                query = query.bind(vec![0_i32, 1, 2, 4]);
+            }
+            let row = query.fetch_one(&mut *connection).await.unwrap();
             let plan: serde_json::Value = row.try_get(0).unwrap();
             assert_eq!(assert_history_scanned_once(&plan[0]["Plan"]), (1, 1));
         }

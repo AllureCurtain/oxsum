@@ -48,6 +48,57 @@ const KEY_OPEN_HOLDS_SQL: &str = "WITH actor_facts AS MATERIALIZED (SELECT event
                  GROUP BY e.entry_id \
              ) per_entry";
 
+const KEY_ADMISSION_TOTALS_SQL: &str = r#"
+WITH actor_facts AS MATERIALIZED (
+    SELECT event_id
+    FROM oxsum.financial_evidence_facts
+    WHERE business_id = $4 AND customer_id = $5 AND facts_json->>'actor' = $2
+),
+key_events AS MATERIALIZED (
+    SELECT r.event_id AS entry_id,
+           DATE '1970-01-01' + (r.record_json->>'bookingDay')::integer AS booking_date
+    FROM oxsum.financial_evidence_records r
+    JOIN actor_facts f USING (event_id)
+    WHERE r.business_id = $4 AND r.customer_id = $5
+),
+per_entry AS (
+    SELECT e.entry_id,
+           SUM(
+               CASE
+                   WHEN p.account_index = ANY($1)
+                       AND (p.layer = 'pending' OR $3::date IS NULL OR e.booking_date >= $3)
+                   THEN CASE WHEN p.direction = 'D' THEN p.amount_minor ELSE -p.amount_minor END
+                   ELSE 0
+               END
+           )::bigint AS committed,
+           SUM(
+               CASE
+                   WHEN p.layer = 'pending' AND p.direction = 'D' THEN p.amount_minor
+                   ELSE 0
+               END
+           )::bigint AS pending_debit,
+           SUM(
+               CASE
+                   WHEN p.layer = 'pending' AND p.direction = 'C' THEN p.amount_minor
+                   ELSE 0
+               END
+           )::bigint AS pending_credit
+    FROM key_events e
+    CROSS JOIN LATERAL (
+        SELECT *
+        FROM oxsum.accounting_posting_rows
+        WHERE business_id = $4 AND customer_id = $5 AND entry_id = e.entry_id
+          AND account_index = ANY($6)
+        OFFSET 0
+    ) p
+    GROUP BY e.entry_id
+)
+SELECT COALESCE(SUM(committed), 0)::bigint AS committed,
+       COUNT(*) FILTER (WHERE pending_debit > 0)
+           - COUNT(*) FILTER (WHERE pending_credit > 0) AS open_holds
+FROM per_entry
+"#;
+
 impl Wallet {
     /// What one API key has committed: settled charges plus outstanding holds attributed
     /// to it, in minor units. Read from the ledger's own postings — the pending release
@@ -173,6 +224,37 @@ impl Wallet {
             .fetch_one(&mut *conn)
             .await?;
         Ok(committed)
+    }
+
+    /// Reads the key's committed spend and outstanding holds from one selected ledger history.
+    ///
+    /// Gateway admission uses this combined read when both key limits are configured, avoiding
+    /// a second traversal of the same immutable events and actual Cala postings.
+    pub(super) async fn key_admission_totals_in(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        key_id: &Uuid,
+        since: Option<Date>,
+    ) -> Result<(i64, i64), WalletError> {
+        let row = sqlx::query(sqlx::AssertSqlSafe(KEY_ADMISSION_TOTALS_SQL))
+            .bind(vec![
+                self.wallet.index() as i32,
+                self.bonus.index() as i32,
+                self.credit_line.index() as i32,
+            ])
+            .bind(key_id.as_simple().to_string())
+            .bind(since)
+            .bind(self.store.scope.business)
+            .bind(self.store.scope.customer)
+            .bind(vec![
+                self.promo.index() as i32,
+                self.wallet.index() as i32,
+                self.bonus.index() as i32,
+                self.credit_line.index() as i32,
+            ])
+            .fetch_one(&mut *conn)
+            .await?;
+        Ok((row.try_get("committed")?, row.try_get("open_holds")?))
     }
     /// What one member's keys have committed in total: the sum of
     /// [`key_committed_in`](Self::key_committed_in) over every key they minted —

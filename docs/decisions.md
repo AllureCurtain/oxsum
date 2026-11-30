@@ -5541,3 +5541,20 @@ existing semantics. Extend the regression to assert one scan of both the facts
 and selected events under both plan modes. This changes the query plan, not the
 engine schema, monetary authority, queue size or timeout. Newly built artifacts
 and workload evidence are required; the retained v5 failure is not a pass.
+
+## 2026-11-30 — Share key-budget and open-hold admission history (#1274)
+
+The v6 legacy hot-SSE window retained correct financial/proof results but still
+returned `POOL_BUSY` for 430 of 6,000 calls. The selected event and fact scan
+counts were bounded, yet admission separately traversed the same key history
+for committed spend and open holds. On the retained database, combining both
+aggregates reduced a read-only `EXPLAIN ANALYZE` observation from about 59 ms to
+16 ms while returning the same committed and open-hold totals.
+
+When both the key spend limit and concurrent-hold limit are active, calculate
+them from one scoped event/posting read inside the existing financial
+transaction. Keep the standalone reads for callers that need only one value.
+The combined result still uses actual Cala postings and preserves pending
+releases and booking-window rules; it adds no balance cache or monetary
+projection. Build and screen this source as a distinct candidate. The failed v6
+window remains a failure.
