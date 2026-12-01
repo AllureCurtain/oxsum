@@ -16,6 +16,17 @@ non-streaming DeepSeek call does not certify streaming, other protocols/models,
 or a newly changed build. HEAD reachability is not an inference result.
 
 
+## Optional Agentgateway relay
+
+The [pinned Agentgateway example](../examples/agentgateway/README.md) connects one
+OpenAI chat channel through a fixed, loopback HTTP relay. oxsum retains admission,
+credentials, usage interpretation, settlement and SSE terminal-success gating;
+the relay performs no retry or normalization. Run its real-process conformance
+suite before changing that mapping. This is the intermediate
+`client -> oxsum -> Agentgateway -> supplier` topology, not an external public
+gateway replacement. The direct external data plane needs a separate financial
+lifecycle connector. Rig remains conditional on a concrete provider need.
+
 ## LLM gateway
 
 For setup and a first billed call, follow [Gateway model onboarding](gateway-model-onboarding.md).
