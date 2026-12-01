@@ -1,0 +1,17 @@
+{
+  "config": {
+    "adminAddr": "127.0.0.1:18082",
+    "statsAddr": "127.0.0.1:18083",
+    "readinessAddr": "127.0.0.1:18084"
+  },
+  "gateways": {
+    "default": { "port": 18080, "bindAddress": "127.0.0.1", "protocol": "HTTP" }
+  },
+  "routes": [
+    {
+      "name": "oxsum-fixed-chat-relay",
+      "matches": [{ "path": { "exact": "/chat/completions" }, "method": "POST" }],
+      "backends": [{ "host": "127.0.0.1:18081" }]
+    }
+  ]
+}
