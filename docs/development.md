@@ -79,8 +79,11 @@ is the read-only form.
 
 ### Lints
 
-The CI `clippy` job runs `cargo clippy --workspace --all-targets -- -D
-warnings`. Workspace lints are declared once in `[workspace.lints]` of the root
+The CI `clippy` job runs `cargo clippy --locked --workspace --all-targets -- -D
+warnings`. Locked resolution rejects a stale committed `Cargo.lock` before a
+build can repair it locally. Commit dependency-edge repairs with the lockfile;
+a successful unlocked build does not validate the committed dependency graph.
+Workspace lints are declared once in `[workspace.lints]` of the root
 manifest; every member opts in with `[lints] workspace = true`, so a new crate
 inherits them by adding the same table. The current set is:
 

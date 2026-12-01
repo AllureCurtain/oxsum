@@ -252,7 +252,7 @@ jobs:
       # so compilation never touches a live database.
       - name: Run strict Clippy
         if: needs.filter.outputs.rust == 'true'
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # The `otlp` feature gate only holds while something compiles without it —
       # a default-features build would silently re-bury the exporter in the
       # tree.
