@@ -1,6 +1,6 @@
 # TODO
 
-Updated: 2026-11-15
+Updated: 2026-12-01
 
 Open GitHub issues are the queue. This file is only the index. One row per open issue, title copied from the issue. Do not append test transcripts, evidence paths, or a second row for the same issue. The narrative log that used to grow here is frozen at [docs/history/TODO-log.md](docs/history/TODO-log.md).
 
@@ -20,6 +20,3 @@ Open GitHub issues are the queue. This file is only the index. One row per open 
 | [#740](https://github.com/AllureCurtain/oxsum/issues/740) | test: Real-provider certification for the selected matrix (N14) |
 | [#725](https://github.com/AllureCurtain/oxsum/issues/725) | feat: complete operator launch across portal and embedded adoption |
 | [#622](https://github.com/AllureCurtain/oxsum/issues/622) | test: external certification and promotion gates (T31) |
-| [#1272](https://github.com/AllureCurtain/oxsum/issues/1272) | feat: execute wallet operations with Cala and customer evidence |
-| [#1273](https://github.com/AllureCurtain/oxsum/issues/1273) | feat: complete shared Cala accounting across oxsum |
-| [#1274](https://github.com/AllureCurtain/oxsum/issues/1274) | test: validate complete Cala integration and bounded screening |
