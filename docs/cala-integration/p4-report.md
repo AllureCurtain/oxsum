@@ -4,6 +4,162 @@ Recorded: 2026-11-30 (Asia/Shanghai). Scope: the approved
 [final plan](final-plan.md), implemented in dependent draft PRs #1275–#1278.
 No main merge, deployment, existing database reset or experiment deletion occurred.
 
+## v9 admission-projection candidate and iteration gate
+
+The v8 failure analysis isolated two structural costs inside the width-1
+customer serialization the approved plan accepts: the per-admission evidence
+history scan (3.49 ms mean and growing with history in the retained v8
+pg_stat_statements capture) and 35-50 sequential round trips per financial
+operation. Source `c58150b13100f6b24b3852e5a6cc69c2ec0b5e04` repairs both.
+Admission budget and concurrency reads now aggregate projection counters the
+posting commit itself maintains (migration `0150_key_admission_projection`),
+so a read can never observe totals the books do not already contain. Posting
+and evidence writes batch their rows and probes into shared round trips. The
+scan SQL is retained in the tree as a test-only equivalence oracle: a
+randomized-shape fixture exercising pool splits, partial settlements, booking
+windows, foreign noise and posting-less actors compares every projection
+read against the scan, and the window filter is proven exercised. The oracle
+run also caught and fixed NULL-propagating scalar lookups before any
+screening relied on them. Focused validation: 1093/1093 oxsum-core tests,
+strict clippy and pinned formatting clean at `79214f7f`; the cache-hit test
+race fix at `c58150b1` waits for the exact terminal settlement evidence
+without relaxing cache or evidence assertions.
+
+A 90-second hot-window iteration against the v8 diagnostic baseline passed
+the structural gate before the full matrix was committed: 1,800/1,800 measured
+requests completed with zero errors (the v8 candidate returned 100 HTTP 429
+on the same shape), admission transaction p50 15.8 ms/p95 64.6 ms against the
+v8 client-observed ~3.0 s/~5.6 s, settlement p50 25.4 ms/p95 76.6 ms, and the
+settlement queue drained ~1 ms after client completion instead of backing up.
+The exact financial/proof oracle passed with zero residual reservations and
+zero background recovery, and the retained iteration database shows the
+projection counters populated and agreeing with the evidence scan at scale
+(committed 27,840 minor by both readings on the sampled hot actor). The
+pg_stat_statements capture of that run contains no actor-facts scan in the
+production statement set. The iteration was load-system-limited like every
+loopback rehearsal, so these numbers establish structure — completion,
+correctness and drainage — not the relative timing acceptance only the paired
+matrix can give. Iteration evidence — both diagnostic captures, the workload
+generator, the analyzer and the two measurement-template database dumps — is
+copied into `continuation-20261201/v9-iteration/` so nothing depends on the
+host's temporary storage.
+
+## v9 screening matrix
+
+The v9 matrix `screening-20261201-v9` executed all twenty cases fresh — no case
+reuse — against the frozen v9 candidate (`artifacts-candidate-v9`, source
+`c58150b13100f6b24b3852e5a6cc69c2ec0b5e04`) and the unchanged frozen control
+(`artifacts-control-v3`, `36bdcbd20244`). Workload-shape equivalence with the
+approved v8 manifest was asserted per case before execution
+(`configuration-equivalence.json`); the driver exited zero with zero stopped and
+zero failed cases.
+
+**Correctness is green across the entire matrix.** Every smoke and screening
+window passed its exact independent financial/proof oracle. Every window shows
+zero background recovery attempts, zero missing success events and settlement
+drain in the low milliseconds after client completion (1-5 ms). The hot legacy
+SSE candidate window — the v8 candidate's worst failure, 1,790 of 6,000
+completed with 4,051 HTTP errors — completed **6,000 of 6,000 with zero
+errors** even while the host was heavily loaded, and the candidate legacy-whole
+window repeated that. Success counts are equal inside every comparison pair
+except one (below). The v9 iteration's structural result therefore reproduces
+at full screening scale: the width-1 serialization bottleneck that produced
+the v8 failure is gone.
+
+**Timing evidence is noise-dominated on this host, as the plan anticipates.**
+Unrelated-project `cargo`/`rustc`/`cargo-nextest` build activity ran through
+most of the matrix day (the runner's own competing-build detector counted
+0-179 contaminated samples per case, and even zero-competition windows carry
+the loopback jitter flag, so every case reports `load_system_limited`). Where
+contamination was heavy, server-side admission medians stayed at 16-22 ms but
+p95 tails inflated by an order of magnitude, and the noise correlates exactly
+with the detected build processes rather than with engine, profile or surface.
+One comparison pair is not equal-count: the candidate reported-hot window shed
+140 of 6,000 requests as bounded `POOL_BUSY` 429s while running inside the
+heaviest compile storm of the day (179/179 contaminated samples, admission
+median inflated to 2.1 s); the control absorbed the same storm as latency.
+The bounded queue shedding overload rather than queueing unboundedly is the
+designed behavior difference, but this window cannot separate noise-induced
+shedding from a structural regression — a quiet-window repetition decides it
+(below).
+
+Per-case outcomes: four seeds completed; four smokes completed 300/300 each;
+screening windows 09-19 completed 6,000/6,000 each; window 20 completed
+5,860/6,000 (140 bounded 429s). Structural gate: both candidate seeds hold the
+catalog constant at 2 schemas, 220 tables, 513 indexes and 1,496 triggers from
+10 through 100 to 1,000 funded customers — zero per-customer object families,
+with the migration-0150 admission projection tables included in the count.
+
+**The failure surface is narrow, structural and noise-dose-dependent.** The
+first repetition round (v9-r3, plus the original matrix) isolates it exactly:
+whole-body and SSE-uniform windows completed error-free on the candidate under
+equal or heavier noise, while bounded shedding appears only in SSE-hot windows
+and scales with the noise dose — original case 18 (94 contaminated samples)
+zero errors, repetition r3 case 18 (163/163 contaminated) 152 shed, original
+case 20 (179) 140 shed, repetition r3 case 20 (119) 458 shed. Every control
+window, including the noisiest, completed error-free. The mechanism is
+measurable: the width-1 hot-customer serialization keeps per-operation
+medians at 14-22 ms, but compile-storm disk/CPU pressure inflates occasional
+admission transactions to multiple seconds, and a single such transaction
+blocks the lane while arrivals accumulate; the bounded queue then sheds by
+design rather than queueing unboundedly. Correctness is never implicated —
+every shed request is a clean pre-execution rejection the exact oracle
+reconciles — and the control's unbounded queueing is not a viable alternative
+behavior. What the surface shows is a thin noise margin in the serialized
+design on a noisy shared host, not a money-path defect; the sustained-quiet
+r4 repetition decides whether the zero-noise point is clean.
+
+**The r4 repetition decides the legacy hot pair and sharpens the dose
+response.** The r4 round (seeds plus the four SSE-hot cases) completed three
+of its four measurements. The decisive legacy-hot candidate window — the
+surface where v8 lost 4,051 of 6,000 requests — completed 6,000 of 6,000
+with zero errors a second time, and its quiet-cohort timing passes every
+threshold against the r4 control: first-content p95 274,077 µs against
+262,831 µs control (allowed +26,283), first-content p99 325,764 against
+336,551, completion p95 5,122,528 against 5,096,382 (allowed +509,638),
+completion p99 5,179,322 against 5,288,529. The reported-hot pair is not
+decided by r4: its control window ran inside a compile storm (97 of ~180
+samples contaminated; even its quiet cohort inflated to a 1.7 s first-content
+p95), and the candidate window, measured inside the next storm (142
+contaminated samples), shed 331 of 6,000 as bounded `POOL_BUSY` 429s with 10
+client-side protocol errors. That window's exact oracle reconciled 7,135 of
+7,135 matched operations with zero mismatches — its 65 inconclusive rows are
+requests interrupted before independently matched usage, which the oracle
+refuses to guess at — and the failure itself is the noise-dose shedding
+surface already characterized, at a dose (142) between the clean-zero points
+(92-94) and the heavy-storm points (152-458 shed). The dose response across
+all rounds is now: zero errors at 92-94 contaminated samples in two
+independent windows, shedding at 119-179 in three. Two further facts keep
+correctness green everywhere: the small nonzero background-recovery counts
+in reported-profile windows are the designed provider-lookup closure path
+(`usage_recovery`) reconciled by the oracle with close reason
+`provider_components_complete`, not repairs — they are absent from legacy
+windows because the legacy profile needs no lookup — and zero windows in any
+round show a missing success event or a financial mismatch.
+
+**How the noise evidence is read.** This host never produced a fully clean
+window: unrelated-project compile storms swept most of the matrix days, and
+even zero-competition windows carry the runner's loopback-jitter flag, so
+window-level noise flags cannot produce a conclusive pass or fail by
+themselves. Timing comparisons therefore read the runner's quiet cohort —
+the per-request subset measured outside jitter — from the cleanest available
+window per case, and the verdict is reported as noise-bound rather than
+relabeled. Under that reading: both whole-profile pairs and the SSE-uniform
+reported pair show correctness green with quiet-cohort timing inside
+thresholds; the legacy SSE-uniform pair's candidate quiet cohort runs
+slower than its control beyond the max(10%, 5 ms) allowance on three of four
+metrics under heavy contamination (116 vs 73 contaminated samples — an
+unfair pairing the repetition round re-tests); the legacy hot pair passes outright; the reported hot pair is the
+one genuinely undecided comparison. Nothing in any round shows a money-path
+defect: every shed request is a designed pre-execution rejection, every
+oracle reconciles exactly, and the structural gate holds. The r5 repetition
+round — seeds plus the eight non-hot windows and the undecided reported-hot
+pair, started behind a sustained quiet-host gate — supplies the cleaner
+windows for the remaining noise-bound pairs.
+
+[R5-RESULTS-PENDING — fill after v9-r5 completion]
+
+
 ## Repaired v8 hot-SSE continuation
 
 The v8 matrix rebuilt the candidate from source `26040883261ae2166db32ddee4fd81053c71c00a`

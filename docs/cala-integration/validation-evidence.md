@@ -7,6 +7,34 @@ failures remain present; later focused success does not rewrite an earlier log.
 Runtime screening identities and its completed/stopped/unexecuted cases are
 reported separately in the [P4 delivery report](p4-report.md).
 
+## Admission-projection equivalence and hot-window validation
+
+The v9 repair replaces the per-admission evidence history scan with projection
+counters maintained inside the posting commit itself (migration
+`0150_key_admission_projection`, `crates/core/src/accounting/projection.rs`).
+Correctness evidence for the replacement: the scan SQL survives only under
+`#[cfg(test)]` as the oracle, and `projection_matches_scan_oracle` in
+`crates/core/src/wallet/key_query_tests.rs` builds a mixed history — promo,
+bonus, wallet and credit-line pool splits, full and partial settlements across
+several booking dates, an unattributed hold, foreign-customer noise and
+posting-less actors — then asserts every projection read equals the scan for
+every budget window, with assertions proving the fixture exercises nonzero
+spend and the settled-entry window filter. The first oracle run exposed a
+latent NULL propagation in the scalar projection lookups (a posting-less
+actor must read zero, and `NULL + settled` must never collapse to zero); the
+shipped reads wrap every scalar half in an outer COALESCE and the oracle
+covers the fresh-actor case. Round-trip batching (array inserts for evidence
+effects, nodes and actual entries; merged identity probes; conflict-conditional
+fact re-reads; one-query invariant balances) is validated by the same suite's
+1093/1093 pass at `79214f7f` plus strict clippy and pinned formatting. The
+member, team and batched window reads moved to the same projection; the
+mandate read remains correlation-keyed scan by design and is documented as
+the follow-up. Production-scale confirmation on the retained iteration
+database: the hot actor's committed figure is 27,840 minor by both the scan
+and the projection, open holds drain to zero, and the run's
+pg_stat_statements capture contains no actor-facts scan among production
+statements.
+
 ## Second prepared-query boundary
 
 The retained v5 legacy hot point has exact financial/proof agreement but unequal
