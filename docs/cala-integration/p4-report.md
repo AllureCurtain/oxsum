@@ -1,8 +1,16 @@
 # P4 integration delivery and screening report
 
-Recorded: 2026-11-30 (Asia/Shanghai). Scope: the approved
-[final plan](final-plan.md), implemented in dependent draft PRs #1275–#1278.
-No main merge, deployment, existing database reset or experiment deletion occurred.
+Measurements recorded 2026-11-30 through 2026-12-01 (Asia/Shanghai), under the
+approved [final plan](final-plan.md). Implementation PRs #1275, #1277 and #1278
+are now merged. Earlier readiness and continuation sections below are historical
+checkpoints, not the current task queue.
+
+On 2026-12-01 the owner deleted the local Cala/baseline measurement archives and
+their compressed copies. Artifact paths and retention claims in the historical
+sections record their former locations; the raw runs cannot now be independently
+replayed from those paths. Source, regression tests and this report remain.
+The current follow-up is development code/documentation correction. Formal
+performance and release acceptance are deferred; no live deployment is claimed.
 
 ## v9 admission-projection candidate and iteration gate
 
@@ -179,48 +187,39 @@ their correctness evidence stands from the original matrix (error-free,
 oracle-exact) and their timing evidence is noise-bound like every pairing on
 this host, so no further repetition was scheduled.
 
-Three facts from these rounds shape the verdict. First, correctness stayed
-green in every window of every repetition: exact oracle pass, zero missing
-success events, zero financial mismatches, and the reported profile's small
-background-recovery counts are its designed provider-lookup closure path, not
-repairs. Second, the reported SSE-uniform pairing inverted in r5: at similar
-noise doses the candidate measured an order of magnitude *faster* than the
-control (first-content p95 367 ms against 3,384 ms), because the control's
-window absorbed the noise bursts and the candidate's did not. An engine that
-is intrinsically slower can never invert against its control by tenfold under
-comparable noise — this inversion is direct evidence that the large timing
-deltas in every noisy pairing are noise-driven, not engine-intrinsic. Third,
-the noise channel is measurable: compile-storm bursts build queue backlogs
-whose drain delays even later per-request-quiet samples, and inside the
-width-1 hot lane they occasionally inflate a single admission transaction to
-multiple seconds, collapsing the lane for seconds at a time — so on this
-host no cohort filter can fully isolate engine-intrinsic timing. The most
-precise intrinsic estimate remains the quietest fair pairing — the reported
-whole-body pair at 0/6 contaminated samples, where the candidate passes every
-threshold with a +6.9 ms completion delta against an +11.9 ms allowance.
+The recorded rounds reported no missing success events or financial
+mismatches. Completed oracle reconciliations were exact; the interrupted r4
+reported-hot window also contains 65 inconclusive rows, so it is not an exact
+pass for every attempted request. The reported profile's small background
+recovery counts were attributed to its provider-lookup closure path.
 
-**Final screening verdict.** Correctness/proof acceptance: green — every
-window of every round passes the exact independent oracle with zero missing
-events and zero mismatches. Structural acceptance: green — the catalog holds
-constant at 2 schemas, 220 tables, 513 indexes and 1,496 triggers from 10
-through 1,000 funded customers, the condition the migration exists to fix.
-The v8 bottleneck is fixed: the legacy hot SSE surface that failed 4,051 of
-6,000 requests in v8 completed error-free in two independent v9 windows at
-moderate noise doses (94 and 92 contaminated samples), with quiet-cohort
-timing inside every threshold in its clean pairing. Bounded overload shedding
-is the designed behavior difference, appears only in SSE-hot candidate
-windows, scales with noise dose (zero errors at 92-94 contaminated samples in
-two windows; 73-458 shed at 65-179 in four), and never implicates correctness
-— every shed request is a clean pre-execution rejection the oracle
-reconciles, while the control absorbs the same noise as multi-second latency
-inflation through unbounded queueing, which is not a viable alternative
-behavior. What the repetitions isolate is a thin noise margin of the width-1
-serialized design on a noisy shared host: multi-second admission stalls under
-compile-storm pressure collapse the hot lane. Timing acceptance: noise-bound
-on this host — the intrinsic per-request cost is small and inside thresholds
-in the quietest pairings, but paired completion-tail comparisons cannot be
-certified here because unrelated build activity never stopped long enough,
-and the inversion result proves the noisy large deltas are environmental.
+The reported SSE-uniform pairing inverted in r5: at similar contaminated-sample
+counts the candidate's first-content p95 was 367 ms against the control's
+3,384 ms. This demonstrates substantial environmental interference. It does
+not exclude an intrinsic regression: equal sample counts do not imply equal
+noise timing, duration or queueing effects. Build bursts can create backlogs
+that delay later requests outside the flagged samples, so a cohort filter
+cannot isolate engine time on this host. The quieter reported whole-body
+pairing met the thresholds (+6.9 ms completion delta against an 11.9 ms
+allowance at 0/6 contaminated samples); that observation remains a bounded
+comparison rather than an intrinsic-cost estimate.
+
+**Recorded screening verdict.** The original matrix's correctness/proof
+checks passed. Later completed oracle reconciliations reported zero missing
+success events and zero mismatches; the interrupted r4 window's inconclusive
+rows remain unaccepted. The structural measurement recorded 2 schemas,
+220 tables, 513 indexes and 1,496 triggers at 10, 100 and 1,000 funded
+customers. The v8 legacy hot-SSE failure did not recur in two v9 windows,
+which completed error-free; their clean pairing met the timing thresholds.
+
+Other hot-SSE candidate windows reported 73-458 rejected calls and client
+protocol errors. Completed exact reconciliations did not show financial
+drift, but unequal success counts and inconclusive rows do not constitute a
+performance pass. The control absorbed noise as multi-second latency
+inflation through unbounded queueing. These measurements expose the bounded
+serialized lane's sensitivity to long admission stalls. Timing acceptance
+remains inconclusive: the available runs do not certify paired completion
+tails or rule out a regression.
 The screening therefore ends exactly where the plan allows a branch delivery
 to end: complete code/correctness/proof gates with an honest screening
 result, including its blocked comparisons and its documented noise-margin

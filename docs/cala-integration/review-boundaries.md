@@ -1,5 +1,9 @@
 # Dependent review boundaries
 
+Historical pre-merge review plan. The implementation chain has since merged;
+see the [current program status](README.md). Intermediate snapshots and the
+original execution restrictions below are retained as historical context.
+
 This integration is delivered as the four approved dependent review units.
 Every branch remains nondeployable until the aggregate P4 acceptance report and
 independent review are complete. No intermediate source snapshot is a release.
