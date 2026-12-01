@@ -46,6 +46,8 @@ WORKDIR /app
 # installed — the wasm bundle links nothing. Its release profile only costs
 # the bundle a little size, so the stage builds stock.
 COPY Cargo.toml Cargo.lock ./
+# Cargo resolves path patches for every workspace member, including WASM-only builds.
+COPY vendor/ ./vendor/
 RUN rustup target add wasm32-unknown-unknown
 # cargo resolves the workspace before building -p oxsum-verify, so every
 # member's manifest must exist; only doubleentry + verify carry real sources.
@@ -86,6 +88,8 @@ WORKDIR /app
 # the release profile) first, stub sources to satisfy cargo's workspace layout.
 # A later source edit only invalidates the layers below, not this one.
 COPY Cargo.toml Cargo.lock ./
+# Cargo resolves path patches for every workspace member, including WASM-only builds.
+COPY vendor/ ./vendor/
 COPY .cargo/config.toml .cargo/config.toml
 COPY crates/doubleentry/Cargo.toml crates/doubleentry/Cargo.toml
 COPY crates/core/Cargo.toml crates/core/Cargo.toml

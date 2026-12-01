@@ -175,7 +175,7 @@ async fn detail(w: &World, dispute: Uuid) -> serde_json::Value {
 }
 
 async fn legs(w: &World, id: Uuid) -> serde_json::Value {
-    sqlx::query_scalar(&format!("SELECT jsonb_object_agg(path,minor) FROM (SELECT a.path,SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END)::bigint minor FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE entry_id=$1 AND layer='settled' GROUP BY a.path) q",w.wallet.tenant_id(),w.wallet.tenant_id()))
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT jsonb_object_agg(path,minor) FROM (SELECT a.path,SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END)::bigint minor FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE entry_id=$1 AND layer='settled' GROUP BY a.path) q",w.wallet.tenant_id(),w.wallet.tenant_id())))
         .bind(id).fetch_one(w.db.pool()).await.unwrap()
 }
 
@@ -189,14 +189,14 @@ struct Legacy {
 }
 
 async fn net(w: &World, path: &str) -> i64 {
-    sqlx::query_scalar(&format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path=$1 AND p.layer='settled'",w.wallet.tenant_id(),w.wallet.tenant_id()))
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path=$1 AND p.layer='settled'",w.wallet.tenant_id(),w.wallet.tenant_id())))
         .bind(path).fetch_one(w.db.pool()).await.unwrap()
 }
 async fn hash(w: &World, id: Uuid) -> String {
-    sqlx::query_scalar(&format!(
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT encode(content_hash,'hex') FROM ledger_{}.entries WHERE entry_id=$1",
         w.wallet.tenant_id()
-    ))
+    )))
     .bind(id)
     .fetch_one(w.db.pool())
     .await
@@ -696,8 +696,8 @@ async fn recovery_audit_failure_rolls_back_cash_effect_and_original_history() {
             .source_revision,
     );
     let name = format!("fail_{}", Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE FUNCTION oxsum.{name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='nonplan_chargeback.recover' AND NEW.target='{}' THEN RAISE EXCEPTION 'controlled chargeback audit failure'; END IF; RETURN NEW; END $$",old.dispute.dispute_id)).execute(w.db.pool()).await.unwrap();
-    sqlx::query(&format!("CREATE TRIGGER {name} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{name}()")).execute(w.db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='nonplan_chargeback.recover' AND NEW.target='{}' THEN RAISE EXCEPTION 'controlled chargeback audit failure'; END IF; RETURN NEW; END $$",old.dispute.dispute_id))).execute(w.db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER {name} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{name}()"))).execute(w.db.pool()).await.unwrap();
     let before = w.wallet.log_size().await.unwrap();
     let cash = net(&w, "Assets:Cash").await;
     assert!(
@@ -717,10 +717,12 @@ async fn recovery_audit_failure_rolls_back_cash_effect_and_original_history() {
     assert_eq!(count, 0);
     assert_eq!(detail(&w, old.dispute.dispute_id).await, old.old_audit);
     assert_eq!(hash(&w, old.old_entry).await, old.old_hash);
-    sqlx::query(&format!("DROP TRIGGER {name} ON oxsum.finance_audit"))
-        .execute(w.db.pool())
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP TRIGGER {name} ON oxsum.finance_audit"
+    )))
+    .execute(w.db.pool())
+    .await
+    .unwrap();
     assert_eq!(
         w.db.recover_nonplan_chargeback(&w.owner, &w.wallet, &old.request, true, today())
             .await
@@ -762,7 +764,7 @@ async fn altered_original_and_funding_bytes_refuse_without_new_cash() {
             }
             _ => old.old_entry,
         };
-        sqlx::query(&format!("UPDATE ledger_{}.entries SET description='controlled historical corruption' WHERE entry_id=$1",w.wallet.tenant_id())).bind(id).execute(w.db.pool()).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE ledger_{}.entries SET description='controlled historical corruption' WHERE entry_id=$1",w.wallet.tenant_id()))).bind(id).execute(w.db.pool()).await.unwrap();
         let before = w.wallet.log_size().await.unwrap();
         let result =
             w.db.recover_nonplan_chargeback(&w.owner, &w.wallet, &old.request, false, today())

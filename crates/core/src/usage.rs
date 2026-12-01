@@ -612,7 +612,7 @@ impl Db {
             .await?
             .is_some();
         if has_ledger {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO oxsum.usage_daily \
                      (tenant_id, day, key_id, channel, model, turns, \
                       input_tokens, output_tokens, cached_tokens, reasoning_tokens, \
@@ -626,7 +626,7 @@ impl Db {
                      cached_tokens = usage_daily.cached_tokens + EXCLUDED.cached_tokens, \
                      reasoning_tokens = usage_daily.reasoning_tokens + EXCLUDED.reasoning_tokens, \
                      charged_minor = usage_daily.charged_minor + EXCLUDED.charged_minor",
-            ))
+            )))
             .bind(&row.tenant_id)
             .bind(row.key_id)
             .bind(&row.channel)
@@ -855,10 +855,10 @@ impl Db {
         if !has_ledger {
             return Ok(());
         }
-        let pools: Vec<i32> = sqlx::query_scalar(&format!(
+        let pools: Vec<i32> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT account_index FROM \"{ledger}\".accounts \
              WHERE path = ANY($1)",
-        ))
+        )))
         .bind(vec![
             WALLET.to_owned(),
             BONUS.to_owned(),
@@ -872,14 +872,14 @@ impl Db {
         // Committed spend this window: settled charges booked on or after the
         // period start, plus every outstanding hold — the figure the limit check
         // itself reads, so the forecast and the enforcement agree.
-        let committed: i64 = sqlx::query_scalar(&format!(
+        let committed: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
                                   ELSE -p.amount_minor END), 0)::bigint \
              FROM \"{ledger}\".postings p \
              JOIN \"{ledger}\".entries e ON e.entry_id = p.entry_id \
              WHERE p.account_index = ANY($1) AND e.provenance_actor = $2 \
                AND (p.layer = 'pending' OR e.booking_date >= $3)",
-        ))
+        )))
         .bind(&pools)
         .bind(key_id.as_simple().to_string())
         .bind(window_start)
@@ -942,10 +942,10 @@ impl Db {
         if !has_ledger {
             return Ok(());
         }
-        let accounts: Vec<(i32, String)> = sqlx::query_as(&format!(
+        let accounts: Vec<(i32, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT account_index, path FROM \"{ledger}\".accounts \
              WHERE path = ANY($1)"
-        ))
+        )))
         .bind(vec![
             WALLET.to_owned(),
             BONUS.to_owned(),
@@ -1041,17 +1041,17 @@ impl Db {
         // The organization's line is the credit facility against what is drawn —
         // settled draws plus the reservations in flight, like `credit_used`.
         if let (Some(facility), Some(credit_pool)) = (facility, credit_pool) {
-            let limit: i64 = sqlx::query_scalar(&format!(
+            let limit: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT -COALESCE(SUM(CASE WHEN p.direction = 'C' \
                          THEN p.amount_minor ELSE -p.amount_minor END), 0)::bigint \
                  FROM \"{ledger}\".postings p \
                  JOIN \"{ledger}\".entries e ON e.entry_id = p.entry_id \
                  WHERE p.account_index = $1 AND p.layer = 'settled' AND e.log_index IS NOT NULL"
-            ))
+            )))
             .bind(facility)
             .fetch_one(&mut **tx)
             .await?;
-            let headroom: i64 = sqlx::query_scalar(&format!(
+            let headroom: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT COALESCE(SUM(CASE \
                          WHEN p.layer = 'settled' AND p.direction = 'C' THEN p.amount_minor \
                          WHEN p.layer = 'settled' AND p.direction = 'D' THEN -p.amount_minor \
@@ -1061,7 +1061,7 @@ impl Db {
                  FROM \"{ledger}\".postings p \
                  JOIN \"{ledger}\".entries e ON e.entry_id = p.entry_id \
                  WHERE p.account_index = $1 AND e.log_index IS NOT NULL"
-            ))
+            )))
             .bind(credit_pool)
             .fetch_one(&mut **tx)
             .await?;
@@ -1153,14 +1153,14 @@ impl Db {
         actors: &[String],
         since: Option<time::Date>,
     ) -> Result<i64, WalletError> {
-        Ok(sqlx::query_scalar(&format!(
+        Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
                                   ELSE -p.amount_minor END), 0)::bigint \
              FROM \"{ledger}\".postings p \
              JOIN \"{ledger}\".entries e ON e.entry_id = p.entry_id \
              WHERE p.account_index = ANY($1) AND e.provenance_actor = ANY($2) \
                AND (p.layer = 'pending' OR $3::date IS NULL OR e.booking_date >= $3)"
-        ))
+        )))
         .bind(pools)
         .bind(actors)
         .bind(since)
@@ -1503,9 +1503,9 @@ async fn record_usage_day(
     end_user: &str,
     entry_id: Uuid,
 ) -> Result<(), WalletError> {
-    let Some(day) = sqlx::query_scalar::<_, time::Date>(&format!(
+    let Some(day) = sqlx::query_scalar::<_, time::Date>(sqlx::AssertSqlSafe(format!(
         "SELECT booking_date FROM \"{ledger}\".entries WHERE entry_id = $1"
-    ))
+    )))
     .bind(entry_id)
     .fetch_optional(&mut **tx)
     .await?
@@ -1547,13 +1547,13 @@ async fn record_usage_day(
     if day_is_anchored_for_tenant(tx, tenant_id, day).await? {
         return Err(WalletError::DaySealed);
     }
-    let hashes: Vec<Vec<u8>> = sqlx::query_scalar(&format!(
+    let hashes: Vec<Vec<u8>> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT e.content_hash FROM oxsum.usage_records u \
          JOIN \"{ledger}\".entries e ON e.entry_id = u.entry_id \
          WHERE u.tenant_id = $1 AND u.end_user = $2 AND u.status = 'settled' \
            AND e.booking_date = $3 \
          ORDER BY e.log_index"
-    ))
+    )))
     .bind(tenant_id)
     .bind(end_user)
     .bind(day)

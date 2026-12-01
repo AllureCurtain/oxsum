@@ -144,10 +144,10 @@ impl Db {
             .as_ref()
             .map(crate::payment_orders::fulfillment)
             .transpose()?;
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{} WHERE r.organization_id=$1 AND r.order_id=$2 ORDER BY r.created_at LIMIT 1001",
             crate::refunds::REFUND_SELECT
-        ))
+        )))
         .bind(org)
         .bind(id)
         .fetch_all(&mut *tx)
@@ -221,7 +221,7 @@ pub(super) async fn check_entries(
     let ids: Vec<Uuid> = collector.entry_ids.iter().map(|(id, _)| *id).collect();
     let tenant = wallet.tenant_id();
     for table in ["entries", "postings", "posting_dimensions"] {
-        let sizes:Vec<i64>=sqlx::query_scalar(&format!("SELECT octet_length(to_jsonb(r)::text)::bigint FROM ledger_{tenant}.{table} r WHERE entry_id=ANY($1) LIMIT 4097"))
+        let sizes:Vec<i64>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT octet_length(to_jsonb(r)::text)::bigint FROM ledger_{tenant}.{table} r WHERE entry_id=ANY($1) LIMIT 4097")))
             .bind(&ids).fetch_all(db.pool()).await?;
         if sizes.len() > 4096 || sizes.iter().sum::<i64>() > 4 * 1024 * 1024 {
             return Err(oversized());

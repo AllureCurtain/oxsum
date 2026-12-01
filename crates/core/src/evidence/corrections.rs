@@ -59,7 +59,7 @@ pub(super) async fn capture_in(
     let tenant: String = sqlx::query_scalar("SELECT o.tenant_id FROM oxsum.invoice_journals j JOIN oxsum.organizations o USING(organization_id) WHERE j.journal_id=$1")
         .bind(journal).fetch_one(&mut **tx).await?;
     crate::wallet::validate_tenant_id(&tenant)?;
-    let exists: bool = sqlx::query_scalar(&format!("SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE entry_id=$1 AND log_index IS NOT NULL)"))
+    let exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE entry_id=$1 AND log_index IS NOT NULL)")))
         .bind(void_id).fetch_one(&mut **tx).await?;
     if !exists && context["predecessor"]["total_minor"].as_i64().unwrap_or(0) > 0 {
         return Err(error::invalid(

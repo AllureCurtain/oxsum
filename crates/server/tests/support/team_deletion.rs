@@ -163,18 +163,18 @@ impl WriteGate {
     async fn create(world: &World, table: &'static str, event: &str, condition: &str) -> Self {
         let lock = Uuid::new_v4().as_u128() as i64;
         let function = format!("fixture_{}", Uuid::new_v4().simple());
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ \
              BEGIN IF {condition} THEN PERFORM pg_advisory_xact_lock({lock}); END IF; \
              IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW; END $$"
-        ))
+        )))
         .execute(&world.pool)
         .await
         .unwrap();
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE TRIGGER {function} BEFORE {event} ON oxsum.{table} \
              FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()"
-        ))
+        )))
         .execute(&world.pool)
         .await
         .unwrap();
@@ -198,17 +198,20 @@ impl WriteGate {
 
     async fn release(self, world: &World) {
         self.blocker.commit().await.unwrap();
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "DROP TRIGGER {} ON oxsum.{}",
             self.function, self.table
-        ))
+        )))
         .execute(&world.pool)
         .await
         .unwrap();
-        sqlx::query(&format!("DROP FUNCTION oxsum.{}()", self.function))
-            .execute(&world.pool)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP FUNCTION oxsum.{}()",
+            self.function
+        )))
+        .execute(&world.pool)
+        .await
+        .unwrap();
     }
 }
 

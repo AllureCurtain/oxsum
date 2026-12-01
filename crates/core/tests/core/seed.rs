@@ -65,11 +65,13 @@ async fn clear_seed(db: &Db) {
         // Tenant-keyed history first: usage_records and usage_daily reference
         // the ledger tenant, not the organization row.
         for table in ["usage_records", "usage_daily", "open_holds"] {
-            sqlx::query(&format!("DELETE FROM oxsum.{table} WHERE tenant_id = $1"))
-                .bind(tenant)
-                .execute(db.pool())
-                .await
-                .expect("clears the seeded tenant's usage history");
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "DELETE FROM oxsum.{table} WHERE tenant_id = $1"
+            )))
+            .bind(tenant)
+            .execute(db.pool())
+            .await
+            .expect("clears the seeded tenant's usage history");
         }
         // statement_lines cascades off statements; webhook and idempotency
         // tables cascade off the organization itself.
@@ -84,9 +86,9 @@ async fn clear_seed(db: &Db) {
             "device_codes",
             "customer_profiles",
         ] {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "DELETE FROM oxsum.{table} WHERE organization_id = $1"
-            ))
+            )))
             .bind(organization)
             .execute(db.pool())
             .await
@@ -98,10 +100,12 @@ async fn clear_seed(db: &Db) {
             .await
             .expect("clears the seeded organization");
         let schema = format!("ledger_{}", tenant.replace('"', "\"\""));
-        sqlx::query(&format!("DROP SCHEMA IF EXISTS \"{schema}\" CASCADE"))
-            .execute(db.pool())
-            .await
-            .expect("drops the seeded tenant ledger");
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP SCHEMA IF EXISTS \"{schema}\" CASCADE"
+        )))
+        .execute(db.pool())
+        .await
+        .expect("drops the seeded tenant ledger");
     }
 
     // Seed-shaped residue outlives a half-torn-down world — the seeded request

@@ -78,7 +78,7 @@ pub(super) async fn entry_in(
     );
     let id = *crate::entry_id_for(&key).as_uuid();
     let tenant = wallet.tenant_id();
-    let rows = sqlx::query(&format!("SELECT entry_id,idempotency_key,reverses,log_index,booking_date FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2"))
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT entry_id,idempotency_key,reverses,log_index,booking_date FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2")))
         .bind(id).bind(key.as_bytes()).fetch_all(&mut **tx).await?;
     if rows.is_empty() {
         return Ok(None);
@@ -91,9 +91,9 @@ pub(super) async fn entry_in(
     {
         return Err(review("entry identity, raw key or sequencing differs"));
     }
-    let reversed: bool = sqlx::query_scalar(&format!(
+    let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)"
-    ))
+    )))
     .bind(id)
     .fetch_one(&mut **tx)
     .await?;
@@ -111,7 +111,7 @@ pub(super) async fn entry_in(
         suspense: 0,
         credit: 0,
     };
-    let postings=sqlx::query(&format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1"))
+    let postings=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1")))
         .bind(id).fetch_all(&mut **tx).await?;
     if (!correction && postings.len() != 2) || (correction && !(2..=3).contains(&postings.len())) {
         return Err(review("entry posting count differs"));

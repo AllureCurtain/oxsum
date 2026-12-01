@@ -308,7 +308,7 @@ pub(super) async fn inspect(
         "SELECT entry_id FROM ledger_{}.entries WHERE substring(idempotency_key FROM 1 FOR 14)=convert_to('payment-order/','UTF8') AND substring(idempotency_key FROM octet_length(idempotency_key)-$1+1)=convert_to($2,'UTF8') AND log_index IS NOT NULL",
         wallet.tenant_id()
     );
-    let payment_ids: Vec<Uuid> = sqlx::query_scalar(&sql)
+    let payment_ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
         .bind(suffix.len() as i32)
         .bind(&suffix)
         .fetch_all(&mut **tx)
@@ -397,7 +397,7 @@ pub(super) async fn inspect(
             "an original funding order has refund, credit-note or dispute history; combined source review is required",
         );
     }
-    let reversed:bool = sqlx::query_scalar(&format!("SELECT EXISTS(SELECT 1 FROM ledger_{}.entries WHERE reverses=ANY($1) AND log_index IS NOT NULL)",wallet.tenant_id()))
+    let reversed:bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT EXISTS(SELECT 1 FROM ledger_{}.entries WHERE reverses=ANY($1) AND log_index IS NOT NULL)",wallet.tenant_id())))
         .bind(&source_ids).fetch_one(&mut **tx).await?;
     if reversed {
         return refuse(
@@ -515,7 +515,7 @@ async fn order_cash_sources(
     maximum: i64,
 ) -> Result<Option<Vec<Entry>>, WalletError> {
     let prefix = format!("payment-order/{order}/");
-    let ids:Vec<Uuid>=sqlx::query_scalar(&format!("SELECT entry_id FROM ledger_{}.entries WHERE substring(idempotency_key FROM 1 FOR $1)=convert_to($2,'UTF8') AND log_index IS NOT NULL ORDER BY entry_id",wallet.tenant_id()))
+    let ids:Vec<Uuid>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT entry_id FROM ledger_{}.entries WHERE substring(idempotency_key FROM 1 FOR $1)=convert_to($2,'UTF8') AND log_index IS NOT NULL ORDER BY entry_id",wallet.tenant_id())))
         .bind(prefix.len() as i32).bind(&prefix).fetch_all(&mut **tx).await?;
     let mut facts = Vec::new();
     let mut cash = 0;
@@ -554,12 +554,12 @@ async fn entry(
     id: Uuid,
 ) -> Result<Option<Entry>, WalletError> {
     let tenant = wallet.tenant_id();
-    let row=sqlx::query(&format!("SELECT entry_id,encode(content_hash,'hex') AS content_hash,description,idempotency_key,reverses FROM ledger_{tenant}.entries WHERE entry_id=$1 AND log_index IS NOT NULL"))
+    let row=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT entry_id,encode(content_hash,'hex') AS content_hash,description,idempotency_key,reverses FROM ledger_{tenant}.entries WHERE entry_id=$1 AND log_index IS NOT NULL")))
         .bind(id).fetch_optional(&mut **tx).await?;
     let Some(row) = row else {
         return Ok(None);
     };
-    let rows=sqlx::query(&format!("SELECT a.path,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1 ORDER BY posting_index"))
+    let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1 ORDER BY posting_index")))
         .bind(id).fetch_all(&mut **tx).await?;
     let postings = rows
         .iter()

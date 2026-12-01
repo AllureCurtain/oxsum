@@ -92,11 +92,11 @@ impl Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn discounts(&self) -> Result<Vec<Discount>, WalletError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {DISCOUNT_COLS} FROM oxsum.pricing_discounts d \
              LEFT JOIN oxsum.organizations o USING (organization_id) \
              ORDER BY d.created_at DESC, d.discount_id"
-        ))
+        )))
         .fetch_all(self.pool())
         .await?;
         rows.iter().map(discount_from_row).collect()
@@ -190,11 +190,11 @@ impl Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn discount_by_id(&self, id: Uuid) -> Result<Discount, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {DISCOUNT_COLS} FROM oxsum.pricing_discounts d \
              LEFT JOIN oxsum.organizations o USING (organization_id) \
              WHERE d.discount_id = $1"
-        ))
+        )))
         .bind(id)
         .fetch_one(self.pool())
         .await?;
@@ -244,11 +244,11 @@ impl Db {
         .bind(id)
         .execute(self.pool())
         .await?;
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {DISCOUNT_COLS} FROM oxsum.pricing_discounts d \
              LEFT JOIN oxsum.organizations o USING (organization_id) \
              WHERE d.discount_id = $1"
-        ))
+        )))
         .bind(id)
         .fetch_optional(self.pool())
         .await?;
@@ -260,11 +260,11 @@ impl Db {
         &self,
         idempotency_key: &str,
     ) -> Result<Option<Discount>, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {DISCOUNT_COLS} FROM oxsum.pricing_discounts d \
              LEFT JOIN oxsum.organizations o USING (organization_id) \
              WHERE d.idempotency_key = $1"
-        ))
+        )))
         .bind(idempotency_key)
         .fetch_optional(self.pool())
         .await?;

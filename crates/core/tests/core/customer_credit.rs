@@ -201,8 +201,8 @@ async fn rejected_terms_write_rolls_back_successful_ledger_append_and_exact_retr
     let id = customer.organization.id;
     let wallet = tenants.get(&customer.organization.tenant_id).await.unwrap();
     let trigger = format!("credit_fault_{}", id.simple());
-    sqlx::query(&format!("CREATE FUNCTION oxsum.{trigger}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.organization_id = '{id}'::uuid THEN RAISE EXCEPTION 'credit terms fixture failure'; END IF; RETURN NEW; END $$" )).execute(db.pool()).await.unwrap();
-    sqlx::query(&format!("CREATE TRIGGER {trigger} BEFORE UPDATE OF payment_terms_days ON oxsum.organizations FOR EACH ROW EXECUTE FUNCTION oxsum.{trigger}()" )).execute(db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{trigger}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.organization_id = '{id}'::uuid THEN RAISE EXCEPTION 'credit terms fixture failure'; END IF; RETURN NEW; END $$" ))).execute(db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER {trigger} BEFORE UPDATE OF payment_terms_days ON oxsum.organizations FOR EACH ROW EXECUTE FUNCTION oxsum.{trigger}()" ))).execute(db.pool()).await.unwrap();
     let req = request("atomic", 1000);
     assert!(
         db.set_business_customer_credit_terms(&owner, &tenants, id, &req)
@@ -218,9 +218,9 @@ async fn rejected_terms_write_rolls_back_successful_ledger_append_and_exact_retr
     .await
     .unwrap();
     assert_eq!(count, 0);
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "DROP TRIGGER {trigger} ON oxsum.organizations; DROP FUNCTION oxsum.{trigger}()"
-    ))
+    )))
     .execute(db.pool())
     .await
     .unwrap();

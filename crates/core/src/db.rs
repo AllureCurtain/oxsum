@@ -138,18 +138,19 @@ impl Db {
     /// Whatever the pool or the query fails with; the caller maps it to
     /// not-ready.
     pub async fn applied_schema_version(&self) -> Result<Option<String>, WalletError> {
-        let ledger_exists: bool = sqlx::query_scalar(&format!(
+        let ledger_exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT to_regclass('{SCHEMA}._migrations') IS NOT NULL"
-        ))
+        )))
         .fetch_one(self.pool())
         .await?;
         if !ledger_exists {
             return Ok(None);
         }
-        let latest: Option<String> =
-            sqlx::query_scalar(&format!("SELECT max(version) FROM {SCHEMA}._migrations"))
-                .fetch_one(self.pool())
-                .await?;
+        let latest: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT max(version) FROM {SCHEMA}._migrations"
+        )))
+        .fetch_one(self.pool())
+        .await?;
         Ok(latest)
     }
 
@@ -164,17 +165,17 @@ impl Db {
     ///
     /// Whatever the pool or the query fails with.
     pub async fn any_organizations(&self) -> Result<bool, WalletError> {
-        let table_exists: bool = sqlx::query_scalar(&format!(
+        let table_exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT to_regclass('{SCHEMA}.organizations') IS NOT NULL"
-        ))
+        )))
         .fetch_one(self.pool())
         .await?;
         if !table_exists {
             return Ok(false);
         }
-        sqlx::query_scalar(&format!(
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT EXISTS(SELECT 1 FROM {SCHEMA}.organizations)"
-        ))
+        )))
         .fetch_one(self.pool())
         .await
         .map_err(Into::into)
@@ -207,14 +208,18 @@ async fn apply_migrations(conn: &mut PgConnection) -> Result<(), WalletError> {
     // recorded in a table that does not exist yet. `SCHEMA` is a compile-time constant and
     // never caller input, so interpolating it here is not a parameterisation hole.
     let create_schema = format!("CREATE SCHEMA IF NOT EXISTS {SCHEMA}");
-    sqlx::Executor::execute(&mut *conn, create_schema.as_str()).await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(create_schema))
+        .execute(&mut *conn)
+        .await?;
     let create_ledger = format!(
         "CREATE TABLE IF NOT EXISTS {SCHEMA}._migrations (\
              version    text        PRIMARY KEY, \
              name       text        NOT NULL, \
              applied_at timestamptz NOT NULL DEFAULT now())"
     );
-    sqlx::Executor::execute(&mut *conn, create_ledger.as_str()).await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(create_ledger))
+        .execute(&mut *conn)
+        .await?;
 
     let check = format!("SELECT EXISTS (SELECT 1 FROM {SCHEMA}._migrations WHERE version = $1)");
     let record = format!("INSERT INTO {SCHEMA}._migrations (version, name) VALUES ($1, $2)");
@@ -231,7 +236,7 @@ async fn apply_migrations(conn: &mut PgConnection) -> Result<(), WalletError> {
         sqlx::query("SET LOCAL search_path = ''")
             .execute(&mut *tx)
             .await?;
-        let already: bool = sqlx::query_scalar(&check)
+        let already: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(check.clone()))
             .bind(version)
             .fetch_one(&mut *tx)
             .await?;
@@ -242,7 +247,7 @@ async fn apply_migrations(conn: &mut PgConnection) -> Result<(), WalletError> {
         // A migration file is multi-statement SQL, so it runs through the simple query
         // protocol. The text is our own, embedded at compile time.
         sqlx::Executor::execute(&mut *tx, *sql).await?;
-        sqlx::query(&record)
+        sqlx::query(sqlx::AssertSqlSafe(record.clone()))
             .bind(version)
             .bind(version)
             .execute(&mut *tx)

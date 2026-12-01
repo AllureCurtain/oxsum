@@ -1,0 +1,42 @@
+[
+  {
+    "package": "cala-ledger",
+    "changed": [
+      "Cargo.toml"
+    ],
+    "added": [
+      "LICENSE",
+      "sqlx.toml"
+    ]
+  },
+  {
+    "package": "cala-ledger-core-types",
+    "changed": [
+      "Cargo.toml",
+      "src/primitives.rs"
+    ],
+    "added": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "job",
+    "changed": [
+      "Cargo.toml"
+    ],
+    "added": [
+      "sqlx.toml"
+    ]
+  },
+  {
+    "package": "obix",
+    "changed": [
+      "Cargo.toml",
+      "src/lib.rs"
+    ],
+    "added": [
+      "LICENSE",
+      "sqlx.toml"
+    ]
+  }
+]

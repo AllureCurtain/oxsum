@@ -30,15 +30,15 @@ pub(crate) async fn application_page_in(
     let condition = "organization_id=$1 AND state<>'open' AND ($2::timestamptz IS NULL OR (created_at,statement_id)<($2,$3)) ORDER BY created_at DESC,statement_id DESC LIMIT $4";
     // The extra 512 bytes per row cover wire/envelope formatting differences.
     // Measure the lookahead too: no variable-sized source reaches the client first.
-    let bytes: i64 = sqlx::query_scalar(&format!(
+    let bytes: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COALESCE(sum(octet_length(to_jsonb(s)::text)+512),0)::bigint FROM (SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE {condition}) s"
-    )).bind(organization).bind(cursor.map(|v|v.0)).bind(cursor.map(|v|v.1)).bind(limit+1).fetch_one(&mut **tx).await?;
+    ))).bind(organization).bind(cursor.map(|v|v.0)).bind(cursor.map(|v|v.1)).bind(limit+1).fetch_one(&mut **tx).await?;
     if bytes + 128 > MAX_BYTES {
         return Err(oversized());
     }
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {STATEMENT_COLS} FROM oxsum.plan_statements WHERE {condition}"
-    ))
+    )))
     .bind(organization)
     .bind(cursor.map(|v| v.0))
     .bind(cursor.map(|v| v.1))

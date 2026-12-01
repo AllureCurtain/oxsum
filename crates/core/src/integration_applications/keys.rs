@@ -215,7 +215,7 @@ impl Db {
         }
         let mut tx = self.pool().begin().await?;
         let app = authorize(&mut tx, service, organization).await?;
-        let rows=sqlx::query(&format!("SELECT {} FROM oxsum.api_keys WHERE organization_id=$1 AND ($3::uuid IS NULL OR key_id>$3) AND key_id IN(SELECT key_id FROM oxsum.application_customer_keys WHERE application_id=$2 AND organization_id=$1) ORDER BY key_id LIMIT $4",keys::KEY_COLS))
+        let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {} FROM oxsum.api_keys WHERE organization_id=$1 AND ($3::uuid IS NULL OR key_id>$3) AND key_id IN(SELECT key_id FROM oxsum.application_customer_keys WHERE application_id=$2 AND organization_id=$1) ORDER BY key_id LIMIT $4",keys::KEY_COLS)))
             .bind(organization).bind(app).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
         let more = rows.len() > limit as usize;
         let keys = rows
@@ -263,7 +263,7 @@ impl Db {
         if !owned {
             return Err(WalletError::NotFound("application key is not known".into()));
         }
-        let row=sqlx::query(&format!("UPDATE oxsum.api_keys SET revoked_at=COALESCE(revoked_at,clock_timestamp()) WHERE organization_id=$1 AND key_id=$2 RETURNING {}",keys::KEY_COLS))
+        let row=sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE oxsum.api_keys SET revoked_at=COALESCE(revoked_at,clock_timestamp()) WHERE organization_id=$1 AND key_id=$2 RETURNING {}",keys::KEY_COLS)))
             .bind(organization).bind(key).fetch_one(&mut *tx).await?;
         let result = keys::key_from_row(&row)?;
         customers::record_in(

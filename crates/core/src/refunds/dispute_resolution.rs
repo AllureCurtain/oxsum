@@ -42,10 +42,10 @@ async fn retained_effect(
     let key = format!("dispute-recharge/{}", dispute.dispute_id);
     let id = *crate::entry_id_for(&key).as_uuid();
     let tenant = wallet.tenant_id();
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT entry_id,idempotency_key,reverses,log_index FROM ledger_{tenant}.entries \
          WHERE entry_id=$1 OR idempotency_key=$2"
-    ))
+    )))
     .bind(id)
     .bind(key.as_bytes())
     .fetch_all(&mut **tx)
@@ -62,9 +62,9 @@ async fn retained_effect(
         return Err(review());
     }
     if !plan {
-        let reversed: bool = sqlx::query_scalar(&format!(
+        let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)"
-        ))
+        )))
         .bind(id)
         .fetch_one(&mut **tx)
         .await?;
@@ -72,10 +72,10 @@ async fn retained_effect(
             return Err(review());
         }
     }
-    let postings = sqlx::query(&format!(
+    let postings = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p \
          JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1"
-    ))
+    )))
     .bind(id)
     .fetch_all(&mut **tx)
     .await?;
@@ -252,11 +252,13 @@ impl Db {
         if scope.try_get::<String, _>("purpose")? == "statement_repayment" {
             crate::statement_payments::lock_owner_in(&mut tx, organization, self.pool()).await?;
             crate::nonplan_returns::lock_source_in(&mut tx, scope.try_get("order_id")?).await?;
-            let row = sqlx::query(&format!("{SCOPED_DISPUTE} FOR UPDATE OF d"))
-                .bind(dispute_id)
-                .bind(business)
-                .fetch_one(&mut *tx)
-                .await?;
+            let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{SCOPED_DISPUTE} FOR UPDATE OF d"
+            )))
+            .bind(dispute_id)
+            .bind(business)
+            .fetch_one(&mut *tx)
+            .await?;
             let dispute = dispute_from_row(&row)?;
             let receipt: Uuid = row
                 .try_get::<Option<Uuid>, _>("inbox_receipt_id")?
@@ -379,11 +381,13 @@ impl Db {
         if !plan {
             crate::nonplan_returns::lock_source_in(&mut tx, scope.try_get("order_id")?).await?;
         }
-        let row = sqlx::query(&format!("{SCOPED_DISPUTE} FOR UPDATE OF d"))
-            .bind(dispute_id)
-            .bind(business)
-            .fetch_one(&mut *tx)
-            .await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{SCOPED_DISPUTE} FOR UPDATE OF d"
+        )))
+        .bind(dispute_id)
+        .bind(business)
+        .fetch_one(&mut *tx)
+        .await?;
         let dispute = dispute_from_row(&row)?;
         if !plan && dispute.cash_correction.is_some() {
             wallet.lock_append_in(&mut tx).await?;

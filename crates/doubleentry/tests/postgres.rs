@@ -159,7 +159,8 @@ impl Drop for Harness {
         // this misses is what the external sweep is for.
         let _ = tokio::runtime::Handle::try_current().map(|handle| {
             handle.spawn(async move {
-                let _ = sqlx::query(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+                // oxsum change (not upstream): SQLx 0.9 requires explicit trust for generated scratch DDL.
+                let _ = sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)")))
                     .execute(&admin)
                     .await;
             });
@@ -220,7 +221,8 @@ impl Harness {
                     ))
                     .await
                     .expect("connects to the maintenance database");
-                sqlx::query(&format!("CREATE DATABASE {name}"))
+                // oxsum change (not upstream): SQLx 0.9 requires explicit trust for generated scratch DDL.
+                sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
                     .execute(&admin)
                     .await
                     .expect("creates a database");
@@ -241,7 +243,8 @@ impl Harness {
                     .connect(&with_database(base_url, "postgres"))
                     .await
                     .expect("connects to the maintenance database");
-                sqlx::query(&format!("CREATE DATABASE {name}"))
+                // oxsum change (not upstream): SQLx 0.9 requires explicit trust for generated scratch DDL.
+                sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
                     .execute(&admin)
                     .await
                     .expect("creates a database");

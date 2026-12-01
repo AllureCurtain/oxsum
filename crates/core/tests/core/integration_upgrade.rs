@@ -23,7 +23,8 @@ async fn legacy_services_are_disabled_and_customer_identity_is_preserved() {
         }
         let mut tx = db.pool().begin().await.unwrap();
         tx.execute("SET LOCAL search_path = ''").await.unwrap();
-        tx.execute(std::fs::read_to_string(file.clone()).unwrap().as_str())
+        sqlx::raw_sql(sqlx::AssertSqlSafe(std::fs::read_to_string(&file).unwrap()))
+            .execute(&mut *tx)
             .await
             .unwrap();
         sqlx::query("INSERT INTO oxsum._migrations (version,name) VALUES ($1,$1)")
@@ -81,10 +82,10 @@ async fn legacy_services_are_disabled_and_customer_identity_is_preserved() {
         )
         .await
         .unwrap();
-    let before: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(&format!(
+    let before: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT entry_id,content_hash FROM ledger_{}.entries ORDER BY entry_id",
         customer.organization.tenant_id
-    ))
+    )))
     .fetch_all(db.pool())
     .await
     .unwrap();
@@ -92,10 +93,10 @@ async fn legacy_services_are_disabled_and_customer_identity_is_preserved() {
     db.migrate().await.unwrap();
     assert_eq!(wallet.settled().await.unwrap(), 1000);
     assert_eq!(wallet.reserved().await.unwrap(), 100);
-    let after: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(&format!(
+    let after: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT entry_id,content_hash FROM ledger_{}.entries ORDER BY entry_id",
         customer.organization.tenant_id
-    ))
+    )))
     .fetch_all(db.pool())
     .await
     .unwrap();

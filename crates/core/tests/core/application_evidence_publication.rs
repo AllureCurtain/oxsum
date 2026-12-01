@@ -283,7 +283,7 @@ async fn failed_descriptor_recovers_same_marker_and_rejects_oversized_capture() 
     let (_, service, org, tenant) = fixture(&db).await;
     let req = request(1);
     let constraint = format!("fixture_{}", Uuid::new_v4().simple());
-    sqlx::query(&format!("ALTER TABLE oxsum.evidence_bundles ADD CONSTRAINT {constraint} CHECK (organization_id<>'{org}'::uuid) NOT VALID")).execute(db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE oxsum.evidence_bundles ADD CONSTRAINT {constraint} CHECK (organization_id<>'{org}'::uuid) NOT VALID"))).execute(db.pool()).await.unwrap();
     assert!(
         db.publish_application_evidence(&service, org, &req, None)
             .await
@@ -294,9 +294,9 @@ async fn failed_descriptor_recovers_same_marker_and_rejects_oversized_capture() 
         .unwrap();
     let size = wallet.log_size().await.unwrap();
     assert_eq!(size, 1);
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "ALTER TABLE oxsum.evidence_bundles DROP CONSTRAINT {constraint}"
-    ))
+    )))
     .execute(db.pool())
     .await
     .unwrap();
@@ -436,7 +436,7 @@ async fn revocation_after_durable_authorization_blocks_response_not_accepted_wor
     let req = request(1);
     let barrier: i64 = Uuid::new_v4().as_u128() as i64;
     let function = format!("wait_{}", Uuid::new_v4().simple());
-    sqlx::raw_sql(&format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.organization_id='{org}'::uuid THEN PERFORM pg_advisory_xact_lock_shared({barrier}); END IF; RETURN NEW; END $$; CREATE TRIGGER {function} BEFORE INSERT ON oxsum.evidence_bundles FOR EACH ROW EXECUTE FUNCTION oxsum.{function}();")).execute(db.pool()).await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.organization_id='{org}'::uuid THEN PERFORM pg_advisory_xact_lock_shared({barrier}); END IF; RETURN NEW; END $$; CREATE TRIGGER {function} BEFORE INSERT ON oxsum.evidence_bundles FOR EACH ROW EXECUTE FUNCTION oxsum.{function}();"))).execute(db.pool()).await.unwrap();
     let mut blocker = db.pool().begin().await.unwrap();
     let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
         .fetch_one(&mut *blocker)

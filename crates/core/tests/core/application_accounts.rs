@@ -336,7 +336,7 @@ async fn operation_insert_failure_rolls_back_account_and_namespace_slot() {
     let app = application(&db, 1).await;
     let (actor, _) = service(&db, app.application_id, scopes()).await;
     sqlx::query("CREATE FUNCTION oxsum.test_application_abort() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN IF NEW.namespace_id::text=TG_ARGV[0] THEN RAISE EXCEPTION ''controlled failure''; END IF; RETURN NEW; END'").execute(db.pool()).await.unwrap();
-    sqlx::query(&format!("CREATE TRIGGER test_application_abort BEFORE INSERT ON oxsum.integration_customer_operations FOR EACH ROW EXECUTE FUNCTION oxsum.test_application_abort('{}')",app.application_id)).execute(db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER test_application_abort BEFORE INSERT ON oxsum.integration_customer_operations FOR EACH ROW EXECUTE FUNCTION oxsum.test_application_abort('{}')",app.application_id))).execute(db.pool()).await.unwrap();
     let req = provision("rollback");
     assert!(
         db.provision_application_customer(&actor, &req)
@@ -468,9 +468,9 @@ async fn metering_operation_identity_survives_application_credential_rotation() 
         .unwrap();
     assert_eq!(settled.settlement_id, replay.settlement_id);
     assert_eq!(wallet.available().await.unwrap(), 900);
-    let provenance: String = sqlx::query_scalar(&format!(
+    let provenance: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT provenance_actor FROM ledger_{tenant}.entries WHERE entry_id=$1"
-    ))
+    )))
     .bind(oxsum_core::entry_id_for(&hold.hold_key).as_uuid())
     .fetch_one(db.pool())
     .await
@@ -484,9 +484,9 @@ async fn metering_operation_identity_survives_application_credential_rotation() 
             .unwrap();
     assert_eq!(frozen["source_credential"], credential.to_string());
     assert_eq!(frozen["source_name"], "metering fixture");
-    let description: String = sqlx::query_scalar(&format!(
+    let description: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT description FROM ledger_{tenant}.entries WHERE entry_id=$1"
-    ))
+    )))
     .bind(settled.settlement_id)
     .fetch_one(db.pool())
     .await

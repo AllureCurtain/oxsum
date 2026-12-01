@@ -1807,3 +1807,32 @@ checks original evidence natively but explicitly skips the packed-JavaScript ste
 The application runtime uses `OXSUM_APPLICATION_CREDENTIAL` and the optional signed
 receiver `OXSUM_NOTIFICATION_SECRET`; neither is an owner login. See the example
 README for private-store lifecycle and the limited local checkout page.
+
+## Cala foundation checks (#1271)
+
+The integration branch pins Cala 0.37.0 and SQLx 0.9.1. Retain both SQLx time and
+chrono codecs; vendored macro users explicitly prefer chrono in `sqlx.toml`.
+The declared MSRV remains Rust 1.98; verify it with `cargo +1.98.0 check -p
+oxsum-core --locked` as well as the recorded Rust 1.99.1 build.
+
+Cala foundation PostgreSQL tests use `OXSUM_CALA_TEST_DATABASE_URL` pointing to a
+new database named `oxsum_cala_integration_<unique-run>`. They refuse other names
+and retain this database. They do not reset existing development or experiment
+databases. Run `cargo nextest run -p oxsum-core --lib -E 'test(/^accounting::/)'`.
+An unset URL skips the database cases and is not validation evidence. Run the
+pure encoding checks with `cargo nextest run -p oxsum-verify --lib -E
+ 'test(/^accounting::/)'`. All worktrees use the existing shared target directory.
+
+Cala's pinned packages include SQLx offline query metadata. `.cargo/config.toml`
+defaults `SQLX_OFFLINE=true` so compiling with a runtime `DATABASE_URL` does not
+query or require engine tables in that database. Override it only while
+intentionally regenerating dependency query metadata against an isolated schema.
+`python3 scripts/cala-evidence-vectors.py` regenerates the independent accounting
+protocol golden vectors with Python's standard library.
+
+Run the isolated P1 database contracts with
+`python3 scripts/check-cala-foundation.py --env-file /absolute/path/to/.env --evidence-dir /absolute/path/to/evidence`.
+The helper creates one uniquely named candidate database in the local Compose
+container, runs the accounting tests, and retains its database, manifest and log.
+It never reuses or drops an existing database. Set `DATABASE_URL` directly to
+omit `--env-file`; `--postgres-container` selects a different local container.

@@ -202,10 +202,10 @@ pub(crate) async fn effects_in(
         let entry = crate::ledger_source::entry_in(tx, wallet.tenant_id(), crate::entry_id_for(&k))
             .await?
             .ok_or_else(|| error::invalid("statement cash entry is missing"))?;
-        let reversed: bool = sqlx::query_scalar(&format!(
+        let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT EXISTS(SELECT 1 FROM ledger_{}.entries WHERE reverses=$1)",
             wallet.tenant_id()
-        ))
+        )))
         .bind(e.entry)
         .fetch_one(&mut **tx)
         .await?;

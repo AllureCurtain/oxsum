@@ -183,7 +183,7 @@ async fn ledger_net(pool: &PgPool, tenant: &str, path: &str) -> i64 {
          JOIN ledger_{tenant}.entries e ON e.entry_id=p.entry_id \
          WHERE a.path=$1 AND p.layer='settled' AND e.log_index IS NOT NULL"
     );
-    sqlx::query_scalar(&sql)
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
         .bind(path)
         .fetch_one(pool)
         .await

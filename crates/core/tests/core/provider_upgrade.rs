@@ -21,7 +21,8 @@ async fn old_provider_identities_sealed_credentials_and_prices_survive_upgrade()
         }
         let mut tx = db.pool().begin().await.unwrap();
         tx.execute("SET LOCAL search_path = ''").await.unwrap();
-        tx.execute(std::fs::read_to_string(&file).unwrap().as_str())
+        sqlx::raw_sql(sqlx::AssertSqlSafe(std::fs::read_to_string(&file).unwrap()))
+            .execute(&mut *tx)
             .await
             .unwrap();
         sqlx::query("INSERT INTO oxsum._migrations(version,name) VALUES($1,$1)")

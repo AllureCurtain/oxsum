@@ -186,7 +186,7 @@ async fn current(w: &World, id: Uuid) -> OrderRefund {
     w.db.business_refund(&w.owner, id).await.unwrap().unwrap()
 }
 async fn net(w: &World, path: &str) -> i64 {
-    sqlx::query_scalar(&format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path=$1 AND p.layer='settled'",w.wallet.tenant_id(),w.wallet.tenant_id())).bind(path).fetch_one(w.db.pool()).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path=$1 AND p.layer='settled'",w.wallet.tenant_id(),w.wallet.tenant_id()))).bind(path).fetch_one(w.db.pool()).await.unwrap()
 }
 async fn reported_cash(w: &World, on: Option<Date>) -> i64 {
     w.db.financial_facts(&FactFilter {
@@ -695,8 +695,8 @@ async fn callback_cash_promo_note_and_effect_roll_back_when_audit_fails() {
     let log = w.wallet.log_size().await.unwrap();
     let cash = net(&w, "Assets:Cash").await;
     let function = format!("fail_nonplan_refund_{}", Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.idempotency_key='nonplan-refund-cash:{}' THEN RAISE EXCEPTION 'controlled refund audit failure'; END IF; RETURN NEW; END $$",refund.refund_id)).execute(w.db.pool()).await.unwrap();
-    sqlx::query(&format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()" )).execute(w.db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.idempotency_key='nonplan-refund-cash:{}' THEN RAISE EXCEPTION 'controlled refund audit failure'; END IF; RETURN NEW; END $$",refund.refund_id))).execute(w.db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()" ))).execute(w.db.pool()).await.unwrap();
     assert!(
         w.db.apply_refund_event(&w.wallet, &receipt, today())
             .await
@@ -715,14 +715,18 @@ async fn callback_cash_promo_note_and_effect_roll_back_when_audit_fails() {
     .await
     .unwrap();
     assert!(closed.is_none());
-    sqlx::query(&format!("DROP TRIGGER {function} ON oxsum.finance_audit"))
-        .execute(w.db.pool())
-        .await
-        .unwrap();
-    sqlx::query(&format!("DROP FUNCTION oxsum.{function}()"))
-        .execute(w.db.pool())
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP TRIGGER {function} ON oxsum.finance_audit"
+    )))
+    .execute(w.db.pool())
+    .await
+    .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP FUNCTION oxsum.{function}()"
+    )))
+    .execute(w.db.pool())
+    .await
+    .unwrap();
     apply(&w, &receipt).await;
     assert_eq!(
         current(&w, refund.refund_id)
@@ -1223,8 +1227,8 @@ async fn historical_restitution_rolls_back_when_recovery_audit_fails() {
     let log = w.wallet.log_size().await.unwrap();
     let cash = net(&w, "Assets:Cash").await;
     let function = format!("fail_refund_recovery_{}", Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='nonplan_refund.recover' AND NEW.target='{}' THEN RAISE EXCEPTION 'controlled recovery audit failure'; END IF; RETURN NEW; END $$",refund.refund_id)).execute(w.db.pool()).await.unwrap();
-    sqlx::query(&format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()" )).execute(w.db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='nonplan_refund.recover' AND NEW.target='{}' THEN RAISE EXCEPTION 'controlled recovery audit failure'; END IF; RETURN NEW; END $$",refund.refund_id))).execute(w.db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()" ))).execute(w.db.pool()).await.unwrap();
     assert!(
         w.db.recover_nonplan_refund(&w.owner, &w.wallet, &request, true, today())
             .await
@@ -1234,14 +1238,18 @@ async fn historical_restitution_rolls_back_when_recovery_audit_fails() {
     assert_eq!(w.wallet.available().await.unwrap(), 0);
     assert_eq!(net(&w, "Assets:Cash").await, cash);
     assert!(current(&w, refund.refund_id).await.cash_effect.is_none());
-    sqlx::query(&format!("DROP TRIGGER {function} ON oxsum.finance_audit"))
-        .execute(w.db.pool())
-        .await
-        .unwrap();
-    sqlx::query(&format!("DROP FUNCTION oxsum.{function}()"))
-        .execute(w.db.pool())
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP TRIGGER {function} ON oxsum.finance_audit"
+    )))
+    .execute(w.db.pool())
+    .await
+    .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP FUNCTION oxsum.{function}()"
+    )))
+    .execute(w.db.pool())
+    .await
+    .unwrap();
     let report =
         w.db.recover_nonplan_refund(&w.owner, &w.wallet, &request, true, today())
             .await
@@ -1349,10 +1357,10 @@ async fn corrupted_original_or_historical_activity_cannot_authorize_wallet_chang
             oxsum_core::entry_id_for(&format!("payment-order:{}", order.order_id))
         };
         // Isolated test-only corruption retains the original content hash.
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE ledger_{}.entries SET description='tampered fixture' WHERE entry_id=$1",
             w.wallet.tenant_id()
-        ))
+        )))
         .bind(tampered.as_uuid())
         .execute(w.db.pool())
         .await

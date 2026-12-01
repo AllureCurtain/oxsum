@@ -818,10 +818,12 @@ fn tenants() -> Option<&'static Tenants> {
                     .map(tenant_id)
                     .chain([REGRESSION_LEDGER.to_owned()])
                 {
-                    sqlx::query(&format!("DROP SCHEMA IF EXISTS ledger_{ledger} CASCADE"))
-                        .execute(&pool)
-                        .await
-                        .expect("dropping a stale ledger");
+                    sqlx::query(sqlx::AssertSqlSafe(format!(
+                        "DROP SCHEMA IF EXISTS ledger_{ledger} CASCADE"
+                    )))
+                    .execute(&pool)
+                    .await
+                    .expect("dropping a stale ledger");
                 }
             });
             let tenants = Tenants::new(pool);

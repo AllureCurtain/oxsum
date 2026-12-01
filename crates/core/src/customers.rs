@@ -120,7 +120,7 @@ pub(crate) async fn customer(
     business: Uuid,
     id: Uuid,
 ) -> Result<BusinessCustomer, WalletError> {
-    let row=sqlx::query(&format!("SELECT {COLUMNS} FROM oxsum.customer_profiles c JOIN oxsum.organizations o USING (organization_id) WHERE c.business_id=$1 AND c.organization_id=$2"))
+    let row=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM oxsum.customer_profiles c JOIN oxsum.organizations o USING (organization_id) WHERE c.business_id=$1 AND c.organization_id=$2")))
         .bind(business).bind(id).fetch_optional(&mut **tx).await?.ok_or_else(||WalletError::NotFound("customer is not known".into()))?;
     from_row(&row)
 }
@@ -154,7 +154,7 @@ impl Db {
             None,
         )
         .await?;
-        let rows=sqlx::query(&format!("SELECT {COLUMNS} FROM oxsum.customer_profiles c JOIN oxsum.organizations o USING (organization_id) JOIN oxsum.integration_credentials g ON g.business_id=c.business_id AND g.credential_id=$2 WHERE c.business_id=$1 AND ((g.application_id IS NULL AND EXISTS(SELECT 1 FROM oxsum.integration_credential_customers a WHERE a.credential_id=g.credential_id AND a.organization_id=c.organization_id)) OR (g.application_id IS NOT NULL AND EXISTS(SELECT 1 FROM oxsum.application_customers a WHERE a.application_id=g.application_id AND a.organization_id=c.organization_id))) AND ($3::uuid IS NULL OR c.organization_id>$3) ORDER BY c.organization_id LIMIT $4"))
+        let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM oxsum.customer_profiles c JOIN oxsum.organizations o USING (organization_id) JOIN oxsum.integration_credentials g ON g.business_id=c.business_id AND g.credential_id=$2 WHERE c.business_id=$1 AND ((g.application_id IS NULL AND EXISTS(SELECT 1 FROM oxsum.integration_credential_customers a WHERE a.credential_id=g.credential_id AND a.organization_id=c.organization_id)) OR (g.application_id IS NOT NULL AND EXISTS(SELECT 1 FROM oxsum.application_customers a WHERE a.application_id=g.application_id AND a.organization_id=c.organization_id))) AND ($3::uuid IS NULL OR c.organization_id>$3) ORDER BY c.organization_id LIMIT $4")))
             .bind(service.business_id).bind(service.credential_id).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
         let mut customers = rows.iter().map(from_row).collect::<Result<Vec<_>, _>>()?;
         let next_cursor = if customers.len() > limit as usize {
@@ -201,7 +201,7 @@ impl Db {
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::CustomersRead)
             .await?;
-        let rows=sqlx::query(&format!("SELECT {COLUMNS} FROM oxsum.customer_profiles c JOIN oxsum.organizations o USING (organization_id) WHERE c.business_id=$1 AND ($2::uuid IS NULL OR c.organization_id>$2) ORDER BY c.organization_id LIMIT $3"))
+        let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM oxsum.customer_profiles c JOIN oxsum.organizations o USING (organization_id) WHERE c.business_id=$1 AND ($2::uuid IS NULL OR c.organization_id>$2) ORDER BY c.organization_id LIMIT $3")))
             .bind(business).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
         let mut customers = rows.iter().map(from_row).collect::<Result<Vec<_>, _>>()?;
         let next_cursor = if customers.len() > limit as usize {

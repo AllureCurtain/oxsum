@@ -193,16 +193,16 @@ pub(super) async fn capture(
     if !exists {
         return Ok(ledger);
     }
-    let account_bytes: i64 = sqlx::query_scalar(&format!("SELECT COALESCE(SUM(pg_column_size(a)),0)::bigint FROM (SELECT * FROM {schema}.accounts ORDER BY account_index LIMIT $1) a"))
+    let account_bytes: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(pg_column_size(a)),0)::bigint FROM (SELECT * FROM {schema}.accounts ORDER BY account_index LIMIT $1) a")))
         .bind((ENTRY_LIMIT+1) as i64).fetch_one(&mut *connection).await?;
     if account_bytes > types::BYTE_LIMIT as i64 {
         return Err(error::invalid(
             "reconciliation account registry byte limit exceeded",
         ));
     }
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT account_index,path,opened_on FROM {schema}.accounts ORDER BY account_index LIMIT $1"
-    ))
+    )))
     .bind((ENTRY_LIMIT + 1) as i64)
     .fetch_all(&mut *connection)
     .await?;
@@ -237,9 +237,9 @@ pub(super) async fn capture(
     // Verify every bounded entry: selecting by mutable posting or key bytes alone
     // could hide corruption which changed the field used by the selector. Expected
     // missing IDs are retained by the consumer even when this scan cannot find them.
-    let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
+    let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT entry_id FROM {schema}.entries ORDER BY entry_id LIMIT $1"
-    ))
+    )))
     .bind((ENTRY_LIMIT + 1) as i64)
     .fetch_all(&mut *connection)
     .await?;
@@ -248,7 +248,7 @@ pub(super) async fn capture(
     }
     let mut captured_bytes = account_bytes;
     for table in ["entries", "postings", "posting_dimensions"] {
-        let bytes:i64=sqlx::query_scalar(&format!("SELECT COALESCE(SUM(pg_column_size(t)),0)::bigint FROM {schema}.{table} t WHERE entry_id=ANY($1)"))
+        let bytes:i64=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(pg_column_size(t)),0)::bigint FROM {schema}.{table} t WHERE entry_id=ANY($1)")))
             .bind(&ids).fetch_one(&mut *connection).await?;
         captured_bytes = types::add(captured_bytes, bytes)?;
         if captured_bytes > types::BYTE_LIMIT as i64 {

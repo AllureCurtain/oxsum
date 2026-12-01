@@ -178,12 +178,12 @@ async fn detail(w: &World, dispute: Uuid) -> serde_json::Value {
 }
 
 async fn legs(w: &World, id: Uuid) -> serde_json::Value {
-    sqlx::query_scalar(&format!("SELECT jsonb_object_agg(path,minor) FROM (SELECT a.path,SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END)::bigint minor FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE entry_id=$1 AND layer='settled' GROUP BY a.path) q",w.wallet.tenant_id(),w.wallet.tenant_id()))
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT jsonb_object_agg(path,minor) FROM (SELECT a.path,SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END)::bigint minor FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE entry_id=$1 AND layer='settled' GROUP BY a.path) q",w.wallet.tenant_id(),w.wallet.tenant_id())))
         .bind(id).fetch_one(w.db.pool()).await.unwrap()
 }
 
 async fn totals(w: &World) -> serde_json::Value {
-    sqlx::query_scalar(&format!("SELECT jsonb_object_agg(path,minor) FROM (SELECT a.path,COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint minor FROM ledger_{}.accounts a LEFT JOIN ledger_{}.postings p USING(account_index) WHERE p.layer='settled' GROUP BY a.path) q",w.wallet.tenant_id(),w.wallet.tenant_id()))
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT jsonb_object_agg(path,minor) FROM (SELECT a.path,COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint minor FROM ledger_{}.accounts a LEFT JOIN ledger_{}.postings p USING(account_index) WHERE p.layer='settled' GROUP BY a.path) q",w.wallet.tenant_id(),w.wallet.tenant_id())))
         .fetch_one(w.db.pool()).await.unwrap()
 }
 
@@ -484,8 +484,8 @@ async fn bundle_promo_cancel_and_cash_rollback_together_then_reserved_promo_burn
     let dispute = open(&w, &order, 250).await;
     let before = totals(&w).await;
     let function = format!("fail_cash_{}", Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='dispute.resolve' AND NEW.target='{}' THEN RAISE EXCEPTION 'injected source cash audit failure'; END IF; RETURN NEW; END $$",dispute.dispute_id)).execute(w.db.pool()).await.unwrap();
-    sqlx::query(&format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()" )).execute(w.db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE FUNCTION oxsum.{function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='dispute.resolve' AND NEW.target='{}' THEN RAISE EXCEPTION 'injected source cash audit failure'; END IF; RETURN NEW; END $$",dispute.dispute_id))).execute(w.db.pool()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER {function} BEFORE INSERT ON oxsum.finance_audit FOR EACH ROW EXECUTE FUNCTION oxsum.{function}()" ))).execute(w.db.pool()).await.unwrap();
     assert!(
         w.db.resolve_order_dispute(
             &w.wallet,
@@ -508,14 +508,18 @@ async fn bundle_promo_cancel_and_cash_rollback_together_then_reserved_promo_burn
             .closed_at
             .is_none()
     );
-    sqlx::query(&format!("DROP TRIGGER {function} ON oxsum.finance_audit"))
-        .execute(w.db.pool())
-        .await
-        .unwrap();
-    sqlx::query(&format!("DROP FUNCTION oxsum.{function}()"))
-        .execute(w.db.pool())
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP TRIGGER {function} ON oxsum.finance_audit"
+    )))
+    .execute(w.db.pool())
+    .await
+    .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP FUNCTION oxsum.{function}()"
+    )))
+    .execute(w.db.pool())
+    .await
+    .unwrap();
     lose(&w, dispute.dispute_id).await;
     let closed = w.db.promo_lot(lot.lot_id).await.unwrap().unwrap();
     assert_eq!(closed.remaining_minor, 0);

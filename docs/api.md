@@ -1367,3 +1367,12 @@ return the existing retryable PoolBusy mapping. CapturedAt is the transaction
 start bound, not proof that every change committed later in that transaction's
 wall-clock duration is covered. Delta is against known estimates; its signed
 residual numerator/denominator must be retained alongside displayed decimal USD.
+
+### Reserved accounting evidence contract (#1271)
+
+The Cala integration branch adds explicit `AccountingEvidenceRecord` and
+`AccountingEvidenceProof` schemas before switching producers. The protocol
+identifier is `oxsum/accounting-evidence/v1`; evidence-only events have an empty
+transaction list and explicit event kind. These schemas are reserved in P1 and
+are not yet served by the existing entry-proof routes. A complete coordinated
+server/verifier/WASM/browser/SDK transition is required before activation.

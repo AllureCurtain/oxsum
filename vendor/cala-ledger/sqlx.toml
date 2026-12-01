@@ -1,0 +1,5 @@
+# oxsum change (not upstream): SQLx macros must keep upstream chrono types
+# when the embedding application also enables the time feature.
+[macros.preferred-crates]
+date-time = "chrono"
+numeric = "rust_decimal"

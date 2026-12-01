@@ -272,10 +272,12 @@ async fn sweep_stale_unchecked(pool: &sqlx::PgPool) {
             .execute(pool)
             .await;
         for name in stale {
-            let dropped = sqlx::query(&format!(r#"DROP DATABASE IF EXISTS "{name}" WITH (FORCE)"#))
-                .execute(pool)
-                .await
-                .is_ok();
+            let dropped = sqlx::query(sqlx::AssertSqlSafe(format!(
+                r#"DROP DATABASE IF EXISTS "{name}" WITH (FORCE)"#
+            )))
+            .execute(pool)
+            .await
+            .is_ok();
             if dropped {
                 eprintln!("oxsum-testkit: swept stale scratch database {name}");
             }
@@ -292,7 +294,7 @@ async fn create_database(admin_url: &str, name: &str) -> Option<bool> {
         .ok()?;
     // `name` is validated above: alphanumerics, underscores, and the
     // quoting make interpolation safe.
-    let result = sqlx::query(&format!(r#"CREATE DATABASE "{name}""#))
+    let result = sqlx::query(sqlx::AssertSqlSafe(format!(r#"CREATE DATABASE "{name}""#)))
         .execute(&pool)
         .await;
     pool.close().await;
@@ -305,9 +307,11 @@ async fn drop_database(admin_url: &str, name: &str) -> Option<bool> {
         .connect(admin_url)
         .await
         .ok()?;
-    let result = sqlx::query(&format!(r#"DROP DATABASE IF EXISTS "{name}""#))
-        .execute(&pool)
-        .await;
+    let result = sqlx::query(sqlx::AssertSqlSafe(format!(
+        r#"DROP DATABASE IF EXISTS "{name}""#
+    )))
+    .execute(&pool)
+    .await;
     pool.close().await;
     result.ok().map(|_| true)
 }
@@ -418,11 +422,13 @@ mod tests {
             .as_secs()
             - 2 * 24 * 60 * 60;
         let stale = format!("oxsum_test_probe_{stale_ts}_1");
-        sqlx::query(&format!(r#"DROP DATABASE IF EXISTS "{stale}""#))
-            .execute(&pool)
-            .await
-            .expect("pre-test cleanup");
-        sqlx::query(&format!(r#"CREATE DATABASE "{stale}""#))
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            r#"DROP DATABASE IF EXISTS "{stale}""#
+        )))
+        .execute(&pool)
+        .await
+        .expect("pre-test cleanup");
+        sqlx::query(sqlx::AssertSqlSafe(format!(r#"CREATE DATABASE "{stale}""#)))
             .execute(&pool)
             .await
             .expect("stale db created");
@@ -443,11 +449,13 @@ mod tests {
             .unwrap()
             .as_secs();
         let fresh = format!("oxsum_test_probe_{fresh_ts}_2");
-        sqlx::query(&format!(r#"DROP DATABASE IF EXISTS "{fresh}""#))
-            .execute(&pool)
-            .await
-            .expect("pre-test cleanup");
-        sqlx::query(&format!(r#"CREATE DATABASE "{fresh}""#))
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            r#"DROP DATABASE IF EXISTS "{fresh}""#
+        )))
+        .execute(&pool)
+        .await
+        .expect("pre-test cleanup");
+        sqlx::query(sqlx::AssertSqlSafe(format!(r#"CREATE DATABASE "{fresh}""#)))
             .execute(&pool)
             .await
             .expect("fresh db created");
@@ -461,7 +469,7 @@ mod tests {
         assert!(survived, "a fresh scratch database must not be swept");
 
         // Leave the cluster clean.
-        sqlx::query(&format!(r#"DROP DATABASE "{fresh}""#))
+        sqlx::query(sqlx::AssertSqlSafe(format!(r#"DROP DATABASE "{fresh}""#)))
             .execute(&pool)
             .await
             .expect("fresh db dropped");

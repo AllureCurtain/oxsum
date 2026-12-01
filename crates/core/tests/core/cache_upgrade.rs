@@ -23,7 +23,8 @@ async fn upgrading_discards_old_cache_rows_and_preserves_customer_receipts() {
         }
         let mut tx = db.pool().begin().await.unwrap();
         tx.execute("SET LOCAL search_path = ''").await.unwrap();
-        tx.execute(std::fs::read_to_string(&file).unwrap().as_str())
+        sqlx::raw_sql(sqlx::AssertSqlSafe(std::fs::read_to_string(&file).unwrap()))
+            .execute(&mut *tx)
             .await
             .unwrap();
         sqlx::query("INSERT INTO oxsum._migrations(version,name) VALUES($1,$1)")

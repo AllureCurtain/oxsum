@@ -308,9 +308,9 @@ pub(crate) async fn order_in(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
 ) -> Result<Option<PaymentOrder>, WalletError> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {ORDER_COLS} FROM oxsum.payment_orders WHERE order_id=$1 FOR UPDATE"
-    ))
+    )))
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?;
@@ -336,9 +336,9 @@ pub(crate) async fn fulfillment_in(
     tx: &mut Transaction<'_, Postgres>,
     order_id: Uuid,
 ) -> Result<Option<PaymentFulfillment>, WalletError> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {FULFILL_COLS} FROM oxsum.payment_fulfillments WHERE order_id=$1"
-    ))
+    )))
     .bind(order_id)
     .fetch_optional(&mut **tx)
     .await?;
@@ -730,9 +730,9 @@ impl Db {
         organization: Uuid,
         order_id: Uuid,
     ) -> Result<Option<PaymentOrder>, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {ORDER_COLS} FROM oxsum.payment_orders WHERE order_id=$1 AND organization_id=$2"
-        ))
+        )))
         .bind(order_id)
         .bind(organization)
         .fetch_optional(self.pool())
@@ -761,7 +761,7 @@ impl Db {
         {
             return Err(invalid("invalid payment order status filter"));
         }
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {ORDER_COLS} FROM oxsum.payment_orders \
              WHERE organization_id=$1 \
                AND ($4::text IS NULL OR purpose=$4) \
@@ -769,7 +769,7 @@ impl Db {
                AND ($2::uuid IS NULL OR (created_at, order_id) < \
                     (SELECT created_at, order_id FROM oxsum.payment_orders WHERE order_id=$2)) \
              ORDER BY created_at DESC, order_id DESC LIMIT $3"
-        ))
+        )))
         .bind(organization)
         .bind(after)
         .bind(limit + 1)
@@ -812,7 +812,7 @@ impl Db {
         {
             return Err(invalid("invalid payment order status filter"));
         }
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {ORDER_COLS} FROM oxsum.payment_orders \
              WHERE ($3::uuid IS NULL OR organization_id=$3) \
                AND ($4::text IS NULL OR purpose=$4) \
@@ -820,7 +820,7 @@ impl Db {
                AND ($1::uuid IS NULL OR (created_at, order_id) < \
                     (SELECT created_at, order_id FROM oxsum.payment_orders WHERE order_id=$1)) \
              ORDER BY created_at DESC, order_id DESC LIMIT $2"
-        ))
+        )))
         .bind(after)
         .bind(limit + 1)
         .bind(organization)
@@ -848,9 +848,9 @@ impl Db {
         &self,
         order_id: Uuid,
     ) -> Result<Option<PaymentFulfillment>, WalletError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {FULFILL_COLS} FROM oxsum.payment_fulfillments WHERE order_id=$1"
-        ))
+        )))
         .bind(order_id)
         .fetch_optional(self.pool())
         .await?;
@@ -1220,7 +1220,7 @@ impl Db {
         if !(1..=100).contains(&limit) {
             return Err(invalid("limit must be 1..100"));
         }
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {ORDER_COLS} FROM oxsum.payment_orders \
              WHERE status='paid' AND (purpose <> 'bundle' OR bundle_offer IS NOT NULL) \
                AND (purpose='plan_period' OR (NOT EXISTS(SELECT 1 FROM oxsum.disputes d WHERE d.order_id=payment_orders.order_id AND d.state='lost') AND NOT EXISTS(SELECT 1 FROM oxsum.nonplan_refund_effects e WHERE e.order_id=payment_orders.order_id))) \
@@ -1230,7 +1230,7 @@ impl Db {
                AND NOT EXISTS(SELECT 1 FROM oxsum.refunds r WHERE r.order_id=payment_orders.order_id \
                  AND (r.state IN ('requested','provider_pending','succeeded') OR EXISTS(SELECT 1 FROM oxsum.plan_refund_effects e WHERE e.refund_id=r.refund_id))))) \
              ORDER BY created_at LIMIT $1"
-        ))
+        )))
         .bind(limit)
         .fetch_all(self.pool())
         .await?;

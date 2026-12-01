@@ -10,6 +10,7 @@
 #[cfg(test)]
 extern crate self as oxsum_core;
 
+mod accounting;
 mod adapters;
 mod anomaly;
 mod audit;
@@ -45,6 +46,7 @@ mod entitlement;
 mod error;
 mod evidence;
 mod experiments;
+mod financial_evidence;
 mod financial_facts;
 mod financial_reconciliation;
 mod groups;

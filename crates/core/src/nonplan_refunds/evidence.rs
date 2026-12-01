@@ -237,7 +237,7 @@ pub(crate) async fn return_entry_in(
     let key = format!("order-refund/{refund}");
     let id = *crate::entry_id_for(&key).as_uuid();
     let tenant = wallet.tenant_id();
-    let rows = sqlx::query(&format!("SELECT entry_id,idempotency_key,encode(content_hash,'hex') AS hash,reverses,log_index,booking_date FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2"))
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT entry_id,idempotency_key,encode(content_hash,'hex') AS hash,reverses,log_index,booking_date FROM ledger_{tenant}.entries WHERE entry_id=$1 OR idempotency_key=$2")))
         .bind(id).bind(key.as_bytes()).fetch_all(&mut **tx).await?;
     if rows.is_empty() {
         return Ok(None);
@@ -255,9 +255,9 @@ pub(crate) async fn return_entry_in(
     if wallet.verified_source_hash_in(tx, id).await?.as_deref() != Some(hash.as_str()) {
         return Err(review("retained Cash content hash differs"));
     }
-    let reversed: bool = sqlx::query_scalar(&format!(
+    let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)"
-    ))
+    )))
     .bind(id)
     .fetch_one(&mut **tx)
     .await?;
@@ -273,7 +273,7 @@ pub(crate) async fn return_entry_in(
         suspense: 0,
         cash: 0,
     };
-    let postings = sqlx::query(&format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1"))
+    let postings = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1")))
         .bind(id).fetch_all(&mut **tx).await?;
     for posting in postings {
         let amount: i64 = posting.try_get("amount_minor")?;

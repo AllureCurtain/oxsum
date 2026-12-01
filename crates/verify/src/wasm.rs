@@ -477,3 +477,43 @@ pub fn verify_sale_head_js(json: &str) -> Result<String, JsError> {
         Err(error) => Err(JsError::new(&error.to_string())),
     }
 }
+
+/// Verify a versioned accounting record against retained scope, hash and head.
+/// This performs the same pure check as native Rust; signatures and complete
+/// balance history require their separate trust inputs.
+#[wasm_bindgen(js_name = verifyAccountingEvidence)]
+pub fn verify_accounting_evidence_js(
+    record_json: &str,
+    origin: &str,
+    customer: &str,
+    retained_hash: &str,
+    proof_json: &str,
+    head_json: &str,
+) -> Result<String, JsError> {
+    let record: crate::accounting::Record = serde_json::from_str(record_json)
+        .map_err(|_| JsError::new("accounting record did not parse"))?;
+    let customer = customer
+        .parse()
+        .map_err(|_| JsError::new("customer UUID did not parse"))?;
+    let proof: crate::accounting::Inclusion = serde_json::from_str(proof_json)
+        .map_err(|_| JsError::new("inclusion proof did not parse"))?;
+    let head =
+        serde_json::from_str(head_json).map_err(|_| JsError::new("tree head did not parse"))?;
+    let hash = expected_hash(retained_hash)?;
+    Ok(
+        match crate::accounting::verify_record(
+            &record,
+            origin,
+            customer,
+            hash,
+            &proof.into(),
+            &head,
+        ) {
+            Ok(()) => verdict(
+                true,
+                "accounting record matches retained scope and hash and is included",
+            ),
+            Err(error) => verdict(false, error.to_string()),
+        },
+    )
+}

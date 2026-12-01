@@ -660,7 +660,7 @@ async fn correction_apply_daily_successor_recognizes_only_remaining_service() {
 }
 
 async fn net(w: &World, path: &str) -> i64 {
-    sqlx::query_scalar(&format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) JOIN ledger_{}.entries e USING(entry_id) WHERE a.path=$1 AND p.layer='settled' AND e.log_index IS NOT NULL",w.tenant,w.tenant,w.tenant)).bind(path).fetch_one(w.db.pool()).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) JOIN ledger_{}.entries e USING(entry_id) WHERE a.path=$1 AND p.layer='settled' AND e.log_index IS NOT NULL",w.tenant,w.tenant,w.tenant))).bind(path).fetch_one(w.db.pool()).await.unwrap()
 }
 async fn facts(w: &World) -> crate::FinancialFacts {
     w.db.financial_facts(&FactFilter {
@@ -1488,7 +1488,7 @@ async fn recognition_effects_book_today_when_service_days_are_old() {
     recognize(&w, OffsetDateTime::now_utc()).await;
     let bad:i64=sqlx::query_scalar("SELECT count(*) FROM oxsum.plan_accounting_effects WHERE plan_period_id=$1 AND kind='recognition' AND (booked_on<>$2 OR service_day>=$2)").bind(w.period.plan_period_id).bind(today).fetch_one(w.db.pool()).await.unwrap();
     assert_eq!(bad, 0);
-    let wrong:i64=sqlx::query_scalar(&format!("SELECT count(*) FROM oxsum.plan_accounting_effects a JOIN ledger_{}.entries e ON e.entry_id=a.entry_id WHERE a.plan_period_id=$1 AND a.kind='recognition' AND e.booking_date<>$2",w.tenant)).bind(w.period.plan_period_id).bind(today).fetch_one(w.db.pool()).await.unwrap();
+    let wrong:i64=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM oxsum.plan_accounting_effects a JOIN ledger_{}.entries e ON e.entry_id=a.entry_id WHERE a.plan_period_id=$1 AND a.kind='recognition' AND e.booking_date<>$2",w.tenant))).bind(w.period.plan_period_id).bind(today).fetch_one(w.db.pool()).await.unwrap();
     assert_eq!(wrong, 0);
 }
 
@@ -2026,7 +2026,7 @@ async fn tiny_month_end_fees_keep_exact_final_remainder_in_real_entries() {
         let totals = super::totals_in(&mut tx, &accounting).await.unwrap();
         assert_eq!((totals.earned, totals.deferred), (fee, 0));
         tx.commit().await.unwrap();
-        let sum:i64=sqlx::query_scalar(&format!("SELECT COALESCE(SUM(p.amount_minor),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path='Income:PlanFees' AND p.direction='C' AND p.layer='settled'",user.organization.tenant_id,user.organization.tenant_id)).fetch_one(w.db.pool()).await.unwrap();
+        let sum:i64=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(p.amount_minor),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path='Income:PlanFees' AND p.direction='C' AND p.layer='settled'",user.organization.tenant_id,user.organization.tenant_id))).fetch_one(w.db.pool()).await.unwrap();
         assert_eq!(sum, fee);
     }
 }

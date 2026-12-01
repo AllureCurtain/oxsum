@@ -806,10 +806,10 @@ async fn the_v6_description_recomputes_and_a_tampered_one_does_not() {
         .unwrap();
     // The settlement entry's description as the ledger stored it — the
     // derivable entry id names it directly.
-    let description: String = sqlx::query_scalar(&format!(
+    let description: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT description FROM ledger_{}.entries WHERE entry_id = $1",
         w.tenant_id
-    ))
+    )))
     .bind(outcome.settlement_id)
     .fetch_one(w.db.pool())
     .await

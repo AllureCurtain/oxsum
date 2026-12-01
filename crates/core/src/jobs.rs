@@ -619,7 +619,7 @@ impl Db {
     /// `running` past [`CLAIM_LEASE_SECS`] belonged to a worker that died mid-run
     /// and is claimed again.
     pub async fn claim_due_jobs(&self, limit: i64) -> Result<Vec<Job>, WalletError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "WITH due AS ( \
                  SELECT job_id FROM oxsum.jobs \
                  WHERE (status = 'pending' AND run_at <= now()) \
@@ -631,7 +631,7 @@ impl Db {
              SET status = 'running', claimed_at = now() \
              FROM due WHERE j.job_id = due.job_id \
              RETURNING {JOB_COLS}"
-        ))
+        )))
         .fetch_all(self.pool())
         .await?;
         rows.iter().map(job_from_row).collect()
@@ -721,7 +721,7 @@ impl Db {
         claimed_at: OffsetDateTime,
         error: &str,
     ) -> Result<Option<JobOutcome>, WalletError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE oxsum.jobs SET \
                  attempts = attempts + 1, \
                  last_error = $3, \
@@ -732,7 +732,7 @@ impl Db {
                  finished_at = CASE WHEN attempts + 1 >= {MAX_ATTEMPTS} THEN now() ELSE NULL END \
              WHERE job_id = $1 AND claimed_at = $2 \
              RETURNING status, run_at"
-        ))
+        )))
         .bind(job_id)
         .bind(claimed_at)
         .bind(error)
@@ -760,22 +760,22 @@ impl Db {
         retention: &Retention,
     ) -> Result<RetentionReport, WalletError> {
         let mut report = RetentionReport::default();
-        let expired = sqlx::query(&format!(
+        let expired = sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM oxsum.idempotency_records WHERE (organization_id, idempotency_key) IN ( \
                  SELECT organization_id, idempotency_key FROM oxsum.idempotency_records \
                  WHERE expires_at <= now() LIMIT {RETENTION_BATCH})"
-        ))
+        )))
         .execute(self.pool())
         .await?;
         report.idempotency_records = expired.rows_affected();
 
         let raw_cutoff = OffsetDateTime::now_utc() - Duration::days(retention.provider_raw_days);
-        let nulled = sqlx::query(&format!(
+        let nulled = sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE oxsum.usage_records SET usage_details = usage_details - 'provider_raw' \
              WHERE request_id IN ( \
                  SELECT request_id FROM oxsum.usage_records \
                  WHERE usage_details ? 'provider_raw' AND settled_at <= $1 LIMIT {RETENTION_BATCH})"
-        ))
+        )))
         .bind(raw_cutoff)
         .execute(self.pool())
         .await?;
@@ -783,12 +783,12 @@ impl Db {
 
         let deliveries_cutoff =
             OffsetDateTime::now_utc() - Duration::days(retention.deliveries_days);
-        let deliveries = sqlx::query(&format!(
+        let deliveries = sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM oxsum.webhook_deliveries WHERE delivery_id IN ( \
                  SELECT delivery_id FROM oxsum.webhook_deliveries \
                  WHERE status IN ('delivered', 'failed') \
                    AND COALESCE(delivered_at, next_attempt_at) <= $1 LIMIT {RETENTION_BATCH})"
-        ))
+        )))
         .bind(deliveries_cutoff)
         .execute(self.pool())
         .await?;
@@ -797,22 +797,22 @@ impl Db {
         // The Solana rail's inbound-webhook dedup claims the same deliveries
         // window its migration documents (issue #1187): one signature row per
         // pushed transaction, aged out by `received_at`.
-        let solana_deliveries = sqlx::query(&format!(
+        let solana_deliveries = sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM oxsum.solana_webhook_deliveries WHERE signature IN ( \
                  SELECT signature FROM oxsum.solana_webhook_deliveries \
                  WHERE received_at <= $1 LIMIT {RETENTION_BATCH})"
-        ))
+        )))
         .bind(deliveries_cutoff)
         .execute(self.pool())
         .await?;
         report.solana_webhook_deliveries = solana_deliveries.rows_affected();
 
         let jobs_cutoff = OffsetDateTime::now_utc() - Duration::days(retention.jobs_days);
-        let jobs = sqlx::query(&format!(
+        let jobs = sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM oxsum.jobs WHERE job_id IN ( \
                  SELECT job_id FROM oxsum.jobs \
                  WHERE status IN ('done', 'dead') AND finished_at <= $1 LIMIT {RETENTION_BATCH})"
-        ))
+        )))
         .bind(jobs_cutoff)
         .execute(self.pool())
         .await?;
@@ -820,11 +820,11 @@ impl Db {
 
         let request_log_cutoff =
             OffsetDateTime::now_utc() - Duration::days(retention.request_log_days);
-        let request_log = sqlx::query(&format!(
+        let request_log = sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM oxsum.request_log WHERE (request_id, tenant_id) IN ( \
                  SELECT request_id, tenant_id FROM oxsum.request_log \
                  WHERE created_at <= $1 LIMIT {RETENTION_BATCH})"
-        ))
+        )))
         .bind(request_log_cutoff)
         .execute(self.pool())
         .await?;

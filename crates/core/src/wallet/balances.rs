@@ -140,7 +140,7 @@ impl Wallet {
                                WHERE f.entry_id = p.entry_id AND f.account_index = $5)",
             schema = self.tenant_id,
         );
-        let flow: i64 = sqlx::query_scalar(&sql)
+        let flow: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(self.credit_line.index() as i32)
             .bind(direction)
             .bind(from)
@@ -169,7 +169,7 @@ impl Wallet {
              WHERE entry_id = ANY($1) AND log_index IS NOT NULL",
             schema = self.tenant_id,
         );
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
             .bind(entry_ids)
             .fetch_one(&mut *conn)
             .await?;
@@ -319,7 +319,7 @@ impl Wallet {
                                WHERE f.entry_id = p.entry_id AND f.account_index = $4)",
             schema = self.tenant_id,
         );
-        let spend: i64 = sqlx::query_scalar(&sql)
+        let spend: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
             .bind(vec![
                 self.wallet.index() as i32,
                 self.bonus.index() as i32,

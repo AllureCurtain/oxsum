@@ -209,10 +209,10 @@ async fn application_key_routes_enforce_machine_namespace_and_one_time_secrets()
         .await
         .unwrap()
         .unwrap();
-    let recorded: Vec<u8> = sqlx::query_scalar(&format!(
+    let recorded: Vec<u8> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT content_hash FROM ledger_{}.entries WHERE entry_id=$1",
         organization.tenant_id
-    ))
+    )))
     .bind(entry)
     .fetch_one(db.pool())
     .await

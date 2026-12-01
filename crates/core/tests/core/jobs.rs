@@ -848,9 +848,9 @@ async fn a_close_month_pass_records_each_organizations_outcome() {
         .await,
         Err(WalletError::Conflict(_))
     ));
-    let sealed_after_stale: i64 = sqlx::query_scalar(&format!(
+    let sealed_after_stale: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM ledger_{victim_tenant}.seals WHERE period_id = $1"
-    ))
+    )))
     .bind(&earlier)
     .fetch_one(db.pool())
     .await

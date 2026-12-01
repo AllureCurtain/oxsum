@@ -5346,3 +5346,58 @@ immutable receipt for replay without repeating provider I/O. The portal uses a
 selected ID to start the existing model editor with blank rates and output
 limit; saving a version and configuring customer sale and access remain
 separate operator decisions.
+
+## 2026-11-29 — Cala integration foundation and explicit credit unit (#1271)
+
+The accepted integration direction is Cala 0.37.0 embedded in the existing
+binary, with shared physical tables and a single SQLx 0.9.1 graph. The final
+contract is retained in `docs/cala-integration/final-plan.md`. P1–P4 are dependent
+review units (#1271–#1274); intermediate branches are not deployable and do not
+constitute an accounting cutover. Existing databases and experiment artifacts
+remain intact. There is no production historical-data migration or dual writer.
+
+The `accounting` adapter owns scoped mappings and hook-capable `FinancialOp`;
+`financial_evidence` owns customer-local canonical/Merkle storage. Customer
+financial SQL, actual Cala effects, source closure and evidence share one final
+COMMIT. Domain helpers borrow its connection; Cala receives its hook buffer.
+Supported savepoints retain/discard hooks with SQL. An uncertain commit is
+confirmed by original durable identity; rollback notification never causes an
+unconditional compensating financial write. The final runtime removes the
+vendored doubleentry PostgreSQL writer; pure Merkle/witness/canonical helpers
+remain independently useful. P1 temporarily retains the existing runtime while
+introducing and testing the foundation, and explicitly does not claim readiness.
+
+Credits have their own static Currency variant/code `OXSUM_CREDIT_MINOR`.
+One engine unit is one integer minor unit (one million per displayed credit).
+Exact scale-zero Decimal writes and checked reads refuse fractional or overflowing
+values; USD/BTC/XTS are not aliases. The vendor patch preserves Copy, code-based
+equality/order/hash, CEL and serde. The package's optional JSON schema feature
+also needs chrono04/rust_decimal1 support for its existing public field types.
+
+Production enables both SQLx time and chrono. Cala/job/obix macro crates need
+package-local `sqlx.toml` selecting chrono, with SQLx's `sqlx-toml` feature enabled;
+otherwise unifying features makes upstream chrono queries infer time types and
+fail compilation. Vendored package manifests have their own empty workspace
+because SQLx's metadata lookup in a nested repository worktree otherwise resolves
+the outer checkout. No transaction bridge or financial algorithm patch is used.
+Rust 1.98 and 1.99.1 both compile the initial unified core graph; newer checks and
+release/codegen evidence are tracked separately in the integration reports.
+
+SQLx 0.9 requires an explicit trust assertion for constructed SQL. Existing
+queries interpolate fixed column lists, checked numeric limits, quoted engine
+identifiers or validated tenant namespaces; data values remain bound. The
+compatibility change marks these sites with `AssertSqlSafe`, including the
+vendored doubleentry conformance path, without changing their SQL semantics.
+Each modified doubleentry site carries the required upstream-departure comment;
+its conformance suite remains a required validation gate. Dynamic customer schema
+queries are temporary and listed for removal in P3, not accepted as Cala storage.
+
+The unified release build reproduced obix 0.21.1's two layout-depth failures
+at depth 130. Retain the experiment's `recursion_limit = "256"` source attribute
+with its removal condition; it changes no SQL, posting or hook behavior.
+
+The enabled optional SQLite conformance path also requires owned SQL trust
+assertions and the removal of SQLx's obsolete `SqliteArguments` lifetime.
+These are API compatibility changes only, marked at each modified site. The
+PostgreSQL, SQLite, pure property and witness suites pass together; optional
+Iceberg cold-tier coverage is outside the enabled runtime graph.

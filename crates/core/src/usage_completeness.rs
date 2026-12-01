@@ -202,10 +202,10 @@ impl Db {
         // Where each shown row belongs: its settlement entry's booking day.
         let ids: Vec<Uuid> = rows.iter().map(|row| row.entry_id).collect();
         let ledger = format!("ledger_{}", tenant_id.replace('"', "\"\""));
-        let dated: Vec<(Uuid, time::Date)> = sqlx::query_as(&format!(
+        let dated: Vec<(Uuid, time::Date)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT entry_id, booking_date FROM \"{ledger}\".entries \
              WHERE entry_id = ANY($1)"
-        ))
+        )))
         .bind(&ids)
         .fetch_all(self.pool())
         .await?;
