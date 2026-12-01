@@ -105,7 +105,8 @@ async fn close(w: &World) -> InvoiceJournal {
         .remove(0)
 }
 async fn net(w: &World, path: &str) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a ON a.account_index=p.account_index JOIN ledger_{}.entries e ON e.entry_id=p.entry_id WHERE a.path=$1 AND p.layer='settled' AND e.log_index IS NOT NULL",w.tenant,w.tenant,w.tenant))).bind(path).fetch_one(w.db.pool()).await.unwrap()
+    sqlx::query_scalar("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$1) p JOIN (SELECT * FROM oxsum.accounting_account_rows WHERE tenant_id=$1) a ON a.account_index=p.account_index JOIN (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1) e ON e.entry_id=p.entry_id WHERE a.path=$2 AND p.layer='settled' AND e.log_index IS NOT NULL")
+        .bind(&w.tenant).bind(path).fetch_one(w.db.pool()).await.unwrap()
 }
 async fn reserve(w: &World, amount: i64) -> oxsum_core::OrderRefund {
     let r =
@@ -478,45 +479,24 @@ async fn h3_partial_legacy_bill_keeps_its_debt_after_a_real_cash_refund() {
 }
 
 async fn legacy_refund_entry(w: &World, refund: Uuid, amount: i64, credit: &str) {
-    use doubleentry::storage::postgres::PostgresStore;
-    use doubleentry::{
-        AccountRegistry, Amount, Currency, Draft, Entry, EntryBatch, IdempotencyKey, LedgerId,
-        LedgerPolicy, LedgerStore, SealContext,
-    };
-    let store = PostgresStore::<6>::new(
-        w.db.pool().clone(),
-        LedgerId::new(format!("tenant-{}", w.tenant)).unwrap(),
-    )
-    .in_schema(&format!("ledger_{}", w.tenant));
-    let registry = AccountRegistry::from_records(store.accounts().await.unwrap()).unwrap();
-    let account = |path: &str| {
-        registry
-            .records()
-            .iter()
-            .find(|r| r.account.path.to_string() == path)
-            .unwrap()
-            .id
-    };
-    let key = format!("order-refund-plan/{refund}");
-    let draft = Entry::<Draft, 6>::new(
-        oxsum_core::entry_id_for(&key),
-        IdempotencyKey::new(key.into_bytes()).unwrap(),
+    use oxsum_verify::accounting::{Direction, Layer, Purpose};
+    let credit: Purpose = serde_json::from_value(serde_json::json!(credit)).unwrap();
+    let mut op = oxsum_core::FinancialOp::begin(w.db.pool()).await.unwrap();
+    oxsum_core::test_fixtures::post_in(
+        w.db.pool(),
+        &mut op,
+        &w.tenant,
+        &format!("order-refund-plan/{refund}"),
         OffsetDateTime::now_utc().date(),
+        &[
+            (Purpose::Discounts, Layer::Settled, Direction::Debit, amount),
+            (credit, Layer::Settled, Direction::Credit, amount),
+        ],
+        None,
     )
-    .debit(
-        account("Income:Discounts"),
-        Amount::from_minor(amount),
-        Currency::USD,
-    )
-    .credit(account(credit), Amount::from_minor(amount), Currency::USD);
-    let sealed = draft
-        .seal(&SealContext {
-            accounts: &registry,
-            calendar: &store.calendar().await.unwrap(),
-            policy: &LedgerPolicy::default(),
-        })
-        .unwrap();
-    store.append(&EntryBatch::single(sealed)).await.unwrap();
+    .await
+    .unwrap();
+    op.commit().await.unwrap();
 }
 
 #[tokio::test]
@@ -527,8 +507,10 @@ async fn legacy_wrong_receivable_refund_appends_cash_correction_and_retains_entr
     w.db.rollover_due_subscriptions().await.unwrap();
     let r = reserve(&w, 2_000_000).await;
     legacy_refund_entry(&w, r.refund_id, 2_000_000, "Assets:Receivables").await;
-    let original =
-        *oxsum_core::entry_id_for(&format!("order-refund-plan/{}", r.refund_id)).as_uuid();
+    let original = *w
+        .wallet
+        .event_id_for(&format!("order-refund-plan/{}", r.refund_id))
+        .as_uuid();
     sqlx::query("INSERT INTO oxsum.invoice_journal_lines(line_id,journal_id,kind,amount_minor,description,source_ref) VALUES($1,$2,'discount',-2000000,'legacy buggy refund',$3)")
         .bind(Uuid::new_v4()).bind(id).bind(r.note_id).execute(w.db.pool()).await.unwrap();
     sqlx::query("UPDATE oxsum.invoice_journals SET total_minor=2000000,settled_minor=2000000 WHERE journal_id=$1").bind(id).execute(w.db.pool()).await.unwrap();
@@ -626,8 +608,10 @@ async fn a_correct_legacy_cash_refund_only_repairs_its_missing_statement_project
     let j = close(&w).await;
     let r = reserve(&w, 1_000_000).await;
     legacy_refund_entry(&w, r.refund_id, 1_000_000, "Assets:Cash").await;
-    let original =
-        *oxsum_core::entry_id_for(&format!("order-refund-plan/{}", r.refund_id)).as_uuid();
+    let original = *w
+        .wallet
+        .event_id_for(&format!("order-refund-plan/{}", r.refund_id))
+        .as_uuid();
     sqlx::query("INSERT INTO oxsum.invoice_journal_lines(line_id,journal_id,kind,amount_minor,description,source_ref) VALUES($1,$2,'discount',-1000000,'legacy cash refund',$3)")
         .bind(Uuid::new_v4()).bind(j.journal_id).bind(r.note_id).execute(w.db.pool()).await.unwrap();
     sqlx::query("UPDATE oxsum.invoice_journals SET total_minor=1500000,settled_minor=1500000 WHERE journal_id=$1").bind(j.journal_id).execute(w.db.pool()).await.unwrap();
@@ -726,9 +710,10 @@ async fn recovery_rejects_unconfirmed_or_wrong_wallet_sources_without_writes() {
         .is_err()
     );
     let e = event(&w, &r, MerchantEventKind::RefundSucceeded).await;
-    let other = Wallet::open(w.db.pool().clone(), &Uuid::new_v4().simple().to_string())
-        .await
-        .unwrap();
+    let foreign = Uuid::new_v4();
+    let tenant = foreign.simple().to_string();
+    sqlx::query("INSERT INTO oxsum.organizations(organization_id,name,tenant_id,kind) VALUES($1,'Foreign fixture',$2,'personal')").bind(foreign).bind(&tenant).execute(w.db.pool()).await.unwrap();
+    let other = Wallet::open(w.db.pool().clone(), &tenant).await.unwrap();
     assert!(
         w.db.apply_refund_event(&other, &e, OffsetDateTime::now_utc().date())
             .await

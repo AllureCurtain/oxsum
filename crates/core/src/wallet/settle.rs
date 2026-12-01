@@ -1,13 +1,12 @@
 //! Settlement: discharging a hold into priced usage, day-anchor aware.
 
-use crate::error::{WalletError, invalid};
-use doubleentry::{Draft, Entry, Layer, Posting, Provenance};
+use crate::accounting::{Action, Intent, IntentLeg};
 
-use super::{
-    Credits, Receipt, SCALE, Wallet, currency, description_of, entry_id_for, idem,
-    settlement_key_for,
-};
-use doubleentry::LedgerStore;
+use crate::error::{WalletError, invalid};
+use doubleentry::{Layer, Provenance};
+
+use super::{Credits, Receipt, Wallet, currency, description_of, idem, settlement_key_for};
+
 use time::Date;
 
 impl Wallet {
@@ -73,9 +72,10 @@ impl Wallet {
         }
         let held = Credits::from_minor(promo_held + bonus_held + wallet_held + credit_held);
         let settle_key = settlement_key_for(hold_key);
-        let mut draft =
-            Entry::<Draft, SCALE>::new(entry_id_for(&settle_key), idem(&settle_key)?, on)
-                .with_description(description_of(description)?);
+        let mut draft = Intent::new(self.event_id_for(&settle_key), idem(&settle_key)?, on)
+            .for_action(Action::Settle)
+            .reservation(hold_key)
+            .with_description(description_of(description)?);
         // The settlement attributes to the key the hold attributed to: the release side and
         // the settled charge side both count toward that key's committed spend, with no
         // caller input to get wrong. A hold taken before key attribution existed settles
@@ -101,12 +101,13 @@ impl Wallet {
         ] {
             if held_part > 0 {
                 draft = draft.post(
-                    Posting::credit(account, Credits::from_minor(held_part), currency())
+                    IntentLeg::credit(account, Credits::from_minor(held_part), currency())
                         .in_layer(Layer::Pending),
                 );
             }
         }
-        draft = draft.post(Posting::debit(self.revenue, held, currency()).in_layer(Layer::Pending));
+        draft =
+            draft.post(IntentLeg::debit(self.revenue, held, currency()).in_layer(Layer::Pending));
         if actual_minor > 0 {
             // The charge draws the promo pool first — it is the money that can
             // expire — then the bonus pool, the purchased wallet, then the
@@ -136,7 +137,8 @@ impl Wallet {
         // row updates run before the entry; the burn posts after it, because
         // the release's pending credits are what let the burn's settled debit
         // keep the pool's `FundedReservations` invariant.
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx =
+            crate::FinancialOp::for_customer(self.store.pool(), self.store.scope.customer).await?;
         // `consume_promo_draws_in` locks promo_draws and promo_lots rows; the
         // append lock goes first so the settlement cannot invert against a
         // hold pinning those rows under the same lock (issue #723). A hold
@@ -194,14 +196,15 @@ impl Wallet {
     /// or roll back.
     pub async fn settle_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         hold_key: &str,
         description: &str,
         actual_minor: i64,
         on: Date,
     ) -> Result<Receipt, WalletError> {
         idem(hold_key)?;
-        if self.day_is_anchored_in(tx, on).await? {
+        self.lock_append_in(tx).await?;
+        if self.day_is_anchored_in(tx.connection(), on).await? {
             return Err(WalletError::DaySealed);
         }
         if actual_minor < 0 {
@@ -216,7 +219,7 @@ impl Wallet {
             credit_held,
             outstanding_actor,
             outstanding_correlation,
-        ) = self.outstanding_hold_in(tx, hold_key).await?;
+        ) = self.outstanding_hold_in(tx.connection(), hold_key).await?;
         if actual_minor > promo_held + bonus_held + wallet_held + credit_held {
             return Err(WalletError::InvalidInput(
                 "actual must be within 0..=held".into(),
@@ -224,9 +227,10 @@ impl Wallet {
         }
         let held = Credits::from_minor(promo_held + bonus_held + wallet_held + credit_held);
         let settle_key = settlement_key_for(hold_key);
-        let mut draft =
-            Entry::<Draft, SCALE>::new(entry_id_for(&settle_key), idem(&settle_key)?, on)
-                .with_description(description_of(description)?);
+        let mut draft = Intent::new(self.event_id_for(&settle_key), idem(&settle_key)?, on)
+            .for_action(Action::Settle)
+            .reservation(hold_key)
+            .with_description(description_of(description)?);
         if outstanding_actor.is_some() || outstanding_correlation.is_some() {
             let mut provenance = Provenance::none();
             if let Some(actor) = outstanding_actor {
@@ -245,12 +249,13 @@ impl Wallet {
         ] {
             if held_part > 0 {
                 draft = draft.post(
-                    Posting::credit(account, Credits::from_minor(held_part), currency())
+                    IntentLeg::credit(account, Credits::from_minor(held_part), currency())
                         .in_layer(Layer::Pending),
                 );
             }
         }
-        draft = draft.post(Posting::debit(self.revenue, held, currency()).in_layer(Layer::Pending));
+        draft =
+            draft.post(IntentLeg::debit(self.revenue, held, currency()).in_layer(Layer::Pending));
         if actual_minor > 0 {
             let promo_take = actual_minor.min(promo_held);
             let bonus_take = (actual_minor - promo_take).min(bonus_held);
@@ -299,9 +304,8 @@ impl Wallet {
     /// Whether the daily usage anchor has sealed `day` for this ledger's
     /// organization (issue #340).
     ///
-    /// A wallet opened over a bare ledger schema — the generative tests'
-    /// model-only world — has no `oxsum` tables at all: the seal cannot exist
-    /// there, so the check answers "not sealed" instead of failing the write.
+    /// The table-presence check retains the historical isolated fixture read
+    /// behavior. Normal Cala startup requires the complete application layout.
     async fn day_is_anchored(&self, day: Date) -> Result<bool, WalletError> {
         let table: Option<String> =
             sqlx::query_scalar("SELECT to_regclass('oxsum.usage_anchors')::text")
@@ -335,7 +339,7 @@ impl Wallet {
         &self,
         hold_key: &str,
     ) -> Result<super::transaction_reads::HoldParts, WalletError> {
-        let Some(stored) = self.store.get(entry_id_for(hold_key)).await? else {
+        let Some(stored) = self.store.get(self.event_id_for(hold_key)).await? else {
             return Err(WalletError::HoldNotFound(format!(
                 "no hold under key {hold_key:?}"
             )));
@@ -346,10 +350,8 @@ impl Wallet {
     /// record a turn with no wallet hold still needs — a fully entitlement- or
     /// grant-covered call that served with zero wallet funds.
     ///
-    /// Shaped like the statement- and usage-day anchors: a 1-minor balanced
-    /// `Equity:Adjustments` debit/credit in the *settled* layer, so the marker
-    /// is metadata, not money — no pool moves, no pending reservation, no
-    /// revenue. The idempotency key is `settlement_key_for(hold_key)`, the same
+    /// Like statement and usage-day anchors, this is an evidence-only event
+    /// with no Cala transaction, money legs or invented monetary amount. The idempotency key is `settlement_key_for(hold_key)`, the same
     /// figure a wallet-hold settlement derives, so a replayed receipt and a
     /// raced settlement of the same turn cannot both land. The description is
     /// the ordinary [`crate::Settlement::description`] record — `charged: 0`,
@@ -397,14 +399,15 @@ impl Wallet {
     /// As [`usage_receipt`](Self::usage_receipt).
     pub async fn usage_receipt_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         hold_key: &str,
         description: &str,
         actor: Option<&str>,
         correlation: Option<&str>,
         on: Date,
     ) -> Result<Receipt, WalletError> {
-        if self.day_is_anchored_in(tx, on).await? {
+        self.lock_append_in(tx).await?;
+        if self.day_is_anchored_in(tx.connection(), on).await? {
             return Err(WalletError::DaySealed);
         }
         let draft = self.usage_receipt_draft(hold_key, description, actor, correlation, on)?;
@@ -415,7 +418,7 @@ impl Wallet {
             other => other,
         }
     }
-    /// The receipt's draft: the 1-minor balanced adjustments marker carrying
+    /// The receipt's draft: the evidence-only closure marker carrying
     /// the settlement description and the turn's provenance. Shared by
     /// [`usage_receipt`](Self::usage_receipt) and
     /// [`usage_receipt_in`](Self::usage_receipt_in).
@@ -426,17 +429,13 @@ impl Wallet {
         actor: Option<&str>,
         correlation: Option<&str>,
         on: Date,
-    ) -> Result<Entry<Draft, SCALE>, WalletError> {
+    ) -> Result<Intent, WalletError> {
         idem(hold_key)?;
         let settle_key = settlement_key_for(hold_key);
-        // The marker amount is immaterial — 1 minor like the other anchors —
-        // and balanced on one account: the entry is the receipt, not a charge.
-        let minor = Credits::from_minor(1);
-        let mut draft =
-            Entry::<Draft, SCALE>::new(entry_id_for(&settle_key), idem(&settle_key)?, on)
-                .with_description(description_of(description)?)
-                .debit(self.adjustments, minor, currency())
-                .credit(self.adjustments, minor, currency());
+        let mut draft = Intent::new(self.event_id_for(&settle_key), idem(&settle_key)?, on)
+            .for_action(Action::Settle)
+            .reservation(hold_key)
+            .with_description(description_of(description)?);
         if actor.is_some() || correlation.is_some() {
             let mut provenance = Provenance::none();
             if let Some(actor) = actor {
@@ -462,7 +461,7 @@ impl Wallet {
     ) -> Result<Option<crate::SettlementRecord>, WalletError> {
         let Some(stored) = self
             .store
-            .get(entry_id_for(&settlement_key_for(hold_key)))
+            .get(self.event_id_for(&settlement_key_for(hold_key)))
             .await?
         else {
             return Ok(None);
@@ -470,5 +469,21 @@ impl Wallet {
         Ok(crate::SettlementRecord::parse(
             stored.entry.description().as_str(),
         ))
+    }
+
+    /// Read a retained settlement using the financial owner's connection.
+    pub(crate) async fn settled_record_in(
+        &self,
+        tx: &mut crate::FinancialOp,
+        hold_key: &str,
+    ) -> Result<Option<crate::SettlementRecord>, WalletError> {
+        let stored = self
+            .entry_in(
+                tx.connection(),
+                self.event_id_for(&settlement_key_for(hold_key)),
+            )
+            .await?;
+        Ok(stored
+            .and_then(|stored| crate::SettlementRecord::parse(stored.entry.description().as_str())))
     }
 }

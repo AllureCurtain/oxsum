@@ -5401,3 +5401,106 @@ assertions and the removal of SQLx's obsolete `SqliteArguments` lifetime.
 These are API compatibility changes only, marked at each modified site. The
 PostgreSQL, SQLite, pure property and witness suites pass together; optional
 Iceberg cold-tier coverage is outside the enabled runtime graph.
+
+## 2026-11-29 — Cala lifecycle ownership and integration fixtures (#1272, #1273)
+
+Run Cala's official migration chain through `IncludeMigrations` without creating
+listeners. Initialize immutable templates after application migrations. Runtime
+startup owns one Accounting/Jobs pair per application pool; all customer facades
+share it. Two LISTEN sessions use the application pool, while job 0.21 owns a
+separate internal pool of at most four connections. Measure and budget both;
+customer registration adds rows, never another runtime or connection pool.
+
+The pinned obix joinable registry retains Jobs whose unstarted initializer holds
+that registry's outbox. A narrow explicit in-memory release API breaks this
+cycle when the last adapter owner drops. This fixes repeated migration and cold
+reopen exhaustion without touching durable jobs or financial records. Normal
+shutdown drains Jobs before releasing runtime ownership. The vendor manifest
+records this additional patch and its upstream removal condition.
+
+Non-default `oxsum-core/test-fixtures` provides source-incomplete and reversing
+Cala effects to aggregate tests. It uses permitted templates and actual-entry
+evidence on the caller's FinancialOp, and cannot be enabled in production builds.
+It replaces arbitrary old PostgresStore fixtures; there is no historical live
+storage migration. Negative corruption tests alter only their retained scratch
+databases and restore immutable triggers in the same transaction.
+
+Cala templates can retain multiple same-direction entries for one account when
+allocations have separate source amounts. Semantic source readers first verify
+complete canonical evidence and actual membership, then compare checked totals
+by account, layer and direction. Evidence preserves every individual entry; a
+reader must not discard an unexplained entry to satisfy an old posting count.
+
+## 2026-11-29 — Complete Cala sources, proofs and runtime boundary (#1272–#1274)
+
+Wallet now delegates all money posting and balance authority to Cala. Thirty
+immutable templates preserve the original 14-purpose chart and commercial source
+allocations. Source readers validate canonical records, immutable facts and all
+actual Cala entries before deriving reports; no mutable label or proof projection
+authorizes spending. Zero closures and document/period markers have explicit
+evidence types without monetary legs. Current-symbol and template inventories
+separate readers/locks from real posting templates and retain baseline policies.
+
+External x402 dispatch has a durable scoped attempt fence: unknown/abandoned
+results cannot resend; confirmed results close internally by the same identity.
+Financial closure includes quota, operation CAS, watch removal, usage, evidence
+and durable webhook work. The customer queue spans COMMIT; database guards remain
+the authority across independent processes. Report descriptors and their evidence
+markers now share that same transaction and caller connection.
+
+The migration session lock spans official Cala and application migrations plus
+immutable initialization on one dedicated connection. Concurrent migrators no
+longer occupy the pool slots needed by Cala's two listeners. Serving uses a
+separate non-owner role with no DDL/template/runtime identity write privileges;
+Jobs has its own four-connection maximum. A fresh-layout v3 backup binds source,
+balance, operation and canonical proof inventory in one exported snapshot.
+
+Statement anchors derive their expected origin from the scoped Wallet. Readiness
+treats corrupted canonical evidence as incomplete. Unpriced raw holds expire with
+a zero-charge raw source event, without fabricated request/model/usage facts.
+Historical identity/source upgrade tests preserve their original SQL history but
+create fresh Cala monetary fixtures only after current migrations. They do not
+claim a historical financial conversion. No existing database is reset or deleted.
+
+P1 and intermediate commits remain nondeployable. Correctness/proof execution,
+bounded initial screening and exact-SHA release certification are separate
+reported gates; local rehearsal is not release certification or a speedup claim.
+
+## 2026-11-29 — Cala release dependency and container boundary (#1273)
+
+Copy the pinned vendor sources into both Docker dependency stages, including the
+standalone WASM stage: the workspace patch table is resolved there even though
+the pure verifier has no runtime dependency on Cala. Keep the shared PostgreSQL
+fault proxy helper in P3 because its product tests use the matching-query gate.
+
+Update cookie to 0.18.3 for RUSTSEC-2026-0594; apply the same security-only lockfile
+change to the measurement control. The rkyv 0.7 archive dependency is retained
+only as an inactive rust_decimal option. RUSTSEC-2026-0235 is excluded only with
+the all-target normal/build release dependency guard, which now rejects rkyv as
+well as SQLite. This does not declare rkyv 0.7 safe or supported. Re-evaluate the
+exception on dependency/feature changes; the patched supported upstream line is
+0.8.17 or newer. Upstream advisory records were checked on 2026-11-29.
+
+## 2026-11-30 — Update witness signing dependency for curve25519 advisory
+
+Upgrade the vendored witness-only `ed25519-dalek` dependency from 2.x to 3.0.0
+and lock `curve25519-dalek` at 5.1.0 or newer. This removes the vulnerable 4.x
+and 5.0.0 implementations flagged by RUSTSEC-2026-0620. The note and
+cosignature wire encodings remain the C2SP Ed25519 byte format; verify all
+vendored witness tests and oxsum's signed-head verification before accepting the
+dependency change. Both updated crates support the repository's Rust 1.98 MSRV.
+The [upstream advisory](https://rustsec.org/advisories/RUSTSEC-2026-0620.html)
+is specific to x86_64 AVX-512 and lists 5.1.0 as the patched minimum. Local
+aarch64 tests establish compatibility, not reproduction of the affected backend.
+
+## 2026-11-30 — Await explicit financial rollback before returning (#1273)
+
+`FinancialOp::rollback` must await PostgreSQL's rollback acknowledgement. Merely
+dropping `DbOp` queues SQLx cleanup, so a subsequent operation on another pooled
+connection can still encounter the previous authority lock and return `POOL_BUSY`.
+Use SQLx's PostgreSQL transaction manager to roll back the owned root transaction
+and update its depth, then discard the unexecuted hook buffer. This preserves
+normal cancellation cleanup, propagates rollback errors and does not execute
+commit hooks. Regression coverage checks cross-connection lock release, discarded
+writes/hooks and a terminated backend; supplier-statement HTTP coverage exercises
+the sequential reader/writer path that exposed the race in CI.

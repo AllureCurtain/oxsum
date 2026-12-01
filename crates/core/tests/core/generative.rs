@@ -678,27 +678,10 @@ impl Case<'_> {
 fn tamper_with_an_amount(json: &str) -> Result<String, String> {
     let mut value: serde_json::Value = serde_json::from_str(json)
         .map_err(|error| format!("re-parsing a bundle that was just serialised: {error}"))?;
-    let posting = value
-        .get_mut("entry")
-        .and_then(|entry| entry.get_mut("postings"))
-        .and_then(|postings| postings.as_array_mut())
-        .and_then(|postings| postings.first_mut())
-        .and_then(|posting| posting.as_object_mut())
-        .ok_or_else(|| format!("a bundle with no entry.postings[0] to tamper with: {json}"))?;
-    let amount = posting
-        .get("amount")
-        .and_then(|amount| amount.as_str())
-        .ok_or_else(|| format!("a posting whose amount is not a string: {json}"))?
-        .to_owned();
-    let mut digits: Vec<char> = amount.chars().collect();
-    let last = digits
-        .last_mut()
-        .ok_or_else(|| format!("a posting with an empty amount: {json}"))?;
-    *last = if *last == '0' { '1' } else { '0' };
-    posting.insert(
-        "amount".to_owned(),
-        serde_json::Value::String(digits.into_iter().collect()),
-    );
+    let minor = value
+        .pointer_mut("/entry/record/transactions/0/entries/0/minor")
+        .ok_or_else(|| format!("an event without an actual entry to tamper with: {json}"))?;
+    *minor = serde_json::json!(minor.as_i64().ok_or("minor amount is not an integer")? + 1);
     serde_json::to_string(&value).map_err(|error| format!("re-serialising a bundle: {error}"))
 }
 
@@ -796,10 +779,8 @@ const REGRESSION_LEDGER: &str = "generative_regression";
 
 /// The shared pool and tenant registry, or `None` when no database is configured.
 ///
-/// The eight ledgers are dropped and recreated once, before the first case: every run then starts
-/// from an empty ledger, and a run leaves eight schemas behind rather than a thousand. The
-/// regression ledger is dropped here too — the case needs a balance it can predict, and it is
-/// created again on first use ([`Tenants::get`]).
+/// The suite has its own fresh database. Its eight customers and deterministic
+/// regression customer share the migrated layout; prior histories are retained.
 fn tenants() -> Option<&'static Tenants> {
     static TENANTS: OnceLock<Option<Tenants>> = OnceLock::new();
     TENANTS
@@ -814,16 +795,10 @@ fn tenants() -> Option<&'static Tenants> {
                 })
                 .expect("connecting to the database");
             runtime().block_on(async {
-                for ledger in (0..LEDGERS)
-                    .map(tenant_id)
-                    .chain([REGRESSION_LEDGER.to_owned()])
-                {
-                    sqlx::query(sqlx::AssertSqlSafe(format!(
-                        "DROP SCHEMA IF EXISTS ledger_{ledger} CASCADE"
-                    )))
-                    .execute(&pool)
-                    .await
-                    .expect("dropping a stale ledger");
+                oxsum_core::Db::from_pool(pool.clone()).migrate().await.unwrap();
+                for tenant in (0..LEDGERS).map(tenant_id).chain([REGRESSION_LEDGER.to_owned()]) {
+                    sqlx::query("INSERT INTO oxsum.organizations(organization_id,name,tenant_id,kind) VALUES($1,'Generated fixture',$2,'personal')")
+                        .bind(uuid::Uuid::new_v4()).bind(tenant).execute(&pool).await.unwrap();
                 }
             });
             let tenants = Tenants::new(pool);

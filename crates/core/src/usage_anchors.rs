@@ -13,12 +13,9 @@
 //! customer head to commit, and a report over such a span does not exist.
 //!
 //! One organization's anchor lands inside a single transaction (issue #1088).
-//! The leaf writers serialize with it twice over: a per-`(tenant, day)` lock
-//! pairs with one `record_usage_day` takes before it touches any leaf, so a
-//! customer whose first leaf the day has not seen yet is still covered, and
-//! the per-`(tenant, endUser, day)` locks the anchor then takes are the same
-//! ones the leaf rewrite holds while it recomputes — which re-checks the seal
-//! under its locks and refuses a sealed day instead of rewriting past it.
+//! The shared customer financial guard serializes leaf writers and the anchor
+//! pass, including the first leaf of a new end user. Each writer rechecks the
+//! closed-day and period watermarks while holding that guard.
 
 use std::collections::BTreeMap;
 
@@ -88,7 +85,7 @@ impl Db {
         )
         .fetch_all(self.pool())
         .await?;
-        let tenants = Tenants::new(self.pool().clone());
+        let tenants = Tenants::for_database(self);
         for (organization_id, tenant_id) in organizations {
             report.organizations += 1;
             let anchored: bool = match sqlx::query_scalar(
@@ -143,21 +140,9 @@ impl Db {
     /// leaf read, the map's ledger entry and the bookkeeping row commit
     /// together (issue #1088).
     ///
-    /// Three interlocks close the read-to-commit window the earlier pass left
-    /// open. First, the operation watermark is re-read *inside* the
-    /// transaction: the settle paths that track their write on a
-    /// `request_operations` row go terminal only with (gateway, sweeper) or
-    /// before (task) the leaf commit, so `open = 0` means none of them can
-    /// still land a leaf for the day. Second, the transaction takes the
-    /// per-`(tenant, day)` lock before any customer lock — the same lock
-    /// `record_usage_day` takes first — so a leaf writer already in flight,
-    /// for a customer the day has not seen yet included, is either finished
-    /// and visible to the leaf read or waits out the anchor. Third, the
-    /// per-customer locks the leaf rewrite holds while it recomputes — taken
-    /// on the anchored day only, in ledger-append order after the entry, so
-    /// every writer's lock order is append-then-customer — keep a writer that
-    /// slipped between the checks serialized until the anchor commits, where
-    /// its own seal re-check under the lock refuses it with `DaySealed`.
+    /// The customer financial guard covers the watermark, leaf snapshot, marker
+    /// and anchor row. Open operations defer closure; a writer arriving after
+    /// closure observes the sealed day before modifying any leaf.
     ///
     /// Answers the attempt's outcome: the anchor committed, a committed anchor
     /// replayed (`Skipped`), open operations deferred the day, or the day held
@@ -170,7 +155,9 @@ impl Db {
         day: time::Date,
         day_end: time::OffsetDateTime,
     ) -> Result<AnchorOutcome, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let wallet = tenants.get(tenant_id).await?;
+        let mut tx = wallet.begin_financial().await?;
+        wallet.lock_append_in(&mut tx).await?;
         // A concurrent pass that already committed this organization's anchor
         // is replayed rather than duplicated — the check repeats inside the
         // transaction so a row landing between the caller's probe and this
@@ -181,7 +168,7 @@ impl Db {
         )
         .bind(organization_id)
         .bind(day)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if anchored {
             tx.rollback().await?;
@@ -199,32 +186,13 @@ impl Db {
         )
         .bind(organization_id)
         .bind(day_end)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if open > 0 {
             tx.rollback().await?;
             return Ok(AnchorOutcome::Deferred);
         }
-        // The per-(tenant, day) lock `record_usage_day` takes before it
-        // touches any leaf (issue #1088). Held from here to the commit, it
-        // covers customers the day has not seen yet: a writer whose first
-        // leaf is still unwritten either finished before this lock landed —
-        // and the leaf read below sees it — or waits out the anchor and then
-        // refuses the sealed day under its own seal check.
-        sqlx::query(
-            "SELECT pg_advisory_xact_lock(hashtextextended('oxsum/usage-anchor/v1' || $1 || ':' || $2, 0))",
-        )
-        .bind(tenant_id)
-        .bind(day.to_string())
-        .execute(&mut *tx)
-        .await?;
-        // Every customer with a leaf on the anchored day — the lock set the
-        // leaf rewrite serializes on. `record_usage_day` takes this same lock
-        // before recomputing a leaf, so a writer that started between the
-        // watermark probe and here waits out this transaction instead of
-        // racing it. The set is the anchored day's own customers, not the
-        // log's whole history: a leaf for an earlier day is already fixed in
-        // the map its own day's anchor committed.
+        // The customer financial guard also protects new end-user leaves.
         let customers: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT end_user FROM oxsum.usage_day_log \
              WHERE tenant_id = $1 AND day = $2 \
@@ -232,7 +200,7 @@ impl Db {
         )
         .bind(tenant_id)
         .bind(day)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         if customers.is_empty() {
             tx.rollback().await?;
@@ -240,8 +208,7 @@ impl Db {
         }
         // Each customer's day leaves up to and including the anchor day, in
         // day order; `BTreeMap` gives the map's sorted key order. The read
-        // precedes the customer locks because the per-day lock above already
-        // bars every leaf writer for the day: the rows it returns are final.
+        // occurs under the customer financial guard, so every row is final.
         let rows: Vec<(String, Vec<u8>)> = sqlx::query_as(
             "SELECT end_user, leaf_hash FROM oxsum.usage_day_log \
              WHERE tenant_id = $1 AND day <= $2 \
@@ -249,7 +216,7 @@ impl Db {
         )
         .bind(tenant_id)
         .bind(day)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         let mut by_customer: BTreeMap<String, Vec<Vec<u8>>> = BTreeMap::new();
         for (end_user, leaf) in rows {
@@ -278,30 +245,9 @@ impl Db {
             "enduserCount": pairs.len(),
         })
         .to_string();
-        let wallet = tenants.get(tenant_id).await?;
         let (entry_id, _) = wallet
             .anchor_usage_day_in(&mut tx, day, &description, map_root)
             .await?;
-        // The per-customer locks, taken after the ledger entry — append lock
-        // first, then customer locks, the order every leaf writer already
-        // keeps (`record_usage_day`'s lock follows its ledger append), so the
-        // anchor cannot hold a customer lock while waiting on the append lock
-        // a blocked writer holds. They run last so the entry's log position
-        // stops waiting on a slow writer: a customer the writer still holds
-        // shows up in the read above only once its leaf committed, and a
-        // writer still racing re-checks the seal under this lock after the
-        // commit and refuses with `DaySealed` rather than rewriting the leaf
-        // the map just fixed.
-        for customer in &customers {
-            sqlx::query(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2 || ':' || $3, 0))",
-            )
-            .bind(tenant_id)
-            .bind(customer)
-            .bind(day.to_string())
-            .execute(&mut *tx)
-            .await?;
-        }
         sqlx::query(
             "INSERT INTO oxsum.usage_anchors \
                  (organization_id, day, entry_id, map_root, enduser_count) \
@@ -313,7 +259,7 @@ impl Db {
         .bind(entry_id.as_uuid())
         .bind(map_root.as_bytes().to_vec())
         .bind(pairs.len() as i64)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(AnchorOutcome::Anchored)

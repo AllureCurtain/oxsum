@@ -1,9 +1,11 @@
 //! A03: pre-scope service secrets become disabled without changing historical identity.
-use oxsum_core::{Db, NewUser, OpenHold, SettlementKind, Tenants, sweep_stale_holds};
+use oxsum_core::{Db, OpenHold, SettlementKind, Tenants, sweep_stale_holds};
 use sha2::{Digest, Sha256};
 use sqlx::Executor;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
+#[path = "../support/historical_identity.rs"]
+mod historical;
 #[tokio::test]
 async fn legacy_services_are_disabled_and_customer_identity_is_preserved() {
     let Some(url) = oxsum_testkit::suite_db_url("integration_upgrade") else {
@@ -38,22 +40,31 @@ async fn legacy_services_are_disabled_and_customer_identity_is_preserved() {
     let secret = "oxs-svc-legacy-test-only-secret";
     let hash = Sha256::digest(secret.as_bytes()).to_vec();
     sqlx::query("INSERT INTO oxsum.service_credentials (credential_id,name,prefix,secret_hash) VALUES ($1,'legacy','oxs-svc-legacy',$2)").bind(id).bind(&hash).execute(db.pool()).await.unwrap();
-    let customer = db
-        .register(NewUser {
-            email: "upgrade@example.com".into(),
-            password: "legacy integration password".into(),
-            organization_name: None,
-        })
-        .await
-        .unwrap();
+    let customer = historical::insert(&db).await;
+    let before_identity: serde_json::Value = sqlx::query_scalar(
+        "SELECT to_jsonb(o) FROM oxsum.organizations o WHERE organization_id=$1",
+    )
+    .bind(customer.organization)
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    db.migrate().await.unwrap();
+    let after_identity: serde_json::Value = sqlx::query_scalar(
+        "SELECT to_jsonb(o) FROM oxsum.organizations o WHERE organization_id=$1",
+    )
+    .bind(customer.organization)
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(before_identity, after_identity);
     let tenants = Tenants::new(db.pool().clone());
-    let wallet = tenants.get(&customer.organization.tenant_id).await.unwrap();
+    let wallet = tenants.get(&customer.tenant).await.unwrap();
     let on = OffsetDateTime::now_utc().date();
     wallet.top_up("legacy-fund", 1000, on).await.unwrap();
     let hold = "metering:old-service:hold";
     db.note_open_hold(&OpenHold {
         hold_key: hold.into(),
-        tenant_id: customer.organization.tenant_id.clone(),
+        tenant_id: customer.tenant.clone(),
         request_id: hold.into(),
         model: "legacy-event".into(),
         channel: "legacy-service".into(),
@@ -82,10 +93,8 @@ async fn legacy_services_are_disabled_and_customer_identity_is_preserved() {
         )
         .await
         .unwrap();
-    let before: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT entry_id,content_hash FROM ledger_{}.entries ORDER BY entry_id",
-        customer.organization.tenant_id
-    )))
+    let before: Vec<(Uuid, Vec<u8>)> = sqlx::query_as("SELECT entry_id,content_hash FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1) ORDER BY entry_id")
+        .bind(&customer.tenant)
     .fetch_all(db.pool())
     .await
     .unwrap();
@@ -93,10 +102,8 @@ async fn legacy_services_are_disabled_and_customer_identity_is_preserved() {
     db.migrate().await.unwrap();
     assert_eq!(wallet.settled().await.unwrap(), 1000);
     assert_eq!(wallet.reserved().await.unwrap(), 100);
-    let after: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT entry_id,content_hash FROM ledger_{}.entries ORDER BY entry_id",
-        customer.organization.tenant_id
-    )))
+    let after: Vec<(Uuid, Vec<u8>)> = sqlx::query_as("SELECT entry_id,content_hash FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1) ORDER BY entry_id")
+        .bind(&customer.tenant)
     .fetch_all(db.pool())
     .await
     .unwrap();
@@ -119,13 +126,9 @@ async fn legacy_services_are_disabled_and_customer_identity_is_preserved() {
     let row:(Uuid,Vec<u8>,bool)=sqlx::query_as("SELECT credential_id,secret_hash,revoked_at IS NOT NULL FROM oxsum.service_credentials WHERE credential_id=$1").bind(id).fetch_one(db.pool()).await.unwrap();
     assert_eq!(row, (id, hash, true));
     assert!(db.authenticate_service(secret).await.unwrap().is_none());
-    let resolved = db
-        .authenticate(&customer.api_key.secret)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(resolved.0.id, customer.organization.id);
-    assert_eq!(resolved.0.tenant_id, customer.organization.tenant_id);
+    let resolved = db.authenticate(&customer.secret).await.unwrap().unwrap();
+    assert_eq!(resolved.0.id, customer.organization);
+    assert_eq!(resolved.0.tenant_id, customer.tenant);
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM oxsum.integration_credentials")
         .fetch_one(db.pool())
         .await

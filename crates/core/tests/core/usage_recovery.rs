@@ -104,7 +104,8 @@ async fn funded_world(discount: Option<i64>, subscription: bool) -> World {
 }
 async fn policy_world(discount: Option<i64>, subscription: bool, stream: bool) -> World {
     let url = oxsum_testkit::suite_url!().expect("usage recovery acceptance requires PostgreSQL");
-    let db = Db::connect(&url, 1).await.unwrap();
+    // Two process listener connections plus one caller connection.
+    let db = Db::connect(&url, 3).await.unwrap();
     db.migrate().await.unwrap();
     let staff = setup::owner(&db).await;
     let user = db
@@ -643,26 +644,20 @@ async fn changed_provider_configuration_refuses_dispatch_or_lookup() {
 
 #[tokio::test]
 async fn sealed_posting_day_rolls_back_and_sealed_execution_day_posts_today() {
-    use doubleentry::storage::postgres::PostgresStore;
-    use doubleentry::{LedgerId, LedgerStore, Period, PeriodId, PeriodState};
     let w = world(None).await;
     let org = w.db.organization_by_id(w.org).await.unwrap();
     let day = time::OffsetDateTime::now_utc().date();
-    let store = PostgresStore::<6>::new(
-        w.db.pool().clone(),
-        LedgerId::new(format!("tenant-{}", org.tenant_id)).unwrap(),
+    // Inject a closure watermark as a database-owner fault: the normal seal
+    // writer refuses a period with an open operation. Recovery must still obey
+    // the boundary and roll back all other closure facts.
+    sqlx::query(
+        "UPDATE oxsum.financial_evidence_streams SET closed_through=$2 WHERE customer_id=$1",
     )
-    .in_schema(&format!("ledger_{}", org.tenant_id));
-    let period = PeriodId::new("sealed-current").unwrap();
-    store
-        .define_period(&Period::new(period.clone(), day, day).unwrap())
-        .await
-        .unwrap();
-    store
-        .transition_period(&period, PeriodState::Closing)
-        .await
-        .unwrap();
-    store.seal_period(&period).await.unwrap();
+    .bind(w.org)
+    .bind(day)
+    .execute(w.db.pool())
+    .await
+    .unwrap();
     terminal(
         &w,
         &report(json!({"prompt_tokens":10,"completion_tokens":4})),
@@ -703,23 +698,15 @@ async fn sealed_posting_day_rolls_back_and_sealed_execution_day_posts_today() {
             .is_none()
     );
     let w = world(None).await;
-    let org = w.db.organization_by_id(w.org).await.unwrap();
-    let store = PostgresStore::<6>::new(
-        w.db.pool().clone(),
-        LedgerId::new(format!("tenant-{}", org.tenant_id)).unwrap(),
-    )
-    .in_schema(&format!("ledger_{}", org.tenant_id));
     let yesterday = day.previous_day().unwrap();
-    let period = PeriodId::new("sealed-execution").unwrap();
-    store
-        .define_period(&Period::new(period.clone(), yesterday, yesterday).unwrap())
-        .await
-        .unwrap();
-    store
-        .transition_period(&period, PeriodState::Closing)
-        .await
-        .unwrap();
-    store.seal_period(&period).await.unwrap();
+    sqlx::query(
+        "UPDATE oxsum.financial_evidence_streams SET closed_through=$2 WHERE customer_id=$1",
+    )
+    .bind(w.org)
+    .bind(yesterday)
+    .execute(w.db.pool())
+    .await
+    .unwrap();
     sqlx::query("UPDATE oxsum.request_operations SET created_at=created_at-interval '1 day' WHERE operation_id=$1").bind(w.operation).execute(w.db.pool()).await.unwrap();
     terminal(
         &w,

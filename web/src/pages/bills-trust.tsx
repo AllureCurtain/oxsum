@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, ShieldAlert } from "lucide-react";
 import { api } from "../api/client";
@@ -10,10 +10,14 @@ import { archiveKey, checkHead, loadHeadVerifier, readArchive, retainHead, type 
 
 export function BillsTrust() {
   const session = useSession();
+  const identityQuery = useQuery({ queryKey: ["accounting-identity", session.data?.organization.id],
+    enabled: !!session.data, queryFn: () => api<{ origin: string; organizationId: string }>("/log/identity") });
   const { t } = useTranslation();
   if (!session.data) return <PageState>{session.isError ? t("bills.trustLoadError") : t("common.loading")}</PageState>;
+  if (!identityQuery.data || identityQuery.data.organizationId !== session.data.organization.id)
+    return <PageState>{identityQuery.isError ? t("bills.trustLoadError") : t("common.loading")}</PageState>;
   const organization = session.data.organization;
-  const identity = { site: window.location.origin, organizationId: organization.id, tenantId: organization.tenantId };
+  const identity = { site: window.location.origin, organizationId: organization.id, tenantId: organization.tenantId, origin: identityQuery.data.origin };
   return <RetainedTrust key={archiveKey(identity)} identity={identity} />;
 }
 

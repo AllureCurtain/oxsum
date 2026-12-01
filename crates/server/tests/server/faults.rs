@@ -349,7 +349,7 @@ async fn pool_exhaustion_fails_fast_and_recovers() {
     }
     assert_eq!(
         held.len(),
-        CONNECTIONS as usize,
+        (CONNECTIONS - 2) as usize,
         "the fixture must saturate the pool"
     );
 

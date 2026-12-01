@@ -93,7 +93,7 @@ async fn scoped_http_publication_needs_write_and_download_needs_read() {
         .customer
         .organization_id;
     let app = oxsum_server::app(
-        Db::connect(&url, 1).await.unwrap(),
+        Db::connect(&url, 3).await.unwrap(),
         Config::new(Signup::Invite, None),
     );
     let root = format!("/api/v1/integration/customers/{org}");

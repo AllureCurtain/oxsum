@@ -1,7 +1,7 @@
 //! Source-bound monthly repayments: cap, cash, FIFO standings and audit are atomic.
 
 use serde_json::json;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::Date;
 use uuid::Uuid;
 
@@ -13,7 +13,7 @@ impl Db {
     /// Apply a new bounded payment on the caller's financial/audit transaction.
     pub(crate) async fn apply_monthly_payment_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         wallet: &Wallet,
         statement_id: Uuid,
         key: &str,
@@ -25,7 +25,7 @@ impl Db {
             statements::STATEMENT_COLS
         )))
         .bind(statement_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or_else(|| WalletError::NotFound("monthly statement not found".into()))?;
         let document = statements::statement_from_row(&row)?;
@@ -37,7 +37,7 @@ impl Db {
             statements::STATEMENT_COLS
         )))
         .bind(statement_id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         let document = statements::statement_from_row(&row)?;
         if document.status != StatementStatus::Finalized {
@@ -47,9 +47,11 @@ impl Db {
         }
         let period = statements::statement_period(&document.period)?;
         let drawn = wallet
-            .credit_flow_in(tx, "D", None, Some(period.last))
+            .credit_flow_in(tx.connection(), "D", None, Some(period.last))
             .await?;
-        let repaid = wallet.credit_flow_in(tx, "C", None, None).await?;
+        let repaid = wallet
+            .credit_flow_in(tx.connection(), "C", None, None)
+            .await?;
         if minor <= 0 || minor > (drawn - repaid).max(0) {
             return Err(WalletError::InvalidInput(
                 "the payment exceeds the billed debt outstanding through this statement".into(),
@@ -82,21 +84,21 @@ impl Db {
                 "amountMinor must be positive".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = wallet.begin_financial().await?;
         // Admin audit keys are global for this action, unlike tenant ledger keys.
         // Claim their namespace first so a cross-tenant retry cannot race its audit.
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('oxsum/monthly-payment/v1:' || $1,0))",
         )
         .bind(key)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {} FROM oxsum.statements WHERE statement_id=$1",
             statements::STATEMENT_COLS
         )))
         .bind(statement_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or_else(|| WalletError::NotFound("monthly statement not found".into()))?;
         let statement = statements::statement_from_row(&row)?;
@@ -110,7 +112,7 @@ impl Db {
             statements::STATEMENT_COLS
         )))
         .bind(statement_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         let statement = statements::statement_from_row(&row)?;
         let audit = sqlx::query(
@@ -118,9 +120,11 @@ impl Db {
         )
         .bind(audit_action::STATEMENT_PAYMENT)
         .bind(key)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
-        let original = wallet.repayment_receipt_in(&mut tx, key, minor).await?;
+        let original = wallet
+            .repayment_receipt_in(tx.connection(), key, minor)
+            .await?;
         let receipt = match (audit, original) {
             (Some(audit), Some(receipt)) => {
                 let detail: serde_json::Value = audit.try_get("detail")?;
@@ -139,7 +143,7 @@ impl Db {
                 sqlx::query("INSERT INTO oxsum.admin_audit(action,target,detail,idempotency_key) VALUES($1,$2,$3,$4)")
                     .bind(audit_action::STATEMENT_PAYMENT).bind(statement_id.to_string())
                     .bind(json!({"amountMinor":minor,"entryId":receipt.entry_id})).bind(key)
-                    .execute(&mut *tx).await?;
+                    .execute(tx.connection()).await?;
                 receipt
             }
             _ => return Err(WalletError::Conflict("monthly payment entry and source audit do not agree; reconcile the original payment".into())),
@@ -151,7 +155,7 @@ impl Db {
             statements::STATEMENT_COLS
         )))
         .bind(statement_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         let statement = statements::statement_from_row(&row)?;
         tx.commit().await?;

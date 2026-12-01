@@ -363,7 +363,7 @@ async fn real_provider_bill_verifies_over_anthropic() {
         .get(&fixture.tenant_id)
         .await
         .expect("the organization's ledger opens");
-    let settlement_entry = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&format!(
+    let settlement_entry = wallet.event_id_for(&oxsum_core::settlement_key_for(&format!(
         "req-{request_id}:hold"
     )));
     for (label, entry_id) in [

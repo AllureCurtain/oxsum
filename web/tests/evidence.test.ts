@@ -9,7 +9,7 @@ test("evidence spans use valid inclusive ended UTC days with a 366-day maximum",
   for (const [from, to] of [["2026-02-30", "2026-03-01"], ["2026-11-01", "2026-11-09"], ["2026-11-08", "2026-11-01"], ["2024-01-01", "2025-01-01"], ["", "2026-01-01"]]) assert.throws(() => evidencePeriod(from, to, now));
 });
 
-const identity = { site: "https://billing.example", organizationId: "customer-a", tenantId: "tenant-a" };
+const identity = { site: "https://billing.example", organizationId: "customer-a", tenantId: "tenant-a", origin: "oxsum/accounting/deployment/business/customer/1" };
 const bundle: EvidenceBundle = { version: 2, kind: "period", bundleId: "bundle-a", organizationId: identity.organizationId, manifestDigest: "ab".repeat(32), anchorLogIndex: 1, scope: { covered: [], excluded: [], upstreamCostIncluded: false }, artifacts: {}, manifest: [], entries: [], head: { size: 1, root: "cd".repeat(32) } };
 const expected = expectedEvidence(identity, bundle);
 const pass: EvidenceVerifier = { verifySignedHead: () => '{"ok":true}', verifyConsistency: () => '{"ok":true}', verifyEvidenceBundle: () => '{"ok":true}' };

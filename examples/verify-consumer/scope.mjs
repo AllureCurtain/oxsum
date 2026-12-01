@@ -80,18 +80,32 @@ function bindingKey(bundle, binding, keyRaw) {
   'Catalog signature does not use the retained operator key');
 }
 
+/** Explicit protocol selection; retained legacy artifacts keep their original bytes. */
+export function entryPaths(bundle) {
+  if (!bundle.has(['entry','protocol'])) return {id:['entry','id'], description:['entry','description'], amount:['entry','postings',0,'amount']};
+  require(bundle.get(['entry','protocol']) === 'oxsum/accounting-evidence/v1', 'Unsupported accounting evidence protocol');
+  return {id:['entry','record','eventId'], description:['entry','facts','description'], amount:['entry','record','transactions',0,'entries',0,'minor']};
+}
+
 export async function scopedBill(raw, manifestRaw, headRaw, keyRaw, api) {
   const bundle = inspect(raw), manifest = inspect(manifestRaw), head = inspect(headRaw);
-  require(bundle.get(['entry','id']) === manifest.get(['entryId']), 'Wrong retained entry identity');
+  const paths = entryPaths(bundle);
+  require(bundle.get(paths.id) === manifest.get(['entryId']), 'Wrong retained entry identity');
   sameHead(inspect(bundle.token(['head'])), head);
   require(manifest.get(['headRoot']) === head.get(['root']) && manifest.token(['headSize']) === head.token(['size']),
     'Manifest head differs');
   require(head.get(['origin']) === manifest.get(['origin']), 'Wrong retained ledger origin');
+  if (bundle.has(['entry','protocol'])) {
+    const field = name => bundle.get(['entry','record',name]);
+    const origin = `oxsum/accounting/${field('deploymentId')}/${field('businessId')}/${field('customerId')}/${bundle.token(['entry','record','generation'])}`;
+    require(origin === manifest.get(['origin']), 'Wrong retained accounting origin');
+    if (manifest.has(['organizationId'])) require(field('customerId').replaceAll('-','') === manifest.get(['organizationId']).replaceAll('-',''), 'Wrong retained accounting customer');
+  }
   const bill = await api.verifyBill(raw, manifest.get(['contentHash']));
   require(bill.ok, bill.detail ?? bill.verdict ?? 'Bill verification failed');
   // verifyBill reports price/sale failures in prose without changing its
   // inclusion/arithmetic verdict. Require separate catalog verdicts here.
-  const description = inspect(bundle.get(['entry', 'description']));
+  const description = inspect(bundle.get(paths.description));
   const salePriced = description.has(['sale']) && description.get(['sale']) !== null;
   for (const binding of ['price', 'sale']) {
     const present = bundle.has([binding]) && bundle.get([binding]) !== null;
@@ -119,10 +133,10 @@ export async function scopedEvidence(raw, manifestRaw, keyRaw, api) {
   require(bundle.get(['bundleId']) === manifest.get(['bundleId']), 'Wrong retained bundle identity');
   require(bundle.get(['organizationId']) === manifest.get(['organizationId']), 'Wrong retained customer');
   if (manifest.has(['manifestDigest'])) require(bundle.get(['manifestDigest']) === manifest.get(['manifestDigest']), 'Wrong retained manifest digest');
-  const checked = await api.verifyEvidenceBundle(raw, manifest.get(['organizationId']), keyRaw);
+  const checked = await api.verifyEvidenceBundle(raw, manifest.get(['organizationId']), keyRaw, manifest.get(['origin']));
   require(checked.ok, checked.detail ?? 'Evidence verification failed');
-  // A bundle's self-declared signed origin is insufficient. The SDK's evidence
-  // wrapper derives that origin from its note; bind the separately retained one.
+  // Origin/customer checks and the separately retained signing key establish
+  // independent trust; a bundle's own origin alone does not.
   require(bundle.has(['note']) && typeof bundle.get(['note']) === 'string' && bundle.get(['note']).length > 0,
     'Unsigned evidence cannot satisfy this retained-key exercise');
   const signed = await api.verifySignedHead(bundle.get(['note']), bundle.token(['head']), manifest.get(['origin']), keyRaw);

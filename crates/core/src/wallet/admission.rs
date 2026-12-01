@@ -1,7 +1,7 @@
 //! Current-key authority and atomic gateway reservations, including no-money turns.
 
 use doubleentry::Provenance;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -23,32 +23,149 @@ pub struct GatewayAdmission {
 }
 
 impl Wallet {
+    /// Atomically reserve a task's monetary bound, operation and recovery watch.
+    /// Task admission retains its existing monetary policy; subscription quota
+    /// is allocated only by the gateway admission workflow that supports it.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn admit_task(
+        &self,
+        db: &Db,
+        key: &ActingKey,
+        watch: &OpenHold,
+        operation: &NewOperation,
+        access: &ServingAccess,
+        description: &str,
+        lease_owner: &str,
+        idempotency_key: Option<&str>,
+        request_fingerprint: &str,
+        on: Date,
+    ) -> Result<RequestOperation, WalletError> {
+        if watch.freeze_minor <= 0
+            || watch.tenant_id != self.tenant_id
+            || watch.key_id != Some(key.key_id)
+            || operation.key_id != Some(key.key_id)
+            || operation.bound_minor != watch.freeze_minor
+            || operation.model != watch.model
+            || operation.operation_id.to_string() != watch.request_id
+            || watch.hold_key != format!("req-{}:hold", operation.operation_id)
+            || access.customer_id != operation.organization_id
+        {
+            return Err(WalletError::InvalidInput(
+                "inconsistent task reservation".into(),
+            ));
+        }
+        self.require_customer(operation.organization_id)?;
+        let _queue = self.key_queue_wait(&key.key_id).await?;
+        let mut tx = self.begin_financial().await?;
+        self.lock_key_admission_in(&mut tx, key.key_id).await?;
+        self.lock_append_in(&mut tx).await?;
+        self.authorize_key_in(
+            &mut tx,
+            key,
+            Some(&watch.model),
+            watch.freeze_minor,
+            on,
+            None,
+        )
+        .await?;
+        if &db
+            .serving_access_in(&mut tx, operation.organization_id, Some(key.key_id))
+            .await?
+            != access
+        {
+            return Err(WalletError::Forbidden(
+                "serving permissions changed during task admission".into(),
+            ));
+        }
+        let (parent, fresh) = db.insert_operation_in(&mut tx, operation).await?;
+        if !fresh {
+            return Err(WalletError::Conflict(
+                "task operation already exists".into(),
+            ));
+        }
+        let discount: Option<i32> = sqlx::query_scalar(
+            "SELECT percent FROM oxsum.pricing_discounts WHERE (organization_id IS NULL OR organization_id=$1) AND (model IS NULL OR model=$2) AND valid_from<=now() AND (valid_until IS NULL OR valid_until>now()) ORDER BY percent DESC LIMIT 1",
+        ).bind(operation.organization_id).bind(&watch.model).fetch_optional(tx.connection()).await?;
+        sqlx::query("INSERT INTO oxsum.task_submissions (operation_id,organization_id,key_id,idempotency_key,request_fingerprint,discount_percent) VALUES ($1,$2,$3,$4,$5,$6)")
+            .bind(parent.operation_id).bind(operation.organization_id).bind(key.key_id)
+            .bind(idempotency_key).bind(request_fingerprint).bind(discount).execute(tx.connection()).await?;
+        let split = self.pool_split(tx.connection(), watch.freeze_minor).await?;
+        if split.promo > 0 {
+            self.pin_promo_draws_in(&mut tx, &watch.hold_key, split.promo)
+                .await?;
+        }
+        let actor = Provenance::none()
+            .with_actor(&key.key_id.simple().to_string())
+            .map_err(super::invalid)?;
+        let intent = self.hold_entry(
+            &watch.hold_key,
+            &super::description_of(description)?,
+            split,
+            Some(actor),
+            on,
+        )?;
+        self.append_in(&mut tx, intent).await?;
+        if !db.note_open_hold_in(&mut tx, watch).await?
+            || !db
+                .bind_hold_in(&mut tx, parent.operation_id, &watch.hold_key, lease_owner)
+                .await?
+        {
+            return Err(WalletError::Conflict(
+                "task reservation source already exists".into(),
+            ));
+        }
+        sqlx::query("UPDATE oxsum.open_holds SET wallet_minor=$2 WHERE hold_key=$1")
+            .bind(&watch.hold_key)
+            .bind(watch.freeze_minor)
+            .execute(tx.connection())
+            .await?;
+        let parent = db
+            .operation_in(&mut tx, operation.organization_id, parent.operation_id)
+            .await?
+            .ok_or_else(|| WalletError::Conflict("task reservation disappeared".into()))?;
+        tx.commit().await?;
+        Ok(parent)
+    }
+
     pub(super) async fn lock_key_admission_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         key: Uuid,
     ) -> Result<(), WalletError> {
         self.lock_key_settlement_in(tx, key).await?;
         sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($2 || organization_id::text,0)) FROM oxsum.api_keys WHERE key_id=$1")
-            .bind(key).bind(ORG_ADMISSION_LOCK).execute(&mut **tx).await?;
+            .bind(key).bind(ORG_ADMISSION_LOCK).execute(tx.connection()).await?;
         // Operation insertion later needs this FK lock. Take it before the
         // key row: personal key editors own the organization before the key,
         // so deferring it until INSERT would invert their row-lock order.
         sqlx::query("SELECT o.organization_id FROM oxsum.organizations o JOIN oxsum.api_keys k USING(organization_id) WHERE k.key_id=$1 FOR KEY SHARE OF o")
-            .bind(key).fetch_optional(&mut **tx).await?;
+            .bind(key).fetch_optional(tx.connection()).await?;
         Ok(())
+    }
+
+    /// Begin a gateway closure after bounded customer queue admission, then
+    /// acquire its key and customer guards before any subscription/source row.
+    /// The caller owns the sole commit for money, usage, outbox and terminal state.
+    ///
+    /// # Errors
+    /// Queue saturation, lock timeout or storage failure leaves no effects.
+    pub async fn begin_key_settlement(&self, key: Uuid) -> Result<crate::FinancialOp, WalletError> {
+        let mut tx = self.begin_financial().await?;
+        self.lock_key_settlement_in(&mut tx, key).await?;
+        self.lock_append_in(&mut tx).await?;
+        Ok(tx)
     }
 
     /// Serialize a gateway settlement with this key's admission before taking
     /// subscription, ledger or usage-forecast row locks.
     pub async fn lock_key_settlement_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         key: Uuid,
     ) -> Result<(), WalletError> {
         sqlx::query("SELECT pg_advisory_xact_lock($1)")
             .bind(super::limit_lock_key(&self.tenant_id, &key))
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         Ok(())
     }
@@ -117,16 +234,17 @@ impl Wallet {
             ));
         }
         let _queue = self.key_queue_wait(&key.key_id).await?;
-        let mut tx = db.pool().begin().await?;
+        let mut tx = crate::FinancialOp::for_customer(db.pool(), self.store.scope.customer).await?;
         // All acquisition precedes row locks. Subscription lifecycle may own a
         // plan/journal/ledger, so it runs before the shared key guard's rows.
         self.lock_key_admission_in(&mut tx, key.key_id).await?;
         let belongs: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.api_keys k JOIN oxsum.organizations o USING(organization_id) WHERE k.key_id=$1 AND o.organization_id=$2 AND o.tenant_id=$3)")
             .bind(key.key_id).bind(operation.organization_id).bind(&self.tenant_id)
-            .fetch_one(&mut *tx).await?;
+            .fetch_one(tx.connection()).await?;
         if !belongs {
             return Err(WalletError::Unauthenticated);
         }
+        self.lock_append_in(&mut tx).await?;
         let subscription = db
             .admit_subscription_draw_in(
                 &mut tx,
@@ -177,17 +295,17 @@ impl Wallet {
         let occupied: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.open_holds WHERE hold_key=$1)")
                 .bind(&watch.hold_key)
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
         if occupied {
             return Err(WalletError::Conflict(
                 "the reservation is already watched".into(),
             ));
         }
-        if wallet_minor > 0 {
+        {
             // Pool balances and promo reservations share the append lock;
             // concurrent other-key holds cannot invalidate this split.
-            let split = self.pool_split(&mut tx, wallet_minor).await?;
+            let split = self.pool_split(tx.connection(), wallet_minor).await?;
             if split.promo > 0 {
                 self.pin_promo_draws_in(&mut tx, &watch.hold_key, split.promo)
                     .await?;
@@ -217,7 +335,7 @@ impl Wallet {
         sqlx::query("UPDATE oxsum.open_holds SET wallet_minor=$2 WHERE hold_key=$1")
             .bind(&watch.hold_key)
             .bind(wallet_minor)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         if !db
             .bind_hold_in(&mut tx, parent.operation_id, &watch.hold_key, lease_owner)
@@ -244,7 +362,7 @@ impl Wallet {
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn authorize_key_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         key: &ActingKey,
         model: Option<&str>,
         minor: i64,
@@ -259,7 +377,7 @@ impl Wallet {
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn authorize_key_snapshot_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         key: &ActingKey,
         model: Option<&str>,
         minor: i64,
@@ -279,7 +397,7 @@ impl Wallet {
              m.user_id AS member FROM oxsum.api_keys k JOIN oxsum.organizations o USING(organization_id) \
              LEFT JOIN oxsum.memberships m ON m.organization_id=k.organization_id AND m.user_id=k.created_by \
              WHERE k.key_id=$1 AND o.tenant_id=$2{key_lock}",
-        ))).bind(key.key_id).bind(&self.tenant_id).fetch_optional(&mut **tx).await?
+        ))).bind(key.key_id).bind(&self.tenant_id).fetch_optional(tx.connection()).await?
             .ok_or(WalletError::Unauthenticated)?;
         if row.try_get::<bool, _>("inactive")? {
             return Err(WalletError::Unauthenticated);
@@ -292,11 +410,11 @@ impl Wallet {
         let organization: Uuid = row.try_get("organization_id")?;
         let sold_plans: bool =
             sqlx::query_scalar("SELECT to_regclass('oxsum.customer_plans') IS NOT NULL")
-                .fetch_one(&mut **tx)
+                .fetch_one(tx.connection())
                 .await?;
         if minor > 0
             && sold_plans
-            && crate::plan_debt::admission_suspended_in(tx, organization).await?
+            && crate::plan_debt::admission_suspended_in(tx.connection(), organization).await?
         {
             return Err(WalletError::Forbidden(
                 "the organization is suspended".into(),
@@ -317,18 +435,20 @@ impl Wallet {
                 .map(BudgetDuration::parse)
                 .transpose()?
                 .map(|period| period.period_start(on));
-            let committed = self.key_committed_in(tx, &key.key_id, since).await?;
+            let committed = self
+                .key_committed_in(tx.connection(), &key.key_id, since)
+                .await?;
             check_budget(committed, minor, limit)?;
         }
         let mut team = None;
         if let Some(member) = row.try_get::<Option<Uuid>, _>("member")?
             && let Some(current) = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT budget_limit_minor,team_id FROM oxsum.memberships WHERE organization_id=$1 AND user_id=$2{row_lock}")))
-                .bind(organization).bind(member).fetch_optional(&mut **tx).await?
+                .bind(organization).bind(member).fetch_optional(tx.connection()).await?
         {
             team = current.try_get::<Option<Uuid>, _>("team_id")?;
             if let Some(cap) = current.try_get::<Option<i64>, _>("budget_limit_minor")? {
                 check_budget(
-                    self.member_committed_in(tx, &organization, &member).await?,
+                    self.member_committed_in(tx.connection(), &organization, &member).await?,
                     minor,
                     cap,
                 )?;
@@ -336,18 +456,21 @@ impl Wallet {
         }
         if let Some(team) = team {
             let cap: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT budget_limit_minor FROM oxsum.teams WHERE organization_id=$1 AND team_id=$2{row_lock}")))
-                .bind(organization).bind(team).fetch_one(&mut **tx).await?;
+                .bind(organization).bind(team).fetch_one(tx.connection()).await?;
             if let Some(cap) = cap {
                 check_budget(
-                    self.team_committed_in(tx, &organization, &team).await?,
+                    self.team_committed_in(tx.connection(), &organization, &team)
+                        .await?,
                     minor,
                     cap,
                 )?;
             }
         }
         if let Some(cap) = row.try_get::<Option<i32>, _>("max_concurrent_holds")? {
-            let open = self.key_open_holds_in(tx, &key.key_id).await?
-                + self.zero_wallet_reservations_in(tx, key.key_id).await?;
+            let open = self.key_open_holds_in(tx.connection(), &key.key_id).await?
+                + self
+                    .zero_wallet_reservations_in(tx.connection(), key.key_id)
+                    .await?;
             if open >= i64::from(cap) {
                 return Err(WalletError::TooManyHolds {
                     limit: i64::from(cap),
@@ -376,7 +499,7 @@ impl Wallet {
                 )));
             }
             let committed = self
-                .mandate_committed_in(tx, &mandate.verified.mandate_id)
+                .mandate_committed_in(tx.connection(), &mandate.verified.mandate_id)
                 .await?;
             if i128::from(committed) + i128::from(minor) > i128::from(mandate.verified.cap_minor) {
                 return Err(WalletError::MandateExceeded {

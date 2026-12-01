@@ -47,6 +47,32 @@ impl AccountingScope {
         })
     }
 
+    pub(crate) fn origin(&self) -> String {
+        format!(
+            "oxsum/accounting/{}/{}/{}/{}",
+            self.deployment, self.business, self.customer, self.generation
+        )
+    }
+
+    /// Event lookup identity is scoped to the deployment and customer replay key.
+    /// It is distinct from monetary transaction IDs, which include source/action.
+    pub(crate) fn event_id(&self, key: &str) -> Uuid {
+        let key_id = Uuid::new_v5(&Uuid::NAMESPACE_URL, key.as_bytes());
+        self.effect_id("evidence-key", key_id, "event", 1)
+    }
+
+    /// Resolve a previously authorized Organization's stable tenant identifier.
+    pub(crate) async fn for_tenant_in(
+        conn: &mut PgConnection,
+        tenant: &str,
+    ) -> Result<Self, WalletError> {
+        let (business, customer): (Uuid, Uuid) = sqlx::query_as(
+            "SELECT c.business_id,c.organization_id FROM oxsum.customer_profiles c \
+             JOIN oxsum.organizations o ON o.organization_id=c.organization_id WHERE o.tenant_id=$1",
+        ).bind(tenant).fetch_one(&mut *conn).await?;
+        Self::resolve_in(conn, business, customer).await
+    }
+
     /// Domain-separated transaction identity includes the entire source scope.
     pub(crate) fn effect_id(&self, kind: &str, source: Uuid, action: &str, revision: i64) -> Uuid {
         let mut name = b"oxsum/accounting-effect/v1".to_vec();

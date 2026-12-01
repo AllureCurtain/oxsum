@@ -20,7 +20,7 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use http_body_util::BodyExt;
-use oxsum_core::{Db, Retention, SecretKey, Tenants, kinds};
+use oxsum_core::{Db, Retention, SecretKey, TaskOutcome, TaskState, Tenants, kinds};
 use oxsum_server::jobs::{JobContext, run_due};
 use oxsum_server::{BillingEvent, Config, Metrics, Signup};
 use serde_json::{Value, json};
@@ -706,6 +706,10 @@ async fn submit_contract_break_releases_hold_but_keeps_claim() {
             .unwrap();
         assert_eq!(reserved, 0, "the contract break must release the hold");
         assert_eq!(world.script.seen_submits.lock().unwrap().len(), 1);
+        // Expire the short HTTP cache: the durable dispatch identity must still
+        // refuse a second paid submission even after its watch was released.
+        sqlx::query("UPDATE oxsum.idempotency_records SET expires_at=now()-interval '1 day',claimed_at=now()-interval '1 day' WHERE organization_id=$1")
+            .bind(world.organization_id).execute(&world.pool).await.unwrap();
         // A retry under the same key meets the kept claim (409 in-flight), not a
         // second upstream submission — upstream may already be running the job.
         let second = submit(&world.key).await;
@@ -1156,4 +1160,259 @@ async fn task_admission_honors_customer_models_and_refuses_unsupported_aliases_a
             .unwrap(),
         0
     );
+}
+
+async fn accepted_task(world: &World, external: &str) -> oxsum_core::Task {
+    world.script.submit(
+        &world.model,
+        SubmitAnswer::Accept {
+            task_id: external.to_owned(),
+        },
+    );
+    let response = submit_task(&world.app, &world.key, simple_submit(&world.model)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let id = body["taskId"].as_str().unwrap().parse().unwrap();
+    world
+        .db
+        .task(world.organization_id, id)
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn pinned_task_discount_and_late_usage_failure_close_atomically() {
+    let Some(url) = oxsum_testkit::suite_url!() else {
+        return;
+    };
+    let world = world(&url, 10_000).await;
+    let discount = world
+        .db
+        .create_discount(
+            "task-discount",
+            &oxsum_core::NewDiscount {
+                percent: 40,
+                organization_id: Some(world.organization_id),
+                model: Some(world.model.clone()),
+                label: None,
+                valid_from: None,
+                valid_until: None,
+            },
+        )
+        .await
+        .unwrap();
+    let task = accepted_task(&world, "atomic-discount").await;
+    world.db.end_discount(discount.discount_id).await.unwrap();
+    let wallet = world.tenants.get(&world.tenant_id).await.unwrap();
+    let size = wallet.log_size().await.unwrap();
+    let outcome = oxsum_core::TaskOutcome {
+        state: oxsum_core::TaskState::Succeeded,
+        usage: Some(oxsum_core::UsageRecord::default()),
+        result_json: Some(json!({"done":true})),
+        error_json: None,
+        usage_json: Some(json!({})),
+    };
+    let constraint = format!("fixture_task_usage_{}", task.task_id.simple());
+    sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE oxsum.usage_records ADD CONSTRAINT {constraint} CHECK(request_id <> '{}') NOT VALID",task.task_id)))
+        .execute(&world.pool).await.unwrap();
+    let on = time::OffsetDateTime::now_utc().date();
+    assert!(
+        oxsum_core::settle_task(
+            &world.db,
+            &world.tenants,
+            &task,
+            world.organization_id,
+            &outcome,
+            on
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(wallet.log_size().await.unwrap(), size);
+    assert_eq!(wallet.reserved().await.unwrap(), task.freeze_minor);
+    assert_eq!(
+        task_row(&world.pool, task.task_id).await,
+        ("submitted".into(), None)
+    );
+    assert!(world.db.open_hold(&task.hold_key).await.unwrap().is_some());
+    let state: String =
+        sqlx::query_scalar("SELECT state FROM oxsum.request_operations WHERE operation_id=$1")
+            .bind(task.task_id)
+            .fetch_one(&world.pool)
+            .await
+            .unwrap();
+    assert_eq!(state, "running");
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "ALTER TABLE oxsum.usage_records DROP CONSTRAINT {constraint}"
+    )))
+    .execute(&world.pool)
+    .await
+    .unwrap();
+    let settlement = oxsum_core::settle_task(
+        &world.db,
+        &world.tenants,
+        &task,
+        world.organization_id,
+        &outcome,
+        on,
+    )
+    .await
+    .unwrap();
+    assert_eq!(settlement.charged_minor, 300);
+    assert_eq!(wallet.available().await.unwrap(), 9700);
+    assert_eq!(wallet.reserved().await.unwrap(), 0);
+    assert_eq!(wallet.log_size().await.unwrap(), size + 1);
+    let current = world
+        .db
+        .task(world.organization_id, task.task_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        world
+            .db
+            .confirm_task_closure(&world.tenants, &current)
+            .await
+            .unwrap()
+    );
+    let mut inconsistent = current.clone();
+    inconsistent.state = oxsum_core::TaskState::Failed;
+    assert!(
+        !world
+            .db
+            .confirm_task_closure(&world.tenants, &inconsistent)
+            .await
+            .unwrap()
+    );
+    assert!(
+        oxsum_core::settle_task(
+            &world.db,
+            &world.tenants,
+            &task,
+            world.organization_id,
+            &outcome,
+            on
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(world.script.seen_submits.lock().unwrap().len(), 1);
+}
+
+#[path = "operations_pg_fault.rs"]
+#[allow(
+    dead_code,
+    reason = "shared proxy also supplies the gateway-specific constructor"
+)]
+mod task_pg_fault;
+
+#[tokio::test]
+async fn task_lost_commit_acknowledgement_confirms_without_another_provider_cancel() {
+    let Some(url) = oxsum_testkit::suite_url!() else {
+        return;
+    };
+    let proxy = task_pg_fault::Proxy::start_matching(
+        &url,
+        "SET state = $2, charged_minor = $3, result_json = $4",
+    )
+    .await;
+    let world = world(&proxy.url, 10_000).await;
+    let task = accepted_task(&world, "lost-commit").await;
+    let path = format!("/v1/tasks/{}/cancel", task.task_id);
+    let (status, body) = task_call(&world.app, &world.key, "POST", &path).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["state"], "cancelled");
+    assert_eq!(proxy.lost_acknowledgements(), 1);
+    assert_eq!(
+        task_call(&world.app, &world.key, "POST", &path).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(world.script.seen_submits.lock().unwrap().len(), 1);
+    assert_eq!(world.script.seen_cancels.lock().unwrap().len(), 1);
+    let wallet = world.tenants.get(&world.tenant_id).await.unwrap();
+    assert_eq!(wallet.available().await.unwrap(), 10_000);
+    assert_eq!(wallet.reserved().await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn task_timeout_closes_both_states_and_confirms_without_dispatch() {
+    let Some(url) = oxsum_testkit::suite_url!() else {
+        return;
+    };
+    let world = world(&url, 10_000).await;
+    let task = accepted_task(&world, "timed-out").await;
+    let cutoff = time::OffsetDateTime::now_utc() + time::Duration::hours(1);
+    let report = oxsum_core::sweep_stale_holds(&world.db, &world.tenants, cutoff, cutoff.date())
+        .await
+        .unwrap();
+    assert_eq!(report.resolved, 1);
+    let (status, body) = task_call(
+        &world.app,
+        &world.key,
+        "GET",
+        &format!("/v1/tasks/{}", task.task_id),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["state"], "failed");
+    assert_eq!(body["chargedMinor"], 0);
+    assert_eq!(world.script.seen_submits.lock().unwrap().len(), 1);
+    assert!(world.script.seen_polls.lock().unwrap().is_empty());
+    assert!(world.script.seen_cancels.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn task_poll_heartbeat_keeps_live_hold_and_does_not_reclaim_sweeper_ownership() {
+    let Some(url) = oxsum_testkit::suite_url!() else {
+        return;
+    };
+    let world = world(&url, 10_000).await;
+    let task = accepted_task(&world, "heartbeat").await;
+    sqlx::query("UPDATE oxsum.open_holds SET opened_at=now()-interval '1 hour' WHERE hold_key=$1")
+        .bind(&task.hold_key)
+        .execute(world.db.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE oxsum.request_operations SET leased_until=now()-interval '1 second' WHERE operation_id=$1")
+        .bind(task.task_id).execute(world.db.pool()).await.unwrap();
+    assert!(world.db.heartbeat_task(task.task_id, true).await.unwrap());
+    let cutoff = time::OffsetDateTime::now_utc() - time::Duration::minutes(30);
+    let report = oxsum_core::sweep_stale_holds(&world.db, &world.tenants, cutoff, cutoff.date())
+        .await
+        .unwrap();
+    assert_eq!(report.resolved, 0);
+    assert!(world.db.open_hold(&task.hold_key).await.unwrap().is_some());
+    sqlx::query("UPDATE oxsum.request_operations SET leased_until=now()-interval '1 second' WHERE operation_id=$1")
+        .bind(task.task_id).execute(world.db.pool()).await.unwrap();
+    assert!(
+        world
+            .db
+            .claim_operation(task.task_id, oxsum_core::SWEEPER_OWNER, 300)
+            .await
+            .unwrap()
+    );
+    assert!(!world.db.heartbeat_task(task.task_id, true).await.unwrap());
+    let outcome = TaskOutcome {
+        state: TaskState::Succeeded,
+        usage: None,
+        result_json: None,
+        error_json: None,
+        usage_json: None,
+    };
+    assert!(
+        oxsum_core::settle_task(
+            &world.db,
+            &world.tenants,
+            &task,
+            task.organization_id,
+            &outcome,
+            cutoff.date()
+        )
+        .await
+        .is_err()
+    );
+    assert!(world.db.open_hold(&task.hold_key).await.unwrap().is_some());
+    assert_eq!(world.script.seen_submits.lock().unwrap().len(), 1);
 }

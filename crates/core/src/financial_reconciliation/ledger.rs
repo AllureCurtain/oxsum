@@ -3,14 +3,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use doubleentry::{
-    Account, AccountId, AccountPath, AccountRecord, AccountRegistry, Direction, Layer, StoredEntry,
+    Account, AccountId, AccountPath, AccountRecord, AccountRegistry, Direction, Layer,
 };
 use sqlx::{PgConnection, Row};
 use time::Date;
 use uuid::Uuid;
 
 use super::types::{self, ENTRY_LIMIT};
-use crate::{SCALE, WalletError, error, ledger_source, wallet};
+use crate::{WalletError, error, ledger_source, wallet};
 
 pub(super) const CASH: &str = "Assets:Cash";
 pub(super) const RECEIVABLE: &str = "Assets:Receivables";
@@ -21,8 +21,7 @@ pub(super) const DISCOUNTS: &str = "Income:Discounts";
 pub(super) const SUSPENSE: &str = "Equity:Adjustments";
 
 pub(super) struct Entry {
-    pub id: Uuid,
-    pub stored: Result<StoredEntry<SCALE>, String>,
+    pub stored: Result<crate::accounting::StoredEvent, String>,
 }
 
 impl Entry {
@@ -34,7 +33,6 @@ impl Entry {
 
     pub fn same_key(&self, key: &str) -> bool {
         self.valid()
-            && self.id == *crate::entry_id_for(key).as_uuid()
             && self
                 .stored
                 .as_ref()
@@ -57,7 +55,7 @@ impl Entry {
             .filter(|posting| {
                 posting.account == account
                     && posting.layer == Layer::Settled
-                    && posting.currency == doubleentry::Currency::USD
+                    && posting.currency == oxsum_verify::accounting::UNIT
             })
             .try_fold(0, |amount, posting| {
                 types::add(
@@ -79,6 +77,7 @@ impl Entry {
 }
 
 pub(super) struct Ledger {
+    pub scope: crate::accounting::AccountingScope,
     pub entries: BTreeMap<Uuid, Entry>,
     pub accounts: BTreeMap<String, AccountId>,
     pub claims: BTreeMap<Uuid, String>,
@@ -86,6 +85,9 @@ pub(super) struct Ledger {
 }
 
 impl Ledger {
+    pub fn event_id(&self, key: &str) -> Uuid {
+        self.scope.event_id(key)
+    }
     pub fn net(&self, ids: &BTreeSet<Uuid>, path: &str) -> Result<i64, WalletError> {
         let Some(account) = self.accounts.get(path) else {
             return Ok(0);
@@ -179,33 +181,23 @@ pub(super) async fn capture(
     tenant: &str,
 ) -> Result<Ledger, WalletError> {
     wallet::validate_tenant_id(tenant)?;
-    let schema = format!("ledger_{tenant}");
-    let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-        .bind(format!("{schema}.entries"))
-        .fetch_one(&mut *connection)
-        .await?;
+    let scope = crate::accounting::AccountingScope::for_tenant_in(connection, tenant).await?;
     let mut ledger = Ledger {
+        scope,
         entries: BTreeMap::new(),
         accounts: BTreeMap::new(),
         claims: BTreeMap::new(),
         bytes: 0,
     };
-    if !exists {
-        return Ok(ledger);
-    }
-    let account_bytes: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(pg_column_size(a)),0)::bigint FROM (SELECT * FROM {schema}.accounts ORDER BY account_index LIMIT $1) a")))
-        .bind((ENTRY_LIMIT+1) as i64).fetch_one(&mut *connection).await?;
+    let account_bytes: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(pg_column_size(a)),0)::bigint FROM oxsum.accounting_account_rows a WHERE tenant_id=$1")
+        .bind(tenant).fetch_one(&mut *connection).await?;
     if account_bytes > types::BYTE_LIMIT as i64 {
         return Err(error::invalid(
             "reconciliation account registry byte limit exceeded",
         ));
     }
-    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT account_index,path,opened_on FROM {schema}.accounts ORDER BY account_index LIMIT $1"
-    )))
-    .bind((ENTRY_LIMIT + 1) as i64)
-    .fetch_all(&mut *connection)
-    .await?;
+    let rows = sqlx::query("SELECT account_index,path,opened_on FROM oxsum.accounting_account_rows WHERE tenant_id=$1 ORDER BY account_index LIMIT $2")
+        .bind(tenant).bind((ENTRY_LIMIT + 1) as i64).fetch_all(&mut *connection).await?;
     if rows.len() > ENTRY_LIMIT {
         return Err(error::invalid(
             "reconciliation account registry limit exceeded",
@@ -237,19 +229,15 @@ pub(super) async fn capture(
     // Verify every bounded entry: selecting by mutable posting or key bytes alone
     // could hide corruption which changed the field used by the selector. Expected
     // missing IDs are retained by the consumer even when this scan cannot find them.
-    let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT entry_id FROM {schema}.entries ORDER BY entry_id LIMIT $1"
-    )))
-    .bind((ENTRY_LIMIT + 1) as i64)
-    .fetch_all(&mut *connection)
-    .await?;
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT event_id FROM oxsum.financial_evidence_records WHERE business_id=$1 AND customer_id=$2 ORDER BY event_id LIMIT $3")
+        .bind(scope.business).bind(scope.customer).bind((ENTRY_LIMIT+1) as i64).fetch_all(&mut *connection).await?;
     if ids.len() > ENTRY_LIMIT {
         return Err(error::invalid("reconciliation ledger entry limit exceeded"));
     }
     let mut captured_bytes = account_bytes;
-    for table in ["entries", "postings", "posting_dimensions"] {
-        let bytes:i64=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(pg_column_size(t)),0)::bigint FROM {schema}.{table} t WHERE entry_id=ANY($1)")))
-            .bind(&ids).fetch_one(&mut *connection).await?;
+    for table in ["financial_event_rows", "accounting_posting_rows"] {
+        let bytes:i64=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(pg_column_size(t)),0)::bigint FROM oxsum.{table} t WHERE entry_id=ANY($1) AND business_id=$2 AND customer_id=$3")))
+            .bind(&ids).bind(scope.business).bind(scope.customer).fetch_one(&mut *connection).await?;
         captured_bytes = types::add(captured_bytes, bytes)?;
         if captured_bytes > types::BYTE_LIMIT as i64 {
             return Err(error::invalid("reconciliation ledger byte limit exceeded"));
@@ -260,7 +248,6 @@ pub(super) async fn capture(
         ledger.entries.insert(
             source.id,
             Entry {
-                id: source.id,
                 stored: source.verification.map_err(|error| error.to_string()),
             },
         );

@@ -9,7 +9,7 @@ use crate::{
     ActingService, BusinessCapability, Db, IntegrationScope, SecretKey, WalletError,
     business_staff as authority, integration_credentials,
 };
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use uuid::Uuid;
 const EVENTS: &[&str] = &[
     "customer.changed",
@@ -55,7 +55,7 @@ pub(super) fn delivery(
     })
 }
 async fn owner(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     token: &str,
     app: Uuid,
 ) -> Result<crate::BusinessPrincipal, WalletError> {
@@ -67,7 +67,7 @@ async fn owner(
     Ok(actor)
 }
 async fn service(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     service: &ActingService,
 ) -> Result<Uuid, WalletError> {
     integration_credentials::require_integration(
@@ -82,24 +82,24 @@ async fn service(
         .ok_or_else(|| WalletError::Forbidden("application credential required".into()))
 }
 async fn one(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     app: Uuid,
     id: Uuid,
 ) -> Result<ApplicationNotificationEndpoint, WalletError> {
-    let row=sqlx::query("SELECT * FROM oxsum.application_notification_endpoints WHERE application_id=$1 AND endpoint_id=$2").bind(app).bind(id).fetch_optional(&mut **tx).await?.ok_or_else(||WalletError::NotFound("notification endpoint not found".into()))?;
+    let row=sqlx::query("SELECT * FROM oxsum.application_notification_endpoints WHERE application_id=$1 AND endpoint_id=$2").bind(app).bind(id).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("notification endpoint not found".into()))?;
     endpoint(&row)
 }
 async fn endpoints(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     app: Uuid,
 ) -> Result<ApplicationNotificationEndpoints, WalletError> {
-    let rows=sqlx::query("SELECT * FROM oxsum.application_notification_endpoints WHERE application_id=$1 ORDER BY endpoint_id LIMIT 20").bind(app).fetch_all(&mut **tx).await?;
+    let rows=sqlx::query("SELECT * FROM oxsum.application_notification_endpoints WHERE application_id=$1 ORDER BY endpoint_id LIMIT 20").bind(app).fetch_all(tx.connection()).await?;
     Ok(ApplicationNotificationEndpoints {
         endpoints: rows.iter().map(endpoint).collect::<Result<_, _>>()?,
     })
 }
 async fn deliveries(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     app: Uuid,
     id: Uuid,
     after: Option<Uuid>,
@@ -109,7 +109,7 @@ async fn deliveries(
         return Err(crate::error::invalid("limit must be 1 to 50"));
     }
     one(tx, app, id).await?;
-    let rows=sqlx::query("SELECT * FROM oxsum.application_notification_deliveries WHERE endpoint_id=$1 AND ($2::uuid IS NULL OR delivery_id>$2) ORDER BY delivery_id LIMIT $3").bind(id).bind(after).bind(limit+1).fetch_all(&mut **tx).await?;
+    let rows=sqlx::query("SELECT * FROM oxsum.application_notification_deliveries WHERE endpoint_id=$1 AND ($2::uuid IS NULL OR delivery_id>$2) ORDER BY delivery_id LIMIT $3").bind(id).bind(after).bind(limit+1).fetch_all(tx.connection()).await?;
     let mut result = rows.iter().map(delivery).collect::<Result<Vec<_>, _>>()?;
     let more = result.len() > limit as usize;
     result.truncate(limit as usize);
@@ -148,7 +148,7 @@ impl Db {
                 "select distinct supported lifecycle events",
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let actor = owner(&mut tx, token, app).await?;
         let detail = serde_json::json!({"applicationId":app,"request":request});
         let action = "business.application.notification.create";
@@ -167,7 +167,7 @@ impl Db {
                 secret: None,
             });
         }
-        let (count,enabled):(i64,i64)=sqlx::query_as("SELECT count(*),count(*) FILTER(WHERE enabled) FROM oxsum.application_notification_endpoints WHERE application_id=$1").bind(app).fetch_one(&mut *tx).await?;
+        let (count,enabled):(i64,i64)=sqlx::query_as("SELECT count(*),count(*) FILTER(WHERE enabled) FROM oxsum.application_notification_endpoints WHERE application_id=$1").bind(app).fetch_one(tx.connection()).await?;
         if count >= 20 || enabled >= 2 {
             return Err(WalletError::Conflict(
                 "application permits twenty retained and two enabled notification endpoints".into(),
@@ -183,7 +183,7 @@ impl Db {
         )
         .await?;
         let secret = crate::webhooks::mint_secret();
-        sqlx::query("INSERT INTO oxsum.application_notification_endpoints(endpoint_id,application_id,url,destination_policy,events,secret_sealed,secret_last4) VALUES($1,$2,$3,$4,$5,$6,$7)").bind(receipt.id).bind(app).bind(&request.url).bind(serde_json::json!(request.destination_policy)).bind(events).bind(key.seal(&secret)?).bind(&secret[secret.len()-4..]).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO oxsum.application_notification_endpoints(endpoint_id,application_id,url,destination_policy,events,secret_sealed,secret_last4) VALUES($1,$2,$3,$4,$5,$6,$7)").bind(receipt.id).bind(app).bind(&request.url).bind(serde_json::json!(request.destination_policy)).bind(events).bind(key.seal(&secret)?).bind(&secret[secret.len()-4..]).execute(tx.connection()).await?;
         let result = one(&mut tx, app, receipt.id).await?;
         tx.commit().await?;
         Ok(CreatedApplicationNotificationEndpoint {
@@ -197,7 +197,7 @@ impl Db {
         token: &str,
         app: Uuid,
     ) -> Result<ApplicationNotificationEndpoints, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         owner(&mut tx, token, app).await?;
         endpoints(&mut tx, app).await
     }
@@ -206,7 +206,7 @@ impl Db {
         &self,
         actor: &ActingService,
     ) -> Result<ApplicationNotificationEndpoints, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let app = service(&mut tx, actor).await?;
         endpoints(&mut tx, app).await
     }
@@ -219,7 +219,7 @@ impl Db {
         request: &ApplicationNotificationMutation,
     ) -> Result<ApplicationNotificationEndpoint, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let actor = owner(&mut tx, token, app).await?;
         one(&mut tx, app, id).await?;
         let detail = serde_json::json!({"applicationId":app,"endpointId":id,"request":request});
@@ -244,7 +244,7 @@ impl Db {
                 &detail,
             )
             .await?;
-            sqlx::query("UPDATE oxsum.application_notification_endpoints SET enabled=false WHERE endpoint_id=$1").bind(id).execute(&mut *tx).await?;
+            sqlx::query("UPDATE oxsum.application_notification_endpoints SET enabled=false WHERE endpoint_id=$1").bind(id).execute(tx.connection()).await?;
         }
         let result = one(&mut tx, app, id).await?;
         tx.commit().await?;
@@ -259,7 +259,7 @@ impl Db {
         after: Option<Uuid>,
         limit: i64,
     ) -> Result<ApplicationNotificationDeliveries, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         owner(&mut tx, token, app).await?;
         deliveries(&mut tx, app, id, after, limit).await
     }
@@ -271,7 +271,7 @@ impl Db {
         after: Option<Uuid>,
         limit: i64,
     ) -> Result<ApplicationNotificationDeliveries, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let app = service(&mut tx, actor).await?;
         deliveries(&mut tx, app, id, after, limit).await
     }
@@ -285,10 +285,10 @@ impl Db {
         request: &ApplicationNotificationMutation,
     ) -> Result<ApplicationNotificationDelivery, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let actor = owner(&mut tx, token, app).await?;
         let target = one(&mut tx, app, id).await?;
-        let row=sqlx::query("SELECT * FROM oxsum.application_notification_deliveries WHERE endpoint_id=$1 AND delivery_id=$2 FOR UPDATE").bind(id).bind(delivery_id).fetch_optional(&mut *tx).await?.ok_or_else(||WalletError::NotFound("notification delivery not found".into()))?;
+        let row=sqlx::query("SELECT * FROM oxsum.application_notification_deliveries WHERE endpoint_id=$1 AND delivery_id=$2 FOR UPDATE").bind(id).bind(delivery_id).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("notification delivery not found".into()))?;
         let detail = serde_json::json!({"applicationId":app,"endpointId":id,"deliveryId":delivery_id,"request":request});
         let action = "business.application.notification.retry";
         if authority::replay(
@@ -316,13 +316,13 @@ impl Db {
                 &detail,
             )
             .await?;
-            sqlx::query("UPDATE oxsum.application_notification_deliveries SET status='pending',attempts=0,claimed_at=NULL,next_attempt_at=clock_timestamp() WHERE delivery_id=$1").bind(delivery_id).execute(&mut *tx).await?;
+            sqlx::query("UPDATE oxsum.application_notification_deliveries SET status='pending',attempts=0,claimed_at=NULL,next_attempt_at=clock_timestamp() WHERE delivery_id=$1").bind(delivery_id).execute(tx.connection()).await?;
         }
         let row = sqlx::query(
             "SELECT * FROM oxsum.application_notification_deliveries WHERE delivery_id=$1",
         )
         .bind(delivery_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         let answer = delivery(&row)?;
         tx.commit().await?;

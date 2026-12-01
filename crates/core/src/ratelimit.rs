@@ -291,14 +291,14 @@ impl PostgresRateLimiter {
         per_minute: u32,
         record: bool,
     ) -> Result<RateAllowance, RateLimited> {
-        let mut tx = match self.pool.begin().await {
+        let mut tx = match crate::FinancialOp::begin(&self.pool).await {
             Ok(tx) => tx,
             Err(error) => return fail_open(error),
         };
         let read = match if record {
-            Self::read_for_admit(&mut tx, key).await
+            Self::read_for_admit(tx.connection(), key).await
         } else {
-            Self::read_for_peek(&mut tx, key).await
+            Self::read_for_peek(tx.connection(), key).await
         } {
             Ok(read) => read,
             Err(error) => return fail_open(error),
@@ -326,7 +326,7 @@ impl PostgresRateLimiter {
                  updated = now() WHERE key_id = $1",
             )
             .bind(key)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await
         {
             return fail_open(error);

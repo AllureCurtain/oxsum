@@ -121,8 +121,10 @@ async fn suspended(w: &World) -> bool {
     sqlx::query_scalar("SELECT dunning_suspended_at IS NOT NULL FROM oxsum.customer_plans WHERE customer_plan_id=$1").bind(w.plan).fetch_one(&w.pool).await.unwrap()
 }
 async fn net(w: &World, path: &str) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{0}.postings p JOIN ledger_{0}.accounts a USING(account_index) JOIN ledger_{0}.entries e USING(entry_id) WHERE a.path=$1 AND p.layer='settled' AND e.log_index IS NOT NULL",w.wallet.tenant_id()))).bind(path).fetch_one(&w.pool).await.unwrap()
+    sqlx::query_scalar("SELECT COALESCE(SUM(CASE WHEN direction='C' THEN amount_minor ELSE -amount_minor END),0)::bigint FROM oxsum.accounting_posting_rows WHERE tenant_id=$1 AND purpose=$2 AND layer='settled'")
+        .bind(w.wallet.tenant_id()).bind(path).fetch_one(&w.pool).await.unwrap()
 }
+
 async fn review(
     w: &World,
     id: Uuid,

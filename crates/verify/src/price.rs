@@ -255,10 +255,7 @@ pub fn verify_price_head(json: &str) -> Result<(), PriceError> {
     }
     let wire: Wire =
         serde_json::from_str(json).map_err(|e| PriceError::Malformed(e.to_string()))?;
-    let description = wire
-        .entry
-        .get("description")
-        .and_then(serde_json::Value::as_str)
+    let description = crate::entry_source::description(&wire.entry)
         .ok_or_else(|| PriceError::Malformed("the bundle's entry has no description".into()))?;
     let named = named_price(description)?;
     let link = wire.price.ok_or(PriceError::Absent)?;

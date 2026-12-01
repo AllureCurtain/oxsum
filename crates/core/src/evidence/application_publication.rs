@@ -39,7 +39,9 @@ impl Db {
             (None, Some(id)) => (EvidenceKind::Statement, format!("statement/{org}/{id}")),
             _ => return Err(oversized()),
         };
-        let id = *crate::entry_id_for(&format!("evidence-bundle/{scope}")).as_uuid();
+        let id = *wallet
+            .event_id_for(&format!("evidence-bundle/{scope}"))
+            .as_uuid();
         if let Some(existing) = self.evidence_bundle(org, id).await? {
             return Ok(existing);
         }
@@ -111,9 +113,9 @@ impl Db {
         )>,
         WalletError,
     > {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         for query in [
             "SELECT octet_length(to_jsonb(r)::text)::bigint FROM oxsum.payment_orders r WHERE r.organization_id=$1 AND r.order_id=$2",
@@ -123,7 +125,7 @@ impl Db {
             let sizes: Vec<i64> = sqlx::query_scalar(query)
                 .bind(org)
                 .bind(id)
-                .fetch_all(&mut *tx)
+                .fetch_all(tx.connection())
                 .await?;
             check_sizes(&sizes)?;
         }
@@ -132,13 +134,13 @@ impl Db {
         )
         .bind(org)
         .bind(id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else { return Ok(None) };
         let order = crate::payment_orders::order(&row)?;
         let fulfilled = sqlx::query("SELECT * FROM oxsum.payment_fulfillments WHERE order_id=$1")
             .bind(id)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(tx.connection())
             .await?;
         let fulfilled = fulfilled
             .as_ref()
@@ -150,7 +152,7 @@ impl Db {
         )))
         .bind(org)
         .bind(id)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         if rows.len() > 1000 {
             return Err(oversized());
@@ -167,9 +169,9 @@ impl Db {
         org: Uuid,
         id: Uuid,
     ) -> Result<crate::PlanStatementDetail, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         check_statement(&mut tx, org, id).await?;
         let detail = crate::plan_statements::statement_snapshot_in(&mut tx, org, id)
@@ -181,7 +183,7 @@ impl Db {
 }
 /// Bound nested statement/journal/effect rows in the same snapshot used to read them.
 pub(super) async fn check_statement(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut crate::FinancialOp,
     org: Uuid,
     id: Uuid,
 ) -> Result<(), WalletError> {
@@ -196,7 +198,7 @@ pub(super) async fn check_statement(
         let sizes: Vec<i64> = sqlx::query_scalar(query)
             .bind(org)
             .bind(id)
-            .fetch_all(&mut **tx)
+            .fetch_all(tx.connection())
             .await?;
         if sizes.len() > 256 || sizes.iter().sum::<i64>() > MAX_BYTES as i64 {
             return Err(oversized());
@@ -220,9 +222,9 @@ pub(super) async fn check_entries(
 ) -> Result<(), WalletError> {
     let ids: Vec<Uuid> = collector.entry_ids.iter().map(|(id, _)| *id).collect();
     let tenant = wallet.tenant_id();
-    for table in ["entries", "postings", "posting_dimensions"] {
-        let sizes:Vec<i64>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT octet_length(to_jsonb(r)::text)::bigint FROM ledger_{tenant}.{table} r WHERE entry_id=ANY($1) LIMIT 4097")))
-            .bind(&ids).fetch_all(db.pool()).await?;
+    for table in ["financial_event_rows", "accounting_posting_rows"] {
+        let sizes:Vec<i64>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT octet_length(to_jsonb(r)::text)::bigint FROM oxsum.{table} r WHERE entry_id=ANY($1) AND tenant_id=$2 LIMIT 4097")))
+            .bind(&ids).bind(tenant).fetch_all(db.pool()).await?;
         if sizes.len() > 4096 || sizes.iter().sum::<i64>() > 4 * 1024 * 1024 {
             return Err(oversized());
         }

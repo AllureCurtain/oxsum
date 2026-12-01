@@ -96,9 +96,9 @@ impl Db {
     pub async fn business_migration_preview(
         &self,
     ) -> Result<BusinessMigrationPreview, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let mut counts = [0_i64; 3];
         for (index, table) in ["organizations", "channels", "subscription_plans"]
@@ -107,25 +107,25 @@ impl Db {
         {
             let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
                 .bind(format!("oxsum.{table}"))
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
             if exists {
                 // Table names are a fixed internal inventory, never caller input.
                 counts[index] = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                     "SELECT count(*) FROM oxsum.{table}"
                 )))
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
             }
         }
         let already_mapped =
             sqlx::query_scalar("SELECT to_regclass('oxsum.business_migrations') IS NOT NULL")
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
         let ledger_schemas = sqlx::query_scalar(
             "SELECT count(*) FROM pg_namespace WHERE nspname ~ '^ledger_[a-z0-9_]{1,40}$'",
         )
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         tx.rollback().await?;
         Ok(BusinessMigrationPreview {

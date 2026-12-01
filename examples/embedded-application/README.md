@@ -142,7 +142,7 @@ Obtain the exact organization UUID, ledger origin and operator public key throug
 a separate trusted channel. Retain them before proof download:
 
 ```sh
-printf '%s\n' '{"action":"trust","customer":"alice","organizationId":"CUSTOMER_UUID","origin":"oxsum/ledgers/EXACT_TENANT","key":{"keyName":"OPERATOR_NAME","publicKey":"PUBLIC_KEY_HEX_OR_BASE64","keyHash":"8_HEX_DIGITS"}}' | app
+printf '%s\n' '{"action":"trust","customer":"alice","organizationId":"CUSTOMER_UUID","origin":"oxsum/accounting/DEPLOYMENT_UUID/BUSINESS_UUID/CUSTOMER_UUID/GENERATION","key":{"keyName":"OPERATOR_NAME","publicKey":"PUBLIC_KEY_HEX_OR_BASE64","keyHash":"8_HEX_DIGITS"}}' | app
 printf '%s\n' '{"action":"receipt","customer":"alice","askOperation":"alice-question","directory":"/absolute/private/path/receipt"}' | app
 ```
 

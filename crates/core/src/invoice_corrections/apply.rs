@@ -1,6 +1,6 @@
 //! One transaction owns cancellation, successor issuance and replayable evidence.
 
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -48,7 +48,7 @@ impl Db {
             .bind(journal).bind(authorized.business_id).fetch_optional(self.pool()).await?
             .ok_or_else(|| WalletError::NotFound("unknown invoice correction source".into()))?;
         let wallet = Wallet::open_existing(self.pool().clone(), &tenant).await?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = wallet.begin_financial().await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor =
             authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)
@@ -57,7 +57,7 @@ impl Db {
         // correction cannot invalidate a successfully committed request.
         if let Some(row) = sqlx::query("SELECT request,result FROM oxsum.invoice_corrections WHERE business_id=$1 AND actor_user_id=$2 AND idempotency_key=$3")
             .bind(business).bind(actor.user_id).bind(&request.idempotency_key)
-            .fetch_optional(&mut *tx).await?
+            .fetch_optional(tx.connection()).await?
         {
             if row.try_get::<serde_json::Value, _>("request")? != retained {
                 return Err(WalletError::Conflict("invoice correction key names different request terms".into()));
@@ -67,7 +67,7 @@ impl Db {
             return Ok(answer);
         }
         let row = sqlx::query("SELECT j.organization_id,o.tenant_id FROM oxsum.invoice_journals j JOIN oxsum.organizations o USING(organization_id) WHERE j.journal_id=$1 AND j.business_id=$2 AND j.state<>'draft'")
-            .bind(journal).bind(business).fetch_optional(&mut *tx).await?
+            .bind(journal).bind(business).fetch_optional(tx.connection()).await?
             .ok_or_else(|| WalletError::NotFound("unknown invoice correction source".into()))?;
         let organization = row.try_get("organization_id")?;
         if row.try_get::<String, _>("tenant_id")? != tenant {
@@ -93,7 +93,7 @@ impl Db {
             ));
         }
         let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
         if original.state != JournalState::Void {
             self.void_journal_financial_in(
@@ -106,7 +106,7 @@ impl Db {
             .await?;
         }
         let after: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
         if plan_recognition::schedule::completed_boundary(
             preview.service_start,
@@ -148,7 +148,7 @@ impl Db {
 
 #[allow(clippy::too_many_arguments)]
 async fn issue_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     business: Uuid,
     actor: Uuid,
@@ -165,49 +165,49 @@ async fn issue_in(
     sqlx::query("INSERT INTO oxsum.invoice_journals(journal_id,customer_plan_id,organization_id,business_id,period_index,state,total_minor,settled_minor,currency,accounting_policy_version,replaces_journal_id) VALUES($1,$2,$3,$4,$5,'draft',$6,0,$7,$8,$9)")
         .bind(journal).bind(original.customer_plan_id).bind(original.organization_id).bind(business)
         .bind(original.period_index).bind(total).bind(&original.currency).bind(original.accounting_policy_version)
-        .bind(original.journal_id).execute(&mut **tx).await?;
+        .bind(original.journal_id).execute(tx.connection()).await?;
     sqlx::query("INSERT INTO oxsum.plan_statements(statement_id,customer_plan_id,organization_id,business_id,period_index,period_start,period_end,journal_id,state,total_minor,currency,replaces_statement_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'open',$9,$10,$11)")
         .bind(statement).bind(original.customer_plan_id).bind(original.organization_id).bind(business)
         .bind(original.period_index).bind(preview.service_start).bind(preview.service_end).bind(journal)
-        .bind(total).bind(&original.currency).bind(preview.statement_id).execute(&mut **tx).await?;
+        .bind(total).bind(&original.currency).bind(preview.statement_id).execute(tx.connection()).await?;
     let mut inserted = Vec::new();
     for line in &preview.lines {
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO oxsum.invoice_journal_lines(line_id,journal_id,kind,amount_minor,description,source_ref) VALUES($1,$2,$3,$4,$5,$6)")
             .bind(id).bind(journal).bind(line.kind.as_str()).bind(line.corrected_minor)
-            .bind(&line.description).bind(line.source_line_id).execute(&mut **tx).await?;
+            .bind(&line.description).bind(line.source_line_id).execute(tx.connection()).await?;
         inserted.push((id, line));
     }
     for line in journals::lines_for_statement_in(tx, journal).await? {
         sqlx::query("INSERT INTO oxsum.plan_statement_lines(line_id,statement_id,kind,amount_minor,description,source_ref) VALUES($1,$2,$3,$4,$5,$6)")
             .bind(Uuid::new_v4()).bind(statement).bind(plan_statements::statement_kind(&line).as_str())
-            .bind(line.amount_minor).bind(&line.description).bind(line.source_ref).execute(&mut **tx).await?;
+            .bind(line.amount_minor).bind(&line.description).bind(line.source_ref).execute(tx.connection()).await?;
     }
     sqlx::query(
         "UPDATE oxsum.invoice_journals SET state='posted',posted_at=$2 WHERE journal_id=$1",
     )
     .bind(journal)
     .bind(now)
-    .execute(&mut **tx)
+    .execute(tx.connection())
     .await?;
     // Reissue preserves the original due date, so correction cannot extend debt
     // terms or reset a prior overdue state without a separate approved action.
     sqlx::query("UPDATE oxsum.plan_statements SET state='issued',issued_at=$2,due_at=(SELECT due_at FROM oxsum.plan_statements WHERE statement_id=$3) WHERE statement_id=$1")
-        .bind(statement).bind(now).bind(preview.statement_id).execute(&mut **tx).await?;
+        .bind(statement).bind(now).bind(preview.statement_id).execute(tx.connection()).await?;
     if total == 0 {
         sqlx::query(
             "UPDATE oxsum.invoice_journals SET state='paid',paid_at=$2 WHERE journal_id=$1",
         )
         .bind(journal)
         .bind(now)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         sqlx::query(
             "UPDATE oxsum.plan_statements SET state='paid',paid_at=$2 WHERE statement_id=$1",
         )
         .bind(statement)
         .bind(now)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
     }
     let entry = wallet
@@ -222,7 +222,7 @@ async fn issue_in(
     let hash = match entry {
         Some(entry) => Some(
             wallet
-                .verified_source_hash_in(tx, entry)
+                .verified_source_hash_in(tx.connection(), entry)
                 .await?
                 .ok_or_else(|| error::invalid("corrected accrual is unverified"))?,
         ),
@@ -236,28 +236,26 @@ async fn issue_in(
         statement_id: statement,
         preview: preview.clone(),
     };
-    let boundary: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT COALESCE(MAX(log_index),0)::bigint FROM ledger_{}.entries",
-        wallet.tenant_id()
-    )))
-    .fetch_one(&mut **tx)
+    let boundary: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(log_index),0)::bigint FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1)")
+    .bind(wallet.tenant_id())
+        .fetch_one(tx.connection())
     .await?;
     sqlx::query("INSERT INTO oxsum.invoice_corrections(correction_id,business_id,organization_id,actor_user_id,predecessor_journal_id,predecessor_statement_id,journal_id,statement_id,source_revision,idempotency_key,reason,request,result,entry_id,entry_hash,ledger_boundary) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)")
         .bind(correction).bind(business).bind(original.organization_id).bind(actor)
         .bind(original.journal_id).bind(preview.statement_id).bind(journal).bind(statement)
         .bind(&request.source_revision).bind(&request.idempotency_key).bind(&request.reason)
         .bind(retained).bind(serde_json::to_value(&answer).map_err(error::invalid)?).bind(entry).bind(hash).bind(boundary)
-        .execute(&mut **tx).await?;
+        .execute(tx.connection()).await?;
     for (id, line) in inserted {
         sqlx::query("INSERT INTO oxsum.invoice_correction_lines(line_id,correction_id,source_line_id,original_minor,corrected_minor) VALUES($1,$2,$3,$4,$5)")
             .bind(id).bind(correction).bind(line.source_line_id).bind(line.original_minor).bind(line.corrected_minor)
-            .execute(&mut **tx).await?;
+            .execute(tx.connection()).await?;
     }
     sqlx::query("INSERT INTO oxsum.invoice_accounting_generations(journal_id,correction_id,predecessor_journal_id,original_journal_id,plan_period_id,customer_plan_id,organization_id,business_id,plan_version_id,accounting_policy_version,fee_minor,service_start,service_end,recognition_from,payment_on) VALUES($1,$2,$3,COALESCE((SELECT original_journal_id FROM oxsum.invoice_accounting_generations WHERE journal_id=$3),$3),$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)")
         .bind(journal).bind(correction).bind(original.journal_id).bind(preview.plan_period_id)
         .bind(original.customer_plan_id).bind(original.organization_id).bind(business).bind(preview.plan_version_id)
         .bind(original.accounting_policy_version).bind(total).bind(preview.service_start).bind(preview.service_end)
-        .bind(preview.recognition_boundary).bind(now.date()).execute(&mut **tx).await?;
+        .bind(preview.recognition_boundary).bind(now.date()).execute(tx.connection()).await?;
     if original.accounting_policy_version == 2 {
         let period = plan_recognition::period_in(tx, journal)
             .await?

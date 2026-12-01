@@ -305,7 +305,10 @@ impl World {
     /// own record, once it landed.
     async fn settlement(&self, request_id: &str) -> Option<Value> {
         let hold_key = format!("req-{request_id}:hold");
-        let entry_id = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&hold_key));
+        let entry_id = self
+            .wallet()
+            .await
+            .event_id_for(&oxsum_core::settlement_key_for(&hold_key));
         let text = self
             .wallet()
             .await
@@ -677,6 +680,9 @@ async fn a_lapsed_operation_sweeps_terminal_without_a_double_charge() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let organization_id: Uuid = world.organization_id.parse().unwrap();
     let operation_id = Uuid::new_v4();
+    sqlx::query("UPDATE oxsum.open_holds SET request_id=$2,model=$3,channel=$4,price_version=1 WHERE hold_key=$1")
+        .bind(&hold_key).bind(operation_id.to_string()).bind(&world.model).bind("fixture")
+        .execute(&world.pool).await.unwrap();
     let (operation, fresh) = world
         .db
         .insert_operation(&oxsum_core::NewOperation {
@@ -934,19 +940,15 @@ async fn a_fully_covered_turn_settles_the_zero_cost_receipt_on_an_empty_wallet()
     assert_eq!(operation.get::<String, _>("state"), "succeeded");
     assert_eq!(operation.get::<i64, _>("charged_minor"), 40);
 
-    // No ledger hold ever stood under the hold key: the entry id a hold
-    // would have taken is absent — the receipt, not a hold, is the record.
-    let hold_entry = oxsum_core::entry_id_for(&format!("req-{id}:hold"));
-    assert!(
-        world
-            .wallet()
-            .await
-            .receipt_proof(hold_entry, None)
-            .await
-            .expect("the proof reads")
-            .is_none(),
-        "no wallet hold entry exists for the fully-covered turn"
-    );
+    // Quota-only admission is explicit evidence with no monetary transaction.
+    let wallet = world.wallet().await;
+    let hold_entry = wallet.event_id_for(&format!("req-{id}:hold"));
+    let proof = wallet
+        .receipt_proof(hold_entry, None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(proof.entry.event().record.transactions.is_empty());
 }
 
 // ── the sale-priced turn ─────────────────────────────────────────────────────

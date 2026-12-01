@@ -4,22 +4,25 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use sqlx::PgPool;
-use tokio::sync::RwLock;
+use tokio::sync::{OnceCell, RwLock};
 
 use crate::error::WalletError;
 use crate::wallet::Wallet;
+
+type WalletCells = HashMap<String, Arc<OnceCell<Arc<Wallet>>>>;
 
 /// Tenant registry: one shared pool, one ledger facade per tenant, opened on first use.
 ///
 /// The pool is the whole database's, created once by the process and handed to every
 /// tenant. A tenant therefore costs a cached [`Wallet`] and nothing else: connection
-/// count is the pool's size, not a multiple of the tenant count. Which schema a wallet
-/// reads and writes is pinned per transaction by `PostgresStore`, see docs/decisions.md,
-/// "all tenants share one connection pool".
+/// count is the pool's size, not a multiple of the tenant count. Immutable
+/// customer mappings scope every shared-table operation. A per-customer cell
+/// coalesces cold opens without blocking another customer's registry lookup.
 #[derive(Clone)]
 pub struct Tenants {
     pool: PgPool,
-    open: Arc<RwLock<HashMap<String, Arc<Wallet>>>>,
+    accounting: Arc<tokio::sync::OnceCell<Arc<crate::accounting::ProcessAccounting>>>,
+    open: Arc<RwLock<WalletCells>>,
 }
 
 impl Tenants {
@@ -28,6 +31,16 @@ impl Tenants {
     pub fn new(pool: PgPool) -> Self {
         Self {
             pool,
+            accounting: Arc::default(),
+            open: Arc::default(),
+        }
+    }
+
+    /// Reuse the database's process-owned accounting runtime and jobs service.
+    pub fn for_database(db: &crate::Db) -> Self {
+        Self {
+            pool: db.pool().clone(),
+            accounting: db.accounting.clone(),
             open: Arc::default(),
         }
     }
@@ -37,18 +50,29 @@ impl Tenants {
     ///
     /// # Errors
     ///
-    /// Opening the tenant's schema or ledger surfaces as [`WalletError`].
+    /// Resolving the customer's accounting mappings surfaces as [`WalletError`].
     pub async fn get(&self, tenant_id: &str) -> Result<Arc<Wallet>, WalletError> {
-        if let Some(w) = self.open.read().await.get(tenant_id) {
-            return Ok(w.clone());
-        }
-        let mut guard = self.open.write().await;
-        // While waiting for the write lock, another task may have opened this tenant already; re-check.
-        if let Some(w) = guard.get(tenant_id) {
-            return Ok(w.clone());
-        }
-        let w = Arc::new(Wallet::open(self.pool.clone(), tenant_id).await?);
-        guard.insert(tenant_id.to_owned(), w.clone());
-        Ok(w)
+        let existing = self.open.read().await.get(tenant_id).cloned();
+        let cell = match existing {
+            Some(cell) => cell,
+            None => self
+                .open
+                .write()
+                .await
+                .entry(tenant_id.to_owned())
+                .or_insert_with(|| Arc::new(OnceCell::new()))
+                .clone(),
+        };
+        cell.get_or_try_init(|| async {
+            let runtime = self
+                .accounting
+                .get_or_try_init(|| crate::accounting::ProcessAccounting::shared(&self.pool))
+                .await?;
+            Ok(Arc::new(
+                Wallet::open_runtime(runtime.clone(), tenant_id, true).await?,
+            ))
+        })
+        .await
+        .cloned()
     }
 }

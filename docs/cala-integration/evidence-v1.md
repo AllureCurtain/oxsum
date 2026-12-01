@@ -1,7 +1,7 @@
 # Accounting evidence v1 encoding
 
-Status: P1 contract foundation. The gateway still serves its existing protocol
-until P2/P3 conversion; the schema is not an adoption claim. OpenAPI defines
+Current Cala gateway and exports use this protocol. Integration acceptance is
+tracked separately; a wire contract is not a readiness claim. OpenAPI defines
 `AccountingEvidenceRecord` and `AccountingEvidenceProof`. No old Entry decoder
 may interpret this record as a doubleentry accounting entry.
 
@@ -34,7 +34,7 @@ Tags start at zero, in these fixed orders:
 
 | Type | Order |
 | --- | --- |
-| Event | financial, zeroClosure, usageAnchor, reportMarker, statementMarker, manifestMarker, periodSeal |
+| Event | financial, zeroClosure, usageAnchor, reportMarker, statementMarker, manifestMarker, periodSeal, zeroAdmission |
 | Purpose | Wallet, Bonus, Promo, PromoExpiry, CreditLine, CreditFacility, Cash, Usage, Adjustments, Receivables, PlanFees, Discounts, UnearnedPlanFees, RefundPayable |
 | Owner | customer, business |
 | Layer | settled, pending, encumbrance |
@@ -69,7 +69,7 @@ The independent Python zero-closure vector is retained under
 `crates/verify/tests/fixtures/accounting/`: 268 canonical bytes, SHA-256
 `3b866df4b91d800106210f834e99ced3044310babba82c49c3e5fea2509ac89f`.
 Native tests compare exact bytes and digest; WASM exports the identical pure
-verification function. Browser execution remains a separate P3 acceptance gate.
+verification function. Browser and packed-consumer execution are recorded in the integration validation evidence.
 
 The independent settlement vector exercises both pending and settled layers,
 six actual entries, two original pool references under one hold and one
@@ -77,3 +77,37 @@ nonmonetary operation reference: 1,031 bytes, SHA-256
 `7f76cc5054abb8b31797692fd00ad6fabe0adc7365020f5b95123daf75003d45`.
 Regenerate both vectors with `python3 scripts/cala-evidence-vectors.py`; this
 stdlib encoder is independent of the Rust implementation.
+
+`zeroAdmission` (tag 7) records an entitlement-only admission without a monetary
+transaction. Its subsequent `zeroClosure` remains a separate immutable event.
+
+The `EvidenceEvent` envelope serializes `{protocol, record, facts}`. `protocol`
+must be `oxsum/accounting-evidence/v1`; an old entry decoder cannot interpret it.
+Facts use their own `oxsum/accounting-business-facts/v1` hash domain. Encoding
+starts with the domain, u16 version, source key and exact description strings.
+It then encodes actor, correlation, document identifier, source and kind in that
+order as u8 presence plus a string; document hash as u8 presence plus 32 fixed
+bytes; value day and original booking day as u8 presence plus i64; and reversal
+event as u8 presence plus 16 UUID bytes. Day values are signed Unix days.
+A document hash requires its identifier; a reversal requires its original day.
+The record commits this entire digest. Billing descriptions retain their
+existing versioned arithmetic and attribution. Verification compares the actual
+settled Usage amount to the billed monetary share after subscription coverage.
+
+## Complete history and period exports
+
+Authenticated owner/admin account-wide routes export `/org/accounting-periods`,
+`/org/accounting-periods/{period}` and bounded `/org/accounting-events` pages.
+A page fixes `size`, begins at `start` and contains at most 256 full events with
+inclusion proofs at one head. Consumers check continuity, exact origin, dense
+positions and all pages through the fixed head. Scoped application credentials
+cannot use these account-wide routes to enumerate unrelated evidence.
+
+A `PeriodExport` binds the original seal, its evidence-only marker, a consistency
+proof from the covered prefix and the later committed head. `verifyAccountingPeriod`
+without history verifies an attested checkpoint only. With every covered record
+from genesis, or an independently trusted prior checkpoint plus the exact
+continuation, it recomputes per-account/layer balances and checks the seal.
+Funding, grants and zero events belong to that history. Selected bill proofs
+cannot establish a complete balance. Unknown protocol versions fail closed;
+legacy artifacts are decoded only by the explicit isolated legacy decoder.

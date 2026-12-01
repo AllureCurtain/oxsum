@@ -89,7 +89,7 @@ impl Db {
         let organization_name = organization_name(new.organization_name.as_deref(), &email)?;
 
         let password_hash = password_auth::generate_hash(&new.password);
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let registration =
             insert_registration(&mut tx, email, &organization_name, &password_hash).await?;
         tx.commit().await?;
@@ -103,7 +103,7 @@ impl Db {
         validate_password(&new.password)?;
         let organization_name = organization_name(new.organization_name.as_deref(), &email)?;
         let password_hash = password_auth::generate_hash(&new.password);
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         crate::business_staff::require_open_registration(&mut tx).await?;
         let registration =
             insert_registration(&mut tx, email, &organization_name, &password_hash).await?;
@@ -122,13 +122,13 @@ impl Db {
         // deliberately slow and must not hold a connection.
         let password_hash = password_auth::generate_hash(password);
 
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         // Match staff mutation/deletion ordering before updating the user and sessions.
         crate::business_staff::lock_business(&mut tx).await?;
         let updated = sqlx::query("UPDATE oxsum.users SET password_hash = $1 WHERE user_id = $2")
             .bind(&password_hash)
             .bind(user_id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         if updated.rows_affected() == 0 {
             return Err(WalletError::NotFound("no such user".into()));
@@ -138,13 +138,13 @@ impl Db {
              WHERE user_id = $1 AND revoked_at IS NULL",
         )
         .bind(user_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         // A pending second-factor challenge proves the old password and must
         // not mint a fresh session after recovery replaced that credential.
         sqlx::query("DELETE FROM oxsum.totp_challenges WHERE user_id=$1")
             .bind(user_id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         tx.commit().await?;
         Ok(revoked.rows_affected())
@@ -215,7 +215,7 @@ impl Db {
             return Err(WalletError::InvalidCredentials);
         }
 
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
 
         crate::business_staff::remove_staff_for_deletion(&mut tx, user_id).await?;
 
@@ -230,7 +230,7 @@ impl Db {
              FOR UPDATE",
         )
         .bind(user_id)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         // The wall applies to organizations that outlive the account — ones
         // with other members. A personal organization whose only member is
@@ -249,7 +249,7 @@ impl Db {
                        AND o.role = 'owner' AND o.user_id <> $1)",
         )
         .bind(user_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if last_owner > 0 {
             return Err(WalletError::Conflict(
@@ -275,12 +275,12 @@ impl Db {
                      AND o.user_id <> $1)",
         )
         .bind(user_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
 
         let memberships_removed = sqlx::query("DELETE FROM oxsum.memberships WHERE user_id = $1")
             .bind(user_id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?
             .rows_affected();
 
@@ -289,7 +289,7 @@ impl Db {
              WHERE user_id = $1 AND revoked_at IS NULL",
         )
         .bind(user_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
 
@@ -298,7 +298,7 @@ impl Db {
              WHERE created_by = $1 AND revoked_at IS NULL",
         )
         .bind(user_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
 
@@ -312,14 +312,14 @@ impl Db {
              WHERE key_id IN (SELECT key_id FROM oxsum.api_keys WHERE created_by = $1)",
         )
         .bind(user_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         sqlx::query(
             "UPDATE oxsum.open_holds SET end_user = NULL, tags = '{}' \
              WHERE key_id IN (SELECT key_id FROM oxsum.api_keys WHERE created_by = $1)",
         )
         .bind(user_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
 
         // Account-access plumbing goes with the account; the user row stays
@@ -327,11 +327,11 @@ impl Db {
         // them) point at.
         sqlx::query("DELETE FROM oxsum.oauth_accounts WHERE user_id = $1")
             .bind(user_id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         sqlx::query("DELETE FROM oxsum.email_tokens WHERE user_id = $1")
             .bind(user_id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
 
         // The tombstone: a marker no password verifies (argon2 parse fails on
@@ -348,7 +348,7 @@ impl Db {
              WHERE user_id = $1",
         )
         .bind(user_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
 
         tx.commit().await?;
@@ -417,7 +417,7 @@ pub(crate) fn organization_name(given: Option<&str>, email: &str) -> Result<Stri
 /// Shared transaction boundary for ordinary signup and initial owner consent.
 /// Inputs are validated and the slow password hash computed before opening it.
 pub(crate) async fn insert_registration(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut crate::FinancialOp,
     email: String,
     organization_name: &str,
     password_hash: &str,
@@ -426,7 +426,7 @@ pub(crate) async fn insert_registration(
     let organization_id = Uuid::new_v4();
     sqlx::query("INSERT INTO oxsum.users (user_id,email,email_normalized,password_hash) VALUES ($1,$2,$3,$4)")
         .bind(user_id).bind(&email).bind(email.to_lowercase()).bind(password_hash)
-        .execute(&mut **tx).await.map_err(|e| keys::conflict_or_storage(e,"users_email_normalized_key","email already registered"))?;
+        .execute(tx.connection()).await.map_err(|e| keys::conflict_or_storage(e,"users_email_normalized_key","email already registered"))?;
     let organization = orgs::insert(tx, organization_id, organization_name, Kind::Personal).await?;
     orgs::add_member(tx, organization_id, user_id, Role::Owner).await?;
     let api_key = keys::insert(

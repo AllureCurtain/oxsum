@@ -368,7 +368,7 @@ async fn settled(world: &World, request_id: &str) -> Value {
         .await
         .expect("the organization's ledger opens");
     let hold_key = format!("req-{request_id}:hold");
-    let entry_id = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&hold_key));
+    let entry_id = wallet.event_id_for(&oxsum_core::settlement_key_for(&hold_key));
     let deadline = oxsum_testkit::settle_deadline();
     while std::time::Instant::now() < deadline {
         if let Some(bundle) = wallet
@@ -746,7 +746,7 @@ async fn check_proof(world: &World, request: &str, refused: bool) {
     };
     let wallet = world.tenants.get(&world.tenant_id).await.unwrap();
     let bundle = wallet
-        .receipt_proof(oxsum_core::entry_id_for(&key), None)
+        .receipt_proof(wallet.event_id_for(&key), None)
         .await
         .unwrap()
         .unwrap();
@@ -759,8 +759,11 @@ async fn check_proof(world: &World, request: &str, refused: bool) {
     );
     let mut description: Value = serde_json::from_str(bundle.entry.description().as_str()).unwrap();
     description["guardrail"][0]["reasonCommitment"]["sha256"] = Value::from("0".repeat(64));
-    value["entry"]["description"] = Value::from(description.to_string());
-    assert!(!oxsum_verify::verify_bundle(&value.to_string(), &hash).unwrap());
+    value["entry"]["facts"]["description"] = Value::from(description.to_string());
+    assert!(!matches!(
+        oxsum_verify::verify_bundle(&value.to_string(), &hash),
+        Ok(true)
+    ));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -821,7 +824,7 @@ async fn eight_long_two_phase_reasons_survive_whole_cache_and_exact_replay() {
             let wallet = world.tenants.get(&world.tenant_id).await.unwrap();
             let bundle = wallet
                 .receipt_proof(
-                    oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&format!(
+                    wallet.event_id_for(&oxsum_core::settlement_key_for(&format!(
                         "req-{request}:hold"
                     ))),
                     None,
@@ -861,10 +864,7 @@ async fn long_preblock_keeps_typed_full_reason_without_hold_or_operation() {
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     let request = request_id(&response);
     let bundle = wallet
-        .receipt_proof(
-            oxsum_core::entry_id_for(&format!("req-{request}:refused")),
-            None,
-        )
+        .receipt_proof(wallet.event_id_for(&format!("req-{request}:refused")), None)
         .await
         .unwrap()
         .unwrap();
@@ -1344,7 +1344,7 @@ async fn a_full_reason_usage_fault_rolls_back_ledger_settlement_and_terminal_sta
     assert!(
         wallet
             .receipt_proof(
-                oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&hold)),
+                wallet.event_id_for(&oxsum_core::settlement_key_for(&hold)),
                 None
             )
             .await

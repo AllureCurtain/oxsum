@@ -256,6 +256,7 @@ pub(super) async fn gateway(
         .as_ref()
         .map(|(_, id)| id.clone())
         .unwrap_or(minted_id);
+    crate::baseline::record("identified", &request_id, idem_key.as_deref());
     let body = match serde_json::from_slice::<Value>(&body) {
         Ok(body) => body,
         Err(error) => {
@@ -631,6 +632,7 @@ async fn reserve_turn(
         customer_id: None,
         terms_version: Some(primary.version),
     };
+    crate::baseline::record("admission_transaction_begin", request_id, None);
     match wallet
         .admit_gateway_with_terms(
             &state.db,
@@ -646,7 +648,10 @@ async fn reserve_turn(
         )
         .await
     {
-        Ok(admission) => Ok(admission),
+        Ok(admission) => {
+            crate::baseline::record("admitted", request_id, None);
+            Ok(admission)
+        }
         Err(oxsum_core::WalletError::InsufficientFunds) => {
             state
                 .db
@@ -1433,7 +1438,7 @@ async fn run(
     let mut turn = Turn::new(
         state.db.clone(),
         state.tenants.clone(),
-        wallet,
+        wallet.clone(),
         request_id,
         &request.model,
         request.upstream_model.clone(),
@@ -1594,7 +1599,9 @@ async fn run(
         let mut forwarded_request = request.clone();
         forwarded_request.model = routes.model.clone();
         forwarded_request.upstream_model = routes.upstream_model.clone();
+        crate::baseline::record("transformation_begin", request_id, None);
         let forwarded = forwarded_request.forwarded(output_bound);
+        crate::baseline::record("transformation_end", request_id, None);
         // The credential goes upstream in the protocol's own spelling:
         // `Authorization: Bearer` for OpenAI, `x-api-key` for Anthropic — which
         // also wants its version header, forwarded when the caller sent one —
@@ -1659,8 +1666,14 @@ async fn run(
         if billing_terms.provider_reported() {
             call = call.timeout(Duration::from_secs(300));
         }
+        crate::baseline::record(
+            "dispatched",
+            request_id,
+            attempt_id.as_ref().map(uuid::Uuid::to_string).as_deref(),
+        );
         match call.send().await {
             Ok(response) if response.status().is_success() => {
+                crate::baseline::record("upstream_headers", request_id, None);
                 crate::metrics::upstream_response(
                     &state.metrics,
                     "ok",
@@ -2055,10 +2068,9 @@ async fn run(
                                     prompt_digest: digest.clone(),
                                     body: value.clone(),
                                     usage: usage.clone(),
-                                    source_entry_id: *oxsum_core::entry_id_for(
-                                        &oxsum_core::settlement_key_for(&hold_key),
-                                    )
-                                    .as_uuid(),
+                                    source_entry_id: *wallet
+                                        .event_id_for(&oxsum_core::settlement_key_for(&hold_key))
+                                        .as_uuid(),
                                     ttl_seconds: policy.ttl_seconds,
                                 },
                             );
@@ -2189,7 +2201,7 @@ async fn serve_cache_hit(
     let mut turn = Turn::new(
         state.db.clone(),
         state.tenants.clone(),
-        wallet,
+        wallet.clone(),
         request_id,
         &request.model,
         request.upstream_model.clone(),

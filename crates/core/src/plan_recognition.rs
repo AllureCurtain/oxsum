@@ -4,7 +4,7 @@ pub(crate) mod schedule;
 #[cfg(test)]
 mod tests;
 
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -33,12 +33,12 @@ pub(crate) struct Effect {
 }
 
 pub(crate) async fn period_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     journal: Uuid,
 ) -> Result<Option<AccountingPeriod>, WalletError> {
     let row = sqlx::query("SELECT * FROM oxsum.plan_recognition_generations WHERE journal_id=$1")
         .bind(journal)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
     row.map(|r| {
         Ok(AccountingPeriod {
@@ -56,11 +56,11 @@ pub(crate) async fn period_in(
 }
 
 pub(crate) async fn totals_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     period: &AccountingPeriod,
 ) -> Result<Effect, WalletError> {
     let row=sqlx::query("SELECT COALESCE(SUM(billed_minor),0)::bigint AS billed,COALESCE(SUM(earned_minor),0)::bigint AS earned,COALESCE(SUM(deferred_minor),0)::bigint AS deferred,COALESCE(SUM(collected_minor),0)::bigint AS collected,COALESCE(SUM(receivable_minor),0)::bigint AS receivable,COALESCE(SUM(payable_minor),0)::bigint AS payable,COALESCE(SUM(cash_minor),0)::bigint AS cash FROM oxsum.plan_accounting_effects WHERE plan_period_id=$1 AND journal_id IS NOT DISTINCT FROM $2")
-        .bind(period.id).bind(period.effect_journal).fetch_one(&mut **tx).await?;
+        .bind(period.id).bind(period.effect_journal).fetch_one(tx.connection()).await?;
     Ok(Effect {
         billed: row.try_get("billed")?,
         earned: row.try_get("earned")?,
@@ -74,7 +74,7 @@ pub(crate) async fn totals_in(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn effect_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     period: &AccountingPeriod,
     kind: &str,
     source: Uuid,
@@ -86,7 +86,7 @@ pub(crate) async fn effect_in(
     sqlx::query("INSERT INTO oxsum.plan_accounting_effects(effect_id,plan_period_id,kind,source_ref,service_day,booked_on,payment_on,billed_minor,earned_minor,deferred_minor,collected_minor,receivable_minor,payable_minor,cash_minor,entry_id,journal_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)")
         .bind(Uuid::new_v4()).bind(period.id).bind(kind).bind(source).bind(service_day).bind(booked_on).bind(if matches!(kind, "refund" | "dispute" | "statement_payment" | "statement_return") { booked_on } else { period.payment_on })
         .bind(effect.billed).bind(effect.earned).bind(effect.deferred).bind(effect.collected).bind(effect.receivable).bind(effect.payable).bind(effect.cash).bind(entry).bind(period.effect_journal)
-        .execute(&mut **tx).await?;
+        .execute(tx.connection()).await?;
     Ok(())
 }
 
@@ -95,7 +95,7 @@ impl Db {
     /// invoice. A complimentary zero-price period has no ledger entry.
     pub(crate) async fn initialize_plan_accounting_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         journal: &InvoiceJournal,
         version: Uuid,
         on: Date,
@@ -105,7 +105,7 @@ impl Db {
             .ok_or_else(|| error::invalid("daily invoice lacks a period"))?;
         sqlx::query("INSERT INTO oxsum.plan_accounting_periods(plan_period_id,journal_id,customer_plan_id,organization_id,business_id,plan_version_id,accounting_policy_version,fee_minor,service_start,service_end,authorization_kind,authorization_ref,payment_on) SELECT p.plan_period_id,$2,p.customer_plan_id,$3,$4,$5,2,$6,p.period_start,p.period_end,p.authorization_kind,p.authorization_ref,COALESCE((SELECT (o.paid_at AT TIME ZONE 'UTC')::date FROM oxsum.payment_orders o WHERE o.order_id=p.authorization_ref AND p.authorization_kind='payment_order'),$7) FROM oxsum.plan_periods p WHERE p.plan_period_id=$1")
             .bind(period).bind(journal.journal_id).bind(journal.organization_id).bind(journal.business_id).bind(version).bind(journal.total_minor).bind(on)
-            .execute(&mut **tx).await?;
+            .execute(tx.connection()).await?;
         let period = period_in(tx, journal.journal_id)
             .await?
             .ok_or_else(|| error::invalid("daily period did not land"))?;
@@ -113,10 +113,16 @@ impl Db {
             "SELECT authorization_ref FROM oxsum.plan_periods WHERE plan_period_id=$1",
         )
         .bind(period.id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
+        .await?;
+        let scope = crate::accounting::AccountingScope::resolve_in(
+            tx.connection(),
+            journal.business_id,
+            journal.organization_id,
+        )
         .await?;
         let entry = (journal.total_minor > 0)
-            .then(|| *crate::entry_id_for(&format!("payment-order/{order}/prepay")).as_uuid());
+            .then(|| scope.event_id(&format!("payment-order/{order}/prepay")));
         effect_in(
             tx,
             &period,
@@ -140,21 +146,21 @@ impl Db {
     /// The write date is today; the exact completed service day stays separate.
     pub(crate) async fn recognize_plan_period_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         wallet: &Wallet,
         journal: Uuid,
         cutoff: OffsetDateTime,
         booked_on: Date,
     ) -> Result<usize, WalletError> {
+        wallet.lock_append_in(tx).await?;
         let Some(period) = period_in(tx, journal).await? else {
             return Ok(0);
         };
         let journal = sqlx::query("SELECT state,total_minor,settled_minor,accounting_policy_version FROM oxsum.invoice_journals WHERE journal_id=$1 FOR UPDATE")
-            .bind(journal).fetch_one(&mut **tx).await?;
+            .bind(journal).fetch_one(tx.connection()).await?;
         if journal.try_get::<String, _>("state")? == "void" {
             return Ok(0);
         }
-        wallet.lock_append_in(tx).await?;
         let mut totals = totals_in(tx, &period).await?;
         if totals.billed < 0
             || totals.billed > period.fee
@@ -171,7 +177,7 @@ impl Db {
         if period.recognition_from == period.end {
             return Ok(0);
         }
-        let last:Option<Date>=sqlx::query_scalar("SELECT MAX(service_day) FROM oxsum.plan_accounting_effects WHERE plan_period_id=$1 AND journal_id IS NOT DISTINCT FROM $2 AND kind='recognition'").bind(period.id).bind(period.effect_journal).fetch_one(&mut **tx).await?;
+        let last:Option<Date>=sqlx::query_scalar("SELECT MAX(service_day) FROM oxsum.plan_accounting_effects WHERE plan_period_id=$1 AND journal_id IS NOT DISTINCT FROM $2 AND kind='recognition'").bind(period.id).bind(period.effect_journal).fetch_one(tx.connection()).await?;
         let mut day = match last {
             Some(last) => last
                 .next_day()
@@ -238,38 +244,55 @@ impl Db {
         if !(1..=1000).contains(&limit) {
             return Err(error::invalid("recognition limit must be 1..1000"));
         }
+        self.start_accounting().await?;
         let mut cursor = Uuid::nil();
         let mut count = 0;
-        for _ in 0..limit {
-            let mut tx = self.pool().begin().await?;
-            // Lock ownership before LIMIT: a busy prefix cannot starve later
-            // customers. One candidate per transaction bounds each pass to
-            // limit attempts and at most 32 completed day effects per period.
-            let row=sqlx::query("SELECT a.plan_period_id,a.journal_id FROM oxsum.plan_recognition_generations a JOIN oxsum.invoice_journals j USING(journal_id) JOIN oxsum.customer_plans cp ON cp.customer_plan_id=a.customer_plan_id CROSS JOIN LATERAL (SELECT CASE WHEN a.service_end<=now() THEN a.service_end ELSE date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' END AS cutoff) c WHERE a.journal_id>$1 AND j.state<>'void' AND c.cutoff>a.recognition_from AND NOT EXISTS(SELECT 1 FROM oxsum.plan_accounting_effects e WHERE e.plan_period_id=a.plan_period_id AND e.journal_id IS NOT DISTINCT FROM a.effect_journal_id AND e.kind='recognition' AND e.service_day=((c.cutoff-interval '1 microsecond') AT TIME ZONE 'UTC')::date) ORDER BY a.journal_id LIMIT 1 FOR UPDATE OF cp SKIP LOCKED")
-                .bind(cursor).fetch_optional(&mut *tx).await?;
+        let mut processed = 0;
+        // Bound scanning separately so a busy prefix cannot consume every
+        // processing slot while an independent customer is ready behind it.
+        for _ in 0..limit.saturating_mul(8) {
+            // Discover without row locks, queue the customer off-pool, then
+            // recheck lifecycle ownership. The cursor advances past contention.
+            let row=sqlx::query("SELECT a.plan_period_id,a.journal_id,cp.organization_id,cp.customer_plan_id FROM oxsum.plan_recognition_generations a JOIN oxsum.invoice_journals j USING(journal_id) JOIN oxsum.customer_plans cp ON cp.customer_plan_id=a.customer_plan_id CROSS JOIN LATERAL (SELECT CASE WHEN a.service_end<=now() THEN a.service_end ELSE date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' END AS cutoff) c WHERE a.journal_id>$1 AND j.state<>'void' AND c.cutoff>a.recognition_from AND NOT EXISTS(SELECT 1 FROM oxsum.plan_accounting_effects e WHERE e.plan_period_id=a.plan_period_id AND e.journal_id IS NOT DISTINCT FROM a.effect_journal_id AND e.kind='recognition' AND e.service_day=((c.cutoff-interval '1 microsecond') AT TIME ZONE 'UTC')::date) ORDER BY a.journal_id LIMIT 1")
+                .bind(cursor).fetch_optional(self.pool()).await?;
             let Some(row) = row else {
-                tx.rollback().await?;
                 break;
             };
             cursor = row.try_get("journal_id")?;
             let journal: Uuid = row.try_get("journal_id")?;
+            let organization: Uuid = row.try_get("organization_id")?;
+            let customer_plan: Uuid = row.try_get("customer_plan_id")?;
+            let Some(mut tx) =
+                crate::FinancialOp::try_for_customer(self.pool(), organization).await?
+            else {
+                continue;
+            };
+            if !tx.try_lock_organization(organization).await? {
+                continue;
+            }
+            let locked: Option<Uuid> = sqlx::query_scalar("SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 AND organization_id=$2 FOR UPDATE SKIP LOCKED")
+                .bind(customer_plan).bind(organization).fetch_optional(tx.connection()).await?;
+            if locked.is_none() {
+                continue;
+            }
             let period = period_in(&mut tx, journal)
                 .await?
                 .ok_or_else(|| error::invalid("recognition period disappeared"))?;
-            let tenant: String = sqlx::query_scalar(
-                "SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1",
-            )
-            .bind(period.organization)
-            .fetch_one(&mut *tx)
-            .await?;
-            let wallet = Wallet::open_existing(self.pool().clone(), &tenant).await?;
+            if period.organization != organization {
+                return Err(error::invalid("recognition customer changed"));
+            }
+            let wallet = self.journal_wallet(&mut tx, organization).await?;
             let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
             count += self
                 .recognize_plan_period_in(&mut tx, &wallet, journal, now, now.date())
                 .await?;
             tx.commit().await?;
+            processed += 1;
+            if processed >= limit {
+                break;
+            }
         }
         Ok(count)
     }
@@ -278,13 +301,13 @@ impl Db {
 impl Db {
     pub(crate) async fn void_daily_plan_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         wallet: &Wallet,
         journal: &InvoiceJournal,
         on: Date,
     ) -> Result<Option<Uuid>, WalletError> {
         let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
         self.recognize_plan_period_in(tx, wallet, journal.journal_id, now, on)
             .await?;
@@ -335,7 +358,7 @@ impl Db {
 
     pub(crate) async fn daily_refund_allocation_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         wallet: &Wallet,
         journal: Uuid,
         amount: i64,
@@ -345,7 +368,7 @@ impl Db {
             return Ok(None);
         };
         let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
         self.recognize_plan_period_in(tx, wallet, journal, now, on)
             .await?;
@@ -375,7 +398,7 @@ impl Db {
 
     pub(crate) async fn record_daily_refund_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         allocation: &crate::PlanRefundRecovery,
         on: Date,
     ) -> Result<(), WalletError> {

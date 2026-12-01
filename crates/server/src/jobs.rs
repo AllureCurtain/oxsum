@@ -76,6 +76,15 @@ pub struct JobContext {
 /// due — which both schedules a first pass the way the old in-process loops
 /// ran one, and heals a chain whose last link died with the process.
 pub fn spawn_worker(db: Db, ctx: JobContext) -> tokio::task::JoinHandle<()> {
+    spawn_worker_with_shutdown(db, ctx, tokio_util::sync::CancellationToken::new())
+}
+
+/// Stop claiming new work when cancelled, allowing the current pass to finish.
+pub fn spawn_worker_with_shutdown(
+    db: Db,
+    ctx: JobContext,
+    shutdown: tokio_util::sync::CancellationToken,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut periodic = vec![
             kinds::SWEEP_HOLDS,
@@ -119,9 +128,12 @@ pub fn spawn_worker(db: Db, ctx: JobContext) -> tokio::task::JoinHandle<()> {
                 Err(error) => error!(kind, %error, "could not schedule a periodic job"),
             }
         }
-        loop {
+        while !shutdown.is_cancelled() {
             run_due(&db, &ctx).await;
-            tokio::time::sleep(POLL_INTERVAL).await;
+            tokio::select! {
+                () = shutdown.cancelled() => break,
+                () = tokio::time::sleep(POLL_INTERVAL) => {},
+            }
         }
     })
 }
@@ -253,7 +265,7 @@ async fn run_one(
     ctx: &JobContext,
     job: &oxsum_core::Job,
 ) -> Result<(), oxsum_core::WalletError> {
-    let tenants = Tenants::new(db.pool().clone());
+    let tenants = Tenants::for_database(db);
     match job.kind.as_str() {
         kinds::SWEEP_HOLDS => {
             crate::usage_recovery::recover_due(
@@ -730,18 +742,12 @@ async fn witness_offer(
     proof: oxsum_core::ConsistencyProof,
     report: &mut WitnessReport,
 ) -> Result<(), oxsum_core::WalletError> {
-    let origin = oxsum_core::origin_for(
-        // The origin the note carries is the tenant's id — read it back off the
-        // signed head rather than threading the tenant name through the pass.
-        signed.note.split('\n').next().unwrap_or_default().trim(),
-    );
-    let _ = origin; // the AddCheckpoint body already embeds the origin line
     let head_note = oxsum_core::SignedTreeHead::parse(&signed.note).map_err(|error| {
         oxsum_core::WalletError::InvalidInput(format!("the signed head does not re-parse: {error}"))
     })?;
     let request = oxsum_core::AddCheckpoint::new(head_note, proof);
     let body = request.to_body();
-    let mut tx = db.pool().begin().await?;
+    let mut tx = oxsum_core::FinancialOp::begin(db.pool()).await?;
     Db::record_witness_checkpoint(&mut tx, organization, signed.head.size as i64, &signed.note)
         .await?;
     for url in &cfg.urls {
@@ -1136,8 +1142,9 @@ async fn poll_open_tasks(
             }
         };
         if !state.is_terminal() {
-            if state == oxsum_core::TaskState::Running
-                && let Err(error) = db.note_task_running(task.task_id).await
+            if let Err(error) = db
+                .heartbeat_task(task.task_id, state == oxsum_core::TaskState::Running)
+                .await
             {
                 warn!(%error, task = %task.task_id, "marking a task running failed");
             }
@@ -1158,10 +1165,16 @@ async fn poll_open_tasks(
         {
             Ok(_) => report.settled += 1,
             Err(oxsum_core::WalletError::Conflict(_)) => {
-                // A raced settle — the sweeper or another worker's pass —
-                // already wrote the terminal row; the conflict is the proof
-                // the work is done.
-                report.settled += 1;
+                // A conflict is not proof of completion. Confirm the retained
+                // task and its accounting source on a fresh connection.
+                match db.task(task.organization_id, task.task_id).await {
+                    Ok(Some(current))
+                        if matches!(db.confirm_task_closure(tenants, &current).await, Ok(true)) =>
+                    {
+                        report.settled += 1
+                    }
+                    _ => report.still_open += 1,
+                }
             }
             Err(error) => {
                 error!(%error, task = %task.task_id, "the task settle failed");

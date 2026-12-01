@@ -5,7 +5,7 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -81,7 +81,7 @@ fn version_row(row: &sqlx::postgres::PgRow) -> Result<BillingPolicyVersion, Wall
     })
 }
 pub(super) async fn version_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     version: i64,
 ) -> Result<BillingPolicyVersion, WalletError> {
@@ -90,7 +90,7 @@ pub(super) async fn version_in(
     )
     .bind(business)
     .bind(version)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?
     .ok_or_else(|| WalletError::NotFound("policy version not found".into()))?;
     version_row(&row)
@@ -105,19 +105,19 @@ fn acceptance_row(row: &sqlx::postgres::PgRow) -> Result<BillingPolicyAcceptance
     })
 }
 pub(super) async fn current_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     org: Uuid,
 ) -> Result<Option<BillingPolicyAcceptance>, WalletError> {
-    sqlx::query("SELECT * FROM oxsum.billing_policy_acceptances WHERE organization_id=$1 ORDER BY acceptance_revision DESC LIMIT 1").bind(org).fetch_optional(&mut **tx).await?.as_ref().map(acceptance_row).transpose()
+    sqlx::query("SELECT * FROM oxsum.billing_policy_acceptances WHERE organization_id=$1 ORDER BY acceptance_revision DESC LIMIT 1").bind(org).fetch_optional(tx.connection()).await?.as_ref().map(acceptance_row).transpose()
 }
 async fn versions_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
 ) -> Result<Vec<BillingPolicyVersion>, WalletError> {
-    sqlx::query("SELECT * FROM oxsum.billing_policy_versions WHERE business_id=$1 ORDER BY version DESC LIMIT 100").bind(business).fetch_all(&mut **tx).await?.iter().map(version_row).collect()
+    sqlx::query("SELECT * FROM oxsum.billing_policy_versions WHERE business_id=$1 ORDER BY version DESC LIMIT 100").bind(business).fetch_all(tx.connection()).await?.iter().map(version_row).collect()
 }
 async fn customer_identity(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     token: &str,
 ) -> Result<(Uuid, Uuid, Uuid), WalletError> {
     authority::lock_business(tx).await?;
@@ -131,10 +131,10 @@ async fn customer_identity(
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1 || $2::text,0))")
         .bind(wallet::ORG_ADMISSION_LOCK)
         .bind(org.to_string())
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
     orgs::lock_organization(tx, org).await?;
-    let business:Option<Uuid>=sqlx::query_scalar("SELECT c.business_id FROM oxsum.customer_profiles c JOIN oxsum.memberships m USING(organization_id) WHERE c.organization_id=$1 AND m.user_id=$2 AND m.role IN ('owner','admin') AND c.state='active'").bind(org).bind(actor.user.id).fetch_optional(&mut **tx).await?;
+    let business:Option<Uuid>=sqlx::query_scalar("SELECT c.business_id FROM oxsum.customer_profiles c JOIN oxsum.memberships m USING(organization_id) WHERE c.organization_id=$1 AND m.user_id=$2 AND m.role IN ('owner','admin') AND c.state='active'").bind(org).bind(actor.user.id).fetch_optional(tx.connection()).await?;
     Ok((
         business.ok_or_else(|| {
             WalletError::Forbidden("current customer owner/admin membership required".into())
@@ -149,7 +149,7 @@ impl Db {
         &self,
         token: &str,
     ) -> Result<Vec<BillingPolicyVersion>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -168,7 +168,7 @@ impl Db {
             ));
         }
         let text = disclosure(&request.implementation, request.evidence_window_secs)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -192,11 +192,11 @@ impl Db {
                 "SELECT version FROM oxsum.billing_policy_versions WHERE mutation_id=$1",
             )
             .bind(id)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
             return version_in(&mut tx, business, version).await;
         }
-        let current:i64=sqlx::query_scalar("SELECT COALESCE(max(version),0) FROM oxsum.billing_policy_versions WHERE business_id=$1").bind(business).fetch_one(&mut *tx).await?;
+        let current:i64=sqlx::query_scalar("SELECT COALESCE(max(version),0) FROM oxsum.billing_policy_versions WHERE business_id=$1").bind(business).fetch_one(tx.connection()).await?;
         if current != request.expected_version {
             return Err(WalletError::Conflict(
                 "policy history changed; review again".into(),
@@ -228,7 +228,7 @@ impl Db {
             &detail,
         )
         .await?;
-        sqlx::query("INSERT INTO oxsum.billing_policy_versions(business_id,version,canonical,digest,mutation_id) VALUES($1,$2,$3,$4,$5)").bind(business).bind(version).bind(canonical).bind(hash).bind(mutation.id).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO oxsum.billing_policy_versions(business_id,version,canonical,digest,mutation_id) VALUES($1,$2,$3,$4,$5)").bind(business).bind(version).bind(canonical).bind(hash).bind(mutation.id).execute(tx.connection()).await?;
         let result = version_in(&mut tx, business, version).await?;
         tx.commit().await?;
         Ok(result)
@@ -238,7 +238,7 @@ impl Db {
         &self,
         token: &str,
     ) -> Result<CustomerBillingPolicy, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let (business, org, _) = customer_identity(&mut tx, token).await?;
         let acceptance = current_in(&mut tx, org).await?;
         let current_policy = if let Some(a) = &acceptance {
@@ -249,7 +249,7 @@ impl Db {
         let organization_name: String =
             sqlx::query_scalar("SELECT name FROM oxsum.organizations WHERE organization_id=$1")
                 .bind(org)
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
         Ok(CustomerBillingPolicy {
             organization_id: org,
@@ -268,7 +268,7 @@ impl Db {
         request: &BillingPolicyAccept,
     ) -> Result<BillingPolicyAcceptance, WalletError> {
         authority::validate(&request.idempotency_key, None)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let (business, org, actor) = customer_identity(&mut tx, token).await?;
         if org != request.expected_organization_id {
             return Err(WalletError::Conflict(
@@ -286,7 +286,7 @@ impl Db {
         )
         .await?
         {
-            let row=sqlx::query("SELECT * FROM oxsum.billing_policy_acceptances WHERE acceptance_id=$1 AND organization_id=$2").bind(id).bind(org).fetch_one(&mut *tx).await?;
+            let row=sqlx::query("SELECT * FROM oxsum.billing_policy_acceptances WHERE acceptance_id=$1 AND organization_id=$2").bind(id).bind(org).fetch_one(tx.connection()).await?;
             return acceptance_row(&row);
         }
         if current_in(&mut tx, org).await?.map(|a| a.id) != request.expected_acceptance_id {
@@ -314,8 +314,8 @@ impl Db {
             &detail,
         )
         .await?;
-        let revision:i64=sqlx::query_scalar("SELECT COALESCE(max(acceptance_revision),0)+1 FROM oxsum.billing_policy_acceptances WHERE organization_id=$1").bind(org).fetch_one(&mut *tx).await?;
-        let row=sqlx::query("INSERT INTO oxsum.billing_policy_acceptances(acceptance_id,organization_id,business_id,version,digest,accepted_by,acceptance_revision) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *").bind(mutation.id).bind(org).bind(business).bind(policy.version).bind(policy.digest).bind(actor).bind(revision).fetch_one(&mut *tx).await?;
+        let revision:i64=sqlx::query_scalar("SELECT COALESCE(max(acceptance_revision),0)+1 FROM oxsum.billing_policy_acceptances WHERE organization_id=$1").bind(org).fetch_one(tx.connection()).await?;
+        let row=sqlx::query("INSERT INTO oxsum.billing_policy_acceptances(acceptance_id,organization_id,business_id,version,digest,accepted_by,acceptance_revision) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *").bind(mutation.id).bind(org).bind(business).bind(policy.version).bind(policy.digest).bind(actor).bind(revision).fetch_one(tx.connection()).await?;
         let result = acceptance_row(&row)?;
         tx.commit().await?;
         Ok(result)

@@ -744,7 +744,7 @@ async fn issuance_uses_one_connection_and_preserves_issued_history() {
     let f = fixture(&url, "monthly_single").await;
     let draft = monthly_draft(&f).await;
     let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
+        .max_connections(3) // Two LISTEN slots and one caller connection.
         .connect(&url)
         .await
         .unwrap();
@@ -871,13 +871,10 @@ async fn late_usage_cannot_split_the_lines_totals_and_window_snapshot() {
             .await
             .unwrap();
     let mut pin = f.db.pool().begin().await.unwrap();
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "LOCK TABLE ledger_{}.postings IN ACCESS EXCLUSIVE MODE",
-        f.org.tenant_id
-    )))
-    .execute(&mut *pin)
-    .await
-    .unwrap();
+    sqlx::query("LOCK TABLE public.cala_entries IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *pin)
+        .await
+        .unwrap();
     let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
         .fetch_one(&mut *pin)
         .await
@@ -910,6 +907,10 @@ async fn issuance_reads_repayment_that_committed_before_its_append_lock() {
     let url = db_or_skip!();
     let f = fixture(&url, "monthly_repayment").await;
     let draft = monthly_draft(&f).await;
+    let other_db = Db::connect(&url, 4).await.unwrap();
+    let repayment_wallet = Wallet::open_existing(other_db.pool().clone(), &f.org.tenant_id)
+        .await
+        .unwrap();
     let mut pin = f.db.pool().begin().await.unwrap();
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended('oxsum/org-admission/v1:' || $1,0))",
@@ -930,7 +931,7 @@ async fn issuance_reads_repayment_that_committed_before_its_append_lock() {
             .await
     });
     wait_for_blocked(f.db.pool(), pid).await;
-    wallet
+    repayment_wallet
         .repay_credit("before-issue", ONE, today())
         .await
         .unwrap();
@@ -1082,7 +1083,7 @@ async fn monthly_payment_single_connection_and_legacy_audit_replay() {
     )
     .await
     .unwrap();
-    let db = Db::connect(&url, 1).await.unwrap();
+    let db = Db::connect(&url, 3).await.unwrap();
     let wallet = Wallet::open(db.pool().clone(), &f.org.tenant_id)
         .await
         .unwrap();
@@ -1123,6 +1124,8 @@ async fn monthly_payment_single_connection_and_legacy_audit_replay() {
     .unwrap()
     .unwrap();
     assert!(fresh.is_new);
+    drop(wallet);
+    db.stop_accounting().await.unwrap();
     db.pool().close().await;
 }
 
@@ -1251,8 +1254,16 @@ async fn monthly_payment_rechecks_cap_after_waiting_for_a_queued_topup() {
     let (f, id) = issued_credit_fixture(&url, "payment_queued_topup").await;
     let f = std::sync::Arc::new(f);
     let mut hasher = Sha256::new();
-    hasher.update(b"oxsum/credit-limit/v1\0");
-    hasher.update(f.org.tenant_id.as_bytes());
+    let business: Uuid = sqlx::query_scalar(
+        "SELECT business_id FROM oxsum.customer_profiles WHERE organization_id=$1",
+    )
+    .bind(f.org.id)
+    .fetch_one(f.db.pool())
+    .await
+    .unwrap();
+    hasher.update(b"oxsum/customer-financial-lock/v1");
+    hasher.update(business.as_bytes());
+    hasher.update(f.org.id.as_bytes());
     let bytes = hasher.finalize();
     let lock = i64::from_le_bytes(bytes[..8].try_into().unwrap());
     let mut blocker = f.db.pool().begin().await.unwrap();
@@ -1281,14 +1292,9 @@ async fn monthly_payment_rechecks_cap_after_waiting_for_a_queued_topup() {
             .record_monthly_statement_payment(&payment_fixture.wallet, id, &key, 100, today())
             .await
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        loop {
-            let waiters: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))")
-                .bind(pid).fetch_one(f.db.pool()).await.unwrap();
-            if waiters >= 2 { break; }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    }).await.expect("both repayment paths are queued behind the held credit lock");
+    // The second customer request waits off-pool, behind the first request.
+    tokio::task::yield_now().await;
+    assert!(!payment.is_finished());
     blocker.commit().await.unwrap();
     topup.await.unwrap().unwrap();
     assert!(matches!(

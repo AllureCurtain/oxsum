@@ -66,10 +66,7 @@ pub(crate) async fn add_checkpoint(
     }
     let origin = note.origin.clone();
 
-    let mut tx = state
-        .db
-        .pool()
-        .begin()
+    let mut tx = oxsum_core::FinancialOp::begin(state.db.pool())
         .await
         .map_err(|_| ApiError::Internal)?;
     // Serialise submissions for this origin: the state machine's "what head do

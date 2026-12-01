@@ -125,8 +125,8 @@ pub(crate) async fn proof(
 }
 
 async fn require_ledger(state: &AppState, tenant: &str) -> Result<(), ApiError> {
-    let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-        .bind(format!("ledger_{tenant}.entries"))
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.financial_evidence_streams s JOIN oxsum.organizations o ON o.organization_id=s.customer_id WHERE o.tenant_id=$1)")
+        .bind(tenant)
         .fetch_one(state.db.pool())
         .await
         .map_err(oxsum_core::WalletError::from)?;

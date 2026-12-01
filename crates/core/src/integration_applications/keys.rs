@@ -1,7 +1,6 @@
 //! Application-only customer key authority with durable one-time-secret receipts.
 
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, Transaction};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
@@ -59,7 +58,7 @@ fn invalid_receipt(error: impl std::fmt::Display) -> WalletError {
 }
 
 async fn authorize(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     service: &ActingService,
     organization: Uuid,
 ) -> Result<Uuid, WalletError> {
@@ -123,7 +122,7 @@ impl Db {
         request: &ApplicationCustomerKeyRequest,
     ) -> Result<ApplicationCustomerKeyResult, WalletError> {
         let terms = normalize(request, organization)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         authority::lock_business(&mut tx).await?;
         let app = authorize(&mut tx, service, organization).await?;
         if let Some(result) =
@@ -136,9 +135,9 @@ impl Db {
         }
         // Parent/customer locks precede key insertion and its foreign-key locks.
         let unblocked: bool = sqlx::query_scalar("SELECT suspended_at IS NULL AND dunning_suspended_at IS NULL FROM oxsum.organizations WHERE organization_id=$1 FOR SHARE")
-            .bind(organization).fetch_one(&mut *tx).await?;
+            .bind(organization).fetch_one(tx.connection()).await?;
         let active: bool = sqlx::query_scalar("SELECT state='active' FROM oxsum.customer_profiles WHERE organization_id=$1 AND business_id=$2 FOR SHARE")
-            .bind(organization).bind(service.business_id).fetch_one(&mut *tx).await?;
+            .bind(organization).bind(service.business_id).fetch_one(tx.connection()).await?;
         let active = active && unblocked;
         if !active {
             return Err(WalletError::Forbidden(
@@ -149,10 +148,10 @@ impl Db {
             "SELECT expires_at FROM oxsum.integration_credentials WHERE credential_id=$1",
         )
         .bind(service.credential_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
         if request.expires_at <= now
             || request.expires_at > now + Duration::days(365)
@@ -183,7 +182,7 @@ impl Db {
         )
         .await?;
         sqlx::query("INSERT INTO oxsum.application_customer_keys(key_id,business_id,application_id,organization_id,credential_id) VALUES($1,$2,$3,$4,$5)")
-            .bind(created.key.id).bind(service.business_id).bind(app).bind(organization).bind(service.credential_id).execute(&mut *tx).await?;
+            .bind(created.key.id).bind(service.business_id).bind(app).bind(organization).bind(service.credential_id).execute(tx.connection()).await?;
         customers::record_in(
             &mut tx,
             service,
@@ -213,10 +212,10 @@ impl Db {
         if !(1..=100).contains(&limit) {
             return Err(WalletError::InvalidInput("limit must be 1 to 100".into()));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let app = authorize(&mut tx, service, organization).await?;
         let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {} FROM oxsum.api_keys WHERE organization_id=$1 AND ($3::uuid IS NULL OR key_id>$3) AND key_id IN(SELECT key_id FROM oxsum.application_customer_keys WHERE application_id=$2 AND organization_id=$1) ORDER BY key_id LIMIT $4",keys::KEY_COLS)))
-            .bind(organization).bind(app).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
+            .bind(organization).bind(app).bind(after).bind(limit+1).fetch_all(tx.connection()).await?;
         let more = rows.len() > limit as usize;
         let keys = rows
             .iter()
@@ -243,7 +242,7 @@ impl Db {
     ) -> Result<ApiKey, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
         let terms = serde_json::json!({"organizationId":organization,"keyId":key,"reason":request.reason.trim()});
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         authority::lock_business(&mut tx).await?;
         let app = authorize(&mut tx, service, organization).await?;
         if let Some(result) =
@@ -257,14 +256,14 @@ impl Db {
         // Take the customer parent before the key row, matching human key
         // management and preventing the audit FK from inverting that order.
         sqlx::query("SELECT organization_id FROM oxsum.organizations WHERE organization_id=$1 FOR KEY SHARE")
-            .bind(organization).fetch_one(&mut *tx).await?;
+            .bind(organization).fetch_one(tx.connection()).await?;
         let owned:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.application_customer_keys WHERE application_id=$1 AND organization_id=$2 AND key_id=$3)")
-            .bind(app).bind(organization).bind(key).fetch_one(&mut *tx).await?;
+            .bind(app).bind(organization).bind(key).fetch_one(tx.connection()).await?;
         if !owned {
             return Err(WalletError::NotFound("application key is not known".into()));
         }
         let row=sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE oxsum.api_keys SET revoked_at=COALESCE(revoked_at,clock_timestamp()) WHERE organization_id=$1 AND key_id=$2 RETURNING {}",keys::KEY_COLS)))
-            .bind(organization).bind(key).fetch_one(&mut *tx).await?;
+            .bind(organization).bind(key).fetch_one(tx.connection()).await?;
         let result = keys::key_from_row(&row)?;
         customers::record_in(
             &mut tx,

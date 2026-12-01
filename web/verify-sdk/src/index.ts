@@ -55,6 +55,12 @@ export interface PublishedKey {
 }
 
 interface VerifyWasmModule {
+  verifyAccountingEvidence(record: string, origin: string, customer: string, hash: string, proof: string, head: string): Promise<string>;
+  verifyAccountingEvent(event: string, origin: string, customer: string, hash: string, proof: string, head: string): Promise<string>;
+  verifyAccountingEventPage(page: string, origin: string, head: string): Promise<string>;
+  verifyAccountingPeriod(json: string, origin: string, head: string, history?: string | null): Promise<string>;
+  verifyAccountingContinuation(json: string, origin: string, head: string, previous: string, events: string): Promise<string>;
+
   verifyReasonCommitment(commitmentJson: string, reason: string): Promise<string>;
   verifyBundle(bundleJson: string, expectedHashHex: string): Promise<string>;
   verifySignedHead(
@@ -80,6 +86,7 @@ interface VerifyWasmModule {
     json: string,
     expectedEndUser: string,
     keyJson?: string | null,
+    expectedOrigin?: string | null,
   ): Promise<string>;
   verifyPriceHead(json: string): Promise<string>;
   verifySaleHead(json: string): Promise<string>;
@@ -87,6 +94,7 @@ interface VerifyWasmModule {
     json: string,
     expectedOrganization: string,
     keyJson?: string | null,
+    expectedOrigin?: string | null,
   ): Promise<string>;
 }
 
@@ -223,7 +231,7 @@ export async function verifyReasonCommitment(
 
 /**
  * Checks that a signed tree head is genuine — the operator's Ed25519
- * signed-note signature over `oxsum/ledgers/<tenant>`.
+ * signed-note signature over the retained accounting origin.
  *
  * @param note the C2SP signed-note text verbatim (`data.note` from
  *   `GET /api/v1/log/head`), never a re-rendered copy: the signature covers
@@ -231,7 +239,7 @@ export async function verifyReasonCommitment(
  * @param servedHeadJson the `{size, root}` head the note must attest — the
  *   `data.head` the caller read, or a head the caller already holds.
  * @param expectedOrigin the ledger origin the note must name, for example
- *   `oxsum/ledgers/<tenantId>`. Pass the one you recorded, not one taken from
+ *   `oxsum/accounting/<deployment>/<business>/<customer>/<generation>`. Pass the one you recorded, not one taken from
  *   the same answer you are checking.
  * @param keyJson the published key `{keyName, publicKey, keyHash}`.
  */
@@ -310,9 +318,10 @@ export async function verifyUsageReport(
   json: string,
   expectedEndUser: string,
   keyJson?: string | null,
+  expectedOrigin?: string | null,
 ): Promise<CheckVerdict> {
   const m = await load();
-  return parse(await m.verifyUsageReport(json, expectedEndUser, keyJson ? normalizedKeyJson(keyJson) : keyJson));
+  return parse(await m.verifyUsageReport(json, expectedEndUser, keyJson ? normalizedKeyJson(keyJson) : keyJson, expectedOrigin));
 }
 
 /** Verifies a signed price-head checkpoint against the row it attests. */
@@ -335,9 +344,10 @@ export async function verifySaleHead(json: string): Promise<CheckVerdict> {
  * Verifies a version-2 customer evidence bundle (issue #616): every artifact
  * the manifest commits re-digests to the figure the ledger's marker bound, the
  * money artifacts' ledger entries include in the signed head, and the head's
- * signature verifies. The ledger origin is read out of the bundle's own signed
- * note — the bundle names its tenant, so a bundle minted elsewhere answers
- * under its own origin rather than silently inheriting a caller-supplied one.
+ * signature verifies. Supply the independently retained `expectedOrigin` from
+ * `/api/v1/log/identity` to bind the deployment/customer/generation. Without it,
+ * the wrapper checks the artifact's own origin and establishes no independent
+ * origin trust. Both accounting-evidence/v1 and retained legacy artifacts verify.
  *
  * @param json the bundle `data` object — what
  *   `GET /api/v1/org/evidence-bundles/{bundleId}` or the public
@@ -347,11 +357,13 @@ export async function verifySaleHead(json: string): Promise<CheckVerdict> {
  * @param keyJson the published operator key `{keyName, publicKey, keyHash}` —
  *   or `null` to check the digests and inclusion alone, which is what an
  *   unsigned deployment leaves verifiable.
+ * @param expectedOrigin the separately retained accounting origin, when available.
  */
 export async function verifyEvidenceBundle(
   json: string,
   expectedOrganization: string,
   keyJson?: string | null,
+  expectedOrigin?: string | null,
 ): Promise<CheckVerdict> {
   const m = await load();
   return parse(
@@ -359,6 +371,7 @@ export async function verifyEvidenceBundle(
       json,
       expectedOrganization,
       keyJson ? normalizedKeyJson(keyJson) : keyJson,
+      expectedOrigin,
     ),
   );
 }
@@ -404,4 +417,27 @@ export function listBundleManifests(json: string): BundleManifestRow[] {
     }
     return { kind, id, digest };
   });
+}
+
+/** Verify actual engine record inclusion; commercial facts require verifyAccountingEvent. */
+export async function verifyAccountingEvidence(record: string, origin: string, customer: string, hash: string, proof: string, head: string): Promise<CheckVerdict> {
+  return parse(await (await load()).verifyAccountingEvidence(record, origin, customer, hash, proof, head));
+}
+/** Verify canonical effects and immutable commercial facts at externally retained scope. */
+export async function verifyAccountingEvent(event: string, origin: string, customer: string, hash: string, proof: string, head: string): Promise<CheckVerdict> {
+  return parse(await (await load()).verifyAccountingEvent(event, origin, customer, hash, proof, head));
+}
+/** Verify one contiguous page at a fixed retained prefix. Keep all inputs as raw JSON. */
+export async function verifyAccountingEventPage(page: string, origin: string, head: string): Promise<CheckVerdict> {
+  return parse(await (await load()).verifyAccountingEventPage(page, origin, head));
+}
+/** Verify a period marker. Complete genesis history additionally recomputes all balances;
+ * omitting history checks checkpoint attestation only. Trust the origin/head independently. */
+export async function verifyAccountingPeriod(json: string, origin: string, head: string, history?: string | null): Promise<CheckVerdict> {
+  return parse(await (await load()).verifyAccountingPeriod(json, origin, head, history));
+}
+/** Recompute from an independently trusted previous checkpoint and every included suffix
+ * event. This does not establish full period membership without the earlier history. */
+export async function verifyAccountingContinuation(json: string, origin: string, head: string, previous: string, events: string): Promise<CheckVerdict> {
+  return parse(await (await load()).verifyAccountingContinuation(json, origin, head, previous, events));
 }

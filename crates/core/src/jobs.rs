@@ -17,7 +17,7 @@
 
 use std::str::FromStr;
 
-use doubleentry::storage::postgres::PostgresError;
+use crate::error::StorageError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::Row;
@@ -455,7 +455,7 @@ pub struct CloseMonthJob {
 /// can, so it is never shown.
 fn shown_reason(error: &WalletError) -> Option<String> {
     match error {
-        WalletError::Storage(PostgresError::Period(refusal)) => Some(refusal.to_string()),
+        WalletError::Storage(StorageError::Period(refusal)) => Some(refusal.to_string()),
         WalletError::InvalidInput(message) => Some(message.clone()),
         _ => None,
     }
@@ -599,7 +599,7 @@ impl Db {
             return Ok(None);
         };
         let month = row.try_get::<Option<String>, _>("month")?.ok_or_else(|| {
-            WalletError::Storage(PostgresError::Malformed(
+            WalletError::Storage(StorageError::Malformed(
                 "a close-month run's payload carries no month".to_owned(),
             ))
         })?;
@@ -1055,9 +1055,7 @@ mod tests {
             id: PeriodId::new("2026-09").unwrap(),
         };
         assert_eq!(
-            shown_reason(&WalletError::Storage(PostgresError::Period(
-                refusal.clone()
-            ))),
+            shown_reason(&WalletError::Storage(StorageError::Period(refusal.clone()))),
             Some(refusal.to_string())
         );
         assert_eq!(
@@ -1067,7 +1065,7 @@ mod tests {
             Some("only a month that has fully ended can be closed".to_owned())
         );
         for hidden in [
-            WalletError::Storage(PostgresError::Malformed(
+            WalletError::Storage(StorageError::Malformed(
                 "ledger_0123 holds an unknown value".to_owned(),
             )),
             WalletError::Misconfigured("ledger_0123".to_owned()),
@@ -1094,7 +1092,7 @@ mod tests {
         }
         assert!(matches!(
             "paused".parse::<JobStatus>(),
-            Err(WalletError::Storage(PostgresError::Malformed(_)))
+            Err(WalletError::Storage(StorageError::Malformed(_)))
         ));
     }
 }

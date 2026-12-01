@@ -35,6 +35,25 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 impl Purpose {
+    /// Stable account purpose path used by domain source readers.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Wallet => "Liabilities:Wallet",
+            Self::Bonus => "Equity:Bonus",
+            Self::Promo => "Equity:Promo",
+            Self::PromoExpiry => "Equity:PromoExpiry",
+            Self::CreditLine => "Liabilities:CreditLine",
+            Self::Facility => "Assets:CreditFacility",
+            Self::Cash => "Assets:Cash",
+            Self::Usage => "Income:Usage",
+            Self::Adjustments => "Equity:Adjustments",
+            Self::Receivables => "Assets:Receivables",
+            Self::PlanFees => "Income:PlanFees",
+            Self::Discounts => "Income:Discounts",
+            Self::UnearnedPlanFees => "Liabilities:UnearnedPlanFees",
+            Self::RefundPayable => "Liabilities:RefundPayable",
+        }
+    }
     /// Ownership does not change when Business accounts are customer-attributed.
     pub fn owner(self) -> Owner {
         match self {

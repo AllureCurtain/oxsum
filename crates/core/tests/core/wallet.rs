@@ -3,13 +3,13 @@
 //! Requires DATABASE_URL, see docs/development.md. Without it the tests skip
 //! instead of failing, so a bare `cargo test` still passes.
 //!
-//! Every tenant shares one connection pool, as it does in the server: tenants are told
-//! apart by the schema each transaction resolves, not by owning connections.
+//! Customers share a process runtime and tables. Explicit scoped bindings isolate
+//! accounts and proof streams across reused connections.
 
 use std::sync::Arc;
 
 use oxsum_core::{
-    SCALE, Settlement, SettlementKind, Tenants, TransactionKind, UsageRecord, Wallet, WalletError,
+    Settlement, SettlementKind, Tenants, TransactionKind, UsageRecord, Wallet, WalletError,
     hold_description, verify_bundle,
 };
 use sqlx::PgPool;
@@ -39,6 +39,16 @@ async fn pool(url: &str) -> PgPool {
     pool
 }
 
+async fn register_tenant(pool: &PgPool, tenant: &str) {
+    sqlx::query("INSERT INTO oxsum.organizations(organization_id,name,tenant_id,kind) VALUES($1,'Wallet fixture',$2,'personal') ON CONFLICT(tenant_id) DO NOTHING")
+        .bind(uuid::Uuid::new_v4()).bind(tenant).execute(pool).await.unwrap();
+}
+
+async fn open(pool: PgPool, tenant: &str) -> Result<Wallet, WalletError> {
+    register_tenant(&pool, tenant).await;
+    Wallet::open(pool, tenant).await
+}
+
 macro_rules! db_or_skip {
     () => {
         match oxsum_testkit::suite_url!() {
@@ -55,8 +65,8 @@ macro_rules! db_or_skip {
 async fn tenants_are_isolated() {
     let url = db_or_skip!();
     let pool = pool(&url).await;
-    let a = Wallet::open(pool.clone(), &fresh("a")).await.unwrap();
-    let b = Wallet::open(pool.clone(), &fresh("b")).await.unwrap();
+    let a = open(pool.clone(), &fresh("a")).await.unwrap();
+    let b = open(pool.clone(), &fresh("b")).await.unwrap();
 
     a.top_up("a-1", 10 * ONE, D).await.unwrap();
     a.top_up("a-2", 5 * ONE, D).await.unwrap();
@@ -78,12 +88,8 @@ async fn tenants_are_isolated() {
 async fn tenants_on_one_pool_cannot_see_each_other() {
     let url = db_or_skip!();
     let pool = pool(&url).await;
-    let a = Wallet::open(pool.clone(), &fresh("shared_a"))
-        .await
-        .unwrap();
-    let b = Wallet::open(pool.clone(), &fresh("shared_b"))
-        .await
-        .unwrap();
+    let a = open(pool.clone(), &fresh("shared_a")).await.unwrap();
+    let b = open(pool.clone(), &fresh("shared_b")).await.unwrap();
 
     let a_bill = a.top_up("a-1", 10 * ONE, D).await.unwrap();
     b.top_up("b-1", 3 * ONE, D).await.unwrap();
@@ -118,16 +124,24 @@ async fn tenants_on_one_pool_cannot_see_each_other() {
 async fn one_connection_reused_across_tenants_does_not_leak() {
     let url = db_or_skip!();
     let single = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
+        .max_connections(3)
         .connect(&url)
         .await
         .unwrap();
+    oxsum_core::Db::from_pool(single.clone())
+        .migrate()
+        .await
+        .unwrap();
+    let a_name = fresh("reuse_a");
+    let b_name = fresh("reuse_b");
+    register_tenant(&single, &a_name).await;
+    register_tenant(&single, &b_name).await;
     let tenants = Tenants::new(single);
 
     // A, then B, then A again — every statement after the first reuses one backend.
-    let a = tenants.get(&fresh("reuse_a")).await.unwrap();
+    let a = tenants.get(&a_name).await.unwrap();
     a.top_up("a-1", 10 * ONE, D).await.unwrap();
-    let b = tenants.get(&fresh("reuse_b")).await.unwrap();
+    let b = tenants.get(&b_name).await.unwrap();
     b.top_up("b-1", 3 * ONE, D).await.unwrap();
     a.top_up("a-2", ONE, D).await.unwrap();
 
@@ -148,42 +162,40 @@ async fn tenants_do_not_multiply_connections() {
     // Named, so the count below sees only this pool's backends: the other tests in this
     // binary are running against the same database.
     let shared = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
+        .max_connections(3)
         .connect_with(options.application_name(PROBE))
         .await
         .unwrap();
-    let tenants = Tenants::new(shared);
+    oxsum_core::Db::from_pool(shared.clone())
+        .migrate()
+        .await
+        .unwrap();
+    let tenants = Tenants::new(shared.clone());
 
     for i in 0..5 {
-        let w = tenants.get(&fresh(&format!("conn{i}"))).await.unwrap();
+        let tenant = fresh(&format!("conn{i}"));
+        register_tenant(&shared, &tenant).await;
+        let w = tenants.get(&tenant).await.unwrap();
         w.top_up(&format!("c{i}"), ONE, D).await.unwrap();
     }
 
     // Counted from a connection of its own, so the shared pool's backend is visible.
     let observer = pool(&url).await;
+    // Two LISTEN sessions are part of the three-slot application pool.
+    // job 0.21 additionally owns one fixed internal pool of at most four.
     let backends: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM pg_stat_activity \
-         WHERE datname = current_database() AND application_name = $1 \
-           AND pid <> pg_backend_pid()",
-    )
-    .bind(PROBE)
-    .fetch_one(&observer)
-    .await
-    .unwrap();
+        "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND application_name=$1")
+        .bind(PROBE).fetch_one(&observer).await.unwrap();
     assert!(
-        backends <= 1,
-        "five tenants left {backends} backends behind; one pool per tenant would leave one each"
+        backends <= 7,
+        "five customer facades exceeded the fixed process budget: {backends}"
     );
 }
 
 #[tokio::test]
 async fn concurrent_holds_cannot_overdraw() {
     let url = db_or_skip!();
-    let w = Arc::new(
-        Wallet::open(pool(&url).await, &fresh("race"))
-            .await
-            .unwrap(),
-    );
+    let w = Arc::new(open(pool(&url).await, &fresh("race")).await.unwrap());
     w.top_up("fund", 10 * ONE, D).await.unwrap();
 
     let tasks: Vec<_> = (0..20)
@@ -208,9 +220,7 @@ async fn concurrent_holds_cannot_overdraw() {
 #[tokio::test]
 async fn hold_then_partial_settle_refunds_the_rest() {
     let url = db_or_skip!();
-    let w = Wallet::open(pool(&url).await, &fresh("stream"))
-        .await
-        .unwrap();
+    let w = open(pool(&url).await, &fresh("stream")).await.unwrap();
     w.top_up("fund", 10 * ONE, D).await.unwrap();
 
     w.hold("req-1:hold", "", 4 * ONE, D).await.unwrap();
@@ -229,9 +239,7 @@ async fn hold_then_partial_settle_refunds_the_rest() {
 #[tokio::test]
 async fn settle_rejects_actual_above_hold() {
     let url = db_or_skip!();
-    let w = Wallet::open(pool(&url).await, &fresh("bounds"))
-        .await
-        .unwrap();
+    let w = open(pool(&url).await, &fresh("bounds")).await.unwrap();
     w.top_up("fund", 10 * ONE, D).await.unwrap();
     w.hold("h", "", ONE, D).await.unwrap();
 
@@ -248,9 +256,7 @@ async fn settle_rejects_actual_above_hold() {
 #[tokio::test]
 async fn a_settlement_that_was_never_held_is_refused() {
     let url = db_or_skip!();
-    let w = Wallet::open(pool(&url).await, &fresh("unheld"))
-        .await
-        .unwrap();
+    let w = open(pool(&url).await, &fresh("unheld")).await.unwrap();
     w.top_up("fund", 10 * ONE, D).await.unwrap();
 
     let err = w.settle("ghost", "", 0, D).await.unwrap_err();
@@ -276,9 +282,7 @@ async fn a_settlement_that_was_never_held_is_refused() {
 #[tokio::test]
 async fn settling_a_discharged_hold_is_refused() {
     let url = db_or_skip!();
-    let w = Wallet::open(pool(&url).await, &fresh("discharged"))
-        .await
-        .unwrap();
+    let w = open(pool(&url).await, &fresh("discharged")).await.unwrap();
     w.top_up("fund", 10 * ONE, D).await.unwrap();
     w.hold("a", "", 4 * ONE, D).await.unwrap();
     w.hold("b", "", 4 * ONE, D).await.unwrap();
@@ -306,11 +310,7 @@ async fn settling_a_discharged_hold_is_refused() {
 #[tokio::test]
 async fn concurrent_settlements_of_one_hold_cannot_both_release_it() {
     let url = db_or_skip!();
-    let w = Arc::new(
-        Wallet::open(pool(&url).await, &fresh("settle_race"))
-            .await
-            .unwrap(),
-    );
+    let w = Arc::new(open(pool(&url).await, &fresh("settle_race")).await.unwrap());
     w.top_up("fund", 10 * ONE, D).await.unwrap();
     w.hold("h", "", 4 * ONE, D).await.unwrap();
 
@@ -342,90 +342,41 @@ async fn concurrent_settlements_of_one_hold_cannot_both_release_it() {
     assert_eq!(w.log_size().await.unwrap(), 3);
 }
 
-/// Opening a ledger written under the older rule tightens it.
-///
-/// The limit is master data the wallet owns, and `register_account` upserts it, so an
-/// existing ledger is fixed on the next open rather than keeping the weaker rule — and the
-/// hole with it — for the rest of its life.
+/// A runtime refuses legacy namespaces without migrating, deleting or repairing them.
 #[tokio::test]
-async fn opening_a_wallet_tightens_a_ledger_written_under_the_old_rule() {
+async fn legacy_layout_is_refused_and_preserved() {
     let url = db_or_skip!();
-    let tenant = fresh("upgrade");
     let pool = pool(&url).await;
-    let w = Wallet::open(pool.clone(), &tenant).await.unwrap();
+    sqlx::query("CREATE SCHEMA ledger_retained_fixture")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let db = oxsum_core::Db::from_pool(pool.clone());
+    assert!(db.start_accounting().await.is_err());
+    assert!(db.migrate().await.is_err());
+    let retained: bool =
+        sqlx::query_scalar("SELECT to_regnamespace('ledger_retained_fixture') IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(retained);
+}
+
+#[tokio::test]
+async fn reopening_preserves_controls_and_refuses_native_overspend() {
+    let url = db_or_skip!();
+    let pool = pool(&url).await;
+    let tenant = fresh("controls");
+    let w = open(pool.clone(), &tenant).await.unwrap();
     w.top_up("fund", 10 * ONE, D).await.unwrap();
-    drop(w);
-
-    // A ledger created before the reservation rule existed stored the weaker limit
-    // on every balance account — and for the credit pool and the facility, codes
-    // the old constraint's domain knows too, so the narrowed check still fits.
-    // The promo pair joined the pools under the same rule (issue #609), so the
-    // simulated old ledger weakens them the same way.
-    // The schema is assembled from this test's own generated tenant id, never
-    // from input.
-    let weakened = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE ledger_{tenant}.accounts SET balance_limit = CASE \
-             WHEN path = 'Assets:CreditFacility' THEN 'unlimited' ELSE 'no_debit' END \
-         WHERE path IN ('Liabilities:Wallet', 'Equity:Bonus', 'Equity:Promo', \
-                        'Liabilities:CreditLine', 'Assets:CreditFacility')"
-    )))
-    .execute(&pool)
-    .await
-    .unwrap();
-    assert_eq!(weakened.rows_affected(), 5);
-
-    // Including the constraint that stored code was allowed by. `CREATE TABLE IF NOT EXISTS`
-    // would leave it exactly as it is, so the migration has to widen it — otherwise the limit
-    // below cannot be written at all.
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "ALTER TABLE ledger_{tenant}.accounts DROP CONSTRAINT accounts_balance_limit"
-    )))
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "ALTER TABLE ledger_{tenant}.accounts ADD CONSTRAINT accounts_balance_limit \
-         CHECK (balance_limit IN ('unlimited', 'no_credit', 'no_debit'))"
-    )))
-    .execute(&pool)
-    .await
-    .unwrap();
-    // The simulated older engine did not record today's canonical schema.
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE ledger_{tenant}.ledger_meta SET schema_revision = NULL"
-    )))
-    .execute(&pool)
-    .await
-    .unwrap();
-
-    let w = Wallet::open(pool.clone(), &tenant).await.unwrap();
-    let stored: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT balance_limit FROM ledger_{tenant}.accounts \
-         WHERE path IN ('Liabilities:Wallet', 'Equity:Bonus', 'Equity:Promo', \
-                        'Liabilities:CreditLine', 'Assets:CreditFacility') ORDER BY path"
-    )))
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    // Ordered by path: Assets:CreditFacility first, then the four pools —
-    // Equity:Bonus, Equity:Promo, Liabilities:CreditLine, Liabilities:Wallet.
-    assert_eq!(
-        stored,
-        [
-            "no_credit",
-            "funded_reservations",
-            "funded_reservations",
-            "funded_reservations",
-            "funded_reservations"
-        ]
-    );
-    assert_eq!(w.available().await.unwrap(), 10 * ONE);
-
-    // Which is the point: the rule is enforced again — a hold the balance cannot cover
-    // is refused by the re-applied limit.
-    let err = w.hold("over", "", 11 * ONE, D).await.unwrap_err();
-    assert!(matches!(err, WalletError::InsufficientFunds), "{err:?}");
-    assert_eq!(w.available().await.unwrap(), 10 * ONE);
+    let count = w.log_size().await.unwrap();
+    let reopened = Wallet::open(pool, &tenant).await.unwrap();
+    assert_eq!(reopened.log_size().await.unwrap(), count);
+    assert!(matches!(
+        reopened.hold("over", "", 11 * ONE, D).await,
+        Err(WalletError::InsufficientFunds)
+    ));
+    assert_eq!(reopened.available().await.unwrap(), 10 * ONE);
 }
 
 /// Reusing a key for a different request is the caller's mistake, and it says so.
@@ -437,9 +388,7 @@ async fn opening_a_wallet_tightens_a_ledger_written_under_the_old_rule() {
 #[tokio::test]
 async fn reusing_a_key_for_a_different_request_is_a_conflict() {
     let url = db_or_skip!();
-    let w = Wallet::open(pool(&url).await, &fresh("reuse"))
-        .await
-        .unwrap();
+    let w = open(pool(&url).await, &fresh("reuse")).await.unwrap();
     let first = w.top_up("same-key", 5 * ONE, D).await.unwrap();
     assert!(first.is_new);
 
@@ -466,9 +415,7 @@ async fn reusing_a_key_for_a_different_request_is_a_conflict() {
 #[tokio::test]
 async fn bill_proof_verifies_and_catches_tampering() {
     let url = db_or_skip!();
-    let w = Wallet::open(pool(&url).await, &fresh("proof"))
-        .await
-        .unwrap();
+    let w = open(pool(&url).await, &fresh("proof")).await.unwrap();
     w.top_up("fund", 10 * ONE, D).await.unwrap();
     let bill = w.hold("req-9:hold", "", 2 * ONE, D).await.unwrap();
     for i in 0..5 {
@@ -480,7 +427,7 @@ async fn bill_proof_verifies_and_catches_tampering() {
     assert!(verify_bundle(&json, &bill.content_hash).unwrap());
 
     // Simulate the server later rewriting this bill from 2.000000 to 0.500000.
-    let tampered = json.replace("\"2.000000\"", "\"0.500000\"");
+    let tampered = json.replace("\"minor\":2000000", "\"minor\":500000");
     assert_ne!(tampered, json, "fixture must contain the amount");
     assert!(!verify_bundle(&tampered, &bill.content_hash).unwrap());
 }
@@ -490,13 +437,13 @@ async fn reopening_a_tenant_keeps_its_books() {
     let url = db_or_skip!();
     let pool = pool(&url).await;
     let name = fresh("restart");
-    Wallet::open(pool.clone(), &name)
+    open(pool.clone(), &name)
         .await
         .unwrap()
         .top_up("fund", 7 * ONE, D)
         .await
         .unwrap();
-    let reopened = Wallet::open(pool.clone(), &name).await.unwrap();
+    let reopened = open(pool.clone(), &name).await.unwrap();
     assert_eq!(reopened.available().await.unwrap(), 7 * ONE);
 }
 
@@ -507,24 +454,24 @@ async fn a_cold_wallet_reopen_does_not_interrupt_an_atomic_settlement() {
     let url = db_or_skip!();
     let first_pool = pool(&url).await;
     let name = fresh("reopen_settle");
+    register_tenant(&first_pool, &name).await;
     let first = Tenants::new(first_pool.clone());
     let wallet = first.get(&name).await.unwrap();
     wallet.top_up("fund", 100, D).await.unwrap();
     wallet.hold("held", "", 60, D).await.unwrap();
 
-    let mut settlement = first_pool.begin().await.unwrap();
+    let mut settlement = oxsum_core::FinancialOp::begin(&first_pool).await.unwrap();
     // These are the relation locks an outstanding-hold read retains before
     // appending. Keep them controlled until the independent reopen returns.
-    let entries: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT count(DISTINCT e.entry_id) FROM ledger_{name}.entries e \
-         JOIN ledger_{name}.postings p USING (entry_id)"
-    )))
-    .fetch_one(&mut *settlement)
+    let entries: i64 = sqlx::query_scalar("SELECT count(DISTINCT e.entry_id) FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1) e \
+         JOIN (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$1) p USING (entry_id)")
+        .bind(&name)
+    .fetch_one(settlement.connection())
     .await
     .unwrap();
     assert!(entries >= 2);
     let second_pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
+        .max_connections(3)
         .after_connect(|connection, _| {
             Box::pin(async move {
                 // An accidental DDL lock must fail while the reader is held;
@@ -559,7 +506,7 @@ async fn a_cold_wallet_reopen_does_not_interrupt_an_atomic_settlement() {
     );
     settlement.rollback().await.unwrap();
     assert_eq!(reopened.reserved().await.unwrap(), 60);
-    let mut settlement = first_pool.begin().await.unwrap();
+    let mut settlement = oxsum_core::FinancialOp::begin(&first_pool).await.unwrap();
     let retried = wallet
         .settle_in(&mut settlement, "held", "charged forty", 40, D)
         .await
@@ -576,13 +523,17 @@ async fn a_cold_wallet_reopen_does_not_interrupt_an_atomic_settlement() {
     assert!(
         verify_bundle(
             &serde_json::to_string(&proof).unwrap(),
-            &receipt.content_hash
+            &retried.content_hash
         )
         .unwrap()
     );
     assert_eq!(proof.entry.description().as_str(), "charged forty");
-    assert_eq!(proof.entry.content_hash(), receipt.content_hash);
-    second_pool.close().await;
+    assert_eq!(proof.entry.content_hash(), retried.content_hash);
+    drop(reopened);
+    drop(second);
+    tokio::time::timeout(std::time::Duration::from_secs(5), second_pool.close())
+        .await
+        .unwrap();
 }
 
 /// Several new tenants migrating an empty database for the first time must not hit
@@ -591,13 +542,13 @@ async fn a_cold_wallet_reopen_does_not_interrupt_an_atomic_settlement() {
 /// They migrate through one shared pool here, which is where the migrate lock now matters:
 /// the pool is free to serve every one of them from the same connection.
 #[tokio::test]
-async fn concurrent_first_migrations_succeed() {
+async fn concurrent_customer_provisioning_succeeds() {
     let url = db_or_skip!();
     let pool = pool(&url).await;
     let tasks: Vec<_> = (0..8)
         .map(|i| {
             let pool = pool.clone();
-            tokio::spawn(async move { Wallet::open(pool, &fresh(&format!("mig{i}"))).await })
+            tokio::spawn(async move { open(pool, &fresh(&format!("mig{i}"))).await })
         })
         .collect();
     for task in tasks {
@@ -613,19 +564,21 @@ async fn concurrent_first_migrations_succeed() {
 #[tokio::test]
 async fn one_tenants_first_open_converges_under_concurrency() {
     let url = db_or_skip!();
+    let setup_pool = pool(&url).await;
     for round in 0..12 {
         let tenant = fresh("race");
+        register_tenant(&setup_pool, &tenant).await;
         let mut tasks = Vec::new();
         for _ in 0..4 {
             let url = url.clone();
             let tenant = tenant.clone();
             tasks.push(tokio::spawn(async move {
                 let pool = sqlx::postgres::PgPoolOptions::new()
-                    .max_connections(2)
+                    .max_connections(3)
                     .connect(&url)
                     .await
                     .expect("connects");
-                Wallet::open(pool, &tenant).await
+                open(pool, &tenant).await
             }));
         }
         for (i, task) in tasks.into_iter().enumerate() {
@@ -643,9 +596,7 @@ async fn one_tenants_first_open_converges_under_concurrency() {
 #[tokio::test]
 async fn recent_transactions_lists_every_movement_but_holds() {
     let url = db_or_skip!();
-    let w = Wallet::open(pool(&url).await, &fresh("txview"))
-        .await
-        .unwrap();
+    let w = open(pool(&url).await, &fresh("txview")).await.unwrap();
     w.top_up("t1", 10 * ONE, D).await.unwrap();
     w.adjust("g1", "welcome", 2 * ONE, D).await.unwrap();
     w.hold("h1", "", 3 * ONE, D).await.unwrap();
@@ -708,7 +659,7 @@ async fn a_gateway_settlement_names_its_key_and_its_record() {
         .await
         .unwrap()
         .unwrap();
-    let w = Wallet::open(pool, &registration.organization.tenant_id)
+    let w = open(pool, &registration.organization.tenant_id)
         .await
         .unwrap();
     w.top_up("t1", 10 * ONE, D).await.unwrap();
@@ -728,12 +679,12 @@ async fn a_gateway_settlement_names_its_key_and_its_record() {
         oxsum_core::BillLine {
             item: "input".into(),
             units: 11,
-            price_per_m: 1_000,
+            price_per_m: 3_000_000,
         },
         oxsum_core::BillLine {
             item: "output".into(),
             units: 22,
-            price_per_m: 2_000,
+            price_per_m: 2_000_000,
         },
     ];
     let record = Settlement {
@@ -787,9 +738,7 @@ async fn a_gateway_settlement_names_its_key_and_its_record() {
 #[tokio::test]
 async fn transaction_pages_walk_the_log_without_gaps_or_repeats() {
     let url = db_or_skip!();
-    let w = Wallet::open(pool(&url).await, &fresh("txpage"))
-        .await
-        .unwrap();
+    let w = open(pool(&url).await, &fresh("txpage")).await.unwrap();
     w.top_up("t1", 10 * ONE, D).await.unwrap();
     w.adjust("g1", "welcome", 2 * ONE, D).await.unwrap();
     w.hold("h1", "", 3 * ONE, D).await.unwrap();
@@ -843,9 +792,7 @@ async fn transaction_pages_walk_the_log_without_gaps_or_repeats() {
 #[tokio::test]
 async fn entry_pages_walk_the_log_without_gaps_or_repeats() {
     let url = db_or_skip!();
-    let w = Wallet::open(pool(&url).await, &fresh("logpage"))
-        .await
-        .unwrap();
+    let w = open(pool(&url).await, &fresh("logpage")).await.unwrap();
     w.top_up("t1", ONE, D).await.unwrap();
     w.top_up("t2", ONE, D).await.unwrap();
     w.top_up("t3", ONE, D).await.unwrap();
@@ -885,9 +832,7 @@ async fn entry_pages_walk_the_log_without_gaps_or_repeats() {
 #[tokio::test]
 async fn request_pages_walk_only_settled_turns() {
     let url = db_or_skip!();
-    let w = Wallet::open(pool(&url).await, &fresh("reqpage"))
-        .await
-        .unwrap();
+    let w = open(pool(&url).await, &fresh("reqpage")).await.unwrap();
     w.top_up("t1", 100 * ONE, D).await.unwrap();
     for i in 0..3 {
         let request = format!("req-{i}");
@@ -899,12 +844,12 @@ async fn request_pages_walk_only_settled_turns() {
             oxsum_core::BillLine {
                 item: "input".into(),
                 units: 1,
-                price_per_m: 1_000,
+                price_per_m: 200_000_000_000,
             },
             oxsum_core::BillLine {
                 item: "output".into(),
                 units: 2,
-                price_per_m: 2_000,
+                price_per_m: 400_000_000_000,
             },
         ];
         let record = Settlement {
@@ -1005,9 +950,7 @@ async fn credited_account(w: &Wallet, entry: oxsum_core::EntryId) -> u32 {
 #[tokio::test]
 async fn grants_and_charges_draw_the_bonus_pool_first() {
     let url = db_or_skip!();
-    let w = Wallet::open(pool(&url).await, &fresh("pools"))
-        .await
-        .unwrap();
+    let w = open(pool(&url).await, &fresh("pools")).await.unwrap();
     let fund = w.top_up("fund", 8 * ONE, D).await.unwrap();
     let grant = w.adjust("grant", "welcome", 2 * ONE, D).await.unwrap();
     let wallet = credited_account(&w, fund.entry_id).await;
@@ -1049,9 +992,7 @@ async fn grants_and_charges_draw_the_bonus_pool_first() {
 #[tokio::test]
 async fn a_deduction_draws_bonus_first() {
     let url = db_or_skip!();
-    let w = Wallet::open(pool(&url).await, &fresh("deduct"))
-        .await
-        .unwrap();
+    let w = open(pool(&url).await, &fresh("deduct")).await.unwrap();
     let fund = w.top_up("fund", 6 * ONE, D).await.unwrap();
     let grant = w.adjust("grant", "welcome", 4 * ONE, D).await.unwrap();
     let wallet = credited_account(&w, fund.entry_id).await;
@@ -1079,149 +1020,44 @@ async fn a_deduction_draws_bonus_first() {
     assert_eq!(w.available().await.unwrap(), 4 * ONE);
 }
 
-/// Appends a pre-pools entry — a grant (`Adjustments` → `Wallet`) or a charge
-/// (`Wallet` → `Income:Usage`) in the single-pool shape — through the engine
-/// directly, so the reclassification sees exactly the data it was written for.
-async fn legacy_entry(
-    pool: &PgPool,
-    tenant: &str,
-    key: &str,
-    debit: &str,
-    credit: &str,
-    minor: i64,
-) {
-    use doubleentry::storage::postgres::PostgresStore;
-    use doubleentry::{
-        AccountRegistry, Amount, Currency, Draft, Entry, EntryBatch, IdempotencyKey, LedgerId,
-        LedgerPolicy, LedgerStore, SealContext,
-    };
-    let store = PostgresStore::<SCALE>::new(
-        pool.clone(),
-        LedgerId::new(format!("tenant-{tenant}")).unwrap(),
-    )
-    .in_schema(&format!("ledger_{tenant}"));
-    let registry = AccountRegistry::from_records(store.accounts().await.unwrap()).unwrap();
-    let find = |path: &str| {
-        registry
-            .records()
-            .iter()
-            .find(|r| r.account.path.to_string() == path)
-            .unwrap_or_else(|| panic!("account {path} exists"))
-            .id
-    };
-    let amt = Amount::<SCALE>::from_minor(minor);
-    let draft = Entry::<Draft, SCALE>::new(
-        oxsum_core::entry_id_for(key),
-        IdempotencyKey::new(key.as_bytes().to_vec()).unwrap(),
-        D,
-    )
-    .debit(find(debit), amt, Currency::USD)
-    .credit(find(credit), amt, Currency::USD);
-    let sealed = draft
-        .seal(&SealContext {
-            accounts: &registry,
-            calendar: &store.calendar().await.unwrap(),
-            policy: &LedgerPolicy::default(),
-        })
-        .unwrap();
-    store.append(&EntryBatch::single(sealed)).await.unwrap();
-}
-
+/// Fresh-layout opening never changes surviving purchased or granted funds.
 #[tokio::test]
-async fn reclassification_moves_unspent_grants_into_bonus_once() {
+async fn reopen_preserves_purchased_and_granted_balances_and_proofs() {
     let url = db_or_skip!();
-    let p = pool(&url).await;
-    let tenant = fresh("reclass");
-    let w = Wallet::open(p.clone(), &tenant).await.unwrap();
-
-    // What a pre-pools ledger looks like: purchased and granted credit mixed in
-    // the wallet account, with spend already charged against it.
-    w.top_up("fund", 5 * ONE, D).await.unwrap();
-    legacy_entry(
-        &p,
-        &tenant,
-        "g1",
-        "Equity:Adjustments",
-        "Liabilities:Wallet",
-        4 * ONE,
-    )
-    .await;
-    legacy_entry(&p, &tenant, "c1", "Liabilities:Wallet", "Income:Usage", ONE).await;
-
-    // Granted 4, spent 1: the draw-bonus-first convention leaves 3 of the grant
-    // unspent, inside a wallet balance of 8.
-    assert!(w.reclassify_grants().await.unwrap());
-    assert!(
-        !w.reclassify_grants().await.unwrap(),
-        "self-marking: a rerun writes nothing"
-    );
-    assert_eq!(w.settled().await.unwrap(), 8 * ONE, "the move nets to zero");
-
-    // The reclass debit is not spend.
-    assert_eq!(w.settled_spend_since(D).await.unwrap(), ONE);
-
-    // The bills page never lists it — it classifies as no transaction kind.
-    let listed: Vec<String> = w
-        .recent_transactions(20)
+    let pool = pool(&url).await;
+    let tenant = fresh("reopen_pools");
+    let wallet = open(pool.clone(), &tenant).await.unwrap();
+    let fund = wallet.top_up("fund", 5 * ONE, D).await.unwrap();
+    wallet.adjust("grant", "grant", 4 * ONE, D).await.unwrap();
+    wallet.hold("call", "", ONE, D).await.unwrap();
+    wallet.settle("call", "", ONE, D).await.unwrap();
+    let count = wallet.log_size().await.unwrap();
+    let reopened = Wallet::open(pool, &tenant).await.unwrap();
+    assert_eq!(reopened.settled().await.unwrap(), 8 * ONE);
+    assert_eq!(reopened.log_size().await.unwrap(), count);
+    assert_eq!(reopened.settled_spend_since(D).await.unwrap(), ONE);
+    let proof = reopened
+        .receipt_proof(fund.entry_id, None)
         .await
         .unwrap()
-        .into_iter()
-        .map(|t| t.description)
-        .collect();
-    assert!(
-        !listed.iter().any(|d| d.contains("reclassification")),
-        "the reclassification is invisible to bills: {listed:?}"
-    );
-
-    // And the migrated wallet charges bonus first like any other.
-    let fund = w.top_up("fund2", ONE, D).await.unwrap();
-    let grant = w.adjust("grant", "welcome", ONE, D).await.unwrap();
-    let wallet = credited_account(&w, fund.entry_id).await;
-    let bonus = credited_account(&w, grant.entry_id).await;
-    let hold = w.hold("h", "", 2 * ONE, D).await.unwrap();
-    let reserved = pending_debits(&w, hold.entry_id).await;
-    let from = |account: u32| {
-        reserved
-            .iter()
-            .filter(|(a, _)| *a == account)
-            .map(|(_, m)| *m)
-            .sum::<i64>()
-    };
-    // Bonus after migration: 3 reclassified + 1 new grant = 4, so the whole 2 fits.
-    assert_eq!(from(bonus), 2 * ONE);
-    assert_eq!(from(wallet), 0);
+        .unwrap();
+    assert!(verify_bundle(&serde_json::to_string(&proof).unwrap(), &fund.content_hash).unwrap());
 }
 
 #[tokio::test]
-async fn reclassification_leaves_a_grant_fully_spent_ledger_alone() {
+async fn reopen_never_recreates_a_fully_spent_grant() {
     let url = db_or_skip!();
-    let p = pool(&url).await;
-    let tenant = fresh("reclass_spent");
-    let w = Wallet::open(p.clone(), &tenant).await.unwrap();
-
-    w.top_up("fund", 5 * ONE, D).await.unwrap();
-    legacy_entry(
-        &p,
-        &tenant,
-        "g1",
-        "Equity:Adjustments",
-        "Liabilities:Wallet",
-        4 * ONE,
-    )
-    .await;
-    legacy_entry(
-        &p,
-        &tenant,
-        "c1",
-        "Liabilities:Wallet",
-        "Income:Usage",
-        6 * ONE,
-    )
-    .await;
-
-    // Grants (4) are fully spent (6 ≥ 4): nothing moves and no marker entry lands.
-    assert!(!w.reclassify_grants().await.unwrap());
-    assert_eq!(w.settled().await.unwrap(), 3 * ONE);
+    let pool = pool(&url).await;
+    let tenant = fresh("spent_grant");
+    let wallet = open(pool.clone(), &tenant).await.unwrap();
+    wallet.top_up("fund", 5 * ONE, D).await.unwrap();
+    wallet.adjust("grant", "grant", 4 * ONE, D).await.unwrap();
+    wallet.hold("call", "", 6 * ONE, D).await.unwrap();
+    wallet.settle("call", "", 6 * ONE, D).await.unwrap();
+    let count = wallet.log_size().await.unwrap();
+    let reopened = Wallet::open(pool, &tenant).await.unwrap();
+    assert_eq!(reopened.log_size().await.unwrap(), count);
+    assert_eq!(reopened.settled().await.unwrap(), 3 * ONE);
 }
 
 // ---- organization credit limit (issue #122) ----
@@ -1230,7 +1066,7 @@ async fn reclassification_leaves_a_grant_fully_spent_ledger_alone() {
 async fn credit_limit_defaults_to_zero_and_counts_in_available() {
     let url = db_or_skip!();
     let p = pool(&url).await;
-    let w = Wallet::open(p.clone(), &fresh("cl_default")).await.unwrap();
+    let w = open(p.clone(), &fresh("cl_default")).await.unwrap();
 
     assert_eq!(w.credit_limit().await.unwrap(), 0);
     assert_eq!(w.credit_used().await.unwrap(), 0);
@@ -1249,7 +1085,7 @@ async fn credit_limit_defaults_to_zero_and_counts_in_available() {
 async fn holds_draw_the_credit_line_after_own_funds() {
     let url = db_or_skip!();
     let p = pool(&url).await;
-    let w = Wallet::open(p.clone(), &fresh("cl_draw")).await.unwrap();
+    let w = open(p.clone(), &fresh("cl_draw")).await.unwrap();
 
     w.top_up("t1", 5 * ONE, D).await.unwrap();
     w.set_credit_limit("cl-1", 10 * ONE, D).await.unwrap();
@@ -1269,7 +1105,7 @@ async fn holds_draw_the_credit_line_after_own_funds() {
 async fn settling_a_credit_hold_charges_the_line_and_releases_the_rest() {
     let url = db_or_skip!();
     let p = pool(&url).await;
-    let w = Wallet::open(p.clone(), &fresh("cl_settle")).await.unwrap();
+    let w = open(p.clone(), &fresh("cl_settle")).await.unwrap();
 
     w.set_credit_limit("cl-1", 10 * ONE, D).await.unwrap();
     w.hold("h1", "", 6 * ONE, D).await.unwrap();
@@ -1292,7 +1128,7 @@ async fn settling_a_credit_hold_charges_the_line_and_releases_the_rest() {
 async fn a_topup_repays_the_drawn_line_before_the_wallet() {
     let url = db_or_skip!();
     let p = pool(&url).await;
-    let w = Wallet::open(p.clone(), &fresh("cl_repay")).await.unwrap();
+    let w = open(p.clone(), &fresh("cl_repay")).await.unwrap();
 
     w.set_credit_limit("cl-1", 10 * ONE, D).await.unwrap();
     w.hold("h1", "", 6 * ONE, D).await.unwrap();
@@ -1317,7 +1153,7 @@ async fn a_topup_repays_the_drawn_line_before_the_wallet() {
 async fn the_limit_cannot_shrink_below_the_outstanding_draw() {
     let url = db_or_skip!();
     let p = pool(&url).await;
-    let w = Wallet::open(p.clone(), &fresh("cl_shrink")).await.unwrap();
+    let w = open(p.clone(), &fresh("cl_shrink")).await.unwrap();
 
     w.set_credit_limit("cl-1", 10 * ONE, D).await.unwrap();
     w.hold("h1", "", 6 * ONE, D).await.unwrap();
@@ -1340,7 +1176,7 @@ async fn the_limit_cannot_shrink_below_the_outstanding_draw() {
 async fn a_credit_limit_replay_and_a_noop_write_nothing_new() {
     let url = db_or_skip!();
     let p = pool(&url).await;
-    let w = Wallet::open(p.clone(), &fresh("cl_idem")).await.unwrap();
+    let w = open(p.clone(), &fresh("cl_idem")).await.unwrap();
 
     let first = w
         .set_credit_limit("cl-1", 10 * ONE, D)
@@ -1380,14 +1216,14 @@ async fn concurrent_holds_cannot_overdraw_the_line() {
     let url = db_or_skip!();
     let p = pool(&url).await;
     let tenant = fresh("cl_race");
-    let w = Wallet::open(p.clone(), &tenant).await.unwrap();
+    let w = open(p.clone(), &tenant).await.unwrap();
     w.set_credit_limit("cl-1", 10 * ONE, D).await.unwrap();
 
     // Twelve holds of 1 each against a 10 line: ten win, two are refused, and
     // the committed draw never exceeds the grant.
     let mut joins = Vec::new();
     for i in 0..12 {
-        let w = Wallet::open(p.clone(), &tenant).await.unwrap();
+        let w = open(p.clone(), &tenant).await.unwrap();
         joins.push(tokio::spawn(async move {
             w.hold(&format!("h-{i}"), "", ONE, D).await
         }));
@@ -1401,7 +1237,7 @@ async fn concurrent_holds_cannot_overdraw_the_line() {
         }
     }
     assert_eq!(held, 10);
-    let w = Wallet::open(p.clone(), &tenant).await.unwrap();
+    let w = open(p.clone(), &tenant).await.unwrap();
     assert_eq!(w.credit_used().await.unwrap(), 10 * ONE);
 }
 
@@ -1409,7 +1245,7 @@ async fn concurrent_holds_cannot_overdraw_the_line() {
 async fn credit_entries_classify_but_never_count_as_spend() {
     let url = db_or_skip!();
     let p = pool(&url).await;
-    let w = Wallet::open(p.clone(), &fresh("cl_spend")).await.unwrap();
+    let w = open(p.clone(), &fresh("cl_spend")).await.unwrap();
 
     w.top_up("t1", 5 * ONE, D).await.unwrap();
     w.set_credit_limit("cl-1", 10 * ONE, D).await.unwrap();

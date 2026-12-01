@@ -8,6 +8,7 @@
 //! Requires DATABASE_URL, see docs/development.md. Without it DB-backed tests
 //! skip instead of failing.
 
+#![recursion_limit = "256"]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 // Each former file keeps its own helper-module instance (isolation by
 // convention); loading the same support source under several per-file names is

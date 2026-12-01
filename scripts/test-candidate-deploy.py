@@ -285,13 +285,16 @@ class DeploymentTests(unittest.TestCase):
         compose_root = self.work / "compose"
         compose_root.mkdir()
         shutil.copyfile(source, compose_root / "compose.yml")
-        (compose_root / ".env").write_text("POSTGRES_PASSWORD=fixture\nOXSUM_IMAGE_REF=" + REF + "\n")
+        (compose_root / ".env").write_text("POSTGRES_PASSWORD=fixture\nOXSUM_RUNTIME_DATABASE_URL=postgres://oxsum_runtime:fixture@postgres/oxsum\nOXSUM_IMAGE_REF=" + REF + "\n")
         command = ["docker", "compose", "--project-directory", str(compose_root), "--env-file", str(compose_root / ".env"),
                    "-f", str(compose_root / "compose.yml"), "config", "--format", "json"]
         # Compose config renders locally and never contacts the Docker daemon.
         value = json.loads(subprocess.check_output(command, text=True))
         self.assertEqual(value["services"]["oxsum"]["image"], REF)
         self.assertEqual(value["services"]["oxsum-migrate"]["image"], REF)
+        self.assertEqual(value["services"]["oxsum"]["environment"]["POSTGRES_PASSWORD"], "")
+        self.assertIn("oxsum_runtime:", value["services"]["oxsum"]["environment"]["DATABASE_URL"])
+        self.assertIn("postgres:fixture@", value["services"]["oxsum-migrate"]["environment"]["DATABASE_URL"])
         (compose_root / ".env").write_text("POSTGRES_PASSWORD=fixture\n")
         result = subprocess.run(command, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)

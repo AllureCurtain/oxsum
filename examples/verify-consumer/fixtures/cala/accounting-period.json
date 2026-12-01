@@ -1,0 +1,325 @@
+{
+  "customer": "207282ab-5e6e-48b4-b492-e6a587f6b902",
+  "export": {
+    "head": {
+      "root": "feb93789e94cb34aa03c31e2dc450effbdd8719cd12fadf7bc73ad3076c8bbfe",
+      "size": 2
+    },
+    "marker": {
+      "contentHash": "fe70399c2bcf7e6b13fee333dd99e1a14c3d001afd56225eaa141e206d15243f",
+      "entry": {
+        "facts": {
+          "description": "{\"protocol\":\"oxsum/accounting-period-seal/v1\",\"period\":\"2026-10\",\"sealHash\":\"2faa884265dc43d9156b702a37f8e1aa7b06bdb55df9b6c0739b7a09a25a48f8\",\"coveredHead\":{\"size\":1,\"root\":\"5def289fbb4510276580286c78c7400ac797277f5935ff1534a6ef32c481c2d9\"}}",
+          "document": "oxsum/accounting-period-seal/v1",
+          "documentHash": "2faa884265dc43d9156b702a37f8e1aa7b06bdb55df9b6c0739b7a09a25a48f8",
+          "sourceKey": "period-seal/2026-10",
+          "version": 1
+        },
+        "protocol": "oxsum/accounting-evidence/v1",
+        "record": {
+          "bookingDay": 20786,
+          "businessId": "1a2cf080-e0e0-4429-842a-892883c1f031",
+          "customerId": "207282ab-5e6e-48b4-b492-e6a587f6b902",
+          "deploymentId": "6b32c7e9-7215-40ad-8e06-8039341db68c",
+          "eventId": "dadec0b1-9fc1-516a-a2d5-8541f8e56f9e",
+          "eventKind": "periodSeal",
+          "generation": 1,
+          "payload": {
+            "digest": "16f3c8c5bc88b0a6d417f339d5e44d94f753b566a94dc13b05a2849809cf7274",
+            "schema": "financialSource",
+            "version": 1
+          },
+          "position": 1,
+          "protocol": "oxsum/accounting-evidence/v1",
+          "recordedMicros": 1795946699633025,
+          "references": [],
+          "source": {
+            "action": "event/6",
+            "fingerprint": "16f3c8c5bc88b0a6d417f339d5e44d94f753b566a94dc13b05a2849809cf7274",
+            "id": "311d7a9c-fef1-57cc-a9dc-317451dfaa2b",
+            "kind": "marker",
+            "revision": 0
+          },
+          "transactions": []
+        }
+      },
+      "proof": {
+        "leafIndex": 1,
+        "path": [
+          "5def289fbb4510276580286c78c7400ac797277f5935ff1534a6ef32c481c2d9"
+        ],
+        "treeSize": 2
+      }
+    },
+    "prefix": {
+      "newSize": 2,
+      "oldSize": 1,
+      "path": [
+        "fce5ee21ad5ccb1144f72a4aa3130070170c546ff1b7110704048d732f76a656"
+      ]
+    },
+    "seal": {
+      "accounts": {
+        "root": "506c00d385698269431f3e367c70de868f00a7f8b8cd051743891f7300cd5c1e",
+        "size": 14
+      },
+      "checkpoint": [
+        {
+          "account": "8bb14e01-405d-58b8-9adb-115a4d3b64e4",
+          "purpose": "Liabilities:Wallet",
+          "reserved": 0,
+          "settled": 100
+        },
+        {
+          "account": "73227992-5a32-573d-8dd8-5eb515b9b3ef",
+          "purpose": "Equity:Bonus",
+          "reserved": 0,
+          "settled": 0
+        },
+        {
+          "account": "70c3a107-1061-559b-b88f-5c49ab8009c4",
+          "purpose": "Equity:Promo",
+          "reserved": 0,
+          "settled": 0
+        },
+        {
+          "account": "3c2422bc-21b5-52bd-9726-8cf1c2560702",
+          "purpose": "Equity:PromoExpiry",
+          "reserved": 0,
+          "settled": 0
+        },
+        {
+          "account": "bfe268b0-2ff5-5262-a923-f6d4426233f3",
+          "purpose": "Liabilities:CreditLine",
+          "reserved": 0,
+          "settled": 0
+        },
+        {
+          "account": "3c109753-37c6-5b05-b744-35bead2562c0",
+          "purpose": "Assets:CreditFacility",
+          "reserved": 0,
+          "settled": 0
+        },
+        {
+          "account": "8e8532ac-99d6-566a-be08-1149ccbfd20d",
+          "purpose": "Assets:Cash",
+          "reserved": 0,
+          "settled": -100
+        },
+        {
+          "account": "19c97447-5436-5a38-8b89-26a358e279ab",
+          "purpose": "Income:Usage",
+          "reserved": 0,
+          "settled": 0
+        },
+        {
+          "account": "84b5c10f-a5b8-5b34-be05-d0b68d5c5f27",
+          "purpose": "Equity:Adjustments",
+          "reserved": 0,
+          "settled": 0
+        },
+        {
+          "account": "54badab3-00ee-5479-96dd-e39ff90cf7e2",
+          "purpose": "Assets:Receivables",
+          "reserved": 0,
+          "settled": 0
+        },
+        {
+          "account": "b2ce7242-d344-54fd-aa1e-7466854ebdab",
+          "purpose": "Income:PlanFees",
+          "reserved": 0,
+          "settled": 0
+        },
+        {
+          "account": "59db0d12-6821-54c0-a0a9-c76507224f25",
+          "purpose": "Income:Discounts",
+          "reserved": 0,
+          "settled": 0
+        },
+        {
+          "account": "dab8cf03-dde7-589a-8d56-90ba587d94e0",
+          "purpose": "Liabilities:UnearnedPlanFees",
+          "reserved": 0,
+          "settled": 0
+        },
+        {
+          "account": "c2186215-9428-5b26-92c9-d29ed5129b52",
+          "purpose": "Liabilities:RefundPayable",
+          "reserved": 0,
+          "settled": 0
+        }
+      ],
+      "endsOn": 20757,
+      "entryCount": 1,
+      "firstIndex": 0,
+      "lastIndex": 0,
+      "ledger": "oxsum/accounting/6b32c7e9-7215-40ad-8e06-8039341db68c/1a2cf080-e0e0-4429-842a-892883c1f031/207282ab-5e6e-48b4-b492-e6a587f6b902/1",
+      "period": "2026-10",
+      "prevConsistency": null,
+      "prevSeal": null,
+      "protocol": "oxsum/accounting-period-seal/v1",
+      "sealHash": "2faa884265dc43d9156b702a37f8e1aa7b06bdb55df9b6c0739b7a09a25a48f8",
+      "startsOn": 20727,
+      "treeHead": {
+        "root": "5def289fbb4510276580286c78c7400ac797277f5935ff1534a6ef32c481c2d9",
+        "size": 1
+      },
+      "trialBalance": {
+        "root": "5006cb497a7930146e61b3a359d020250efb641722b539ab1a291b98d945c270",
+        "size": 14
+      },
+      "usageDays": []
+    }
+  },
+  "history": [
+    {
+      "facts": {
+        "description": "",
+        "sourceKey": "october",
+        "version": 1
+      },
+      "protocol": "oxsum/accounting-evidence/v1",
+      "record": {
+        "bookingDay": 20740,
+        "businessId": "1a2cf080-e0e0-4429-842a-892883c1f031",
+        "customerId": "207282ab-5e6e-48b4-b492-e6a587f6b902",
+        "deploymentId": "6b32c7e9-7215-40ad-8e06-8039341db68c",
+        "eventId": "b8dcb9bc-cd02-5bda-b267-33c9ac61f256",
+        "eventKind": "financial",
+        "generation": 1,
+        "payload": {
+          "digest": "53abd235ad5bdeaa2827ded74874e740b118836b9f850128b2049c4241d25087",
+          "schema": "financialSource",
+          "version": 1
+        },
+        "position": 0,
+        "protocol": "oxsum/accounting-evidence/v1",
+        "recordedMicros": 1795946699599099,
+        "references": [],
+        "source": {
+          "action": "oxsum/fund/v1",
+          "fingerprint": "0a8b5b764959fdb5727ed448d251139f2a3b8c0d43b9ae43eba4ae2d02c42404",
+          "id": "c305948f-e783-5296-957a-bc829c1fb2d5",
+          "kind": "wallet",
+          "revision": 0
+        },
+        "transactions": [
+          {
+            "entries": [
+              {
+                "accountId": "8e8532ac-99d6-566a-be08-1149ccbfd20d",
+                "direction": "debit",
+                "entryId": "01a226c3-db59-7258-b9fe-44e2ee07f1c8",
+                "layer": "settled",
+                "minor": 100,
+                "ordinal": 1,
+                "owner": "business",
+                "purpose": "Assets:Cash",
+                "unit": "OXSUM_CREDIT_MINOR"
+              },
+              {
+                "accountId": "8bb14e01-405d-58b8-9adb-115a4d3b64e4",
+                "direction": "credit",
+                "entryId": "01a226c3-db59-7258-b9fe-44e3fcd426d1",
+                "layer": "settled",
+                "minor": 100,
+                "ordinal": 2,
+                "owner": "customer",
+                "purpose": "Liabilities:Wallet",
+                "unit": "OXSUM_CREDIT_MINOR"
+              }
+            ],
+            "journalId": "79e02349-6ef7-582f-84e5-56284cafb651",
+            "templateCode": "oxsum/fund/v1",
+            "templateDigest": "7b144e8379e1de2ab3d3a51d09db012b0f6c095401f3d96a300a55def9667eb2",
+            "transactionId": "ee26bc2a-dd04-5cd4-9c42-db95e16a56d1"
+          }
+        ]
+      }
+    }
+  ],
+  "page": {
+    "entries": [
+      {
+        "contentHash": "aabf423bab4c47a771f9fd25d6548132e008b998595b1f9b97b81e5828c031c2",
+        "entry": {
+          "facts": {
+            "description": "",
+            "sourceKey": "october",
+            "version": 1
+          },
+          "protocol": "oxsum/accounting-evidence/v1",
+          "record": {
+            "bookingDay": 20740,
+            "businessId": "1a2cf080-e0e0-4429-842a-892883c1f031",
+            "customerId": "207282ab-5e6e-48b4-b492-e6a587f6b902",
+            "deploymentId": "6b32c7e9-7215-40ad-8e06-8039341db68c",
+            "eventId": "b8dcb9bc-cd02-5bda-b267-33c9ac61f256",
+            "eventKind": "financial",
+            "generation": 1,
+            "payload": {
+              "digest": "53abd235ad5bdeaa2827ded74874e740b118836b9f850128b2049c4241d25087",
+              "schema": "financialSource",
+              "version": 1
+            },
+            "position": 0,
+            "protocol": "oxsum/accounting-evidence/v1",
+            "recordedMicros": 1795946699599099,
+            "references": [],
+            "source": {
+              "action": "oxsum/fund/v1",
+              "fingerprint": "0a8b5b764959fdb5727ed448d251139f2a3b8c0d43b9ae43eba4ae2d02c42404",
+              "id": "c305948f-e783-5296-957a-bc829c1fb2d5",
+              "kind": "wallet",
+              "revision": 0
+            },
+            "transactions": [
+              {
+                "entries": [
+                  {
+                    "accountId": "8e8532ac-99d6-566a-be08-1149ccbfd20d",
+                    "direction": "debit",
+                    "entryId": "01a226c3-db59-7258-b9fe-44e2ee07f1c8",
+                    "layer": "settled",
+                    "minor": 100,
+                    "ordinal": 1,
+                    "owner": "business",
+                    "purpose": "Assets:Cash",
+                    "unit": "OXSUM_CREDIT_MINOR"
+                  },
+                  {
+                    "accountId": "8bb14e01-405d-58b8-9adb-115a4d3b64e4",
+                    "direction": "credit",
+                    "entryId": "01a226c3-db59-7258-b9fe-44e3fcd426d1",
+                    "layer": "settled",
+                    "minor": 100,
+                    "ordinal": 2,
+                    "owner": "customer",
+                    "purpose": "Liabilities:Wallet",
+                    "unit": "OXSUM_CREDIT_MINOR"
+                  }
+                ],
+                "journalId": "79e02349-6ef7-582f-84e5-56284cafb651",
+                "templateCode": "oxsum/fund/v1",
+                "templateDigest": "7b144e8379e1de2ab3d3a51d09db012b0f6c095401f3d96a300a55def9667eb2",
+                "transactionId": "ee26bc2a-dd04-5cd4-9c42-db95e16a56d1"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "leafIndex": 0,
+          "path": [],
+          "treeSize": 1
+        }
+      }
+    ],
+    "head": {
+      "root": "5def289fbb4510276580286c78c7400ac797277f5935ff1534a6ef32c481c2d9",
+      "size": 1
+    },
+    "next": null,
+    "origin": "oxsum/accounting/6b32c7e9-7215-40ad-8e06-8039341db68c/1a2cf080-e0e0-4429-842a-892883c1f031/207282ab-5e6e-48b4-b492-e6a587f6b902/1",
+    "start": 0
+  }
+}

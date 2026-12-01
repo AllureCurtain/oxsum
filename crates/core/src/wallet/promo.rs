@@ -1,12 +1,10 @@
 //! Promotional lots: pin, consume, grant and burn, plus legacy-grant migration.
 
-use crate::error::WalletError;
-use doubleentry::{Draft, Entry};
+use crate::accounting::{Action, Intent};
 
-use super::{
-    Credits, LEGACY_PROMO_KEY, RECLASS_KEY, Receipt, SCALE, Wallet, currency, description_of,
-    entry_id_for, idem, positive, stored_receipt,
-};
+use crate::error::WalletError;
+
+use super::{Receipt, Wallet, currency, description_of, idem, positive, stored_receipt};
 use sqlx::Row;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
@@ -28,15 +26,13 @@ impl Wallet {
     /// could never over-draw.
     pub(super) async fn pin_promo_draws_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         hold_key: &str,
         promo_minor: i64,
     ) -> Result<(), WalletError> {
-        let Some(organization) = self.organization_id_hint_in(tx).await? else {
-            // A bare ledger schema has no oxsum rows at all: the promo pool
-            // stays empty there and `pool_split` would never take from it, so
-            // reaching here means the model world asked for promo money it
-            // cannot name — an internal contradiction, not user error.
+        let Some(organization) = self.organization_id_hint_in(tx.connection()).await? else {
+            // A promo allocation must resolve its existing customer identity.
+            // Missing ownership cannot authorize a source lot draw.
             return Err(WalletError::InvalidInput(
                 "promo draws need an organization".into(),
             ));
@@ -56,7 +52,7 @@ impl Wallet {
              ORDER BY expires_at ASC NULLS LAST, lot_id FOR UPDATE",
         )
         .bind(organization)
-        .fetch_all(&mut **tx)
+        .fetch_all(tx.connection())
         .await?;
         for lot in &lots {
             if left <= 0 {
@@ -71,7 +67,7 @@ impl Wallet {
             )
             .bind(lot_id)
             .bind(take)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             sqlx::query(
                 "INSERT INTO oxsum.promo_draws (hold_key, tenant_id, lot_id, amount_minor) \
@@ -81,7 +77,7 @@ impl Wallet {
             .bind(&self.tenant_id)
             .bind(lot_id)
             .bind(take)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             left -= take;
         }
@@ -112,7 +108,7 @@ impl Wallet {
     /// #609).
     pub(super) async fn consume_promo_draws_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         hold_key: &str,
         promo_held: i64,
         actual_minor: i64,
@@ -130,7 +126,7 @@ impl Wallet {
              FOR UPDATE OF d, l",
         )
         .bind(hold_key)
-        .fetch_all(&mut **tx)
+        .fetch_all(tx.connection())
         .await?;
         let mut burn = 0i64;
         for draw in &draws {
@@ -147,7 +143,7 @@ impl Wallet {
             .bind(charged)
             .bind(released)
             .bind(lot_id)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             if released > 0 {
                 let closed: Option<OffsetDateTime> = draw.try_get("closed_at")?;
@@ -160,7 +156,7 @@ impl Wallet {
                     )
                     .bind(lot_id)
                     .bind(released)
-                    .execute(&mut **tx)
+                    .execute(tx.connection())
                     .await?;
                 } else {
                     // Expired or cancelled: the released share can never be
@@ -184,7 +180,7 @@ impl Wallet {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn grant_promo_lot_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         organization: Uuid,
         source: &str,
         source_ref: &str,
@@ -207,11 +203,14 @@ impl Wallet {
         .bind(organization)
         .bind(source)
         .bind(source_ref)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?
         {
             let lot_id: Uuid = row.try_get("lot_id")?;
-            let receipt = match self.entry_in(tx, entry_id_for(ledger_key)).await? {
+            let receipt = match self
+                .entry_in(tx.connection(), self.event_id_for(ledger_key))
+                .await?
+            {
                 Some(stored) => stored_receipt(&stored),
                 None => {
                     return Err(WalletError::InvalidInput(
@@ -233,12 +232,13 @@ impl Wallet {
         .bind(source_ref)
         .bind(amt.to_minor())
         .bind(expires_at)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         let receipt = self
             .append_in(
                 tx,
-                Entry::<Draft, SCALE>::new(entry_id_for(ledger_key), idem(ledger_key)?, on)
+                Intent::new(self.event_id_for(ledger_key), idem(ledger_key)?, on)
+                    .for_action(Action::PromoGrant)
                     .with_description(description_of("promo lot grant")?)
                     .debit(self.adjustments, amt, currency())
                     .credit(self.promo, amt, currency()),
@@ -255,7 +255,7 @@ impl Wallet {
     /// roll back together.
     pub(crate) async fn burn_promo_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         burn_key: &str,
         minor: i64,
         on: Date,
@@ -263,209 +263,12 @@ impl Wallet {
         let amt = positive(minor)?;
         self.append_in(
             tx,
-            Entry::<Draft, SCALE>::new(entry_id_for(burn_key), idem(burn_key)?, on)
+            Intent::new(self.event_id_for(burn_key), idem(burn_key)?, on)
+                .for_action(Action::PromoExpiry)
                 .with_description(description_of("promo lot expired")?)
                 .debit(self.promo, amt, currency())
                 .credit(self.promo_expiry, amt, currency()),
         )
         .await
-    }
-    /// The one-time pool migration (decision D1): moves the unspent remainder of
-    /// historical grants out of `Liabilities:Wallet` into `Equity:Bonus` with a
-    /// single `debit Wallet, credit Bonus` entry under `RECLASS_KEY`.
-    ///
-    /// `grants` counts the settled credits on Wallet that pair with an Adjustments
-    /// debit — top-ups pair with Cash instead, so money the user paid in is never
-    /// misread as granted. The amount moved is
-    /// `clamp(grants - settled wallet outflow, 0, wallet balance)`: the
-    /// draw-bonus-first convention applied retroactively, so granted money counts
-    /// as spent before purchased money and what survives of it is grants minus
-    /// everything the wallet ever paid out, bounded by what it still holds.
-    ///
-    /// Idempotent and self-marking: the entry's fixed key makes a second run a
-    /// no-op, which is what makes a failed first pass safe to retry on the next
-    /// `open`. Runs from `open` — the migration is lazy, each ledger reclassifying
-    /// itself the first time it is opened under the two-pool model. Returns
-    /// whether an entry was written. The move is a
-    /// rebalancing between pools — the settled_spend_since read excludes the key,
-    /// and the bills page never lists it (it has no pending, cash or adjustments
-    /// posting, so `classify` has no kind for it).
-    pub async fn reclassify_grants(&self) -> Result<bool, WalletError> {
-        let schema = &self.tenant_id;
-        let amount = {
-            let mut conn = self.store.pool().acquire().await?;
-            let done: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "SELECT EXISTS (SELECT 1 FROM ledger_{schema}.entries WHERE idempotency_key = $1)"
-            )))
-            .bind(RECLASS_KEY.as_bytes())
-            .fetch_one(&mut *conn)
-            .await?;
-            if done {
-                return Ok(false);
-            }
-            let grants: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "SELECT COALESCE(SUM(p.amount_minor), 0)::bigint \
-                 FROM ledger_{schema}.postings p \
-                 JOIN ledger_{schema}.entries e ON e.entry_id = p.entry_id \
-                 WHERE p.account_index = $1 AND p.direction = 'C' AND p.layer = 'settled' \
-                   AND e.log_index IS NOT NULL \
-                   AND EXISTS (SELECT 1 FROM ledger_{schema}.postings q \
-                       WHERE q.entry_id = p.entry_id AND q.account_index = $2 \
-                         AND q.direction = 'D' AND q.layer = 'settled')"
-            )))
-            .bind(self.wallet.index() as i32)
-            .bind(self.adjustments.index() as i32)
-            .fetch_one(&mut *conn)
-            .await?;
-            let outflow: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "SELECT COALESCE(SUM(p.amount_minor), 0)::bigint \
-                 FROM ledger_{schema}.postings p \
-                 JOIN ledger_{schema}.entries e ON e.entry_id = p.entry_id \
-                 WHERE p.account_index = $1 AND p.direction = 'D' AND p.layer = 'settled' \
-                   AND e.log_index IS NOT NULL AND e.idempotency_key <> $2"
-            )))
-            .bind(self.wallet.index() as i32)
-            .bind(RECLASS_KEY.as_bytes())
-            .fetch_one(&mut *conn)
-            .await?;
-            let balance: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "SELECT COALESCE(SUM(CASE WHEN p.direction = 'C' THEN p.amount_minor \
-                                          ELSE -p.amount_minor END), 0)::bigint \
-                 FROM ledger_{schema}.postings p \
-                 JOIN ledger_{schema}.entries e ON e.entry_id = p.entry_id \
-                 WHERE p.account_index = $1 AND p.layer = 'settled' AND e.log_index IS NOT NULL"
-            )))
-            .bind(self.wallet.index() as i32)
-            .fetch_one(&mut *conn)
-            .await?;
-            (grants - outflow).clamp(0, balance)
-        };
-        if amount == 0 {
-            return Ok(false);
-        }
-        let amt = Credits::from_minor(amount);
-        let appended = self
-            .append(
-                Entry::<Draft, SCALE>::new(
-                    entry_id_for(RECLASS_KEY),
-                    idem(RECLASS_KEY)?,
-                    OffsetDateTime::now_utc().date(),
-                )
-                .with_description(description_of("bonus pool reclassification")?)
-                .debit(self.wallet, amt, currency())
-                .credit(self.bonus, amt, currency()),
-            )
-            .await;
-        match appended {
-            Ok(_) => Ok(true),
-            // Two opens of one tenant can both pass the marker check and write at
-            // once; the loser of the idempotent append sees the marker on re-read
-            // and has nothing to do.
-            Err(e) => {
-                let mut conn = self.store.pool().acquire().await?;
-                let done: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                    "SELECT EXISTS (SELECT 1 FROM ledger_{schema}.entries WHERE idempotency_key = $1)"
-                )))
-                .bind(RECLASS_KEY.as_bytes())
-                .fetch_one(&mut *conn)
-                .await?;
-                if done { Ok(false) } else { Err(e) }
-            }
-        }
-    }
-    /// The one-time promo migration (issue #609): moves the aggregate bonus
-    /// pool's *unreserved* balance into a `legacy_migration` promo lot, so the
-    /// historical grants the two-pool reclassification parked in `Equity:Bonus`
-    /// become a lot like every other — the ledger balance moves `debit Bonus /
-    /// credit Promo`, a net-zero rebalancing between two spend-first pools.
-    ///
-    /// Only the *available* part of the bonus pool migrates: a hold taken
-    /// before this build keeps its pending debit on Bonus, and its settlement
-    /// still releases and charges through that pool — so the migration moves
-    /// `settled + pending-net`, leaving the exact amount the in-flight
-    /// reservations may still draw. The lot the remainder lands in never
-    /// expires (`expires_at NULL`), and its `source_ref` is the tenant id, so
-    /// the unique lot anchor and the fixed entry key both make a rerun a
-    /// no-op. Returns whether a lot was written.
-    pub(super) async fn migrate_legacy_bonus(&self) -> Result<bool, WalletError> {
-        // The marker is the migration lot's own row plus the ledger entry's
-        // fixed key: either alone proves the move ran, but checking the ledger
-        // key first keeps the path identical to `reclassify_grants`.
-        let schema = &self.tenant_id;
-        let amount = {
-            let mut conn = self.store.pool().acquire().await?;
-            let done: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "SELECT EXISTS (SELECT 1 FROM ledger_{schema}.entries WHERE idempotency_key = $1)"
-            )))
-            .bind(LEGACY_PROMO_KEY.as_bytes())
-            .fetch_one(&mut *conn)
-            .await?;
-            if done {
-                return Ok(false);
-            }
-            // What the bonus pool can still fund: its settled balance minus the
-            // reservations pending holds already carry. Migrating that figure
-            // leaves every in-flight bonus hold the settled balance it may
-            // settle against.
-            self.pool_available_in(&mut conn, self.bonus).await?.max(0)
-        };
-        if amount == 0 {
-            // Nothing to migrate — but the marker still lands, so a wallet that
-            // earned bonus credit later (impossible under this build: `adjust`
-            // credits Bonus only) or that reopens cannot re-run the move.
-            return Ok(false);
-        }
-        let on = OffsetDateTime::now_utc().date();
-        let mut tx = self.store.pool().begin().await?;
-        // The lot row and the ledger move are one transaction: the grant
-        // cannot exist without the projection that names it. The append lock
-        // precedes the lot insert like every other promo writer (issue #723).
-        self.lock_append_in(&mut tx).await?;
-        let lot_id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO oxsum.promo_lots\
-             (lot_id, organization_id, source, source_ref, amount_minor, remaining_minor, expires_at) \
-             VALUES ($1, $2, 'legacy_migration', $3, $4, $4, NULL) \
-             ON CONFLICT (organization_id, source, source_ref) DO NOTHING",
-        )
-        .bind(lot_id)
-        .bind(self.organization_id_hint_in(&mut tx).await?)
-        .bind(&self.tenant_id)
-        .bind(amount)
-        .execute(&mut *tx)
-        .await?;
-        let amt = Credits::from_minor(amount);
-        let appended = self
-            .append_in(
-                &mut tx,
-                Entry::<Draft, SCALE>::new(
-                    entry_id_for(LEGACY_PROMO_KEY),
-                    idem(LEGACY_PROMO_KEY)?,
-                    on,
-                )
-                .with_description(description_of("legacy bonus migrates to a promo lot")?)
-                .debit(self.bonus, amt, currency())
-                .credit(self.promo, amt, currency()),
-            )
-            .await;
-        match appended {
-            Ok(_) => {
-                tx.commit().await?;
-                Ok(true)
-            }
-            Err(e) => {
-                tx.rollback().await?;
-                // A racing open may have committed while this one read; the
-                // fixed key is the arbiter, like `reclassify_grants`.
-                let mut conn = self.store.pool().acquire().await?;
-                let done: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                    "SELECT EXISTS (SELECT 1 FROM ledger_{schema}.entries WHERE idempotency_key = $1)"
-                )))
-                .bind(LEGACY_PROMO_KEY.as_bytes())
-                .fetch_one(&mut *conn)
-                .await?;
-                if done { Ok(false) } else { Err(e) }
-            }
-        }
     }
 }

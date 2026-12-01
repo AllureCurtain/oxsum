@@ -1,22 +1,22 @@
 //! Ledger anchors, evidence bundles, signed heads and refusal records.
 
+use crate::accounting::{Intent, StoredEvent};
+use oxsum_verify::accounting::EventKind;
+
 use crate::billing::{Settlement, SettlementKind, SettlementRecord};
 use crate::error::{WalletError, invalid};
 use crate::evidence::{EVIDENCE_BUNDLE_DOCUMENT, EvidenceEntryBundle};
 use crate::heads::{
     Consistency, HeadSigningKey, STATEMENT_ANCHOR_DOCUMENT, SignedHead, USAGE_ANCHOR_DOCUMENT,
-    USAGE_REPORT_DOCUMENT, canonical_price_row, origin_for, sign_head, sign_price_head,
-    sign_sale_checkpoint,
+    USAGE_REPORT_DOCUMENT, canonical_price_row, sign_head, sign_price_head, sign_sale_checkpoint,
 };
 use crate::proof::ProofBundle;
 use crate::usage::UsageRecord;
 use crate::usage_reports::{ReportEntryBundle, UsageReportRow};
-use doubleentry::{
-    Direction, DocumentRef, Draft, Entry, EntryId, Hash, Layer, Provenance, StoredEntry,
-};
+use doubleentry::{DocumentRef, EntryId, Hash, Provenance};
 
-use super::{Credits, SCALE, Wallet, currency, description_of, entry_id_for, idem, stored_receipt};
-use doubleentry::LedgerStore;
+use super::{Wallet, description_of, idem, stored_receipt};
+
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -30,9 +30,8 @@ impl Wallet {
     /// statement's digests into the tenant ledger (issue #221). `pub(crate)`:
     /// only [`crate::Db::finalize_statement`] calls it.
     ///
-    /// One ledger entry per statement: a 1-minor balanced `Equity:Adjustments`
-    /// debit/credit (the posting amount is immaterial — the marker is metadata,
-    /// not money), idempotency-keyed `statement-anchor/<statement_id>` so a
+    /// One evidence-only event per statement, with no Cala transaction or money
+    /// legs, idempotency-keyed `statement-anchor/<statement_id>` so a
     /// retried finalize replays rather than duplicates. The entry's
     /// [`DocumentRef`] binds the marker to the window digest, and its
     /// description carries the rollup digest plus the figures it summarizes.
@@ -42,35 +41,30 @@ impl Wallet {
     /// # Errors
     ///
     /// A retained marker is replayed only when its exact descriptor, document
-    /// binding and balanced metadata postings match. A legacy orphan with
+    /// binding and empty transaction list match. A legacy orphan with
     /// different source inputs requires explicit recovery; it is never adopted.
     /// Storage and ledger failures surface as [`WalletError`].
     pub(crate) async fn anchor_statement_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         statement_id: Uuid,
         description_json: &str,
         window_hash: Hash,
     ) -> Result<(EntryId, u64), WalletError> {
         self.lock_append_in(tx).await?;
         let key = format!("statement-anchor/{statement_id}");
-        let receipt = if let Some(stored) = self.entry_in(tx, entry_id_for(&key)).await? {
+        let receipt = if let Some(stored) = self
+            .entry_in(tx.connection(), self.event_id_for(&key))
+            .await?
+        {
             let postings = stored.entry.postings();
-            let marker = postings.len() == 2
-                && postings.iter().all(|p| {
-                    p.account == self.adjustments
-                        && p.amount.to_minor() == 1
-                        && p.currency == currency()
-                        && p.layer == Layer::Settled
-                        && p.dimensions.is_empty()
-                })
+            let marker = postings.is_empty()
+                && stored.entry.event().record.context.event_kind == EventKind::StatementMarker
                 && stored.entry.kind().is_none()
                 && stored.entry.provenance() == &Provenance::none()
                 && stored.entry.reverses().is_none()
                 && stored.entry.original_booking_date().is_none()
-                && stored.entry.value_date() == stored.entry.booking_date()
-                && postings[0].direction == Direction::Debit
-                && postings[1].direction == Direction::Credit;
+                && stored.entry.value_date() == stored.entry.booking_date();
             let exact = marker
                 && stored.entry.idempotency_key().as_bytes() == key.as_bytes()
                 && stored.entry.description().as_str() == description_json
@@ -83,9 +77,8 @@ impl Wallet {
             }
             stored_receipt(&stored)
         } else {
-            let minor = Credits::from_minor(1);
-            let entry = Entry::<Draft, SCALE>::new(
-                entry_id_for(&key),
+            let entry = Intent::new(
+                self.event_id_for(&key),
                 idem(&key)?,
                 OffsetDateTime::now_utc().date(),
             )
@@ -93,8 +86,7 @@ impl Wallet {
                 DocumentRef::new(STATEMENT_ANCHOR_DOCUMENT, window_hash).map_err(invalid)?,
             )
             .with_description(description_of(description_json)?)
-            .debit(self.adjustments, minor, currency())
-            .credit(self.adjustments, minor, currency());
+            .marker(EventKind::StatementMarker);
             self.append_in(tx, entry).await?
         };
         let index = receipt.log_index.ok_or_else(|| {
@@ -106,9 +98,8 @@ impl Wallet {
     /// subset into the tenant ledger (issue #261). `pub(crate)`: only
     /// [`crate::Db::mint_usage_report`] calls it.
     ///
-    /// One ledger entry per `(end_user, from, to)`: a 1-minor balanced
-    /// `Equity:Adjustments` debit/credit (the posting amount is immaterial —
-    /// the marker is metadata, not money), idempotency-keyed
+    /// One evidence-only event per `(end_user, from, to)`, with no Cala
+    /// transaction or money legs, idempotency-keyed
     /// `usage-report/<endUser>/<from>/<to>` so a re-request for the same span
     /// replays the standing marker rather than committing a second subset —
     /// the once-per-span rule the completeness claim rests on. The entry's
@@ -118,8 +109,9 @@ impl Wallet {
     /// # Errors
     ///
     /// Storage and ledger failures surface as [`WalletError`].
-    pub(crate) async fn anchor_usage_report(
+    pub(crate) async fn anchor_usage_report_in(
         &self,
+        tx: &mut crate::FinancialOp,
         end_user: &str,
         from: &str,
         to: &str,
@@ -127,27 +119,15 @@ impl Wallet {
         subset_hash: Hash,
     ) -> Result<(EntryId, u64), WalletError> {
         let key = format!("usage-report/{end_user}/{from}/{to}");
-        let minor = Credits::from_minor(1);
-        let entry = Entry::<Draft, SCALE>::new(
-            entry_id_for(&key),
+        let entry = Intent::new(
+            self.event_id_for(&key),
             idem(&key)?,
             OffsetDateTime::now_utc().date(),
         )
         .with_document(DocumentRef::new(USAGE_REPORT_DOCUMENT, subset_hash).map_err(invalid)?)
         .with_description(description_of(description_json)?)
-        .debit(self.adjustments, minor, currency())
-        .credit(self.adjustments, minor, currency());
-        let receipt = match self.append(entry).await {
-            Ok(receipt) => receipt,
-            Err(error) => {
-                // A raced mint lands on the same idempotency key; the standing
-                // entry is the same report either way, so read it back.
-                let Some(stored) = self.store.get(entry_id_for(&key)).await? else {
-                    return Err(error);
-                };
-                stored_receipt(&stored)
-            }
-        };
+        .marker(EventKind::ReportMarker);
+        let receipt = self.append_in(tx, entry).await?;
         let index = receipt.log_index.ok_or_else(|| {
             WalletError::InvalidInput("the usage-report marker did not sequence".into())
         })?;
@@ -156,9 +136,8 @@ impl Wallet {
     /// Appends a usage day anchor — the marker entry committing `day`'s
     /// sorted-map root into the tenant ledger (issue #338).
     ///
-    /// One entry per `(organization, day)`: a 1-minor balanced
-    /// `Equity:Adjustments` debit/credit (the marker is metadata, not money),
-    /// idempotency-keyed `usage-anchor/<day>` so a retried pass replays the
+    /// One evidence-only event per `(organization, day)`, with no Cala
+    /// transaction or money legs, idempotency-keyed `usage-anchor/<day>` so a retried pass replays the
     /// standing entry instead of committing a second root for the same day. The
     /// [`DocumentRef`] binds the anchor to the map root, and the description
     /// carries the day, root and customer count.
@@ -167,34 +146,20 @@ impl Wallet {
         day: time::Date,
         description_json: &str,
         map_root: Hash,
-    ) -> Result<Entry<Draft, SCALE>, WalletError> {
+    ) -> Result<Intent, WalletError> {
         let key = format!("usage-anchor/{day}");
-        let minor = Credits::from_minor(1);
-        Ok(Entry::<Draft, SCALE>::new(
-            entry_id_for(&key),
+        Ok(Intent::new(
+            self.event_id_for(&key),
             idem(&key)?,
             OffsetDateTime::now_utc().date(),
         )
         .with_document(DocumentRef::new(USAGE_ANCHOR_DOCUMENT, map_root).map_err(invalid)?)
         .with_description(description_of(description_json)?)
-        .debit(self.adjustments, minor, currency())
-        .credit(self.adjustments, minor, currency()))
+        .marker(EventKind::UsageAnchor))
     }
-    /// Appends `day`'s usage anchor inside the caller's transaction
-    /// (issue #1088): the pass reads the day's leaves and inserts the
-    /// bookkeeping row on the same transaction, so the committed `map_root`
-    /// provably covers every leaf the day holds — a late settle either
-    /// committed its leaf before the pass's per-day lock landed, or blocks on
-    /// the per-day or per-customer locks until the anchor commits, where its
-    /// seal re-check under the lock refuses it with `DaySealed`. The caller
-    /// takes those customer locks *after* this append: the entry rides the
-    /// ledger's append lock, and keeping append-then-customer order on both
-    /// sides is what keeps the pass from deadlocking a settle it is meant to
-    /// serialize against.
-    ///
-    /// The entry carries the same idempotency key as the standalone form, so
-    /// a replay inside the transaction answers the standing entry rather than
-    /// conflicting on it.
+    /// Append the day marker using the caller's customer financial guard. The
+    /// leaf snapshot, marker, and anchor row share this operation's commit.
+    /// A conflicting retained marker is an integrity error, never a successful replay.
     ///
     /// # Errors
     ///
@@ -202,25 +167,13 @@ impl Wallet {
     /// commit or roll back.
     pub(crate) async fn anchor_usage_day_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         day: time::Date,
         description_json: &str,
         map_root: Hash,
     ) -> Result<(EntryId, u64), WalletError> {
-        let key = format!("usage-anchor/{day}");
         let entry = self.anchor_usage_draft(day, description_json, map_root)?;
-        let receipt = match self.append_in(tx, entry).await {
-            Ok(receipt) => receipt,
-            Err(error) => {
-                // A raced pass lands on the same idempotency key; the standing
-                // entry is the same anchor either way, so read it back on the
-                // caller's transaction rather than committing a second root.
-                let Some(stored) = self.entry_in(tx, entry_id_for(&key)).await? else {
-                    return Err(error);
-                };
-                stored_receipt(&stored)
-            }
-        };
+        let receipt = self.append_in(tx, entry).await?;
         let index = receipt
             .log_index
             .ok_or_else(|| WalletError::InvalidInput("the usage anchor did not sequence".into()))?;
@@ -310,7 +263,7 @@ impl Wallet {
         }
         let signed = match key {
             Some(key) => {
-                let origin = origin_for(&self.tenant_id).map_err(invalid)?;
+                let origin = self.evidence_origin()?;
                 Some(sign_head(key, &origin, head).map_err(invalid)?)
             }
             None => None,
@@ -345,9 +298,8 @@ impl Wallet {
     /// `pub(crate)`: only [`crate::Db::mint_period_evidence`] and
     /// [`crate::Db::mint_statement_evidence`] call it.
     ///
-    /// One ledger entry per `(kind, scope)`: a 1-minor balanced
-    /// `Equity:Adjustments` debit/credit (the posting amount is immaterial —
-    /// the marker is metadata, not money), idempotency-keyed
+    /// One evidence-only event per `(kind, scope)`, with no Cala transaction
+    /// or money legs, idempotency-keyed
     /// `evidence-bundle/<scope>` so a re-request for the same span or
     /// statement replays the standing marker rather than committing a second
     /// manifest — the once-per-scope rule the manifest's completeness claim
@@ -364,9 +316,8 @@ impl Wallet {
         manifest_digest: Hash,
     ) -> Result<(EntryId, u64), WalletError> {
         let key = format!("evidence-bundle/{scope_key}");
-        let minor = Credits::from_minor(1);
-        let entry = Entry::<Draft, SCALE>::new(
-            entry_id_for(&key),
+        let entry = Intent::new(
+            self.event_id_for(&key),
             idem(&key)?,
             OffsetDateTime::now_utc().date(),
         )
@@ -374,18 +325,20 @@ impl Wallet {
             DocumentRef::new(EVIDENCE_BUNDLE_DOCUMENT, manifest_digest).map_err(invalid)?,
         )
         .with_description(description_of(description_json)?)
-        .debit(self.adjustments, minor, currency())
-        .credit(self.adjustments, minor, currency());
+        .marker(EventKind::ManifestMarker);
         // Read an existing exact marker before sealing today's draft, so a
         // retry after calendar closure remains recoverable. Other append errors
         // propagate; only an actual idempotency conflict gets a raced reread.
-        let valid = |stored: &StoredEntry<SCALE>| {
-            stored.entry.document().is_some_and(|document| {
-                document.id.as_str() == EVIDENCE_BUNDLE_DOCUMENT
-                    && document.content_hash == Some(manifest_digest)
-            })
+        let valid = |stored: &StoredEvent| {
+            stored.entry.postings().is_empty()
+                && stored.entry.event().record.context.event_kind == EventKind::ManifestMarker
+                && stored.entry.description().as_str() == description_json
+                && stored.entry.document().is_some_and(|document| {
+                    document.id.as_str() == EVIDENCE_BUNDLE_DOCUMENT
+                        && document.content_hash == Some(manifest_digest)
+                })
         };
-        let receipt = if let Some(stored) = self.store.get(entry_id_for(&key)).await? {
+        let receipt = if let Some(stored) = self.store.get(self.event_id_for(&key)).await? {
             if !valid(&stored) {
                 return Err(WalletError::Conflict("retained evidence marker names different captured inputs; explicit recovery required".into()));
             }
@@ -394,7 +347,7 @@ impl Wallet {
             match self.append(entry).await {
                 Ok(receipt) => receipt,
                 Err(error @ WalletError::Conflict(_)) => {
-                    let Some(stored) = self.store.get(entry_id_for(&key)).await? else {
+                    let Some(stored) = self.store.get(self.event_id_for(&key)).await? else {
                         return Err(error);
                     };
                     if !valid(&stored) {
@@ -465,9 +418,8 @@ impl Wallet {
     /// A refused gateway request's billing record: one marker entry appended
     /// under `req-<request>:refused`, so a request admission turned away still
     /// lands on the billing page with its terminal status and reason (issue
-    /// #233). The marker is a self-balancing 1-minor round-trip on the
-    /// adjustments account — like the statement anchor — because a refusal
-    /// moves no money but is still a billing fact the ledger proves: the
+    /// #233). The marker has no Cala transaction or money legs. A refusal
+    /// moves no money but remains a provable billing fact: the
     /// description is a settlement record of kind `refused`, so the requests
     /// page reads it the same way it reads every other outcome.
     ///
@@ -541,8 +493,8 @@ impl Wallet {
         }
         .description()?;
         crate::validate_gateway_description(&description)?;
-        let mut draft = Entry::<Draft, SCALE>::new(
-            entry_id_for(&key),
+        let mut draft = Intent::new(
+            self.event_id_for(&key),
             idem(&key)?,
             OffsetDateTime::now_utc().date(),
         )
@@ -550,18 +502,13 @@ impl Wallet {
         if let Some(actor) = actor {
             draft = draft.with_provenance(Provenance::none().with_actor(actor).map_err(invalid)?);
         }
-        let minor = Credits::from_minor(1);
-        let entry = draft.debit(self.adjustments, minor, currency()).credit(
-            self.adjustments,
-            minor,
-            currency(),
-        );
+        let entry = draft.marker(EventKind::ZeroClosure);
         let receipt = match self.append(entry).await {
             Ok(receipt) => receipt,
             Err(error) => {
                 // A raced or repeated marker lands on the same key; the
                 // standing entry is the same refusal either way.
-                let Some(stored) = self.store.get(entry_id_for(&key)).await? else {
+                let Some(stored) = self.store.get(self.event_id_for(&key)).await? else {
                     return Err(error);
                 };
                 stored_receipt(&stored)
@@ -575,7 +522,7 @@ impl Wallet {
     /// later call signs a later head. Nothing is stored: the signature is recomputed from the
     /// key, so rotating the key rotates every head without a migration.
     pub async fn signed_head(&self, key: &HeadSigningKey) -> Result<SignedHead, WalletError> {
-        let origin = origin_for(&self.tenant_id).map_err(invalid)?;
+        let origin = self.evidence_origin()?;
         let head = self.store.head().await?;
         sign_head(key, &origin, head).map_err(invalid)
     }
@@ -591,7 +538,7 @@ impl Wallet {
         key: &HeadSigningKey,
         size: u64,
     ) -> Result<SignedHead, WalletError> {
-        let origin = origin_for(&self.tenant_id).map_err(invalid)?;
+        let origin = self.evidence_origin()?;
         let head = self.store.head_at(size).await.map_err(invalid)?;
         sign_head(key, &origin, head).map_err(invalid)
     }
@@ -628,7 +575,7 @@ impl Wallet {
             .await
             .map_err(invalid)?;
         let old_head = self.store.head_at(from).await.map_err(invalid)?;
-        let origin = origin_for(&self.tenant_id).map_err(invalid)?;
+        let origin = self.evidence_origin()?;
         Ok(Consistency {
             signed: sign_head(key, &origin, head).map_err(invalid)?,
             old_head,
@@ -649,7 +596,7 @@ impl Wallet {
     /// whether it was made at bill time or after the catalog moved on.
     async fn price_link(
         &self,
-        stored: &StoredEntry<SCALE>,
+        stored: &StoredEvent,
         key: &HeadSigningKey,
     ) -> Result<Option<oxsum_verify::PriceLink>, WalletError> {
         let Some(record) = SettlementRecord::parse(stored.entry.description().as_str()) else {
@@ -697,7 +644,7 @@ impl Wallet {
     /// supplier rate.
     async fn sale_link(
         &self,
-        stored: &StoredEntry<SCALE>,
+        stored: &StoredEvent,
         key: &HeadSigningKey,
     ) -> Result<Option<oxsum_verify::SaleLink>, WalletError> {
         let Some(record) = SettlementRecord::parse(stored.entry.description().as_str()) else {
@@ -764,7 +711,7 @@ impl Wallet {
         };
         let index = stored.require_index().map_err(invalid)?;
         let head = self.store.head().await?;
-        let proof = self.store.prove_inclusion(index).await?;
+        let proof = self.store.prove_inclusion_at(index, head.size).await?;
         let (price, sale) = match key {
             Some(key) => (
                 self.price_link(&stored, key).await?,

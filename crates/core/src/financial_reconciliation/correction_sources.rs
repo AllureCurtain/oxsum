@@ -3,7 +3,6 @@
 use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Transaction};
 use time::Date;
 use uuid::Uuid;
 
@@ -15,13 +14,13 @@ use crate::{TimeBasis, WalletError, error};
 /// Verify the complete bounded customer history before exposing correction amounts.
 /// The caller owns the repeatable snapshot or the complete writer lock set.
 pub(crate) async fn revision_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
     tenant: &str,
     journal: Uuid,
 ) -> Result<(String, Option<i64>), WalletError> {
-    let captured = sources::capture(tx, organization).await?;
-    let official = ledger::capture(tx, tenant).await?;
+    let captured = sources::capture(tx.connection(), organization).await?;
+    let official = ledger::capture(tx.connection(), tenant).await?;
     if captured
         .bytes
         .checked_add(official.bytes)
@@ -32,7 +31,7 @@ pub(crate) async fn revision_in(
         ));
     }
     let captured_at = sqlx::query_scalar("SELECT transaction_timestamp()")
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
     let mut comparison = Comparison::new(TimeBasis::Booking);
     let mut customer = Customer {
@@ -94,7 +93,9 @@ pub(super) fn payable_at(
         .get("invoice_journals", journal)
         .ok_or_else(|| error::invalid("invoice payable source is missing"))?;
     let mut entries = BTreeSet::new();
-    let void = *crate::entry_id_for(&format!("plan-journal/{journal}/void")).as_uuid();
+    let void = customer
+        .ledger
+        .event_id(&format!("plan-journal/{journal}/void"));
     if customer.ledger.entries.contains_key(&void) {
         entries.insert(void);
     } else if header.amount("settled_minor")? != 0 {

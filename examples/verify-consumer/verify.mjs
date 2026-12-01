@@ -28,7 +28,7 @@
  * The rejection checks mutate the inputs in memory; nothing is written.
  */
 
-import { inspect, scopedBill, scopedConsistency, scopedEvidence, scopedWitnesses } from "./scope.mjs";
+import { entryPaths, inspect, scopedBill, scopedConsistency, scopedEvidence, scopedWitnesses } from "./scope.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -262,9 +262,13 @@ async function main() {
   console.log("== Rejection checks (altered inputs) ==");
 
   const billView = inspect(bundleRaw);
-  const originalAmount = billView.get(["entry", "postings", 0, "amount"]);
-  const changedAmount = originalAmount === "0.003001" ? "0.003002" : "0.003001";
-  const tampered = billView.replace(["entry", "postings", 0, "amount"], JSON.stringify(changedAmount));
+  const paths = entryPaths(billView);
+  // Zero-money events have no accounting leg: mutate committed business facts.
+  const tampered = billView.has(paths.amount)
+    ? billView.replace(paths.amount, paths.amount.at(-1) === 'minor'
+      ? (BigInt(billView.token(paths.amount)) + 1n).toString()
+      : JSON.stringify(billView.get(paths.amount) === '0.003001' ? '0.003002' : '0.003001'))
+    : billView.replace(paths.description, JSON.stringify(billView.get(paths.description)+' changed'));
   const tamperedVerdict = await attempt(() =>
     verifyBill(tampered, expectedHash),
   );
@@ -282,17 +286,17 @@ async function main() {
     if (!expectRejected(`a changed ${binding} catalog row`, await attempt(() => scopedBill(changed, manifestRaw, headRaw, keyJson, api)))) failures += 1;
     const missing = billView.replace([binding], "null");
     const missingVerdict = await attempt(() => scopedBill(missing, manifestRaw, headRaw, keyJson, api));
-    const salePriced = inspect(billView.get(["entry", "description"])).has(["sale", "digest"]);
+    const salePriced = inspect(billView.get(paths.description)).has(["sale", "digest"]);
     if (binding === "price" && salePriced) {
       if (!report("sale-priced bill remains verifiable without optional wholesale binding", missingVerdict.ok, missingVerdict.detail)) failures += 1;
     } else if (!expectRejected(`a missing required ${binding} binding`, missingVerdict)) failures += 1;
   }
 
-  const description = inspect(billView.get(["entry", "description"]));
+  const description = inspect(billView.get(paths.description));
   if (description.has(["lines", 0, 2])) {
     const rate = description.token(["lines", 0, 2]);
     const changedDescription = description.replace(["lines", 0, 2], (BigInt(rate) + 1n).toString());
-    const changedRate = billView.replace(["entry", "description"], JSON.stringify(changedDescription));
+    const changedRate = billView.replace(paths.description, JSON.stringify(changedDescription));
     if (!expectRejected("a changed recorded rate", await attempt(() => scopedBill(changedRate, manifestRaw, headRaw, keyJson, api)))) failures += 1;
   } else console.log("[SKIP] recorded rate mutation: this record has no rated lines");
 

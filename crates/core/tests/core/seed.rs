@@ -11,129 +11,14 @@
 //! nothing.
 
 use oxsum_core::{DEMO_EMAIL, Db, MEMBER_EMAIL, Price, SecretKey, SettlementKind, Tenants};
-use sqlx::PgPool;
 use uuid::Uuid;
 
-/// Both tests share the database — a cleanup racing a seed would see the other
-/// run's freshly-registered demo email as a conflict, so they run in sequence.
-static SEED_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-macro_rules! db_or_skip {
-    () => {
-        match oxsum_testkit::suite_url!() {
-            Some(u) => u,
-            None => {
-                eprintln!("DATABASE_URL not set, skipping");
-                return;
-            }
-        }
-    };
-}
-
-/// A migrated database with the previous seed's world removed, so the suite is
-/// rerunnable on a database that was seeded before. The fixed emails are the
-/// feature under test, so they are cleared rather than suffixed. Every FK off
-/// `users`/`organizations` is RESTRICT — the teardown walks the graph in
-/// dependency order and drops the tenant ledger schema afterwards.
-async fn db(url: &str) -> Db {
-    let pool: PgPool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(5)
-        .connect(url)
-        .await
-        .expect("connects to PostgreSQL");
-    let db = Db::from_pool(pool);
-    db.migrate().await.expect("migrates");
-    clear_seed(&db).await;
-    db
-}
-
-async fn clear_seed(db: &Db) {
-    let orgs: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT DISTINCT o.organization_id, o.tenant_id \
-         FROM oxsum.users u \
-         JOIN oxsum.memberships m ON m.user_id = u.user_id \
-         JOIN oxsum.organizations o ON o.organization_id = m.organization_id \
-         WHERE u.email_normalized IN ($1, $2)",
-    )
-    .bind(DEMO_EMAIL)
-    .bind(MEMBER_EMAIL)
-    .fetch_all(db.pool())
-    .await
-    .expect("finds a previous seed's organizations");
-
-    for (organization, tenant) in &orgs {
-        // Tenant-keyed history first: usage_records and usage_daily reference
-        // the ledger tenant, not the organization row.
-        for table in ["usage_records", "usage_daily", "open_holds"] {
-            sqlx::query(sqlx::AssertSqlSafe(format!(
-                "DELETE FROM oxsum.{table} WHERE tenant_id = $1"
-            )))
-            .bind(tenant)
-            .execute(db.pool())
-            .await
-            .expect("clears the seeded tenant's usage history");
-        }
-        // statement_lines cascades off statements; webhook and idempotency
-        // tables cascade off the organization itself.
-        for table in [
-            "statements",
-            "deposits",
-            "sessions",
-            "invitations",
-            "api_keys",
-            "memberships",
-            "pricing_discounts",
-            "device_codes",
-            "customer_profiles",
-        ] {
-            sqlx::query(sqlx::AssertSqlSafe(format!(
-                "DELETE FROM oxsum.{table} WHERE organization_id = $1"
-            )))
-            .bind(organization)
-            .execute(db.pool())
-            .await
-            .expect("clears the seeded organization's rows");
-        }
-        sqlx::query("DELETE FROM oxsum.organizations WHERE organization_id = $1")
-            .bind(organization)
-            .execute(db.pool())
-            .await
-            .expect("clears the seeded organization");
-        let schema = format!("ledger_{}", tenant.replace('"', "\"\""));
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "DROP SCHEMA IF EXISTS \"{schema}\" CASCADE"
-        )))
-        .execute(db.pool())
-        .await
-        .expect("drops the seeded tenant ledger");
-    }
-
-    // Seed-shaped residue outlives a half-torn-down world — the seeded request
-    // and hold keys are globally unique, so rows whose organization is already
-    // gone would still collide with the next run.
-    sqlx::query("DELETE FROM oxsum.open_holds WHERE hold_key LIKE 'req-seed-%'")
-        .execute(db.pool())
-        .await
-        .expect("clears stale seeded holds");
-    sqlx::query("DELETE FROM oxsum.usage_records WHERE request_id LIKE 'seed-%'")
-        .execute(db.pool())
-        .await
-        .expect("clears stale seeded usage");
-    sqlx::query(
-        "DELETE FROM oxsum.sessions WHERE user_id IN \
-         (SELECT user_id FROM oxsum.users WHERE email_normalized IN ($1, $2))",
-    )
-    .bind(DEMO_EMAIL)
-    .bind(MEMBER_EMAIL)
-    .execute(db.pool())
-    .await
-    .expect("clears the seeded users' sessions");
-    sqlx::query("DELETE FROM oxsum.users WHERE email_normalized IN ($1, $2)")
-        .bind(DEMO_EMAIL)
-        .bind(MEMBER_EMAIL)
-        .execute(db.pool())
-        .await
-        .expect("clears the seeded users");
+/// Each seed case gets a fresh database, preserving prior financial history.
+async fn db(case: &str) -> Option<Db> {
+    let url = oxsum_testkit::suite_db_url(case)?;
+    let db = Db::connect(&url, 5).await.unwrap();
+    db.migrate().await.unwrap();
+    Some(db)
 }
 
 /// A channel and two priced models for the seeded turns to bill under — the
@@ -204,9 +89,9 @@ async fn demo_org(db: &Db) -> (Uuid, String) {
 
 #[tokio::test]
 async fn the_seed_populates_a_believable_world() {
-    let _guard = SEED_LOCK.lock().await;
-    let url = db_or_skip!();
-    let db = db(&url).await;
+    let Some(db) = db("seed_world").await else {
+        return;
+    };
     serve_models(&db).await;
 
     let report = db.seed_demo().await.unwrap();
@@ -299,9 +184,9 @@ async fn the_seed_populates_a_believable_world() {
 
 #[tokio::test]
 async fn a_second_seed_writes_nothing() {
-    let _guard = SEED_LOCK.lock().await;
-    let url = db_or_skip!();
-    let db = db(&url).await;
+    let Some(db) = db("seed_replay").await else {
+        return;
+    };
 
     let first = db.seed_demo().await.unwrap();
     assert!(first.created, "the first run populates");

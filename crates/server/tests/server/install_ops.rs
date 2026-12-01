@@ -965,28 +965,29 @@ async fn previous_version_fixture_upgrades_intact() {
 /// `scripts/restore.sh`, and compare what the move had to keep — the same
 /// digest on both sides, the migration ledger, the organizations.
 ///
-/// Runs the scripts against the local compose container (CONTAINER
-/// autodetect finds `oxsum-postgres-1`); skips when Docker or the container
-/// is absent.
+/// Uses `OXSUM_CALA_TEST_CONTAINER` when set; otherwise finds the local Compose
+/// container. The explicit container must host the `DATABASE_URL` cluster.
 #[tokio::test]
 async fn backup_and_restore_between_databases_preserves_state() {
     let Some(url) = oxsum_testkit::suite_db_url("install_ops_restore") else {
         eprintln!("DATABASE_URL absent: skipped");
         return;
     };
-    // The compose postgres container is the drill's cluster; without it the
-    // scripts have no pg_dump/pg_restore to run.
-    let container = std::process::Command::new("docker")
-        .args(["ps", "--format", "{{.Names}}"])
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .and_then(|names| {
-            names
-                .lines()
-                .find(|n| *n == "oxsum-postgres-1" || *n == "oxsum-core-postgres-1")
-                .map(str::to_owned)
-        });
+    // Reuse the lifecycle drills' explicit cluster selection. Autodetection
+    // can otherwise back up a different cluster from the one holding the source.
+    let container = std::env::var("OXSUM_CALA_TEST_CONTAINER").ok().or_else(|| {
+        std::process::Command::new("docker")
+            .args(["ps", "--format", "{{.Names}}"])
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .and_then(|names| {
+                names
+                    .lines()
+                    .find(|n| *n == "oxsum-postgres-1" || *n == "oxsum-core-postgres-1")
+                    .map(str::to_owned)
+            })
+    });
     let Some(container) = container else {
         eprintln!("no compose postgres container: skipped");
         return;

@@ -201,12 +201,10 @@ impl Db {
 
         // Where each shown row belongs: its settlement entry's booking day.
         let ids: Vec<Uuid> = rows.iter().map(|row| row.entry_id).collect();
-        let ledger = format!("ledger_{}", tenant_id.replace('"', "\"\""));
-        let dated: Vec<(Uuid, time::Date)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT entry_id, booking_date FROM \"{ledger}\".entries \
-             WHERE entry_id = ANY($1)"
-        )))
+        let dated: Vec<(Uuid, time::Date)> = sqlx::query_as("SELECT entry_id, booking_date FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$2) \
+             WHERE entry_id = ANY($1)")
         .bind(&ids)
+        .bind(tenant_id)
         .fetch_all(self.pool())
         .await?;
         let date_by_id: HashMap<Uuid, time::Date> = dated.into_iter().collect();
@@ -230,7 +228,7 @@ impl Db {
             return Ok(None);
         }
 
-        let wallet = Tenants::new(self.pool().clone()).get(tenant_id).await?;
+        let wallet = Tenants::for_database(self).get(tenant_id).await?;
         let anchor_entry = wallet
             .entry_bundle(EntryId::from_uuid(anchor_entry_id), head)
             .await?;

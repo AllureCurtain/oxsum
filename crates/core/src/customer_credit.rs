@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -52,7 +52,7 @@ fn required_grace<'de, D: serde::Deserializer<'de>>(
 }
 
 async fn authorize(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     token: &str,
     id: Uuid,
     capability: BusinessCapability,
@@ -63,7 +63,7 @@ async fn authorize(
     let tenant =
         sqlx::query_scalar("SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1")
             .bind(id)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
     Ok((business, actor.user_id, tenant, customer.state))
 }
@@ -79,7 +79,7 @@ impl Db {
         // A repeatable-read snapshot can predate a staff revocation whose
         // Business lock it waited for. Recheck with a fresh READ COMMITTED
         // transaction before returning any data, without a nested checkout.
-        let mut current = self.pool().begin().await?;
+        let mut current = crate::FinancialOp::begin(self.pool()).await?;
         authorize(&mut current, token, id, BusinessCapability::ReportsRead).await?;
         Ok(result)
     }
@@ -91,19 +91,19 @@ impl Db {
     ) -> Result<BusinessCustomerCreditTerms, WalletError> {
         // Absence and terms belong to the same snapshot: a concurrent first
         // grant must never pair new terms with a stale zero facility.
-        let mut preflight = self.pool().begin().await?;
+        let mut preflight = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            .execute(&mut *preflight)
+            .execute(preflight.connection())
             .await?;
         let (_, _, tenant, _) =
             authorize(&mut preflight, token, id, BusinessCapability::ReportsRead).await?;
-        let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-            .bind(format!("\"ledger_{tenant}\".entries"))
-            .fetch_one(&mut *preflight)
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.accounting_accounts a JOIN oxsum.organizations o ON o.organization_id=a.customer_id WHERE o.tenant_id=$1)")
+            .bind(&tenant)
+            .fetch_one(preflight.connection())
             .await?;
         if !exists {
             let row = sqlx::query("SELECT payment_terms_days,dunning_grace_days FROM oxsum.organizations WHERE organization_id=$1")
-                .bind(id).fetch_one(&mut *preflight).await?;
+                .bind(id).fetch_one(preflight.connection()).await?;
             let result = BusinessCustomerCreditTerms {
                 organization_id: id,
                 credit_limit_minor: 0,
@@ -118,14 +118,15 @@ impl Db {
         // Opening the read-only facade outside the transaction also permits
         // a one-connection pool. Recheck live authority in the final snapshot.
         let wallet = Wallet::open_existing(self.pool().clone(), &tenant).await?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         authorize(&mut tx, token, id, BusinessCapability::ReportsRead).await?;
         let row = sqlx::query("SELECT payment_terms_days,dunning_grace_days FROM oxsum.organizations WHERE organization_id=$1")
-            .bind(id).fetch_one(&mut *tx).await?;
-        let (credit_limit_minor, credit_used_minor) = wallet.credit_state_in(&mut tx).await?;
+            .bind(id).fetch_one(tx.connection()).await?;
+        let (credit_limit_minor, credit_used_minor) =
+            wallet.credit_state_in(tx.connection()).await?;
         let result = BusinessCustomerCreditTerms {
             organization_id: id,
             credit_limit_minor,
@@ -156,7 +157,7 @@ impl Db {
         }
         let detail = json!({"organizationId":id,"request":request});
         let action = "business.customer.credit_terms";
-        let mut preflight = self.pool().begin().await?;
+        let mut preflight = crate::FinancialOp::begin(self.pool()).await?;
         let (business, actor, tenant, state) = authorize(
             &mut preflight,
             token,
@@ -182,10 +183,10 @@ impl Db {
             ));
         }
         preflight.commit().await?;
-        // Initial schema creation is outside the business transaction; no credit
+        // Initial account provisioning is outside the business transaction; no credit
         // is granted until authority is rechecked and all financial writes commit.
         let wallet = tenants.get(&tenant).await?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = wallet.begin_financial().await?;
         let (business, actor, _, _) =
             authorize(&mut tx, token, id, BusinessCapability::CommercialWrite).await?;
         if let Some(id) = authority::replay(
@@ -203,8 +204,9 @@ impl Db {
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1 || $2,0))")
             .bind(ORG_ADMISSION_LOCK)
             .bind(id.to_string())
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
+        wallet.lock_append_in(&mut tx).await?;
         let customer = customers::customer(&mut tx, business, id).await?;
         if customer.state != "active" {
             return Err(WalletError::Conflict(
@@ -231,7 +233,7 @@ impl Db {
             )
             .await?;
         sqlx::query("UPDATE oxsum.organizations SET payment_terms_days=$2,dunning_grace_days=$3 WHERE organization_id=$1")
-            .bind(id).bind(request.payment_terms_days).bind(request.dunning_grace_days).execute(&mut *tx).await?;
+            .bind(id).bind(request.payment_terms_days).bind(request.dunning_grace_days).execute(tx.connection()).await?;
         tx.commit().await?;
         Ok(result)
     }

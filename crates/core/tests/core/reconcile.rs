@@ -78,7 +78,7 @@ async fn a_clean_world_reports_no_drift() {
     let description = format!(
         "{{\"v\":3,\"request\":\"{request}\",\"channel\":\"c\",\"model\":\"m\",\
          \"priceVersion\":1,\"kind\":\"usage\",\"usage\":{{\"inputTokens\":1,\
-         \"outputTokens\":1}},\"lines\":[[\"input\",1,1],[\"output\",1,1]],\
+         \"outputTokens\":1}},\"lines\":[[\"input\",1,1000000],[\"output\",1,1000000]],\
          \"charged\":2,\"freeze\":100}}"
     );
     let receipt = wallet
@@ -169,7 +169,7 @@ async fn each_drift_class_is_reported() {
             &format!(
                 "{{\"v\":3,\"request\":\"{unrecorded}\",\"channel\":\"c\",\"model\":\"m\",\
                  \"priceVersion\":1,\"kind\":\"usage\",\"usage\":{{\"inputTokens\":1,\
-                 \"outputTokens\":1}},\"lines\":[[\"input\",1,1],[\"output\",1,1]],\
+                 \"outputTokens\":1}},\"lines\":[[\"input\",1,1000000],[\"output\",1,1000000]],\
                  \"charged\":2,\"freeze\":10}}"
             ),
             2,

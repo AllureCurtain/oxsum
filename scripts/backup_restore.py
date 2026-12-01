@@ -37,6 +37,54 @@ QUERY = """SELECT json_build_object(
    'sharedBuffersBytes',pg_size_bytes(current_setting('shared_buffers'))))"""
 
 
+# Version 2 remains readable for retained legacy backups. Version 3 covers the
+# complete shared Cala store in the same exported snapshot as pg_dump. These
+# hashes detect restore differences; they do not replace customer proof checks.
+CALA_TABLES = {
+    "accountBindings": "oxsum.accounting_accounts",
+    "effects": "oxsum.accounting_effects",
+    "effectEntries": "oxsum.accounting_effect_entries",
+    "engineTransactions": "public.cala_transactions",
+    "engineEntries": "public.cala_entries",
+    "balances": "public.cala_current_balances",
+    "balanceHistory": "public.cala_balance_history",
+    "velocityHistory": "public.cala_velocity_balance_history",
+    "evidenceStreams": "oxsum.financial_evidence_streams",
+    "evidenceRecords": "oxsum.financial_evidence_records",
+    "evidenceFacts": "oxsum.financial_evidence_facts",
+    "evidenceNodes": "oxsum.financial_evidence_nodes",
+    "periodSeals": "oxsum.financial_period_seals",
+    "operations": "oxsum.request_operations",
+    "openHolds": "oxsum.open_holds",
+    "paymentOrders": "oxsum.payment_orders",
+    "taskSubmissions": "oxsum.task_submissions",
+    "settlementAttempts": "oxsum.x402_settlement_attempts",
+    "jobs": "public.jobs",
+    "jobEvents": "public.job_events",
+    "jobExecutions": "public.job_executions",
+    "outboxEvents": "public.cala_persistent_outbox_events",
+    "outboxCheckpoints": "public.cala_persistent_outbox_commit_checkpoints",
+}
+CALA_COUNTS = COUNTS | set(CALA_TABLES)
+HASH_TABLES = {
+    "runtimeSha256": ("oxsum.accounting_runtime", "business_id"),
+    "balancesSha256": ("public.cala_current_balances", "account_id,journal_id,currency"),
+    "sourcesSha256": ("oxsum.accounting_effects", "effect_id"),
+    "evidenceRootsSha256": ("oxsum.financial_evidence_streams", "stream_id"),
+    "evidenceRecordsSha256": ("oxsum.financial_evidence_records", "stream_id,position"),
+    "periodSealsSha256": ("oxsum.financial_period_seals", "stream_id,starts_on"),
+    "operationStatesSha256": ("oxsum.request_operations", "operation_id"),
+    "pendingHoldsSha256": ("oxsum.open_holds", "tenant_id,hold_key"),
+}
+# Only fixed, repository-owned identifiers are interpolated into SQL.
+CALA_QUERY = "SELECT (legacy.value::jsonb || jsonb_build_object('counts', (legacy.value::jsonb->'counts') || jsonb_build_object(" + ",".join(
+    f"'{key}',(SELECT count(*) FROM {table})" for key, table in CALA_TABLES.items()
+) + "), 'accounting', jsonb_build_object('layout','cala/0.37.0/shared-v1'," + ",".join(
+    f"'{key}',(SELECT encode(sha256(convert_to(COALESCE(string_agg(encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex'),'' ORDER BY {order}),''),'UTF8')),'hex') FROM {table} t)"
+    for key, (table, order) in HASH_TABLES.items()
+) + "))) FROM (" + QUERY + ") AS legacy(value)"
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -75,24 +123,35 @@ def integer(value, minimum=0):
     return type(value) is int and minimum <= value <= 2**63 - 1
 
 
-def metadata(value):
-    require(isinstance(value, dict) and set(value) == {"postgresVersionNum", "schemaVersion", "counts", "observations"}, "invalid database metadata")
+def metadata(value, version=2):
+    keys = {"postgresVersionNum", "schemaVersion", "counts", "observations"}
+    if version == 3:
+        keys.add("accounting")
+    require(isinstance(value, dict) and set(value) == keys, "invalid database metadata")
+    if version == 3:
+        accounting = value["accounting"]
+        require(isinstance(accounting, dict) and set(accounting) == {"layout", *HASH_TABLES}, "invalid accounting metadata")
+        require(accounting["layout"] == "cala/0.37.0/shared-v1", "unsupported accounting layout")
+        require(all(isinstance(accounting[key], str) and re.fullmatch(r"[0-9a-f]{64}", accounting[key]) for key in HASH_TABLES), "invalid accounting digest")
+        require(isinstance(value["counts"], dict) and value["counts"].get("ledgerSchemas") == 0, "mixed legacy/Cala layout is not supported")
     require(integer(value["postgresVersionNum"], 100000), "invalid PostgreSQL version")
     require(isinstance(value["schemaVersion"], str) and SCHEMA.fullmatch(value["schemaVersion"]), "invalid schema version")
-    for name, keys in [("counts", COUNTS), ("observations", SETTINGS)]:
+    for name, keys in [("counts", CALA_COUNTS if version == 3 else COUNTS), ("observations", SETTINGS)]:
         require(isinstance(value[name], dict) and set(value[name]) == keys and all(integer(v) for v in value[name].values()), "invalid database counts/settings")
     return value
 
 
 def validate_manifest(value):
-    require(isinstance(value, dict) and set(value) == MANIFEST and type(value["formatVersion"]) is int and value["formatVersion"] == 2,
-            "a complete version-2 backup manifest is required")
+    require(isinstance(value, dict) and type(value.get("formatVersion")) is int and value["formatVersion"] in {2, 3},
+            "a complete version-2 or version-3 backup manifest is required")
+    version = value["formatVersion"]
+    require(set(value) == MANIFEST | ({"accounting"} if version == 3 else set()), "invalid backup manifest fields")
     require(isinstance(value["artifact"], str) and re.fullmatch(r"oxsum-backup-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{32}\.dump", value["artifact"]), "invalid portable artifact name")
     require(isinstance(value["createdUtc"], str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", value["createdUtc"]), "invalid backup timestamp")
     datetime.strptime(value["createdUtc"], "%Y-%m-%dT%H:%M:%SZ")
     require(integer(value["sizeBytes"], 1024) and integer(value["dumpDurationMs"]), "invalid backup size/duration")
     require(isinstance(value["sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", value["sha256"]), "missing or invalid backup checksum")
-    metadata({key: value[key] for key in ["postgresVersionNum", "schemaVersion", "counts", "observations"]})
+    metadata({key: value[key] for key in ["postgresVersionNum", "schemaVersion", "counts", "observations", *(["accounting"] if version == 3 else [])]}, version)
     return value
 
 
@@ -224,8 +283,10 @@ class Snapshot:
             self.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL statement_timeout='30s'; SELECT pg_export_snapshot()")
             self.snapshot = self.answer
             require(re.fullmatch(r"[0-9A-Fa-f-]{1,100}", self.snapshot), "invalid exported snapshot")
-            self.query(QUERY)
-            self.metadata = metadata(read_json(self.answer))
+            self.query("SELECT to_regclass('oxsum.accounting_runtime') IS NOT NULL")
+            version = 3 if self.answer == "t" else 2
+            self.query(CALA_QUERY if version == 3 else QUERY)
+            self.metadata = metadata(read_json(self.answer), version)
             return self
         except BaseException:
             self.__exit__(None, None, None)
@@ -269,7 +330,7 @@ def backup(connection, output_directory):
                     output.flush()
                     os.fsync(output.fileno())
                 observed = snapshot.metadata
-            manifest = validate_manifest({"formatVersion": 2, "artifact": dump_name,
+            manifest = validate_manifest({"formatVersion": 3 if "accounting" in observed else 2, "artifact": dump_name,
                 "createdUtc": timestamp.strftime("%Y-%m-%dT%H:%M:%SZ"), **observed,
                 "sizeBytes": dump.stat().st_size, "sha256": digest(dump), "dumpDurationMs": int((time.monotonic()-started)*1000)})
             private_json(staging / manifest_name, manifest)
@@ -323,8 +384,11 @@ def restore(connection, manifest_path, target, receipt_path=None):
                 connection.run("pg_restore", ["--no-password", "--single-transaction", "--exit-on-error", "--no-owner", "--no-privileges", "--dbname", target],
                                database=target, source=source)
             phase = "verify"
-            observed = metadata(read_json(connection.sql("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; " + QUERY + "; COMMIT", database=target)))
+            version = manifest["formatVersion"]
+            query = CALA_QUERY if version == 3 else QUERY
+            observed = metadata(read_json(connection.sql("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; " + query + "; COMMIT", database=target)), version)
             require(observed["schemaVersion"] == manifest["schemaVersion"] and observed["counts"] == manifest["counts"], "restored schema/counts differ from the frozen backup")
+            require(observed.get("accounting") == manifest.get("accounting"), "restored accounting balances, sources, operations or proof roots differ from the frozen backup")
             receipt = {"formatVersion": 1, "operation": "restore", "status": "success", "targetDatabase": target,
                        "artifactSha256": manifest["sha256"], "restoreDurationMs": int((time.monotonic()-start)*1000), **observed}
             private_json(receipt_path, receipt)

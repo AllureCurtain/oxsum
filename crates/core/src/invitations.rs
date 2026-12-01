@@ -6,8 +6,8 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use sqlx::Row;
 use sqlx::postgres::PgRow;
-use sqlx::{Postgres, Row, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -178,10 +178,7 @@ fn team_email(request: &TeamInvitationRequest) -> Result<Option<String>, WalletE
 }
 /// Re-read identity and role while holding the same organization lock as member
 /// removal/role transfer. Cached request roles cannot authorize a pending write.
-async fn team_actor(
-    tx: &mut Transaction<'_, Postgres>,
-    token: &str,
-) -> Result<(Uuid, Uuid), WalletError> {
+async fn team_actor(tx: &mut crate::FinancialOp, token: &str) -> Result<(Uuid, Uuid), WalletError> {
     let identity = authority::personal_identity(tx, token).await?;
     if identity.context != "customer" {
         return Err(WalletError::Forbidden(
@@ -197,7 +194,7 @@ async fn team_actor(
     )
     .bind(org)
     .bind(identity.user.id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(tx.connection())
     .await?;
     if !matches!(role.as_deref(), Some("owner" | "admin")) {
         return Err(WalletError::Forbidden(
@@ -220,11 +217,11 @@ fn created(row: &PgRow, token: Option<String>) -> Result<CreatedInvitation, Wall
     })
 }
 async fn creation_replay(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     id: Uuid,
 ) -> Result<CreatedInvitation, WalletError> {
     let row = sqlx::query("SELECT invitation_id,organization_id,pending_customer_id,expires_at FROM oxsum.invitations WHERE creation_mutation_id=$1")
-        .bind(id).fetch_one(&mut **tx).await?;
+        .bind(id).fetch_one(tx.connection()).await?;
     created(&row, None)
 }
 impl Db {
@@ -267,7 +264,7 @@ impl Db {
     ) -> Result<CreatedInvitation, WalletError> {
         authority::validate(&request.idempotency_key, None)?;
         let email = team_email(request)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let (org, actor) = team_actor(&mut tx, token).await?;
         let detail = json!(request);
@@ -295,7 +292,7 @@ impl Db {
         .await?;
         let secret = generate_token();
         let row = sqlx::query("INSERT INTO oxsum.invitations (invitation_id,business_id,organization_id,invited_by,token_hash,expires_at,intended_email,creation_mutation_id) VALUES ($1,$2,$3,$4,$5,clock_timestamp()+interval '7 days',$6,$7) RETURNING invitation_id,organization_id,pending_customer_id,expires_at")
-            .bind(Uuid::new_v4()).bind(business).bind(org).bind(actor).bind(hash_token(&secret)).bind(email).bind(mutation.id).fetch_one(&mut *tx).await?;
+            .bind(Uuid::new_v4()).bind(business).bind(org).bind(actor).bind(hash_token(&secret)).bind(email).bind(mutation.id).fetch_one(tx.connection()).await?;
         let result = created(&row, Some(secret))?;
         tx.commit().await?;
         Ok(result)
@@ -320,7 +317,7 @@ impl Db {
                 "name must contain 1 to 80 characters and externalId 1 to 200".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -344,7 +341,7 @@ impl Db {
             return creation_replay(&mut tx, id).await;
         }
         let taken: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.customer_profiles WHERE business_id=$1 AND external_id=$2) OR EXISTS(SELECT 1 FROM oxsum.invitations WHERE business_id=$1 AND external_id=$2 AND kind='customer' AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>clock_timestamp())")
-            .bind(business).bind(external).fetch_one(&mut *tx).await?;
+            .bind(business).bind(external).fetch_one(tx.connection()).await?;
         if taken {
             return Err(WalletError::Conflict(
                 "externalId is already assigned or reserved".into(),
@@ -361,7 +358,7 @@ impl Db {
         .await?;
         let secret = generate_token();
         let row = sqlx::query("INSERT INTO oxsum.invitations (invitation_id,business_id,kind,invited_by,token_hash,expires_at,intended_email,pending_customer_id,customer_name,external_id,creation_mutation_id,mail_state) VALUES ($1,$2,'customer',$3,$4,clock_timestamp()+interval '7 days',$5,$6,$7,$8,$9,$10) RETURNING invitation_id,organization_id,pending_customer_id,expires_at")
-            .bind(Uuid::new_v4()).bind(business).bind(actor.user_id).bind(hash_token(&secret)).bind(email).bind(Uuid::new_v4()).bind(name).bind(external).bind(mutation.id).bind(if request.send_email { "not_attempted" } else { "not_requested" }).fetch_one(&mut *tx).await?;
+            .bind(Uuid::new_v4()).bind(business).bind(actor.user_id).bind(hash_token(&secret)).bind(email).bind(Uuid::new_v4()).bind(name).bind(external).bind(mutation.id).bind(if request.send_email { "not_attempted" } else { "not_requested" }).fetch_one(tx.connection()).await?;
         let result = created(&row, Some(secret))?;
         tx.commit().await?;
         Ok(result)
@@ -382,7 +379,7 @@ impl Db {
                 "an owner role is never granted through an invitation".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -413,7 +410,7 @@ impl Db {
         )
         .bind(business)
         .bind(&email)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if member {
             return Err(WalletError::Conflict(
@@ -426,7 +423,7 @@ impl Db {
         )
         .bind(business)
         .bind(&email)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if pending {
             return Err(WalletError::Conflict(
@@ -455,7 +452,7 @@ impl Db {
         .bind(&email)
         .bind(request.role.as_str())
         .bind(mutation.id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         let result = created(&row, Some(secret))?;
         tx.commit().await?;
@@ -473,7 +470,7 @@ impl Db {
         request: &InvitationRevokeRequest,
     ) -> Result<BusinessMutationResult, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let (scope_id, actor, kind) = match scope {
             InvitationScope::Customer => {
@@ -511,7 +508,7 @@ impl Db {
         .bind(business)
         .bind(kind)
         .bind(scope_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or_else(invalid)?;
         let action = "invitation.revoke";
@@ -536,7 +533,7 @@ impl Db {
                 "accepted invitations cannot be revoked; manage the membership instead".into(),
             ));
         }
-        sqlx::query("UPDATE oxsum.invitations SET revoked_at=COALESCE(revoked_at,clock_timestamp()) WHERE invitation_id=$1").bind(id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE oxsum.invitations SET revoked_at=COALESCE(revoked_at,clock_timestamp()) WHERE invitation_id=$1").bind(id).execute(tx.connection()).await?;
         let result = authority::record(
             &mut tx,
             scope_id,
@@ -556,7 +553,7 @@ impl Db {
         token: &str,
         invitation_token: &str,
     ) -> Result<InvitationAcceptance, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         authority::lock_business(&mut tx).await?;
         let actor = authority::personal_identity(&mut tx, token).await?;
         let invitation = locked_invitation(
@@ -584,14 +581,14 @@ impl Db {
         users::validate_password(&new.password)?;
         let password_hash = password_auth::generate_hash(&new.password);
         let user_id = Uuid::new_v4();
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         authority::lock_business(&mut tx).await?;
         let invitation = locked_invitation(&mut tx, token, &email, None).await?;
         if invitation.try_get::<String, _>("kind")? == "staff" {
             return Err(invalid());
         }
         sqlx::query("INSERT INTO oxsum.users (user_id,email,email_normalized,password_hash) VALUES ($1,$2,$3,$4)")
-            .bind(user_id).bind(&email).bind(email.to_lowercase()).bind(password_hash).execute(&mut *tx).await
+            .bind(user_id).bind(&email).bind(email.to_lowercase()).bind(password_hash).execute(tx.connection()).await
             .map_err(|e| keys::conflict_or_storage(e, "users_email_normalized_key", "email already registered; sign in to accept"))?;
         let receipt = accept(&mut tx, &invitation, user_id).await?;
         let api_key = keys::insert(
@@ -604,7 +601,7 @@ impl Db {
         )
         .await?;
         let row = sqlx::query("SELECT organization_id,name,tenant_id,kind,created_at,display_currency,display_rate_per_credit FROM oxsum.organizations WHERE organization_id=$1")
-            .bind(receipt.organization_id).fetch_one(&mut *tx).await?;
+            .bind(receipt.organization_id).fetch_one(tx.connection()).await?;
         let organization = orgs::organization_from_row(&row)?;
         tx.commit().await?;
         Ok(Registration {
@@ -632,14 +629,14 @@ impl Db {
         users::validate_password(&new.password)?;
         let password_hash = password_auth::generate_hash(&new.password);
         let user_id = Uuid::new_v4();
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         authority::lock_business(&mut tx).await?;
         let invitation = locked_invitation(&mut tx, token, &email, None).await?;
         if invitation.try_get::<String, _>("kind")? != "staff" {
             return Err(invalid());
         }
         sqlx::query("INSERT INTO oxsum.users (user_id,email,email_normalized,password_hash) VALUES ($1,$2,$3,$4)")
-            .bind(user_id).bind(&email).bind(email.to_lowercase()).bind(password_hash).execute(&mut *tx).await
+            .bind(user_id).bind(&email).bind(email.to_lowercase()).bind(password_hash).execute(tx.connection()).await
             .map_err(|e| keys::conflict_or_storage(e, "users_email_normalized_key", "email already registered; sign in to accept"))?;
         accept(&mut tx, &invitation, user_id).await?;
         tx.commit().await?;
@@ -651,13 +648,13 @@ impl Db {
     }
 }
 async fn locked_invitation(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     token: &str,
     email: &str,
     replay_user: Option<Uuid>,
 ) -> Result<PgRow, WalletError> {
     let row = sqlx::query("SELECT *,expires_at>clock_timestamp() AS live FROM oxsum.invitations WHERE token_hash=$1 FOR UPDATE")
-        .bind(hash_token(token)).fetch_optional(&mut **tx).await?.ok_or_else(invalid)?;
+        .bind(hash_token(token)).fetch_optional(tx.connection()).await?.ok_or_else(invalid)?;
     if let Some(intended) = row.try_get::<Option<String>, _>("intended_email")?
         && intended != email.to_lowercase()
     {
@@ -693,7 +690,7 @@ fn staff_member_role(raw: Option<String>) -> Result<BusinessRole, WalletError> {
     }
 }
 async fn accept(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     row: &PgRow,
     user: Uuid,
 ) -> Result<InvitationAcceptance, WalletError> {
@@ -748,7 +745,7 @@ async fn accept(
         )
         .bind(business)
         .bind(user)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         if existing.as_deref() == Some("owner") {
             return Err(WalletError::Conflict(
@@ -762,14 +759,14 @@ async fn accept(
         .bind(business)
         .bind(user)
         .bind(seat_role.as_str())
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         sqlx::query(
             "UPDATE oxsum.invitations SET accepted_by=$2,accepted_at=clock_timestamp() WHERE invitation_id=$1",
         )
         .bind(id)
         .bind(user)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         authority::record(
             tx,
@@ -791,13 +788,13 @@ async fn accept(
         )
         .await
         .map_err(|e| match e {
-            WalletError::Storage(doubleentry::storage::postgres::PostgresError::Database(
-                error,
-            )) => keys::conflict_or_storage(
-                error,
-                "customer_profiles_business_id_external_id_key",
-                "externalId is already assigned",
-            ),
+            WalletError::Storage(crate::error::StorageError::Database(error)) => {
+                keys::conflict_or_storage(
+                    error,
+                    "customer_profiles_business_id_external_id_key",
+                    "externalId is already assigned",
+                )
+            }
             other => other,
         })?;
     } else {
@@ -806,10 +803,10 @@ async fn accept(
     orgs::add_member(tx, org, user, role).await?;
     if !customer {
         sqlx::query("UPDATE oxsum.organizations SET kind='team' WHERE organization_id=$1 AND kind='personal' AND (SELECT count(*) FROM oxsum.memberships WHERE organization_id=$1)>1")
-            .bind(org).execute(&mut **tx).await?;
+            .bind(org).execute(tx.connection()).await?;
     }
     sqlx::query("UPDATE oxsum.invitations SET organization_id=$2,accepted_by=$3,accepted_at=clock_timestamp() WHERE invitation_id=$1")
-        .bind(id).bind(org).bind(user).execute(&mut **tx).await?;
+        .bind(id).bind(org).bind(user).execute(tx.connection()).await?;
     authority::record(
         tx,
         id,

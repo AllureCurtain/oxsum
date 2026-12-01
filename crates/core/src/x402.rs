@@ -28,6 +28,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64URL;
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
+use sqlx::Row;
 use uuid::Uuid;
 
 use crate::error::WalletError;
@@ -102,6 +103,9 @@ pub struct RailSettlement {
 /// settle without the sidecar's logs (issue #439).
 #[derive(Debug, Clone)]
 pub struct SettleRefusal {
+    /// True when transport or response uncertainty cannot exclude a completed transfer.
+    /// Such attempts are fenced for reconciliation and must never be sent again.
+    pub may_have_settled: bool,
     /// The facilitator's `error_reason`, or a local description when the rail
     /// could not reach settlement at all (sidecar down, unreadable answer).
     pub reason: String,
@@ -148,6 +152,7 @@ pub trait RailVerifier: std::fmt::Debug + Send + Sync {
     > {
         Box::pin(async {
             Err(SettleRefusal {
+                may_have_settled: false,
                 reason: "the rail settles nothing".to_owned(),
             })
         })
@@ -324,12 +329,10 @@ impl crate::Db {
     /// honor: the facilitator verifier builds `paymentRequirements` around it
     /// (the stand-in ignores it — the signed body commits the amount).
     ///
-    /// One nonce settles once. The deposit row is claimed `FOR UPDATE` before
-    /// settle runs, so two requests racing the same authorization serialize on
-    /// the row: the second waits out the first's settle, sees the transaction
-    /// hash already recorded, and skips straight to the ledger credit — the
-    /// chain is asked to move the money exactly once, because a `transferWithAuthorization`
-    /// replay is a revert the caller should not have to hit.
+    /// One nonce has one durable dispatch claim, committed before network I/O.
+    /// Unknown outcomes retain that fence until external reconciliation; a
+    /// retry never resends a transfer to discover whether it already succeeded.
+    /// Explicitly refused, definitely unsent transfers may be attempted again.
     ///
     /// The `deposit.credited` event and `balance.low` latch-clear fire only on
     /// the actual `confirmed → credited` flip, like every other rail (issue
@@ -361,99 +364,105 @@ impl crate::Db {
             .await
             .ok_or_else(|| WalletError::Forbidden("the payment is not verified".into()))?;
 
-        // Claim the deposit row first and commit it: the INSERT stakes the
-        // nonce anchor and the row lands `confirmed`, durable whether or not
-        // the settle that follows lands — a refused settle must leave the
-        // claim standing so a retry under the same nonce can resume it rather
-        // than losing the deposit entirely.
-        let deposit_id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO oxsum.deposits \
-                 (deposit_id, organization_id, rail, payment_ref, amount_minor, \
-                  received_minor, status, meta) \
-             VALUES ($1, $2, $3, $4, $5, $5, 'confirmed', $6) \
-             ON CONFLICT (rail, organization_id, payment_ref) DO NOTHING",
-        )
-        .bind(deposit_id)
-        .bind(organization_id)
-        .bind(RAIL_X402)
-        .bind(&payment.payment_ref)
-        .bind(payment.amount_minor)
-        .bind(serde_json::json!({
-            "scheme": SCHEME_EXACT,
-            "network": NETWORK_ED25519,
-            "asset": ASSET_CREDIT,
-            "payer": payment.payer,
-        }))
-        .execute(self.pool())
-        .await?;
-
-        // Now take the row `FOR UPDATE` across the settle call: the lock makes
-        // the "did we already move the money" read serial — the loser of a
-        // same-nonce race waits for the winner's commit and sees
-        // `facilitator_tx_hash` filled rather than settling a second time
-        // on-chain. The claim itself is already durable, so a settle refusal
-        // rolls back only the hash write, not the deposit.
-        let mut tx = self.pool().begin().await?;
-        let (status, settled_hash): (String, Option<String>) = sqlx::query_as(
-            "SELECT status, facilitator_tx_hash FROM oxsum.deposits \
-             WHERE rail = $1 AND organization_id = $2 AND payment_ref = $3 \
-             FOR UPDATE",
-        )
-        .bind(RAIL_X402)
-        .bind(organization_id)
-        .bind(&payment.payment_ref)
-        .fetch_one(&mut *tx)
-        .await?;
-        if settled_hash.is_none() && status != "credited" {
-            // The verify/settle split is the rail's business: the facilitator
-            // lands the transfer on-chain here, the stand-in settles by
-            // declaration. A rail that cannot land the verified payment
-            // refuses the top-up — an unsettled credit would be free money.
-            // The lock is held across the call so a concurrent request with
-            // the same authorization serializes behind it. A settle refusal
-            // commits only the reason write — the deposit claim already
-            // committed above, so the row stays `confirmed` for a retry to
-            // land (issue #439).
-            let settlement = match verifier.settle(&payment).await {
-                Ok(settlement) => settlement,
+        wallet.require_customer(organization_id)?;
+        if payment.amount_minor <= 0 {
+            return Err(WalletError::InvalidInput(
+                "verified payment amount must be positive".into(),
+            ));
+        }
+        // Persist the authorized dispatch identity before network I/O. An
+        // abandoned claim is pending reconciliation, never permission to resend.
+        let authorization = serde_json::json!({"amountMinor": payment.amount_minor,
+            "payer": payment.payer, "context": payment.context});
+        let mut tx = wallet.begin_financial().await?;
+        wallet.lock_append_in(&mut tx).await?;
+        sqlx::query("INSERT INTO oxsum.deposits(deposit_id,organization_id,rail,payment_ref,amount_minor,received_minor,status,meta) VALUES($1,$2,$3,$4,$5,$5,'confirmed',$6) ON CONFLICT(rail,organization_id,payment_ref) DO NOTHING")
+            .bind(Uuid::new_v4()).bind(organization_id).bind(RAIL_X402).bind(&payment.payment_ref)
+            .bind(payment.amount_minor).bind(serde_json::json!({"scheme": SCHEME_EXACT,"network":NETWORK_ED25519,"asset":ASSET_CREDIT,"payer":payment.payer}))
+            .execute(tx.connection()).await?;
+        let deposit = sqlx::query("SELECT deposit_id,status,amount_minor,meta,facilitator_tx_hash FROM oxsum.deposits WHERE rail=$1 AND organization_id=$2 AND payment_ref=$3 FOR UPDATE")
+            .bind(RAIL_X402).bind(organization_id).bind(&payment.payment_ref).fetch_one(tx.connection()).await?;
+        if deposit.try_get::<i64, _>("amount_minor")? != payment.amount_minor
+            || deposit.try_get::<serde_json::Value, _>("meta")?["payer"].as_str()
+                != Some(payment.payer.as_str())
+        {
+            return Err(WalletError::Conflict(
+                "x402 authorization differs from its original source".into(),
+            ));
+        }
+        let deposit_id: Uuid = deposit.try_get("deposit_id")?;
+        let attempt = sqlx::query("SELECT attempt_id,authorization_json,state FROM oxsum.x402_settlement_attempts WHERE customer_id=$1 AND deposit_id=$2 FOR UPDATE")
+            .bind(organization_id).bind(deposit_id).fetch_optional(tx.connection()).await?;
+        let mut dispatch = None;
+        if let Some(attempt) = attempt {
+            if attempt.try_get::<serde_json::Value, _>("authorization_json")? != authorization {
+                return Err(WalletError::Conflict(
+                    "x402 authorization differs from its dispatch identity".into(),
+                ));
+            }
+            match attempt.try_get::<&str, _>("state")? {
+                "confirmed" => {}
+                "refused" => {
+                    let id = Uuid::new_v4();
+                    sqlx::query("UPDATE oxsum.x402_settlement_attempts SET state='claimed',attempt_id=$3,reason=NULL,updated_at=now() WHERE customer_id=$1 AND deposit_id=$2")
+                        .bind(organization_id).bind(deposit_id).bind(id).execute(tx.connection()).await?;
+                    dispatch = Some(id);
+                }
+                _ => {
+                    return Err(WalletError::Conflict(
+                        "x402 settlement is pending external confirmation".into(),
+                    ));
+                }
+            }
+        } else {
+            let id = Uuid::new_v4();
+            let existing_hash: Option<String> = deposit.try_get("facilitator_tx_hash")?;
+            let credited = deposit.try_get::<&str, _>("status")? == "credited";
+            let confirmed = existing_hash.is_some() || credited;
+            sqlx::query("INSERT INTO oxsum.x402_settlement_attempts(business_id,customer_id,deposit_id,attempt_id,authorization_json,state,transaction_hash) SELECT business_id,$1,$2,$3,$4,$5,$6 FROM oxsum.customer_profiles WHERE organization_id=$1")
+                .bind(organization_id).bind(deposit_id).bind(id).bind(&authorization)
+                .bind(if confirmed {"confirmed"} else {"claimed"})
+                .bind(if confirmed {Some(existing_hash.unwrap_or_default())} else {None})
+                .execute(tx.connection()).await?;
+            if !confirmed {
+                dispatch = Some(id);
+            }
+        }
+        tx.commit().await?;
+        if let Some(attempt_id) = dispatch {
+            let result = verifier.settle(&payment).await;
+            let mut tx = wallet.begin_financial().await?;
+            wallet.lock_append_in(&mut tx).await?;
+            match result {
+                Ok(settlement) => {
+                    let changed = sqlx::query("UPDATE oxsum.x402_settlement_attempts SET state='confirmed',transaction_hash=$3,updated_at=now() WHERE customer_id=$1 AND attempt_id=$2 AND state='claimed'")
+                        .bind(organization_id).bind(attempt_id).bind(&settlement.tx_hash).execute(tx.connection()).await?.rows_affected();
+                    if changed != 1 {
+                        return Err(WalletError::Conflict(
+                            "x402 dispatch ownership changed".into(),
+                        ));
+                    }
+                    sqlx::query("UPDATE oxsum.deposits SET facilitator_tx_hash=NULLIF($2,''),meta=meta-'settleRefusal',updated_at=now() WHERE deposit_id=$1")
+                        .bind(deposit_id).bind(&settlement.tx_hash).execute(tx.connection()).await?;
+                }
                 Err(refusal) => {
-                    // The refusal's reason is reconciliation provenance —
-                    // recorded on the standing `confirmed` row so an operator
-                    // reads *why* the rail would not land the payment without
-                    // the sidecar's logs — never answered to the caller.
-                    sqlx::query(
-                        "UPDATE oxsum.deposits \
-                         SET meta = meta || jsonb_build_object('settleRefusal', $1::text), \
-                             updated_at = now() \
-                         WHERE rail = $2 AND organization_id = $3 AND payment_ref = $4",
-                    )
-                    .bind(&refusal.reason)
-                    .bind(RAIL_X402)
-                    .bind(organization_id)
-                    .bind(&payment.payment_ref)
-                    .execute(&mut *tx)
-                    .await?;
+                    sqlx::query("UPDATE oxsum.x402_settlement_attempts SET state=$3,reason=$4,updated_at=now() WHERE customer_id=$1 AND attempt_id=$2 AND state='claimed'")
+                        .bind(organization_id).bind(attempt_id).bind(if refusal.may_have_settled {"unknown"} else {"refused"})
+                        .bind(&refusal.reason).execute(tx.connection()).await?;
+                    sqlx::query("UPDATE oxsum.deposits SET meta=meta||jsonb_build_object('settleRefusal',$2::text),updated_at=now() WHERE deposit_id=$1")
+                        .bind(deposit_id).bind(&refusal.reason).execute(tx.connection()).await?;
                     tx.commit().await?;
                     return Err(WalletError::Forbidden(
                         "the payment could not settle".into(),
                     ));
                 }
-            };
-            sqlx::query(
-                "UPDATE oxsum.deposits \
-                 SET facilitator_tx_hash = NULLIF($1, ''), updated_at = now() \
-                 WHERE rail = $2 AND organization_id = $3 AND payment_ref = $4",
-            )
-            .bind(&settlement.tx_hash)
-            .bind(RAIL_X402)
-            .bind(organization_id)
-            .bind(&payment.payment_ref)
-            .execute(&mut *tx)
-            .await?;
+            }
+            tx.commit().await?;
         }
-        tx.commit().await?;
-
+        let mut tx = wallet.begin_financial().await?;
+        wallet.lock_append_in(&mut tx).await?;
+        sqlx::query("SELECT deposit_id FROM oxsum.deposits WHERE deposit_id=$1 AND organization_id=$2 FOR UPDATE")
+            .bind(deposit_id).bind(organization_id).fetch_one(tx.connection()).await?;
         // The credit replays under the nonce-derived key: a retried or raced
         // call answers the standing receipt (`is_new: false`), never a second
         // credit. A *persistent* `top_up` failure here is the rail's dangerous
@@ -463,7 +472,8 @@ impl crate::Db {
         // `confirmed + facilitator_tx_hash IS NOT NULL` deposits reads the
         // cause; the row is exactly what a credit-recovery pass re-selects.
         let receipt = match wallet
-            .top_up(
+            .top_up_in(
+                &mut tx,
                 &format!("x402:{}", payment.payment_ref),
                 payment.amount_minor,
                 on,
@@ -472,6 +482,7 @@ impl crate::Db {
         {
             Ok(receipt) => receipt,
             Err(error) => {
+                tx.rollback().await?;
                 tracing::error!(%error, payment_ref = %payment.payment_ref,
                     "x402 credit failed after the chain transfer committed");
                 let _ = sqlx::query(
@@ -494,7 +505,6 @@ impl crate::Db {
         // replay `deposit_id` is this call's fresh id, so look the row up by
         // the nonce anchor instead. The event and latch-clear fire only on the
         // actual flip.
-        let mut tx = self.pool().begin().await?;
         let flipped = sqlx::query(
             "UPDATE oxsum.deposits \
              SET status = 'credited', entry_id = $1, updated_at = now() \
@@ -505,7 +515,7 @@ impl crate::Db {
         .bind(RAIL_X402)
         .bind(organization_id)
         .bind(&payment.payment_ref)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         if flipped > 0 {
@@ -521,7 +531,7 @@ impl crate::Db {
                 }),
             )
             .await?;
-            if let Ok(available) = wallet.available().await {
+            if let Ok(available) = wallet.available_in(tx.connection()).await {
                 Self::clear_balance_low(&mut tx, organization_id, available).await?;
             }
         }
@@ -564,7 +574,7 @@ impl crate::Db {
              FROM oxsum.deposits d JOIN oxsum.organizations o \
                ON o.organization_id = d.organization_id \
              WHERE d.rail = $1 AND d.status = 'confirmed' \
-               AND d.meta->>'creditError' IS NOT NULL \
+               AND (d.facilitator_tx_hash IS NOT NULL OR EXISTS(SELECT 1 FROM oxsum.x402_settlement_attempts a WHERE a.customer_id=d.organization_id AND a.deposit_id=d.deposit_id AND a.state='confirmed')) \
                AND d.meta->>'creditExhausted' IS NULL \
              ORDER BY d.updated_at LIMIT $2",
         )
@@ -572,29 +582,31 @@ impl crate::Db {
         .bind(RECOVERY_BATCH)
         .fetch_all(self.pool())
         .await?;
-        for (organization_id, tenant_id, payment_ref, amount_minor, attempts) in rows {
+        for (organization_id, tenant_id, payment_ref, amount_minor, _attempts) in rows {
             report.found += 1;
             // Claim the row for the whole attempt so a racing request or
             // second worker's pass serializes on it rather than crediting in
             // parallel.
-            let mut tx = self.pool().begin().await?;
+            let wallet = tenants.get(&tenant_id).await?;
+            wallet.require_customer(organization_id)?;
+            let mut tx = wallet.begin_financial().await?;
+            wallet.lock_append_in(&mut tx).await?;
             let claimed: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM oxsum.deposits \
                  WHERE rail = $1 AND organization_id = $2 AND payment_ref = $3 \
-                   AND status = 'confirmed' FOR UPDATE)",
+                   AND status = 'confirmed' AND (facilitator_tx_hash IS NOT NULL OR EXISTS(SELECT 1 FROM oxsum.x402_settlement_attempts a WHERE a.customer_id=deposits.organization_id AND a.deposit_id=deposits.deposit_id AND a.state='confirmed')) FOR UPDATE)",
             )
             .bind(RAIL_X402)
             .bind(organization_id)
             .bind(&payment_ref)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
             if !claimed {
                 tx.rollback().await?;
                 continue;
             }
-            let wallet = tenants.get(&tenant_id).await?;
             match wallet
-                .top_up(&format!("x402:{payment_ref}"), amount_minor, on)
+                .top_up_in(&mut tx, &format!("x402:{payment_ref}"), amount_minor, on)
                 .await
             {
                 Ok(receipt) => {
@@ -610,7 +622,7 @@ impl crate::Db {
                     .bind(RAIL_X402)
                     .bind(organization_id)
                     .bind(&payment_ref)
-                    .execute(&mut *tx)
+                    .execute(tx.connection())
                     .await?
                     .rows_affected();
                     if flipped > 0 {
@@ -627,7 +639,7 @@ impl crate::Db {
                             }),
                         )
                         .await?;
-                        if let Ok(available) = wallet.available().await {
+                        if let Ok(available) = wallet.available_in(tx.connection()).await {
                             Self::clear_balance_low(&mut tx, organization_id, available).await?;
                         }
                     }
@@ -635,6 +647,16 @@ impl crate::Db {
                     report.recovered += 1;
                 }
                 Err(error) => {
+                    // Posting failures poison the op. Record diagnostics only
+                    // after rollback, under a fresh customer/source lock.
+                    tx.rollback().await?;
+                    let mut tx = wallet.begin_financial().await?;
+                    wallet.lock_append_in(&mut tx).await?;
+                    let current: Option<i32> = sqlx::query_scalar("SELECT COALESCE((meta->>'creditAttempts')::int,0) FROM oxsum.deposits WHERE rail=$1 AND organization_id=$2 AND payment_ref=$3 AND status='confirmed' FOR UPDATE")
+                        .bind(RAIL_X402).bind(organization_id).bind(&payment_ref).fetch_optional(tx.connection()).await?;
+                    let Some(attempts) = current else {
+                        continue;
+                    };
                     let attempts = attempts + 1;
                     if attempts >= X402_CREDIT_MAX_ATTEMPTS {
                         sqlx::query(
@@ -651,7 +673,7 @@ impl crate::Db {
                         .bind(RAIL_X402)
                         .bind(organization_id)
                         .bind(&payment_ref)
-                        .execute(&mut *tx)
+                        .execute(tx.connection())
                         .await?;
                         report.exhausted += 1;
                     } else {
@@ -668,7 +690,7 @@ impl crate::Db {
                         .bind(RAIL_X402)
                         .bind(organization_id)
                         .bind(&payment_ref)
-                        .execute(&mut *tx)
+                        .execute(tx.connection())
                         .await?;
                         report.still_failing += 1;
                     }

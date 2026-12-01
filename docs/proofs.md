@@ -14,8 +14,19 @@ verifier with the server. The gateway separately preflights a complete 16,384-by
 JSON envelope before execution under the [bounded evidence contract](gateway-evidence-budget.md)
 (#875); the storage limit alone does not certify arbitrary policy output sizes.
 
+Cala records use the explicitly versioned
+[`oxsum/accounting-evidence/v1`](cala-integration/evidence-v1.md) format. Their
+facts retain the existing settlement/pricing/attribution schemas; their monetary
+entries are read back from Cala before the same financial transaction commits
+source state, dense Merkle position and evidence. Zero closures and document
+anchors carry empty transaction lists. Funding and all commercial effects enter
+the same customer-local history. Pure verification supports both this format and
+explicitly decoded retained legacy artifacts without a database or Cala runtime.
+
 | Surface | What it proves | What it does not prove |
 | --- | --- | --- |
+| Accounting event/page (`verifyAccountingEvent`, `verifyAccountingEventPage`) | canonical facts and actual-effect record digest, scoped origin, per-layer conservation and dense membership in the retained head | independent truth of the posting source or completeness beyond the supplied fixed prefix |
+| Period export (`verifyAccountingPeriod`) | seal/marker/prefix binding; with complete covered history from genesis or a trusted checkpoint, checked account/layer balance recomputation | a checkpoint without that history is only operator-attested; selected charges cannot prove opening funds or complete balance |
 | Bills retained-head check | local WASM authenticates the original/current signatures under the retained key and verifies the consistency proof against the retained root; equal heads match exactly | the first server-supplied key or newly served verifier is independently trusted; an empty head establishes prior history; token counts or all bill arithmetic/completeness were checked |
 | `oxsum_verify::verify_bundle` | the entry bytes hash to the independently retained expected hash and its inclusion proof reaches the supplied head | the head's signature, the operator's identity, arithmetic or completeness; signatures and consistency are separate checks |
 | `verify_bill` / SDK `verifyBill` / `/verify` | entry inclusion plus the supported charge check, with separate price/sale-binding sentences | `ok: true` alone does not mean the price/sale binding verified: read those sentences, including absent/invalid bindings and old/new-schema arithmetic skips. Operator head trust is checked separately |

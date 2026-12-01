@@ -350,14 +350,15 @@ impl Db {
                 "the plan is not accepting subscriptions".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::for_customer(self.pool(), organization_id).await?;
+        tx.lock_organization(organization_id).await?;
         // Serialize on the organization: two binds, or a bind and a rollover,
         // cannot interleave a half-moved subscription.
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text, 0))",
         )
         .bind(organization_id.to_string())
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         let existing = sqlx::query(
             "SELECT s.subscription_id, s.plan_id, s.current_period_start, s.current_period_end, \
@@ -367,7 +368,7 @@ impl Db {
              WHERE s.organization_id = $1 AND s.state = 'active' FOR UPDATE OF s",
         )
         .bind(organization_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         if let Some(current) = existing {
             let current_plan: Uuid = current.try_get("plan_id")?;
@@ -388,21 +389,21 @@ impl Db {
             } else {
                 "downgrade"
             };
-            close_period(&mut tx, &current, outcome).await?;
+            close_period(tx.connection(), &current, outcome).await?;
             sqlx::query(
                 "UPDATE oxsum.org_subscriptions \
                  SET state = 'cancelled', updated_at = now() \
                  WHERE subscription_id = $1",
             )
             .bind(current.try_get::<Uuid, _>("subscription_id")?)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         }
         // Funding previews compare against database time. Sample after the
         // serialization lock so a wait cannot backdate the new period to the
         // transaction's start or mix the application host's clock with it.
         let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
         // `Never` binds with no end: there is no boundary to roll and no
         // lapse to expire — only a cancel or the rail's `deleted` event ends
@@ -426,7 +427,7 @@ impl Db {
         .bind(plan.allow_wallet_overflow)
         .bind(source)
         .bind(stripe_subscription_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         // The open period's audit row.
         sqlx::query(
@@ -442,7 +443,7 @@ impl Db {
         .bind(now)
         .bind(period_end)
         .bind(plan.quota_minor)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         self.active_subscription(organization_id)
@@ -461,12 +462,13 @@ impl Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn cancel_subscription(&self, organization_id: Uuid) -> Result<bool, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::for_customer(self.pool(), organization_id).await?;
+        tx.lock_organization(organization_id).await?;
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text, 0))",
         )
         .bind(organization_id.to_string())
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         let existing = sqlx::query(
             "SELECT s.subscription_id, s.plan_id, s.current_period_start, s.current_period_end, \
@@ -475,20 +477,20 @@ impl Db {
              WHERE s.organization_id = $1 AND s.state = 'active' FOR UPDATE",
         )
         .bind(organization_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(current) = existing else {
             tx.rollback().await?;
             return Ok(false);
         };
-        close_period(&mut tx, &current, "cancelled").await?;
+        close_period(tx.connection(), &current, "cancelled").await?;
         sqlx::query(
             "UPDATE oxsum.org_subscriptions \
              SET state = 'cancelled', updated_at = now() \
              WHERE subscription_id = $1",
         )
         .bind(current.try_get::<Uuid, _>("subscription_id")?)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(true)
@@ -545,7 +547,8 @@ impl Db {
         if minor <= 0 {
             return Err(WalletError::InvalidInput("minor must be positive".into()));
         }
-        let mut tx = self.pool().begin().await?;
+        self.start_accounting().await?;
+        let mut tx = crate::FinancialOp::for_customer(self.pool(), organization_id).await?;
         let draw = self
             .admit_subscription_draw_in(&mut tx, organization_id, hold_key, minor, None)
             .await?;
@@ -556,7 +559,7 @@ impl Db {
     /// Reserve quota in the admission transaction. A free turn draws nothing.
     pub(crate) async fn admit_subscription_draw_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         organization_id: Uuid,
         hold_key: &str,
         minor: i64,
@@ -575,11 +578,12 @@ impl Db {
                 subscription_id: Uuid::nil(),
             });
         }
+        tx.lock_organization(organization_id).await?;
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text, 0))",
         )
         .bind(organization_id.to_string())
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         // A replayed hold answers its own draw — the unique index on hold_key
         // is the idempotency anchor, same as the ledger's.
@@ -588,7 +592,7 @@ impl Db {
              FROM oxsum.subscription_draws WHERE hold_key = $1",
         )
         .bind(hold_key)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?
         {
             let drawn: i64 = existing.try_get("drawn_minor")?;
@@ -607,7 +611,7 @@ impl Db {
              WHERE s.organization_id = $1 AND s.state = 'active' FOR UPDATE OF s",
         )
         .bind(organization_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(subscription) = subscription else {
             // No active subscription: the whole freeze is the wallet's, and no
@@ -648,7 +652,7 @@ impl Db {
                      FROM oxsum.org_subscriptions WHERE subscription_id = $1",
                 )
                 .bind(subscription_id)
-                .fetch_one(&mut **tx)
+                .fetch_one(tx.connection())
                 .await?;
                 consumed = fresh.try_get("consumed_minor")?;
             }
@@ -660,7 +664,7 @@ impl Db {
                  WHERE subscription_id = $1",
             )
             .bind(subscription_id)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
             if !active {
                 return Ok(SubscriptionAdmission {
@@ -676,7 +680,7 @@ impl Db {
             // opted into.
             let remaining = quota.map(|q| (q - consumed).max(0));
             let drawn = remaining.map_or(minor, |r| r.min(minor));
-            let period_id = open_period_id(tx, subscription_id).await?;
+            let period_id = open_period_id(tx.connection(), subscription_id).await?;
             let draw_id = Uuid::new_v4();
             sqlx::query(
                 "INSERT INTO oxsum.subscription_draws \
@@ -688,7 +692,7 @@ impl Db {
             .bind(period_id)
             .bind(hold_key)
             .bind(drawn)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             sqlx::query(
                 "UPDATE oxsum.org_subscriptions \
@@ -697,7 +701,7 @@ impl Db {
             )
             .bind(subscription_id)
             .bind(drawn)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             sqlx::query(
                 "UPDATE oxsum.subscription_periods \
@@ -706,7 +710,7 @@ impl Db {
             )
             .bind(period_id)
             .bind(drawn)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             let allow_overflow: bool = subscription.try_get("allow_wallet_overflow")?;
             if !allow_overflow && drawn < minor {
@@ -730,12 +734,12 @@ impl Db {
         if let Some(mut end) = period_end
             && end <= OffsetDateTime::now_utc()
         {
-            let reset = reset_period_of(tx, plan_id).await?;
+            let reset = reset_period_of(tx.connection(), plan_id).await?;
             // Roll past every boundary the quiet gap spanned, so the draw
             // lands inside the window that is actually open now — one pass
             // would leave `end` still in the past after a multi-period gap.
             while end <= OffsetDateTime::now_utc() {
-                close_period(tx, &subscription, "boundary").await?;
+                close_period(tx.connection(), &subscription, "boundary").await?;
                 sqlx::query(
                     "UPDATE oxsum.org_subscriptions \
                      SET current_period_start = $2, current_period_end = $3, \
@@ -745,7 +749,7 @@ impl Db {
                 .bind(subscription_id)
                 .bind(end)
                 .bind(period_window(reset, end))
-                .execute(&mut **tx)
+                .execute(tx.connection())
                 .await?;
                 sqlx::query(
                     "INSERT INTO oxsum.subscription_periods \
@@ -760,7 +764,7 @@ impl Db {
                 .bind(end)
                 .bind(period_window(reset, end))
                 .bind(quota)
-                .execute(&mut **tx)
+                .execute(tx.connection())
                 .await?;
                 consumed = 0;
                 // The window rolls forward one boundary at a time: a `daily`
@@ -775,7 +779,7 @@ impl Db {
         }
         let remaining = quota.map(|q| (q - consumed).max(0));
         let drawn = remaining.map_or(minor, |r| r.min(minor));
-        let period_id = open_period_id(tx, subscription_id).await?;
+        let period_id = open_period_id(tx.connection(), subscription_id).await?;
         let draw_id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO oxsum.subscription_draws \
@@ -787,7 +791,7 @@ impl Db {
         .bind(period_id)
         .bind(hold_key)
         .bind(drawn)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         sqlx::query(
             "UPDATE oxsum.org_subscriptions \
@@ -796,7 +800,7 @@ impl Db {
         )
         .bind(subscription_id)
         .bind(drawn)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         sqlx::query(
             "UPDATE oxsum.subscription_periods \
@@ -805,7 +809,7 @@ impl Db {
         )
         .bind(period_id)
         .bind(drawn)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         let allow_overflow: bool = subscription.try_get("allow_wallet_overflow")?;
         if !allow_overflow && drawn < minor {
@@ -844,7 +848,7 @@ impl Db {
     /// cap; storage failures surface as [`WalletError`].
     pub(crate) async fn check_plan_credit_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         organization_id: Uuid,
         overage_minor: i64,
     ) -> Result<(), WalletError> {
@@ -860,7 +864,7 @@ impl Db {
              LIMIT 1",
         )
         .bind(organization_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else { return Ok(()) };
         let limit: Option<i64> = row.try_get("credit_limit_minor")?;
@@ -868,7 +872,7 @@ impl Db {
         // The same debt projection as customer credit standing, including a
         // posted journal hidden by an old document-only void.
         let statements_outstanding =
-            crate::plan_debt::organization_outstanding_in(&mut *tx, organization_id).await?;
+            crate::plan_debt::organization_outstanding_in(tx.connection(), organization_id).await?;
         // Current holds — the pending reservations a racing turn would compete
         // for, counted from the watch rows the same lock covers.
         let tenant: String = row.try_get("tenant_id")?;
@@ -877,7 +881,7 @@ impl Db {
              WHERE tenant_id=$1",
         )
         .bind(&tenant)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
         let outstanding = statements_outstanding + holds;
         if outstanding + overage_minor > limit {
@@ -909,7 +913,14 @@ impl Db {
         hold_key: &str,
         actual_minor: i64,
     ) -> Result<Option<i64>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let organization: Option<Uuid> = sqlx::query_scalar(
+            "SELECT s.organization_id FROM oxsum.subscription_draws d JOIN oxsum.org_subscriptions s USING(subscription_id) WHERE d.hold_key=$1",
+        ).bind(hold_key).fetch_optional(self.pool()).await?;
+        let Some(organization) = organization else {
+            return Ok(None);
+        };
+        let mut tx = crate::FinancialOp::for_customer(self.pool(), organization).await?;
+        tx.lock_organization(organization).await?;
         let settled = self
             .settle_subscription_draw_in(&mut tx, hold_key, actual_minor)
             .await?;
@@ -936,7 +947,7 @@ impl Db {
     /// transaction is the caller's to commit or roll back.
     pub async fn settle_subscription_draw_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         hold_key: &str,
         actual_minor: i64,
     ) -> Result<Option<i64>, WalletError> {
@@ -948,16 +959,17 @@ impl Db {
              JOIN oxsum.org_subscriptions s USING(subscription_id) WHERE d.hold_key=$1",
         )
         .bind(hold_key)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(organization) = organization else {
             return Ok(None);
         };
+        tx.lock_organization(organization).await?;
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text, 0))",
         )
         .bind(organization.to_string())
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         let draw = sqlx::query(
             "SELECT d.draw_id, d.subscription_id, d.period_id, d.drawn_minor, d.settled_minor, \
@@ -967,7 +979,7 @@ impl Db {
              WHERE d.hold_key = $1 FOR UPDATE OF d",
         )
         .bind(hold_key)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(draw) = draw else {
             return Ok(None);
@@ -990,7 +1002,7 @@ impl Db {
         )
         .bind(draw.try_get::<Uuid, _>("draw_id")?)
         .bind(actual_minor)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         // Give back what the draw reserved but the charge did not use — the
         // original period always moves. Its live mirror moves only while that
@@ -1008,7 +1020,7 @@ impl Db {
             .bind(subscription_id)
             .bind(released)
             .bind(period_id)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
             sqlx::query(
                 "UPDATE oxsum.subscription_periods \
@@ -1017,7 +1029,7 @@ impl Db {
             )
             .bind(period_id)
             .bind(released)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         }
         Ok(Some(actual_minor))
@@ -1034,6 +1046,7 @@ impl Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn rollover_due_subscriptions(&self) -> Result<RolloverReport, WalletError> {
+        self.start_accounting().await?;
         let due = sqlx::query(
             "SELECT s.subscription_id, s.organization_id, s.plan_id, \
                     s.current_period_start, s.current_period_end, s.consumed_minor, \
@@ -1055,12 +1068,13 @@ impl Db {
             let quota_minor: Option<i64> = row.try_get("quota_minor")?;
             let reset = ResetPeriod::parse(row.try_get::<&str, _>("reset_period")?)
                 .unwrap_or(ResetPeriod::Never);
-            let mut tx = self.pool().begin().await?;
+            let mut tx = crate::FinancialOp::for_customer(self.pool(), organization_id).await?;
+            tx.lock_organization(organization_id).await?;
             sqlx::query(
                 "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text, 0))",
             )
             .bind(organization_id.to_string())
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
             // Re-read under the lock: a lazy rollover may have closed the
             // window already, and this pass must not roll a period twice.
@@ -1071,7 +1085,7 @@ impl Db {
                  WHERE subscription_id = $1 AND state = 'active' FOR UPDATE",
             )
             .bind(subscription_id)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(tx.connection())
             .await?;
             let Some(current) = current else {
                 tx.rollback().await?;
@@ -1118,7 +1132,7 @@ impl Db {
                 // each of them, rather than skipping straight to a window
                 // invented from `now` and losing the audit.
                 while end <= OffsetDateTime::now_utc() {
-                    close_period(&mut tx, &current, "boundary").await?;
+                    close_period(tx.connection(), &current, "boundary").await?;
                     sqlx::query(
                         "UPDATE oxsum.org_subscriptions \
                          SET current_period_start = $2, current_period_end = $3, \
@@ -1128,7 +1142,7 @@ impl Db {
                     .bind(subscription_id)
                     .bind(end)
                     .bind(period_window(reset, end))
-                    .execute(&mut *tx)
+                    .execute(tx.connection())
                     .await?;
                     sqlx::query(
                         "INSERT INTO oxsum.subscription_periods \
@@ -1143,7 +1157,7 @@ impl Db {
                     .bind(end)
                     .bind(period_window(reset, end))
                     .bind(quota_minor)
-                    .execute(&mut *tx)
+                    .execute(tx.connection())
                     .await?;
                     report.rolled += 1;
                     let Some(next) = period_window(reset, end) else {
@@ -1177,7 +1191,23 @@ impl Db {
         stripe_subscription_id: &str,
         new_period_end: OffsetDateTime,
     ) -> Result<Option<OrgSubscription>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let organization: Option<Uuid> = sqlx::query_scalar(
+            "SELECT organization_id FROM oxsum.org_subscriptions WHERE stripe_subscription_id=$1",
+        )
+        .bind(stripe_subscription_id)
+        .fetch_optional(self.pool())
+        .await?;
+        let Some(organization) = organization else {
+            return Ok(None);
+        };
+        let mut tx = crate::FinancialOp::for_customer(self.pool(), organization).await?;
+        tx.lock_organization(organization).await?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text, 0))",
+        )
+        .bind(organization.to_string())
+        .execute(tx.connection())
+        .await?;
         let subscription = sqlx::query(
             "SELECT s.subscription_id, s.organization_id, s.plan_id, s.state, \
                     s.current_period_start, s.current_period_end, s.consumed_minor, \
@@ -1187,19 +1217,13 @@ impl Db {
              WHERE s.stripe_subscription_id = $1 FOR UPDATE OF s",
         )
         .bind(stripe_subscription_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(subscription) = subscription else {
             tx.rollback().await?;
             return Ok(None);
         };
         let organization_id: Uuid = subscription.try_get("organization_id")?;
-        sqlx::query(
-            "SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text, 0))",
-        )
-        .bind(organization_id.to_string())
-        .execute(&mut *tx)
-        .await?;
         let subscription_id: Uuid = subscription.try_get("subscription_id")?;
         let plan_id: Uuid = subscription.try_get("plan_id")?;
         let state: String = subscription.try_get("state")?;
@@ -1210,7 +1234,7 @@ impl Db {
             tx.rollback().await?;
             return self.subscription_by_stripe(stripe_subscription_id).await;
         }
-        close_period(&mut tx, &subscription, "boundary").await?;
+        close_period(tx.connection(), &subscription, "boundary").await?;
         let now = OffsetDateTime::now_utc();
         sqlx::query(
             "UPDATE oxsum.org_subscriptions \
@@ -1221,7 +1245,7 @@ impl Db {
         .bind(subscription_id)
         .bind(now)
         .bind(new_period_end)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         sqlx::query(
             "INSERT INTO oxsum.subscription_periods \
@@ -1236,7 +1260,7 @@ impl Db {
         .bind(now)
         .bind(new_period_end)
         .bind(subscription.try_get::<Option<i64>, _>("quota_minor")?)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         self.subscription_by_stripe(stripe_subscription_id).await

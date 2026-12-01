@@ -310,14 +310,7 @@ async fn manual_key_and_corrupt_sources_refuse() {
             .await,
         Err(WalletError::Conflict(_))
     ));
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE ledger_{}.entries SET content_hash=decode(repeat('00',32),'hex') WHERE entry_id=$1",
-        wallet.tenant_id()
-    )))
-    .bind(source)
-    .execute(db.pool())
-    .await
-    .unwrap();
+    crate::accounting_fixture::corrupt_digest(db.pool(), org, source).await;
     assert!(
         db.preview_request_correction(&owner, org, source)
             .await

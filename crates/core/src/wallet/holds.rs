@@ -1,15 +1,15 @@
 //! Holds: the raw reservation the wallet and the service surface take.
 
+use crate::accounting::{Action, Intent, IntentLeg, StoredEvent};
+
 use super::{
-    Credits, ORG_ADMISSION_LOCK, POOL_SPLIT_ATTEMPTS, Receipt, SCALE, Wallet, currency,
-    description_of, entry_id_for, idem, is_deadlock, limit_lock_key, positive, stored_receipt,
+    Credits, ORG_ADMISSION_LOCK, POOL_SPLIT_ATTEMPTS, Receipt, Wallet, currency, description_of,
+    idem, is_deadlock, limit_lock_key, positive, stored_receipt,
 };
 use crate::error::{WalletError, invalid};
 use crate::keys::ActingKey;
 use crate::mandates::PresentedMandate;
-use doubleentry::{
-    Description, Direction, Draft, Entry, Layer, LedgerStore, Posting, Provenance, StoredEntry,
-};
+use doubleentry::{Description, Direction, Layer, Provenance};
 use std::sync::Arc;
 use std::time::Duration;
 use time::Date;
@@ -109,6 +109,65 @@ impl Wallet {
         self.hold_inner(key, description, minor, Some(actor), on)
             .await
     }
+
+    /// Establish organization admission before customer and source locks.
+    pub(crate) async fn lock_service_admission_in(
+        &self,
+        tx: &mut crate::FinancialOp,
+    ) -> Result<(), WalletError> {
+        sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1 || $2,0))")
+            .bind(ORG_ADMISSION_LOCK)
+            .bind(self.store.scope.customer.to_string())
+            .execute(tx.connection())
+            .await?;
+        sqlx::query("SELECT organization_id FROM oxsum.organizations WHERE organization_id=$1 FOR KEY SHARE")
+            .bind(self.store.scope.customer).fetch_one(tx.connection()).await?;
+        self.lock_append_in(tx).await
+    }
+
+    /// A service reservation on the caller's atomic authorization and watch.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn hold_for_service_in(
+        &self,
+        tx: &mut crate::FinancialOp,
+        service: &Uuid,
+        key: &str,
+        description: &str,
+        minor: i64,
+        on: Date,
+    ) -> Result<Receipt, WalletError> {
+        positive(minor)?;
+        let description = description_of(description)?;
+        let actor = Provenance::none()
+            .with_actor(&format!("svc-{}", service.as_simple()))
+            .map_err(invalid)?;
+        self.lock_append_in(tx).await?;
+        if let Some(stored) = self
+            .entry_in(tx.connection(), self.event_id_for(key))
+            .await?
+        {
+            return self.hold_replay(&stored, &description, Some(&actor), minor, key);
+        }
+        let suspended: bool = sqlx::query_scalar("SELECT suspended_at IS NOT NULL OR dunning_suspended_at IS NOT NULL OR EXISTS(SELECT 1 FROM oxsum.customer_profiles c WHERE c.organization_id=o.organization_id AND c.state='archived') FROM oxsum.organizations o WHERE organization_id=$1")
+            .bind(self.store.scope.customer).fetch_one(tx.connection()).await?;
+        if suspended
+            || crate::plan_debt::admission_suspended_in(tx.connection(), self.store.scope.customer)
+                .await?
+        {
+            return Err(WalletError::Forbidden(
+                "the organization is suspended".into(),
+            ));
+        }
+        let split = self.pool_split(tx.connection(), minor).await?;
+        if split.promo > 0 {
+            self.pin_promo_draws_in(tx, key, split.promo).await?;
+        }
+        self.append_in(
+            tx,
+            self.hold_entry(key, &description, split, Some(actor), on)?,
+        )
+        .await
+    }
     /// The body [`hold`](Self::hold) and [`hold_for_service`](Self::hold_for_service)
     /// share: `actor` is the provenance the hold entry carries, `None` for an
     /// unattributed one.
@@ -122,7 +181,7 @@ impl Wallet {
     ) -> Result<Receipt, WalletError> {
         positive(minor)?;
         let description = description_of(description)?;
-        let entry_id = entry_id_for(key);
+        let entry_id = self.event_id_for(key);
         // A retry recomputes its pool split against balances that have moved
         // since the original hold landed, so the draft it builds need not be
         // the committed entry's shape: the committed one is the answer, like
@@ -140,18 +199,20 @@ impl Wallet {
         // unattributed hold has no per-key serialization to preserve anyway, and
         // holding a connection through it would starve the pool the append draws on.
         if let Ok(organization) = Uuid::parse_str(&self.tenant_id) {
-            let mut tx = self.store.pool().begin().await?;
+            let mut tx =
+                crate::FinancialOp::for_customer(self.store.pool(), self.store.scope.customer)
+                    .await?;
             sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1 || $2, 0))")
                 .bind(ORG_ADMISSION_LOCK)
                 .bind(organization.to_string())
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
             let mut suspended: bool = sqlx::query_scalar(
                 "SELECT (suspended_at IS NOT NULL OR dunning_suspended_at IS NOT NULL OR EXISTS (SELECT 1 FROM oxsum.customer_profiles c WHERE c.organization_id=oxsum.organizations.organization_id AND c.state='archived')) FROM oxsum.organizations \
                  WHERE organization_id = $1",
             )
             .bind(organization)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
             if !suspended {
                 // A past-due plan statement past its grace also suspends
@@ -164,11 +225,12 @@ impl Wallet {
                 // reference: no `customer_plans` means no plan suspension.
                 let has_plans: bool =
                     sqlx::query_scalar("SELECT to_regclass('oxsum.customer_plans') IS NOT NULL")
-                        .fetch_one(&mut *tx)
+                        .fetch_one(tx.connection())
                         .await?;
                 if has_plans {
                     suspended =
-                        crate::plan_debt::admission_suspended_in(&mut tx, organization).await?;
+                        crate::plan_debt::admission_suspended_in(tx.connection(), organization)
+                            .await?;
                 }
             }
             drop(tx);
@@ -196,7 +258,9 @@ impl Wallet {
             // #609). Holding the transaction's connection through the append
             // costs nothing the split's borrowed read did not already — the
             // append is the same connection the draw-pinning rides.
-            let mut tx = self.store.pool().begin().await?;
+            let mut tx =
+                crate::FinancialOp::for_customer(self.store.pool(), self.store.scope.customer)
+                    .await?;
             // Claim the ledger's append lock up front, without waiting on the
             // connection: the engine takes it re-entrantly inside `append_in`
             // (`pg_advisory_xact_lock` counts per session), so a held lock
@@ -204,10 +268,7 @@ impl Wallet {
             // this hold frees the connection it would have waited on. A
             // lock-wait miss is not a split attempt — the balance read has not
             // happened yet, so there is nothing a racing append invalidated.
-            let claimed: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
-                .bind(self.store.append_lock())
-                .fetch_one(&mut *tx)
-                .await?;
+            let claimed = tx.try_lock_customer(self.store.scope).await?;
             if !claimed {
                 tx.rollback().await?;
                 lock_waits -= 1;
@@ -217,7 +278,7 @@ impl Wallet {
                 tokio::time::sleep(LOCK_WAIT_BACKOFF).await;
                 continue;
             }
-            let split = self.pool_split(&mut tx, minor).await?;
+            let split = self.pool_split(tx.connection(), minor).await?;
             if split.promo > 0 {
                 self.pin_promo_draws_in(&mut tx, key, split.promo).await?;
             }
@@ -281,7 +342,7 @@ impl Wallet {
     /// entry is anything else.
     fn hold_replay(
         &self,
-        stored: &StoredEntry<SCALE>,
+        stored: &StoredEvent,
         description: &Description,
         actor: Option<&Provenance>,
         minor: i64,
@@ -348,9 +409,10 @@ impl Wallet {
         split: PoolSplit,
         actor: Option<Provenance>,
         on: Date,
-    ) -> Result<Entry<Draft, SCALE>, WalletError> {
+    ) -> Result<Intent, WalletError> {
         let minor = split.total();
-        let mut draft = Entry::<Draft, SCALE>::new(entry_id_for(key), idem(key)?, on)
+        let mut draft = Intent::new(self.event_id_for(key), idem(key)?, on)
+            .for_action(Action::Reserve)
             .with_description(description.clone());
         if let Some(actor) = actor {
             draft = draft.with_provenance(actor);
@@ -363,15 +425,18 @@ impl Wallet {
         ] {
             if part > 0 {
                 draft = draft.post(
-                    Posting::debit(account, Credits::from_minor(part), currency())
+                    IntentLeg::debit(account, Credits::from_minor(part), currency())
                         .in_layer(Layer::Pending),
                 );
             }
         }
-        Ok(draft.post(
-            Posting::credit(self.revenue, Credits::from_minor(minor), currency())
-                .in_layer(Layer::Pending),
-        ))
+        if minor > 0 {
+            draft = draft.post(
+                IntentLeg::credit(self.revenue, Credits::from_minor(minor), currency())
+                    .in_layer(Layer::Pending),
+            );
+        }
+        Ok(draft)
     }
     /// Hold attributed to an API key, enforcing the key's spend limit when it has one.
     ///
@@ -431,7 +496,7 @@ impl Wallet {
                 .with_correlation(&mandate.verified.mandate_id.as_simple().to_string())
                 .map_err(invalid)?;
         }
-        let entry_id = entry_id_for(idem_key);
+        let entry_id = self.event_id_for(idem_key);
         // A committed entry under the key is this request's answer before any
         // constraint is consulted: a replayed hold gets its own receipt even
         // when a budget or an allowlist has since moved — its split need not
@@ -450,12 +515,14 @@ impl Wallet {
         let _queue = self.key_queue_wait(&key.key_id).await?;
         let mut last_err = None;
         for _ in 0..POOL_SPLIT_ATTEMPTS {
-            let mut tx = self.store.pool().begin().await?;
+            let mut tx =
+                crate::FinancialOp::for_customer(self.store.pool(), self.store.scope.customer)
+                    .await?;
             self.lock_key_admission_in(&mut tx, key.key_id).await?;
             self.lock_append_in(&mut tx).await?;
             self.authorize_key_in(&mut tx, key, model, minor, on, mandate)
                 .await?;
-            let split = self.pool_split(&mut tx, minor).await?;
+            let split = self.pool_split(tx.connection(), minor).await?;
             let draft = self.hold_entry(idem_key, &description, split, Some(actor.clone()), on)?;
             // The promo part of the split pins its lots here, inside the hold's
             // transaction, just before the entry appends into the same one:

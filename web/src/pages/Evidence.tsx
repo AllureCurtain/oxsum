@@ -11,13 +11,17 @@ import { Banner, Button, Card, CodeBlock, EmptyRows, Field, PageState, TableShel
 
 export function Evidence() {
   const session = useSession();
+  const identityQuery = useQuery({ queryKey: ["accounting-identity", session.data?.organization.id],
+    enabled: !!session.data, queryFn: () => api<{ origin: string; organizationId: string }>("/log/identity") });
   const [search] = useSearchParams();
   const statement = search.get("statement");
   const { t } = useTranslation();
   if (!session.data) return <PageState>{session.isError ? t("evidence.loadError") : t("common.loading")}</PageState>;
   if (session.data.role === "member") return <Banner tone="info">{t("evidence.roleRequired")}</Banner>;
+  if (!identityQuery.data || identityQuery.data.organizationId !== session.data.organization.id)
+    return <PageState>{identityQuery.isError ? t("evidence.loadError") : t("common.loading")}</PageState>;
   const org = session.data.organization;
-  const identity = { site: window.location.origin, organizationId: org.id, tenantId: org.tenantId };
+  const identity = { site: window.location.origin, organizationId: org.id, tenantId: org.tenantId, origin: identityQuery.data.origin };
   return <CustomerEvidence key={`${archiveKey(identity)}:${statement ?? ""}`} identity={identity} statement={statement} />;
 }
 

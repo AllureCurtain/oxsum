@@ -245,14 +245,19 @@ async fn seed_request(
     let usage = UsageRecord::tokens(input_tokens, output_tokens).expect("the seed counts");
     let lines = [
         BillLine {
+            item: "request".into(),
+            units: i64::from(cost_minor > 0),
+            price_per_m: cost_minor * 1_000_000,
+        },
+        BillLine {
             item: "input".to_owned(),
             units: usage.input_tokens,
-            price_per_m: 1_000,
+            price_per_m: 0,
         },
         BillLine {
             item: "output".to_owned(),
             units: usage.output_tokens,
-            price_per_m: 2_000,
+            price_per_m: 0,
         },
     ];
     let record = Settlement {

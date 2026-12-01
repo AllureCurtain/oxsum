@@ -71,6 +71,7 @@ const ATTR = {
   bundle: "bundle",
   endUser: "end-user",
   key: "key",
+  origin: "origin",
 } as const;
 
 const STYLES = /* css */ `
@@ -241,7 +242,7 @@ export class VerifyUsageReportElement extends HTMLElement {
       }
       const endUser = this.endUserAttr ?? bundle.endUser ?? "";
       const key = this.keyOf(bundle);
-      const result = await verifyUsageReport(bundleJson, endUser, key);
+      const result = await verifyUsageReport(bundleJson, endUser, key, this.getAttribute(ATTR.origin));
       this.render({
         kind: "verdict",
         ok: result.ok,

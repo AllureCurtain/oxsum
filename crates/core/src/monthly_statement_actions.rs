@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -68,7 +68,7 @@ pub(crate) fn review_digest(
 }
 
 async fn authorize(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     token: &str,
     customer: Uuid,
 ) -> Result<(Uuid, Uuid, String, String), WalletError> {
@@ -79,20 +79,20 @@ async fn authorize(
     let tenant =
         sqlx::query_scalar("SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1")
             .bind(customer)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
     Ok((business, actor.user_id, tenant, account.state))
 }
 
 async fn result_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     id: Uuid,
 ) -> Result<BusinessMonthlyStatementActionResult, WalletError> {
     let statement_id = sqlx::query_scalar(
         "SELECT statement_id FROM oxsum.monthly_statement_actions WHERE mutation_id=$1",
     )
     .bind(id)
-    .fetch_one(&mut **tx)
+    .fetch_one(tx.connection())
     .await?;
     Ok(BusinessMonthlyStatementActionResult { id, statement_id })
 }
@@ -137,7 +137,7 @@ impl Db {
         }
         let action = "business.customer.monthly_statement";
         let detail = json!({"organizationId":customer,"request":request});
-        let mut preflight = self.pool().begin().await?;
+        let mut preflight = crate::FinancialOp::begin(self.pool()).await?;
         let (business, actor, tenant, state) = authorize(&mut preflight, token, customer).await?;
         if let Some(id) =
             authority::replay(&mut preflight, business, actor, key, action, &detail).await?
@@ -151,7 +151,7 @@ impl Db {
         }
         if let BusinessMonthlyStatementAction::Finalize { statement_id, .. } = request {
             let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.statements WHERE organization_id=$1 AND statement_id=$2)")
-                .bind(customer).bind(statement_id).fetch_one(&mut *preflight).await?;
+                .bind(customer).bind(statement_id).fetch_one(preflight.connection()).await?;
             if !exists {
                 return Err(WalletError::NotFound("monthly statement not found".into()));
             }
@@ -160,7 +160,7 @@ impl Db {
         // Wallet initialization cannot retain a business transaction connection;
         // all authority, identity and replay checks run again before any effect.
         let wallet = tenants.get(&tenant).await?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = wallet.begin_financial().await?;
         let (business, actor, _, state) = authorize(&mut tx, token, customer).await?;
         if let Some(id) = authority::replay(&mut tx, business, actor, key, action, &detail).await? {
             return result_in(&mut tx, id).await;
@@ -188,7 +188,7 @@ impl Db {
                 ..
             } => {
                 let row=sqlx::query("SELECT status FROM oxsum.statements WHERE statement_id=$1 AND organization_id=$2")
-                    .bind(statement_id).bind(customer).fetch_optional(&mut *tx).await?
+                    .bind(statement_id).bind(customer).fetch_optional(tx.connection()).await?
                     .ok_or_else(||WalletError::NotFound("monthly statement not found".into()))?;
                 if row.try_get::<String, _>("status")? != "draft" {
                     return Err(WalletError::Conflict(
@@ -215,7 +215,7 @@ impl Db {
         )
         .bind(mutation.id)
         .bind(statement_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(BusinessMonthlyStatementActionResult {

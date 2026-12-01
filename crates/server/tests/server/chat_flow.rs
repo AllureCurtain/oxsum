@@ -457,7 +457,12 @@ async fn topup_chat_billing_and_proof() {
     // The bill: the settlement entry the request id names, through the proof endpoint
     // the page's server function reads.
     let hold_key = format!("req-{request_id}:hold");
-    let entry_id = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&hold_key));
+    let entry_id = world
+        .tenants
+        .get(&world.tenant_id)
+        .await
+        .unwrap()
+        .event_id_for(&oxsum_core::settlement_key_for(&hold_key));
     let (status, body) = call(
         &world.app,
         "GET",
@@ -470,7 +475,7 @@ async fn topup_chat_billing_and_proof() {
     assert_eq!(status, StatusCode::OK, "the bill is readable: {body}");
     let bundle_json = serde_json::to_string(&body["data"]).expect("the bundle serializes");
     let record: Value = serde_json::from_str(
-        body["data"]["entry"]["description"]
+        body["data"]["entry"]["facts"]["description"]
             .as_str()
             .expect("a record"),
     )

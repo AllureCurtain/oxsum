@@ -88,7 +88,7 @@ impl Db {
             ));
         }
         let ledger_key = format!("promo-lot:{organization_id}:{source}:{source_ref}");
-        let mut tx = self.pool().begin().await?;
+        let mut tx = wallet.begin_financial().await?;
         let (lot_id, _receipt) = wallet
             .grant_promo_lot_in(
                 &mut tx,
@@ -163,7 +163,7 @@ impl Db {
         lot_id: Uuid,
         on: time::Date,
     ) -> Result<PromoLot, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = wallet.begin_financial().await?;
         self.cancel_promo_lot_in(&mut tx, wallet, lot_id, on)
             .await?;
         tx.commit().await?;
@@ -176,7 +176,7 @@ impl Db {
     /// must be checked by that caller; append precedes every promo row lock.
     pub(crate) async fn cancel_promo_lot_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         wallet: &Wallet,
         lot_id: Uuid,
         on: time::Date,
@@ -190,7 +190,7 @@ impl Db {
             "SELECT remaining_minor, closed_at FROM oxsum.promo_lots WHERE lot_id = $1 FOR UPDATE",
         )
         .bind(lot_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             return Err(WalletError::NotFound("unknown promo lot".into()));
@@ -212,7 +212,7 @@ impl Db {
                  close_reason = 'cancelled' WHERE lot_id = $1",
             )
             .bind(lot_id)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         }
         Ok(())
@@ -275,7 +275,7 @@ impl Db {
         lot_id: Uuid,
         on: time::Date,
     ) -> Result<bool, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = wallet.begin_financial().await?;
         // The close locks the lot row and burns in the same transaction. The
         // append lock precedes the row lock so an expiry can never hold the
         // row a hold's pin waits for while itself waiting on the append lock
@@ -285,7 +285,7 @@ impl Db {
             "SELECT remaining_minor, closed_at FROM oxsum.promo_lots WHERE lot_id = $1 FOR UPDATE",
         )
         .bind(lot_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             tx.rollback().await?;
@@ -309,7 +309,7 @@ impl Db {
              close_reason = 'expired' WHERE lot_id = $1 AND closed_at IS NULL",
         )
         .bind(lot_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(true)

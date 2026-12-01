@@ -18,7 +18,7 @@ use doubleentry::witness::signing::VerifyingKey;
 use doubleentry::witness::{KeyName, SignedTreeHead};
 use oxsum_core::{
     Db, Price, SecretKey, Settlement, SettlementKind, SettlementRecord, UsageRecord, Wallet,
-    canonical_price_row, entry_id_for, price_row, price_row_hash, settlement_key_for, signing_key,
+    canonical_price_row, price_row, price_row_hash, settlement_key_for, signing_key,
 };
 use sqlx::PgPool;
 use time::macros::date;
@@ -153,7 +153,10 @@ async fn settle_one(
         .settle(&hold_key, &description, 14, D)
         .await
         .expect("the turn settles");
-    (entry_id_for(&settlement_key_for(&hold_key)), description)
+    (
+        wallet.event_id_for(&settlement_key_for(&hold_key)),
+        description,
+    )
 }
 
 /// A pinned version reads back exactly that version; an absent pin reads the
@@ -207,7 +210,7 @@ async fn a_settlements_bundle_carries_the_signed_price_link() {
     let url = db_or_skip!();
     let (db, pool) = db(&url).await;
     let tenant = fresh_tenant("price_bundle");
-    let wallet = Wallet::open(pool.clone(), &tenant).await.unwrap();
+    let wallet = open_wallet(pool.clone(), &tenant).await.unwrap();
     wallet.top_up("topup", 10_000_000, D).await.unwrap();
 
     let model = fresh("m");
@@ -278,7 +281,7 @@ async fn an_old_version_stays_signable_after_the_catalog_moves_on() {
     let url = db_or_skip!();
     let (db, pool) = db(&url).await;
     let tenant = fresh_tenant("price_versions");
-    let wallet = Wallet::open(pool.clone(), &tenant).await.unwrap();
+    let wallet = open_wallet(pool.clone(), &tenant).await.unwrap();
     wallet.top_up("topup", 10_000_000, D).await.unwrap();
 
     let model = fresh("m");
@@ -319,12 +322,12 @@ async fn the_price_link_is_absent_when_there_is_nothing_to_attest() {
     let url = db_or_skip!();
     let (db, pool) = db(&url).await;
     let tenant = fresh_tenant("price_absent");
-    let wallet = Wallet::open(pool.clone(), &tenant).await.unwrap();
+    let wallet = open_wallet(pool.clone(), &tenant).await.unwrap();
     wallet.top_up("topup", 10_000_000, D).await.unwrap();
 
     // A top-up entry is not a settlement: nothing to sign it against.
     let key = signing_key(SEED).expect("constant key name");
-    let topup_id = entry_id_for("topup");
+    let topup_id = wallet.event_id_for("topup");
     let bundle = wallet
         .receipt_proof(topup_id, Some(&key))
         .await
@@ -349,4 +352,10 @@ async fn the_price_link_is_absent_when_there_is_nothing_to_attest() {
         .unwrap()
         .unwrap();
     assert!(bundle.price.is_none());
+}
+
+async fn open_wallet(pool: PgPool, tenant: &str) -> Result<Wallet, oxsum_core::WalletError> {
+    sqlx::query("INSERT INTO oxsum.organizations(organization_id,name,tenant_id,kind) VALUES($1,'Proof fixture',$2,'personal')")
+        .bind(uuid::Uuid::new_v4()).bind(tenant).execute(&pool).await.unwrap();
+    Wallet::open(pool, tenant).await
 }

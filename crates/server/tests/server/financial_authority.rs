@@ -391,3 +391,130 @@ async fn customer_roles_cannot_create_or_settle_a_trusted_hold() {
     assert_eq!(wallet.available().await.unwrap(), 4_700_000);
     assert_eq!(wallet.reserved().await.unwrap(), 0);
 }
+
+#[tokio::test]
+async fn accounting_period_exports_require_account_authority_and_recompute_full_history() {
+    let Some((app, db, tenants, reg)) = world().await else {
+        return;
+    };
+    let wallet = tenants.get(&reg.organization.tenant_id).await.unwrap();
+    wallet
+        .top_up("period-fixture", 100, time::macros::date!(2026 - 10 - 01))
+        .await
+        .unwrap();
+    let seal = wallet
+        .close_month(time::macros::date!(2026 - 10 - 01))
+        .await
+        .unwrap();
+    let session = db
+        .login(&reg.user.email, PASSWORD)
+        .await
+        .unwrap()
+        .into_session();
+    async fn get(app: &Router, path: &str, token: &str, session: bool) -> (StatusCode, Value) {
+        let mut request = Request::get(path);
+        request = if session {
+            request.header("cookie", format!("oxsum_session={token}"))
+        } else {
+            request.header("authorization", format!("Bearer {token}"))
+        };
+        let response = app
+            .clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        (
+            status,
+            serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                .unwrap(),
+        )
+    }
+    let paths = [
+        "/api/v1/org/accounting-periods".to_owned(),
+        "/api/v1/org/accounting-periods/2026-10".to_owned(),
+        format!(
+            "/api/v1/org/accounting-events?size={}&start=0&limit=1",
+            seal.tree_head.size
+        ),
+    ];
+    for path in &paths {
+        assert_eq!(
+            get(&app, path, &reg.api_key.secret, false).await.0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            get(&app, path, &session.token, true).await.0,
+            StatusCode::OK
+        );
+    }
+    let (_, identity) = get(&app, "/api/v1/log/identity", &reg.api_key.secret, false).await;
+    assert_eq!(identity["data"]["origin"], seal.ledger);
+    assert_eq!(
+        identity["data"]["organizationId"],
+        reg.organization.id.to_string()
+    );
+    let (_, value) = get(&app, &paths[1], &session.token, true).await;
+    let export: oxsum_core::PeriodExport = serde_json::from_value(value["data"].clone()).unwrap();
+    export.verify(&seal.ledger, &export.head).unwrap();
+    let mut entries = Vec::new();
+    let mut start = 0;
+    loop {
+        let (status, value) = get(
+            &app,
+            &format!(
+                "/api/v1/org/accounting-events?size={}&start={start}&limit=1",
+                seal.tree_head.size
+            ),
+            &session.token,
+            true,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+        let page: oxsum_core::AccountingEventPage =
+            serde_json::from_value(value["data"].clone()).unwrap();
+        page.verify(&seal.ledger, &seal.tree_head).unwrap();
+        entries.extend(page.entries.into_iter().map(|row| row.entry));
+        match page.next {
+            Some(next) => start = next,
+            None => break,
+        }
+    }
+    seal.verify_complete_history(&entries).unwrap();
+    assert_eq!(
+        get(
+            &app,
+            "/api/v1/org/accounting-events?size=999999",
+            &session.token,
+            true
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        get(
+            &app,
+            "/api/v1/org/accounting-periods/2026-09",
+            &session.token,
+            true
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    sqlx::query(
+        "UPDATE oxsum.memberships SET role='member' WHERE organization_id=$1 AND user_id=$2",
+    )
+    .bind(reg.organization.id)
+    .bind(reg.user.id)
+    .execute(db.pool())
+    .await
+    .unwrap();
+    for path in &paths {
+        assert_eq!(
+            get(&app, path, &session.token, true).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+}

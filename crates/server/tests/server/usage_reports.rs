@@ -16,8 +16,7 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
 use http_body_util::BodyExt;
 use oxsum_core::{
-    BillLine, Db, Settlement, SettlementKind, Tenants, UsageRecord, UsageRow, entry_id_for,
-    settlement_key_for,
+    BillLine, Db, Settlement, SettlementKind, Tenants, UsageRecord, UsageRow, settlement_key_for,
 };
 use oxsum_server::{Config, Mailer, Signup};
 use serde_json::{Value, json};
@@ -123,6 +122,7 @@ async fn call(
 struct Account {
     organization_id: String,
     tenant_id: String,
+    origin: String,
     cookie: String,
 }
 
@@ -147,7 +147,14 @@ async fn account(app: &Router, name: &str) -> Account {
         res.json()
     );
     let registered = res.json();
+    let cookie = login(app, &email).await;
+    let identity = call(app, "GET", "/api/v1/log/identity", None, Some(&cookie)).await;
+    assert_eq!(identity.status, StatusCode::OK);
     Account {
+        origin: identity.json()["data"]["origin"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
         organization_id: registered["data"]["organization"]["id"]
             .as_str()
             .expect("registration names an organization")
@@ -156,7 +163,7 @@ async fn account(app: &Router, name: &str) -> Account {
             .as_str()
             .expect("registration names a tenant")
             .to_owned(),
-        cookie: login(app, &email).await,
+        cookie,
     }
 }
 
@@ -237,11 +244,18 @@ async fn seed_request(
         price_version: 1,
         kind: SettlementKind::Usage,
         usage: &usage,
-        lines: &[BillLine {
-            item: "input".to_owned(),
-            units: usage.input_tokens,
-            price_per_m: 1_000,
-        }],
+        lines: &[
+            BillLine {
+                item: "input".to_owned(),
+                units: usage.input_tokens,
+                price_per_m: cost_minor.checked_mul(10_000).unwrap(),
+            },
+            BillLine {
+                item: "output".into(),
+                units: usage.output_tokens,
+                price_per_m: 0,
+            },
+        ],
         matched_rule: None,
         discount_percent: None,
         charged: cost_minor,
@@ -275,7 +289,9 @@ async fn seed_request(
         channel: "mock".to_owned(),
         price_version: 1,
         kind: SettlementKind::Usage,
-        entry_id: *entry_id_for(&settlement_key_for(&hold_key)).as_uuid(),
+        entry_id: *wallet
+            .event_id_for(&settlement_key_for(&hold_key))
+            .as_uuid(),
         status: "settled".to_owned(),
         failure_reason: None,
         usage: usage.clone(),
@@ -323,7 +339,7 @@ fn published_key(report: &Value) -> oxsum_verify::PublishedKey<'_> {
 
 /// The report's origin: the tenant's ledger origin the head note names.
 fn origin_of(account: &Account) -> String {
-    format!("oxsum/ledgers/{}", account.tenant_id)
+    account.origin.clone()
 }
 
 /// Reads an escaped `name="…"` attribute back out of the rendered page — the
@@ -1576,4 +1592,127 @@ async fn a_report_carries_the_pinned_witnesses_and_its_cosignature() {
             .expect("the witness url"),
         "https://witness.test/"
     );
+}
+
+#[tokio::test]
+async fn report_row_failure_rolls_back_marker_and_retry_keeps_frozen_inputs() {
+    let (app, db) = app_or_skip!();
+    let account = account(&app, "atomic-report").await;
+    top_up(&app, &account.cookie, 1_000_000).await;
+    let tenants = Tenants::for_database(&db);
+    let wallet = tenants.get(&account.tenant_id).await.unwrap();
+    let day = today() - time::Duration::days(1);
+    let end_user = "atomic-customer";
+    seed_request(
+        &db,
+        &tenants,
+        &account.tenant_id,
+        &Uuid::new_v4().to_string(),
+        end_user,
+        10,
+        20,
+        day,
+    )
+    .await;
+    let before = wallet.log_size().await.unwrap();
+    let name = format!("fail_usage_report_{}", Uuid::new_v4().simple());
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE FUNCTION oxsum.{name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.organization_id='{}'::uuid THEN RAISE EXCEPTION 'injected report descriptor failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER {name} BEFORE INSERT ON oxsum.usage_reports FOR EACH ROW EXECUTE FUNCTION oxsum.{name}()", account.organization_id)))
+        .execute(db.pool()).await.unwrap();
+    let failed = mint(
+        &app,
+        &account.cookie,
+        end_user,
+        &day.to_string(),
+        &day.to_string(),
+    )
+    .await;
+    assert_eq!(failed.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(wallet.log_size().await.unwrap(), before);
+    let marker = wallet.event_id_for(&format!("usage-report/{end_user}/{day}/{day}"));
+    assert!(wallet.receipt_proof(marker, None).await.unwrap().is_none());
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "DROP TRIGGER {name} ON oxsum.usage_reports; DROP FUNCTION oxsum.{name}()"
+    )))
+    .execute(db.pool())
+    .await
+    .unwrap();
+    let first = mint(
+        &app,
+        &account.cookie,
+        end_user,
+        &day.to_string(),
+        &day.to_string(),
+    )
+    .await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.json());
+    assert_eq!(wallet.log_size().await.unwrap(), before + 1);
+    // A later backdated source cannot silently change the already minted span.
+    seed_request(
+        &db,
+        &tenants,
+        &account.tenant_id,
+        &Uuid::new_v4().to_string(),
+        end_user,
+        11,
+        20,
+        day,
+    )
+    .await;
+    let replay = mint(
+        &app,
+        &account.cookie,
+        end_user,
+        &day.to_string(),
+        &day.to_string(),
+    )
+    .await;
+    assert_eq!(replay.status, StatusCode::OK, "{}", replay.json());
+    for field in ["reportId", "subsetHash", "chargedTotalMinor", "entryCount"] {
+        assert_eq!(
+            first.json()["data"][field],
+            replay.json()["data"][field],
+            "{field}"
+        );
+    }
+    let bundle = replay.json()["data"].clone();
+    oxsum_verify::verify_usage_report(
+        &bundle.to_string(),
+        &account.origin,
+        end_user,
+        Some(&published_key(&bundle)),
+    )
+    .unwrap();
+    let retained_size = wallet.log_size().await.unwrap();
+    // A descriptor cannot adopt a different marker position or subset even
+    // when its frozen rows themselves still decode and hash successfully.
+    sqlx::query(
+        "UPDATE oxsum.usage_reports SET anchor_log_index=anchor_log_index+1 WHERE report_id=$1",
+    )
+    .bind(marker.as_uuid())
+    .execute(db.pool())
+    .await
+    .unwrap();
+    let changed = mint(
+        &app,
+        &account.cookie,
+        end_user,
+        &day.to_string(),
+        &day.to_string(),
+    )
+    .await;
+    assert_eq!(changed.status, StatusCode::CONFLICT);
+    assert_eq!(wallet.log_size().await.unwrap(), retained_size);
+    sqlx::query("UPDATE oxsum.usage_reports SET anchor_log_index=anchor_log_index-1,subset_hash=$2 WHERE report_id=$1")
+        .bind(marker.as_uuid()).bind("00".repeat(32)).execute(db.pool()).await.unwrap();
+    let changed = mint(
+        &app,
+        &account.cookie,
+        end_user,
+        &day.to_string(),
+        &day.to_string(),
+    )
+    .await;
+    assert_eq!(changed.status, StatusCode::CONFLICT);
+    assert_eq!(wallet.log_size().await.unwrap(), retained_size);
 }

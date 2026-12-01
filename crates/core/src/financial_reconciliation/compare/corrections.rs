@@ -37,7 +37,9 @@ pub(super) fn verify(
         "historical duplicate usage correction {journal}; original accrual {}; receivable {}; refund payable {}; evidence sha256 {digest}; cash unchanged",
         report.original_entry_id, report.receivable_minor, report.payable_minor,
     );
-    let original = *crate::entry_id_for(&format!("plan-journal/{journal}/accrual")).as_uuid();
+    let original = customer
+        .ledger
+        .event_id(&format!("plan-journal/{journal}/accrual"));
     let mut valid = report.journal_id == journal
         && report.organization_id == customer.organization
         && correction.id("business_id")? == header.id("business_id")?
@@ -225,7 +227,7 @@ fn usage_amount(customer: &Customer<'_>, id: Uuid) -> Option<i64> {
         .iter()
         .filter(|posting| posting.layer == Layer::Settled)
     {
-        if posting.currency != doubleentry::Currency::USD || posting.amount.to_minor() <= 0 {
+        if posting.currency != oxsum_verify::accounting::UNIT || posting.amount.to_minor() <= 0 {
             return None;
         }
         let path = customer

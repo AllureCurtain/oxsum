@@ -88,7 +88,7 @@ pub async fn turn_for(
             price_per_m: 0,
         },
     ];
-    let mut description = Settlement {
+    let description = Settlement {
         request: &request,
         channel: "fixture",
         model: "model",
@@ -114,19 +114,16 @@ pub async fn turn_for(
     }
     .description()
     .unwrap();
-    if let Some(altered) = altered {
-        let mut value: serde_json::Value = serde_json::from_str(&description).unwrap();
-        match altered {
-            "arithmetic" => value["charged"] = 9.into(),
-            "blocked" => {
-                value["guardrail"] = serde_json::json!([{"policy":"post", "verdict":"blocked", "reason":"blocked", "phase":"post_call"}])
-            }
-            "request" => value["request"] = "other-request".into(),
-            _ => panic!("unknown fixture alteration"),
-        }
-        description = value.to_string();
-    }
     let receipt = if charged == 0 {
+        oxsum_core::test_fixtures::reserve_zero(
+            f.db.pool(),
+            wallet.tenant_id(),
+            &hold,
+            Some(&key.simple().to_string()),
+            day,
+        )
+        .await
+        .unwrap();
         wallet
             .usage_receipt(
                 &hold,
@@ -157,6 +154,23 @@ pub async fn turn_for(
             .await
             .unwrap()
     };
+    if let Some(altered) = altered {
+        let mut value: serde_json::Value = serde_json::from_str(&description).unwrap();
+        match altered {
+            "arithmetic" => value["charged"] = 9.into(),
+            "blocked" => {
+                value["guardrail"] = serde_json::json!([{"policy":"post", "verdict":"blocked", "reason":"blocked", "phase":"post_call"}])
+            }
+            "request" => value["request"] = "other-request".into(),
+            _ => panic!("unknown fixture alteration"),
+        }
+        let mut tx = f.db.pool().begin().await.unwrap();
+        sqlx::query("ALTER TABLE oxsum.financial_evidence_facts DISABLE TRIGGER financial_evidence_facts_immutable").execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE oxsum.financial_evidence_facts SET facts_json=jsonb_set(facts_json,'{description}',to_jsonb($2::text)) WHERE event_id=$1")
+            .bind(receipt.entry_id.as_uuid()).bind(value.to_string()).execute(&mut *tx).await.unwrap();
+        sqlx::query("ALTER TABLE oxsum.financial_evidence_facts ENABLE TRIGGER financial_evidence_facts_immutable").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
     let row = UsageRow {
         request_id: request,
         tenant_id: f.registration.organization.tenant_id.clone(),

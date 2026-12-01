@@ -21,10 +21,10 @@ use uuid::Uuid;
 use crate::billing::{BillLine, SettlementSubscription};
 use crate::db::Db;
 use crate::error::WalletError;
-use crate::operations::{METERING_SURFACE, OperationState, SWEEPER_OWNER};
+use crate::operations::{OperationState, SWEEPER_OWNER};
 use crate::tenants::Tenants;
 use crate::usage::{CostBasis, CountsProvenance, UsageRecord, UsageRow};
-use crate::wallet::{Wallet, entry_id_for, settlement_key_for};
+use crate::wallet::{Wallet, settlement_key_for};
 use crate::webhooks::ANOMALY_DETECTED;
 use crate::{Settlement, SettlementKind};
 
@@ -90,7 +90,7 @@ impl Db {
     /// Storage failures surface as [`WalletError`]; the gateway refuses the request rather
     /// than taking a hold nobody watches.
     pub async fn note_open_hold(&self, hold: &OpenHold) -> Result<(), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         self.note_open_hold_in(&mut tx, hold).await?;
         tx.commit().await?;
         Ok(())
@@ -100,7 +100,7 @@ impl Db {
     /// Returns false when another writer already owns this hold's watch.
     pub(crate) async fn note_open_hold_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         hold: &OpenHold,
     ) -> Result<bool, WalletError> {
         let inserted = sqlx::query(
@@ -124,7 +124,7 @@ impl Db {
         .bind(&hold.end_user)
         .bind(&hold.service_tier)
         .bind(serde_json::to_value(&hold.tags).unwrap_or_default())
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         Ok(inserted.rows_affected() == 1)
     }
@@ -165,12 +165,12 @@ impl Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn open_hold(&self, hold_key: &str) -> Result<Option<OpenHold>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         self.open_hold_in(&mut tx, hold_key).await
     }
     pub(crate) async fn open_hold_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         hold_key: &str,
     ) -> Result<Option<OpenHold>, WalletError> {
         let row = sqlx::query(
@@ -180,7 +180,7 @@ impl Db {
              FROM oxsum.open_holds WHERE hold_key = $1",
         )
         .bind(hold_key)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(tx.connection())
         .await?;
         row.as_ref().map(open_hold_from_row).transpose()
     }
@@ -209,12 +209,12 @@ impl Db {
     /// Storage failures surface as [`WalletError`].
     pub async fn clear_open_hold_in(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         hold_key: &str,
     ) -> Result<(), WalletError> {
         sqlx::query("DELETE FROM oxsum.open_holds WHERE hold_key = $1")
             .bind(hold_key)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         Ok(())
     }
@@ -447,7 +447,7 @@ pub async fn sweep_stale_holds(
 ) -> Result<SweepReport, WalletError> {
     let mut report = SweepReport::default();
     for hold in db.stale_open_holds(older_than).await? {
-        match sweep_one(db, tenants, &hold, on).await {
+        match sweep_one(db, tenants, &hold, on, Some(older_than)).await {
             Ok(()) => report.resolved += 1,
             Err(error) => {
                 match db
@@ -515,7 +515,7 @@ pub async fn sweep_stale_holds(
         if let Some(hold_key) = &operation.hold_key
             && let Some(hold) = db.open_hold(hold_key).await?
         {
-            match sweep_one(db, tenants, &hold, on).await {
+            match sweep_one(db, tenants, &hold, on, None).await {
                 Ok(()) => report.resolved += 1,
                 Err(error) => {
                     failed = true;
@@ -560,163 +560,83 @@ async fn sweep_one(
     tenants: &Tenants,
     hold: &OpenHold,
     on: Date,
+    stale_before: Option<OffsetDateTime>,
 ) -> Result<(), WalletError> {
     let wallet = tenants.get(&hold.tenant_id).await?;
-    let wallet_minor: Option<i64> =
-        sqlx::query_scalar("SELECT wallet_minor FROM oxsum.open_holds WHERE hold_key=$1")
-            .bind(&hold.hold_key)
-            .fetch_optional(db.pool())
-            .await?
-            .flatten();
-    if wallet_minor.is_some() {
-        return sweep_admitted_hold(db, &wallet, hold, on).await;
+    let customer = Uuid::parse_str(wallet.tenant_id()).map_err(crate::error::invalid)?;
+    let mut tx = wallet.begin_financial().await?;
+    if let Some(key) = hold.key_id {
+        wallet.lock_key_settlement_in(&mut tx, key).await?;
     }
-    // The swept record reuses the settlement shape, with zero counts and zero charge: the
-    // description is built from the row alone, so a retried sweep reproduces it exactly and
-    // replays instead of conflicting.
-    let usage = UsageRecord::default();
-    // A swept turn ran nothing and owes nothing: the lines price zero units at
-    // the rates the hold's version carried.
-    let lines = [
-        BillLine {
-            item: "input".into(),
-            units: 0,
-            price_per_m: hold.input_price,
-        },
-        BillLine {
-            item: "output".into(),
-            units: 0,
-            price_per_m: hold.output_price,
-        },
-    ];
-    let description = Settlement {
-        request: &hold.request_id,
-        channel: &hold.channel,
-        model: &hold.model,
-        // A swept hold never failed over: the name the hold was taken under is
-        // both what was asked and what was to answer.
-        requested_model: &hold.model,
-        served_model: &hold.model,
-        // The watch row knows the served name the hold was taken under; the
-        // upstream resolution happened at admission and is lost with it — an
-        // honest record leaves the field out rather than reconstructing it.
-        upstream_model: None,
-        price_version: hold.price_version,
-        kind: SettlementKind::Swept,
-        usage: &usage,
-        lines: &lines,
-        matched_rule: None,
-        // A swept turn charges zero — a discount would change nothing.
-        discount_percent: None,
-        charged: 0,
-        freeze: hold.freeze_minor,
-        // The turn's own count is lost with the process that died; the watch
-        // row only knows the hold existed, so the honest count is the one
-        // attempt that began it (issue #168).
-        upstream_attempts: 1,
-        mandate: None,
-        subscription: None,
-        cache: None,
-        guardrail: Vec::new(),
-        reason: None,
-        experiment: None,
-        // A swept hold priced under the wholesale catalog, not a sale book.
-        sale: None,
-    }
-    .description()?;
-    match wallet.settle(&hold.hold_key, &description, 0, on).await {
-        // Swept: the whole freeze is released and the `swept` kind marks the anomaly for the
-        // admin page. The other two arms are the race the derived key decides: the turn's own
-        // settlement landed first (`Conflict`: "hold already settled"), or the hold was never
-        // taken (`HoldNotFound`) — either way there is nothing left to release.
-        Ok(_) => {
-            tracing::info!(
-                request_id = %hold.request_id,
-                "swept a timed-out hold: the freeze is released and the turn is recorded as an anomaly"
-            );
-            // The subscription draw, when the turn took one, settles at 0 the
-            // same way: a swept turn owes nothing, so the whole draw returns
-            // to the period's counter instead of leaking against the quota.
-            // A replayed or missing draw is the race the turn's own
-            // settlement owns — `None` means there was never a draw, a stored
-            // `settled_minor` means the draw already settled (issue #496).
-            match db.settle_subscription_draw(&hold.hold_key, 0).await {
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::error!(%error, request_id = %hold.request_id,
-                        "settling the swept hold's subscription draw failed; the next pass retries it");
-                    return Err(error);
-                }
-            }
-            // The usage row only when this sweep's settlement landed: on a conflict the
-            // turn's own settlement wrote its record, and a hold that was never taken
-            // billed nothing and records nothing.
-            if let Err(error) = record_swept_usage(db, &wallet, hold).await {
-                tracing::error!(%error, request_id = %hold.request_id,
-                    "recording the swept turn's usage row failed");
-            }
-            db.clear_open_hold(&hold.hold_key).await?;
-            sweep_metered_operation(db, hold).await;
-            Ok(())
-        }
-        Err(WalletError::HoldNotFound(_)) | Err(WalletError::Conflict(_)) => {
-            // No ledger write landed — but a draw may still sit open if the
-            // hold was never taken, so the draw settles at 0 here too rather
-            // than leaking the quota it reserved (issue #496).
-            match db.settle_subscription_draw(&hold.hold_key, 0).await {
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::error!(%error, request_id = %hold.request_id,
-                        "settling the swept hold's subscription draw failed; the next pass retries it");
-                    return Err(error);
-                }
-            }
-            db.clear_open_hold(&hold.hold_key).await?;
-            sweep_metered_operation(db, hold).await;
-            Ok(())
-        }
-        Err(error) => Err(error),
-    }
-}
-
-/// An admission written by the atomic gateway boundary owns more than a money
-/// hold: its quota, zero-wallet slot, receipt and operation must recover together.
-async fn sweep_admitted_hold(
-    db: &Db,
-    wallet: &Wallet,
-    hold: &OpenHold,
-    on: Date,
-) -> Result<(), WalletError> {
-    let key = hold.key_id.ok_or_else(|| {
-        WalletError::InvalidInput("an admitted gateway reservation has no key".into())
-    })?;
-    let mut tx = db.pool().begin().await?;
-    wallet.lock_key_settlement_in(&mut tx, key).await?;
+    wallet.lock_append_in(&mut tx).await?;
     let protected: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.usage_recovery WHERE hold_key=$1)")
             .bind(&hold.hold_key)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
     if protected {
         return Ok(());
     }
-    let wallet_minor: Option<i64> =
-        sqlx::query_scalar("SELECT wallet_minor FROM oxsum.open_holds WHERE hold_key=$1")
-            .bind(&hold.hold_key)
-            .fetch_optional(&mut *tx)
-            .await?
-            .flatten();
-    let Some(wallet_minor) = wallet_minor else {
-        // The turn or another sweeper committed after the stale-list read.
+    let watch: Option<(Option<i64>,)> = sqlx::query_as(
+        "SELECT wallet_minor FROM oxsum.open_holds WHERE hold_key=$1 AND tenant_id=$2",
+    )
+    .bind(&hold.hold_key)
+    .bind(&hold.tenant_id)
+    .fetch_optional(tx.connection())
+    .await?;
+    let Some((wallet_minor,)) = watch else {
         return Ok(());
     };
+    // A stale-watch scan is only a candidate. Recheck its current timestamp and
+    // claim its operation before posting; a poll/heartbeat may have refreshed it.
+    if let Some(cutoff) = stale_before {
+        let stale: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM oxsum.open_holds WHERE hold_key=$1 AND opened_at<$2)",
+        )
+        .bind(&hold.hold_key)
+        .bind(cutoff)
+        .fetch_one(tx.connection())
+        .await?;
+        if !stale {
+            return Ok(());
+        }
+        sqlx::query("UPDATE oxsum.request_operations SET lease_owner=$2,leased_until=now()+interval '300 seconds',updated_at=now() WHERE organization_id=$3 AND hold_key=$1 AND state IN ('created','leased','running')")
+            .bind(&hold.hold_key).bind(SWEEPER_OWNER).bind(customer).execute(tx.connection()).await?;
+    }
+
+    // The low-level hold API can leave a watch without a reservation. Atomic
+    // admissions cannot: their missing or independently closed source is a fault.
+    let original = crate::ledger_source::entry_in(
+        tx.connection(),
+        &hold.tenant_id,
+        wallet.event_id_for(&hold.hold_key),
+    )
+    .await?;
+    let settled = crate::ledger_source::entry_in(
+        tx.connection(),
+        &hold.tenant_id,
+        wallet.event_id_for(&settlement_key_for(&hold.hold_key)),
+    )
+    .await?;
+    if settled.is_some() || (original.is_none() && wallet_minor != Some(0)) {
+        if wallet_minor.is_some() {
+            return Err(WalletError::Conflict(
+                "atomic reservation is missing or independently closed".into(),
+            ));
+        }
+        db.settle_subscription_draw_in(&mut tx, &hold.hold_key, 0)
+            .await?;
+        db.clear_open_hold_in(&mut tx, &hold.hold_key).await?;
+        tx.commit().await?;
+        return Ok(());
+    }
     db.settle_subscription_draw_in(&mut tx, &hold.hold_key, 0)
         .await?;
     let draw = sqlx::query(
         "SELECT subscription_id,period_id,drawn_minor FROM oxsum.subscription_draws WHERE hold_key=$1",
     )
     .bind(&hold.hold_key)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(tx.connection())
     .await?;
     let subscription = draw
         .as_ref()
@@ -728,6 +648,18 @@ async fn sweep_admitted_hold(
             ))
         })
         .transpose()?;
+    // Unpriced low-level holds predate gateway admission. Release the proven
+    // reservation without inventing a served model, request or price evidence.
+    if wallet_minor.is_none() && (hold.request_id.is_empty() || hold.model.is_empty()) {
+        let description =
+            serde_json::json!({"v":1,"kind":"raw-hold-expiry","holdKey":hold.hold_key}).to_string();
+        wallet
+            .settle_in(&mut tx, &hold.hold_key, &description, 0, on)
+            .await?;
+        db.clear_open_hold_in(&mut tx, &hold.hold_key).await?;
+        tx.commit().await?;
+        return Ok(());
+    }
     let usage = UsageRecord {
         end_user: hold.end_user.clone(),
         service_tier: hold.service_tier.clone(),
@@ -784,104 +716,77 @@ async fn sweep_admitted_hold(
         sale: None,
     }
     .description()?;
-    if wallet_minor > 0 {
+    if wallet_minor != Some(0) {
         wallet
             .settle_in(&mut tx, &hold.hold_key, &description, 0, on)
             .await?;
     } else {
-        let actor = key.simple().to_string();
+        let actor = hold.key_id.map(|key| key.simple().to_string());
         let correlation = hold.mandate_id.map(|id| id.simple().to_string());
         wallet
             .usage_receipt_in(
                 &mut tx,
                 &hold.hold_key,
                 &description,
-                Some(&actor),
+                actor.as_deref(),
                 correlation.as_deref(),
                 on,
             )
             .await?;
     }
-    let operation: Uuid = sqlx::query_scalar(
-        "SELECT operation_id FROM oxsum.request_operations WHERE hold_key=$1 AND key_id=$2",
-    )
-    .bind(&hold.hold_key)
-    .bind(key)
-    .fetch_one(&mut *tx)
-    .await?;
-    if db
-        .settle_operation_in(
-            &mut tx,
-            operation,
-            SWEEPER_OWNER,
-            OperationState::TimedOut,
-            0,
-            "swept",
-        )
-        .await?
-        != crate::OperationSettle::Settled
-    {
+    let operation: Option<Uuid> = sqlx::query_scalar(
+        "SELECT operation_id FROM oxsum.request_operations WHERE hold_key=$1 AND key_id IS NOT DISTINCT FROM $2 AND organization_id=$3",
+    ).bind(&hold.hold_key).bind(hold.key_id).bind(customer).fetch_optional(tx.connection()).await?;
+    if wallet_minor.is_some() && operation.is_none() {
         return Err(WalletError::Conflict(
-            "the swept operation is already terminal".into(),
+            "atomic reservation operation is missing".into(),
         ));
     }
-    let mut row = swept_usage(hold);
+    if let Some(operation) = operation {
+        // Recovery never dispatches a task. An abandoned admitted submission
+        // was never sent; an abandoned dispatch is durably unknown.
+        sqlx::query("UPDATE oxsum.task_submissions SET state=CASE WHEN state='admitted' THEN 'refused' ELSE 'unknown' END WHERE operation_id=$1 AND state IN ('admitted','dispatched')")
+            .bind(operation).execute(tx.connection()).await?;
+        if db
+            .settle_operation_in(
+                &mut tx,
+                operation,
+                SWEEPER_OWNER,
+                OperationState::TimedOut,
+                0,
+                "swept",
+            )
+            .await?
+            != crate::OperationSettle::Settled
+        {
+            return Err(WalletError::Conflict(
+                "the swept operation is already terminal".into(),
+            ));
+        }
+        let task: Option<Uuid> = sqlx::query_scalar(
+            "UPDATE oxsum.tasks SET state='failed',charged_minor=0,error_json=$2,completed_at=now() WHERE task_id=$1 AND state IN ('submitted','running') RETURNING task_id",
+        ).bind(operation).bind(serde_json::json!({"message":"task reservation timed out"}))
+            .fetch_optional(tx.connection()).await?;
+        if task.is_some() {
+            Db::enqueue_event(
+                &mut tx,
+                customer,
+                crate::tasks::TASK_FAILED,
+                serde_json::json!({"taskId":operation,"chargedMinor":0,"reason":"swept"}),
+            )
+            .await?;
+        }
+    }
+    let mut row = swept_usage(&wallet, hold);
     row.status = SettlementKind::Swept.status().to_owned();
-    let available = wallet.available_in(&mut tx).await?;
+    let available = wallet.available_in(tx.connection()).await?;
     db.record_usage_in(&mut tx, &row, Some(available)).await?;
     db.clear_open_hold_in(&mut tx, &hold.hold_key).await?;
     tx.commit().await?;
     Ok(())
 }
 
-/// Closes a metered event's operation when the open-holds sweep releases its
-/// stale hold (issue #604): metering operations are excluded from the
-/// gateway-lease sweep, so this is the only pass that ends one — a metered
-/// hold the reporting service let lapse goes `timed_out` under `swept`, the
-/// same terminal a gateway turn's lapsed lease takes. Best-effort: a miss is
-/// a thinner recovery record, never a failed sweep.
-async fn sweep_metered_operation(db: &Db, hold: &OpenHold) {
-    // The metering operation's fingerprint is its hold_key; a customer surface
-    // never binds that spelling, so a hit here is always the metered event's
-    // row. The tenant id is the organization's ledger id, which is also its
-    // `organization_id` on the row — the sweep's only caller writes both from
-    // the same source.
-    let Ok(organization_id) = uuid::Uuid::parse_str(&hold.tenant_id) else {
-        return;
-    };
-    let operation = match db
-        .operation_by_fingerprint(organization_id, &hold.hold_key)
-        .await
-    {
-        Ok(Some(operation)) if operation.surface == METERING_SURFACE => operation,
-        _ => return,
-    };
-    if let Err(error) = db
-        .settle_operation(
-            operation.operation_id,
-            "sweeper",
-            OperationState::TimedOut,
-            0,
-            "swept",
-        )
-        .await
-    {
-        tracing::error!(%error, hold_key = %hold.hold_key,
-            "closing a swept metered operation failed");
-    }
-}
-
-/// The swept turn's usage row: zero counts and zero charge, with the attribution the
-/// watch row kept, so the row says whose turn timed out.
-async fn record_swept_usage(db: &Db, wallet: &Wallet, hold: &OpenHold) -> Result<(), WalletError> {
-    // A swept turn frees the freeze back into available — the balance.low
-    // check reads what the release left.
-    let available = wallet.available().await.ok();
-    db.record_usage_balanced(&swept_usage(hold), available)
-        .await
-}
-
-fn swept_usage(hold: &OpenHold) -> UsageRow {
+fn swept_usage(wallet: &Wallet, hold: &OpenHold) -> UsageRow {
     UsageRow {
         request_id: hold.request_id.clone(),
         tenant_id: hold.tenant_id.clone(),
@@ -891,7 +796,9 @@ fn swept_usage(hold: &OpenHold) -> UsageRow {
         channel: hold.channel.clone(),
         price_version: hold.price_version,
         kind: SettlementKind::Swept,
-        entry_id: *entry_id_for(&settlement_key_for(&hold.hold_key)).as_uuid(),
+        entry_id: *wallet
+            .event_id_for(&settlement_key_for(&hold.hold_key))
+            .as_uuid(),
         status: "settled".to_owned(),
         failure_reason: None,
         usage: UsageRecord {

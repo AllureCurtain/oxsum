@@ -14,18 +14,6 @@ use uuid::Uuid;
 const D: time::Date = time::macros::date!(2026 - 10 - 01);
 const ONE: i64 = 1_000_000;
 
-macro_rules! db_or_skip {
-    () => {
-        match oxsum_testkit::suite_url!() {
-            Some(u) => u,
-            None => {
-                eprintln!("DATABASE_URL not set, skipping");
-                return;
-            }
-        }
-    };
-}
-
 /// A migrated database, a registered organization and its wallet — the world
 /// every lot lives in.
 async fn world() -> Option<(Db, Uuid, String, sqlx::PgPool, Arc<Wallet>)> {
@@ -50,30 +38,14 @@ async fn world() -> Option<(Db, Uuid, String, sqlx::PgPool, Arc<Wallet>)> {
 
 /// The promo pool's settled balance — `Equity:Promo` net of debits and credits.
 async fn promo_settled(pool: &sqlx::PgPool, tenant: &str) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint \
-         FROM ledger_{tenant}.postings p \
-         JOIN ledger_{tenant}.entries e ON e.entry_id=p.entry_id \
-         JOIN ledger_{tenant}.accounts a ON a.account_index=p.account_index \
-         WHERE a.path='Equity:Promo' AND p.layer='settled' AND e.log_index IS NOT NULL"
-    )))
-    .fetch_one(pool)
-    .await
-    .unwrap()
+    sqlx::query_scalar("SELECT COALESCE(SUM(CASE WHEN direction='C' THEN amount_minor ELSE -amount_minor END),0)::bigint FROM oxsum.accounting_posting_rows WHERE tenant_id=$1 AND purpose=$2 AND layer='settled'")
+        .bind(tenant).bind("Equity:Promo").fetch_one(pool).await.unwrap()
 }
 
 /// The promo-expiry sink's balance — what expired/cancelled lots burned.
 async fn promo_expired_total(pool: &sqlx::PgPool, tenant: &str) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint \
-         FROM ledger_{tenant}.postings p \
-         JOIN ledger_{tenant}.entries e ON e.entry_id=p.entry_id \
-         JOIN ledger_{tenant}.accounts a ON a.account_index=p.account_index \
-         WHERE a.path='Equity:PromoExpiry' AND p.layer='settled' AND e.log_index IS NOT NULL"
-    )))
-    .fetch_one(pool)
-    .await
-    .unwrap()
+    sqlx::query_scalar("SELECT COALESCE(SUM(CASE WHEN direction='C' THEN amount_minor ELSE -amount_minor END),0)::bigint FROM oxsum.accounting_posting_rows WHERE tenant_id=$1 AND purpose=$2 AND layer='settled'")
+        .bind(tenant).bind("Equity:PromoExpiry").fetch_one(pool).await.unwrap()
 }
 
 /// The draws a hold pinned, in the order the allocation took them.
@@ -342,55 +314,47 @@ async fn a_zero_purchase_wallet_serves_on_promo_alone() {
     assert_eq!(lots[0].remaining_minor, 3 * ONE);
 }
 
-/// The legacy migration: an aggregate bonus balance moves into a
-/// `legacy_migration` lot that never expires — net balances unchanged, and a
-/// reopen is a no-op.
+/// Reopening preserves the distinct Bonus and Promo pools, with no legacy migration.
 #[tokio::test]
-async fn the_legacy_bonus_migrates_once_and_reconciles() {
-    let url = db_or_skip!();
-    let db = Db::connect(&url, 16).await.unwrap();
-    db.migrate().await.unwrap();
-    let registration = db
-        .register(NewUser {
-            email: format!("{}@example.com", Uuid::new_v4()),
-            password: "legacy fixture password".into(),
-            organization_name: None,
-        })
-        .await
-        .unwrap();
-    let org = registration.organization.id;
-    let tenant = registration.organization.tenant_id;
-    let tenants = Tenants::new(db.pool().clone());
-
-    // Grant into the bonus pool the way pre-promo grants always did — `adjust`
-    // credits `Equity:Bonus` — then reopen so `migrate_legacy_bonus` runs.
-    let wallet = tenants.get(&tenant).await.unwrap();
+async fn reopening_preserves_bonus_and_promo_without_reclassification() {
+    let Some((db, org, tenant, pool, wallet)) = world().await else {
+        return;
+    };
     wallet
-        .adjust("g1", "signup bonus", 7 * ONE, D)
+        .adjust("bonus", "operator grant", 9 * ONE, D)
         .await
         .unwrap();
-    wallet
-        .adjust("g2", "migration grant", 2 * ONE, D)
+    db.grant_promo_lot(&wallet, org, "admin", "separate promo", 2 * ONE, None, D)
         .await
         .unwrap();
-    let before = wallet.available().await.unwrap();
-    assert_eq!(before, 9 * ONE);
-
-    // Reopen: the aggregate bonus migrates into a never-expiring lot. The
-    // migration runs inside `Wallet::open`, and `Tenants::get` caches the first
-    // open — so the reopen has to be a fresh `Wallet::open`, not a cached get.
-    let migrated = Wallet::open(db.pool().clone(), &tenant).await.unwrap();
+    let before = wallet
+        .receipt_proof(wallet.event_id_for("bonus"), None)
+        .await
+        .unwrap()
+        .unwrap()
+        .head;
+    let reopened = Wallet::open(pool.clone(), &tenant).await.unwrap();
+    assert_eq!(reopened.available().await.unwrap(), 11 * ONE);
+    assert_eq!(
+        reopened
+            .receipt_proof(reopened.event_id_for("bonus"), None)
+            .await
+            .unwrap()
+            .unwrap()
+            .head,
+        before
+    );
+    assert_eq!(promo_settled(&pool, &tenant).await, 2 * ONE);
     let lots = db.promo_lots(org, false).await.unwrap();
     assert_eq!(lots.len(), 1);
-    assert_eq!(lots[0].source, "legacy_migration");
-    assert_eq!(lots[0].amount_minor, 9 * ONE);
-    assert_eq!(lots[0].remaining_minor, 9 * ONE);
-    assert!(lots[0].expires_at.is_none());
-    // Net balances never moved: the money still spends, just under a new pool.
-    assert_eq!(migrated.available().await.unwrap(), before);
-    // A second open is a no-op — the marker entry and the lot anchor agree.
-    let _ = Wallet::open(db.pool().clone(), &tenant).await.unwrap();
-    assert_eq!(db.promo_lots(org, false).await.unwrap().len(), 1);
+    assert_eq!(lots[0].source, "admin");
+    assert_eq!(lots[0].remaining_minor, 2 * ONE);
+    let objects: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM pg_namespace WHERE left(nspname,7)='ledger_'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(objects, 0);
 }
 
 /// A hold spanning promo + wallet pins promo first and the rest falls through

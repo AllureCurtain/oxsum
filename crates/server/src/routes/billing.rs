@@ -865,7 +865,7 @@ pub(crate) struct StatementProofRes {
     /// The signed head at `anchor.logIndex + 1`, `None` on a no-anchor or a
     /// deployment that signs no heads — the same honesty `anchor.note` keeps.
     expected_head: Option<oxsum_core::TreeHead>,
-    /// The tenant ledger origin, `oxsum/ledgers/<tenant>`.
+    /// The tenant ledger origin, including deployment, Business, customer and generation.
     expected_origin: String,
 }
 
@@ -919,10 +919,7 @@ pub(crate) async fn statement_anchor(
         log_index,
         window_hash: window_hash.to_owned(),
         rollup_hash: rollup_hash.to_owned(),
-        origin: signed
-            .as_ref()
-            .map(|s| s.origin.clone())
-            .unwrap_or_else(|| format!("oxsum/ledgers/{}", w.tenant_id())),
+        origin: w.evidence_origin()?.as_str().to_owned(),
         note: signed.as_ref().map(|s| s.note.clone()),
         key_name: signed.as_ref().map(|s| s.key.name.clone()),
         public_key: signed.as_ref().map(|s| {
@@ -1041,7 +1038,7 @@ pub(crate) async fn statement_proof(
         }
         _ => None,
     };
-    let expected_origin = format!("oxsum/ledgers/{}", w.tenant_id());
+    let expected_origin = w.evidence_origin()?.as_str().to_owned();
     ok(StatementProofRes {
         statement,
         lines,

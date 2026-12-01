@@ -22,7 +22,7 @@
 
 use oxsum_core::{
     BillLine, BillingMode, ChargeCheck, Db, Price, PriceRule, RuleMatch, Settlement,
-    SettlementKind, SettlementRecord, UpstreamPrices, UsageRecord, UsageRow, Wallet, entry_id_for,
+    SettlementKind, SettlementRecord, UpstreamPrices, UsageRecord, UsageRow, Wallet,
     settlement_key_for, verify_bundle, verify_charge,
 };
 use proptest::prelude::*;
@@ -481,7 +481,7 @@ async fn every_settlement_kind_proves_and_recomputes() {
     let db = Db::from_pool(pool.clone());
     db.migrate().await.expect("migrates");
     let tenant = fresh("billing");
-    let wallet = Wallet::open(pool.clone(), &tenant).await.unwrap();
+    let wallet = open_wallet(pool.clone(), &tenant).await.unwrap();
     wallet.top_up("topup", 10_000_000, D).await.unwrap();
 
     // The price the turns settle under — flat fee and an `upstream` block, so
@@ -618,7 +618,7 @@ async fn every_settlement_kind_proves_and_recomputes() {
             .unwrap_or_else(|error| panic!("the {kind:?} turn settles: {error}"));
 
         // Round-trip: the entry is provable, and what it records recomputes.
-        let entry_id = entry_id_for(&settlement_key_for(&hold_key));
+        let entry_id = wallet.event_id_for(&settlement_key_for(&hold_key));
         let bundle = wallet
             .receipt_proof(entry_id, None)
             .await
@@ -685,4 +685,10 @@ async fn every_settlement_kind_proves_and_recomputes() {
             upstream_cost
         );
     }
+}
+
+async fn open_wallet(pool: PgPool, tenant: &str) -> Result<Wallet, oxsum_core::WalletError> {
+    sqlx::query("INSERT INTO oxsum.organizations(organization_id,name,tenant_id,kind) VALUES($1,'Proof fixture',$2,'personal')")
+        .bind(uuid::Uuid::new_v4()).bind(tenant).execute(&pool).await.unwrap();
+    Wallet::open(pool, tenant).await
 }

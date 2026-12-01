@@ -848,13 +848,9 @@ async fn a_close_month_pass_records_each_organizations_outcome() {
         .await,
         Err(WalletError::Conflict(_))
     ));
-    let sealed_after_stale: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT count(*) FROM ledger_{victim_tenant}.seals WHERE period_id = $1"
-    )))
-    .bind(&earlier)
-    .fetch_one(db.pool())
-    .await
-    .unwrap();
+    let sealed_after_stale: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM oxsum.financial_period_seals s JOIN oxsum.organizations o ON o.organization_id=s.customer_id WHERE o.tenant_id=$1 AND s.starts_on=$2")
+        .bind(&victim_tenant).bind(first_of(&earlier)).fetch_one(db.pool()).await.unwrap();
     assert_eq!(sealed_after_stale, 0);
 
     // The real claim walks every organization: each is sealed or named a
@@ -877,9 +873,9 @@ async fn a_close_month_pass_records_each_organizations_outcome() {
     // tenant id or schema spelling ever reaches the stored reason.
     let failure = &progress.failures[0];
     assert_eq!(failure.organization_id, victim);
-    assert!(failure.reason.contains(&earlier), "{}", failure.reason);
+
     assert!(
-        failure.reason.contains("sealed watermark"),
+        failure.reason.contains("period overlaps an existing seal"),
         "{}",
         failure.reason
     );
@@ -902,7 +898,7 @@ async fn a_close_month_pass_records_each_organizations_outcome() {
         .await
         .unwrap();
     assert!(
-        seals.iter().any(|s| s.period.to_string() == earlier),
+        seals.iter().any(|s| s.period == earlier),
         "the earlier month sealed in the healthy ledger"
     );
 

@@ -28,7 +28,7 @@ use http_body::Frame;
 use oxsum_core::{
     Attribution, CountsProvenance, Db, PresentedMandate, Price, Serving, Settlement,
     SettlementKind, SettlementMandate, Tenants, UsageAdapter, UsageRecord, UsageRow, Wallet,
-    WalletError, entry_id_for, estimate_tokens, settlement_key_for,
+    WalletError, estimate_tokens, settlement_key_for,
 };
 use serde_json::Value;
 use tokio::sync::broadcast;
@@ -576,13 +576,24 @@ impl Turn {
             .ok_or_else(|| WalletError::Misconfigured("missing stream operation".into()))?;
         // Retain the observation in Drop too if this future is cancelled mid-write.
         plan.observed = observed.clone();
+        crate::baseline::record("checkpoint_begin", &plan.request, None);
         plan.db
             .checkpoint_recovery_observation(
                 operation.operation_id,
                 &operation.lease_owner,
                 observed,
             )
-            .await
+            .await?;
+        crate::baseline::record(
+            if observed.input.is_some() || observed.output.is_some() {
+                "usage_checkpoint"
+            } else {
+                "identity_checkpoint"
+            },
+            &plan.request,
+            None,
+        );
+        Ok(())
     }
 
     /// Stamps upstream's own request id onto the winning attempt row — the
@@ -872,6 +883,7 @@ impl Plan {
         charge: Charge,
         reason: Option<String>,
     ) -> Result<Option<i64>, WalletError> {
+        crate::baseline::record("settlement_begin", &self.request, None);
         if self.provider_reported {
             let operation = self.operation.as_ref().ok_or_else(|| {
                 WalletError::Misconfigured("provider policy has no operation".into())
@@ -896,6 +908,15 @@ impl Plan {
                     &self.guardrails,
                 )
                 .await?;
+            crate::baseline::record(
+                if self.provider_stream {
+                    "terminal_checkpoint"
+                } else {
+                    "usage_checkpoint"
+                },
+                &self.request,
+                None,
+            );
             let charged = crate::usage_recovery::recover_one(
                 &self.db,
                 &self.tenants,
@@ -904,6 +925,7 @@ impl Plan {
             )
             .await?;
             if let Some(charged) = charged {
+                crate::baseline::record("settled", &self.request, None);
                 let terminal = self
                     .db
                     .operation(self.organization_id, operation.operation_id)
@@ -1307,7 +1329,10 @@ impl Plan {
             channel: self.channel.clone(),
             price_version: self.version,
             kind,
-            entry_id: *entry_id_for(&settlement_key_for(&self.hold_key)).as_uuid(),
+            entry_id: *self
+                .wallet
+                .event_id_for(&settlement_key_for(&self.hold_key))
+                .as_uuid(),
             usage: usage.clone(),
             status: kind.status().to_owned(),
             failure_reason: reason.clone(),
@@ -1335,12 +1360,7 @@ impl Plan {
             Replay,
         }
         let outcome: Result<Outcome, WalletError> = async {
-            let mut tx = self.db.pool().begin().await?;
-            // Admission locks this key before subscription and ledger. The
-            // forecast below updates its row, so settlement follows that order.
-            self.wallet
-                .lock_key_settlement_in(&mut tx, self.key_id)
-                .await?;
+            let mut tx = self.wallet.begin_key_settlement(self.key_id).await?;
             // The subscription draw settles first: its consumption and the
             // released share's return ride the same commit as the charge.
             if self.subscription.drawn_minor > 0 {
@@ -1425,7 +1445,7 @@ impl Plan {
             // The post-settle balance feeds `balance.low`, read on the
             // transaction's own connection so it already counts the
             // uncommitted settlement.
-            let available = self.wallet.available_in(&mut tx).await.ok();
+            let available = self.wallet.available_in(tx.connection()).await.ok();
             self.db
                 .record_usage_in(&mut tx, &usage_row, available)
                 .await?;
@@ -1465,6 +1485,7 @@ impl Plan {
             }
         };
         if settled {
+            crate::baseline::record("settled", &self.request, None);
             // The request-log row (issue #505): the operational record a
             // billing dispute reads. Post-settlement and non-blocking — a
             // logging failure is traced and dropped, never a failed
@@ -1474,7 +1495,12 @@ impl Plan {
                 request_id: self.request.clone(),
                 tenant_id: self.tenant_id.clone(),
                 organization_id: self.organization_id,
-                entry_id: Some(*entry_id_for(&settlement_key_for(&self.hold_key)).as_uuid()),
+                entry_id: Some(
+                    *self
+                        .wallet
+                        .event_id_for(&settlement_key_for(&self.hold_key))
+                        .as_uuid(),
+                ),
                 key_id: Some(self.key_id),
                 model_requested: self.requested_model.clone(),
                 model_served: self.model.clone(),

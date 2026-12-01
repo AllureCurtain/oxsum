@@ -358,7 +358,7 @@ pub(super) fn compare(c: &mut Customer<'_>) -> Result<(), WalletError> {
             && c.sources
                 .get("invoice_journals", journal)
                 .is_some_and(|j| j.text("state").ok().as_deref() == Some("void"))
-            && entry == *crate::entry_id_for(&format!("plan-journal/{journal}/void")).as_uuid()
+            && entry == c.ledger.event_id(&format!("plan-journal/{journal}/void"))
             && c.ledger.entries.get(&entry).is_some_and(|e| {
                 e.stored.as_ref().is_ok_and(|v| {
                     v.content_hash.to_hex() == allocation.text("entry_hash").unwrap_or_default()

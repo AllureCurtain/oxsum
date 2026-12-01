@@ -349,7 +349,7 @@ impl Db {
         // the key row's lock, so two racing mints cannot both see NULL and
         // produce mandates signed under different seeds — the second waits for
         // the first's commit and reads its seed.
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         if let Some(principal) = principal {
             crate::keys::require_key_management(&mut tx, principal, false).await?;
         }
@@ -372,7 +372,7 @@ impl Db {
                 .bind(organization_id)
                 .bind(key_id)
                 .bind(user_id)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?
             }
             KeyScope::Organization | KeyScope::All => {
@@ -384,7 +384,7 @@ impl Db {
                 )
                 .bind(organization_id)
                 .bind(key_id)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?
             }
         };
@@ -453,7 +453,7 @@ impl Db {
                     )
                     .bind(key_id)
                     .bind(sealed.as_bytes())
-                    .execute(&mut *tx)
+                    .execute(tx.connection())
                     .await?;
                     text
                 }
@@ -513,7 +513,7 @@ impl Db {
         .bind(mandate.not_before)
         .bind(mandate.not_after)
         .bind(&mandate.nonce)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
 

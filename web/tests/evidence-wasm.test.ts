@@ -13,7 +13,7 @@ const wasm = await import(new URL("verify_wasm.js", folder).href) as EvidenceVer
 await wasm.default({ module_or_path: await readFile(new URL("verify_wasm_bg.wasm", folder)) });
 const bundle: EvidenceBundle = JSON.parse(await readFile(new URL("../../examples/verify-consumer/fixtures/evidence-bundle.json", import.meta.url), "utf8"));
 const origin = bundle.note!.split("\n")[0];
-const identity = { site: "https://billing.example", organizationId: bundle.organizationId, tenantId: origin.slice("oxsum/ledgers/".length) };
+const identity = { site: "https://billing.example", organizationId: bundle.organizationId, tenantId: origin.slice("oxsum/ledgers/".length), origin };
 const expected = expectedEvidence(identity, bundle);
 const retained = await retainHead(identity, { ...bundle.head, note: bundle.note, origin, keyName: bundle.keyName, publicKey: bundle.publicKey, keyHash: bundle.keyHash } as SignedHead, wasm);
 

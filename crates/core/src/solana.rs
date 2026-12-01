@@ -2047,13 +2047,13 @@ impl Db {
         // the lock releases with the transaction. The uncapped path keeps
         // the bare insert — no lock, no transaction, no extra round-trip.
         let inserted = if terms.opens_per_minute > 0 {
-            let mut tx = self.pool().begin().await?;
+            let mut tx = crate::FinancialOp::begin(self.pool()).await?;
             sqlx::query(
                 "SELECT pg_advisory_xact_lock(\
                      hashtextextended('oxsum/solana-open/v1:' || $1::text, 0))",
             )
             .bind(organization_id.to_string())
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
             let recent: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM oxsum.deposits \
@@ -2062,7 +2062,7 @@ impl Db {
             )
             .bind(RAIL_SOLANA)
             .bind(organization_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
             if recent >= terms.opens_per_minute {
                 tx.rollback().await?;
@@ -2072,7 +2072,7 @@ impl Db {
                     terms.opens_per_minute
                 )));
             }
-            let inserted = insert.execute(&mut *tx).await?.rows_affected();
+            let inserted = insert.execute(tx.connection()).await?.rows_affected();
             tx.commit().await?;
             inserted
         } else {
@@ -2406,13 +2406,14 @@ impl Db {
         // computed above proved the payment on-time, honoring and screened,
         // so the rescue and the credit are one atomic step (issue #1174);
         // anything else means a raced pass settled or walked it — `Settled`.
-        let mut tx = self.pool().begin().await?;
+        let mut tx = wallet.begin_financial().await?;
+        wallet.lock_append_in(&mut tx).await?;
         let current: String = sqlx::query_scalar(
             "SELECT status FROM oxsum.deposits \
              WHERE deposit_id = $1 FOR UPDATE",
         )
         .bind(deposit_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         match current.as_str() {
             "pending" => {}
@@ -2422,7 +2423,7 @@ impl Db {
                      WHERE deposit_id = $1 AND status = 'expired'",
                 )
                 .bind(deposit_id)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
             }
             _ => {
@@ -2445,7 +2446,7 @@ impl Db {
         .bind(RAIL_SOLANA)
         .bind(&settlement.tx_hash)
         .bind(deposit_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if already_used {
             return Err(WalletError::Forbidden(
@@ -2461,7 +2462,7 @@ impl Db {
         .bind(&settlement.tx_hash)
         .bind(payment.context["receivedCredits"].as_i64())
         .bind(deposit_id)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .map_err(|e| {
             // A unique violation on deposits_solana_tx_hash means a concurrent
@@ -2480,7 +2481,9 @@ impl Db {
         // raced call answers the standing receipt (`is_new: false`), never a
         // second credit.
         let credit_key = format!("solana:{}", settlement.tx_hash);
-        let receipt = wallet.top_up(&credit_key, payment.amount_minor, on).await?;
+        let receipt = wallet
+            .top_up_in(&mut tx, &credit_key, payment.amount_minor, on)
+            .await?;
         // An over-delivery credits the opened amount — never the surplus —
         // and the row lands `overpaid`: the exception marker the queue reads
         // while `entry_id` still proves the credit ran (issue #1142).
@@ -2515,7 +2518,7 @@ impl Db {
         .bind(payment.context["receivedCredits"].as_i64())
         .bind(payment.context["payerAddress"].as_str())
         .bind(overpaid)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         if flipped > 0 {
@@ -2532,7 +2535,7 @@ impl Db {
                 }),
             )
             .await?;
-            if let Ok(available) = wallet.available().await {
+            if let Ok(available) = wallet.available_in(tx.connection()).await {
                 Self::clear_balance_low(&mut tx, organization_id, available).await?;
             }
         }
@@ -2558,13 +2561,13 @@ impl Db {
         signature: &str,
         context: &serde_json::Value,
     ) -> Result<(), WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let still_open: bool = sqlx::query_scalar(
             "SELECT status IN ('pending', 'expired') FROM oxsum.deposits \
              WHERE deposit_id = $1 FOR UPDATE",
         )
         .bind(deposit_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if !still_open {
             // A raced pass already walked the row — the mark is a no-op, the
@@ -2579,7 +2582,7 @@ impl Db {
         .bind(RAIL_SOLANA)
         .bind(signature)
         .bind(deposit_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if already_used {
             return Err(WalletError::Forbidden(
@@ -2613,7 +2616,7 @@ impl Db {
         .bind(context["blockTime"].as_i64())
         .bind(deposit_id)
         .bind(context["payerAddress"].as_str())
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .map_err(|e| {
             // The signature-claimed race's backstop — see the credit path.
@@ -2696,13 +2699,13 @@ impl Db {
         flag_meta["receivedCredits"] = payment.context["receivedCredits"].clone();
         flag_meta["blockTime"] = payment.context["blockTime"].clone();
         flag_meta["exception"] = json!(status::FLAGGED);
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let still_open: bool = sqlx::query_scalar(
             "SELECT status IN ('pending', 'expired') FROM oxsum.deposits \
              WHERE deposit_id = $1 FOR UPDATE",
         )
         .bind(deposit_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if !still_open {
             // A raced pass already walked the row — the flag is a no-op, the
@@ -2721,7 +2724,7 @@ impl Db {
         .bind(deposit_id)
         .bind(RAIL_SOLANA)
         .bind(payment.context["receivedCredits"].as_i64())
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .map_err(|e| {
             // The signature may already sit on another deposit — flagged or
@@ -3088,14 +3091,14 @@ impl Db {
                 "a refund request needs a reason".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let row = sqlx::query(
             "SELECT status, meta FROM oxsum.deposits \
              WHERE deposit_id = $1 AND rail = $2 FOR UPDATE",
         )
         .bind(deposit_id)
         .bind(RAIL_SOLANA)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             return Err(WalletError::NotFound("the deposit is not known".into()));
@@ -3147,7 +3150,7 @@ impl Db {
         .bind(amount)
         .bind(asset)
         .bind(mint)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         self.solana_exception_deposit(deposit_id).await
@@ -3170,7 +3173,7 @@ impl Db {
                 "the refund address is not a base58 Solana public key".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let row = sqlx::query(
             "SELECT status, meta FROM oxsum.deposits \
              WHERE deposit_id = $1 AND rail = $2 AND organization_id = $3 \
@@ -3179,7 +3182,7 @@ impl Db {
         .bind(deposit_id)
         .bind(RAIL_SOLANA)
         .bind(organization_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         // One answer for "never existed" and "not yours" — the org scope is
         // part of the lookup itself.
@@ -3209,7 +3212,7 @@ impl Db {
         )
         .bind(deposit_id)
         .bind(address.trim())
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         self.solana_exception_deposit(deposit_id).await
@@ -3234,14 +3237,14 @@ impl Db {
         approved_by: &str,
         screened_address: Option<&str>,
     ) -> Result<SolanaExceptionDeposit, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let row = sqlx::query(
             "SELECT status, meta FROM oxsum.deposits \
              WHERE deposit_id = $1 AND rail = $2 FOR UPDATE",
         )
         .bind(deposit_id)
         .bind(RAIL_SOLANA)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             return Err(WalletError::NotFound("the deposit is not known".into()));
@@ -3298,7 +3301,7 @@ impl Db {
         .bind(deposit_id)
         .bind(approved_by)
         .bind(&address_screening)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         self.solana_exception_deposit(deposit_id).await
@@ -3359,7 +3362,8 @@ impl Db {
         let tenant_id: String = org.try_get("tenant_id")?;
         let organization_id: Uuid = org.try_get("organization_id")?;
         let wallet = tenants.get(&tenant_id).await?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = wallet.begin_financial().await?;
+        wallet.lock_append_in(&mut tx).await?;
         let row = sqlx::query(
             "SELECT status, amount_minor, payment_ref, facilitator_tx_hash, meta \
              FROM oxsum.deposits \
@@ -3367,7 +3371,7 @@ impl Db {
         )
         .bind(deposit_id)
         .bind(RAIL_SOLANA)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let Some(row) = row else {
             return Err(WalletError::NotFound("the deposit is not known".into()));
@@ -3402,7 +3406,9 @@ impl Db {
         // raced clear answers the standing receipt (`is_new: false`), never
         // a second credit — the same anchor the ordinary credit path books.
         let credit_key = format!("solana:{signature}");
-        let receipt = wallet.top_up(&credit_key, amount_minor, on).await?;
+        let receipt = wallet
+            .top_up_in(&mut tx, &credit_key, amount_minor, on)
+            .await?;
         // `delivered`/`expected` were recorded by the flag under the locked
         // asset's base units; an over-delivery books the opened amount and
         // lands `overpaid`, exactly like the same-day credit would have. A
@@ -3445,7 +3451,7 @@ impl Db {
         .bind(&cleared_at)
         .bind(overpaid)
         .bind(reason.trim())
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?
         .rows_affected();
         if flipped > 0 {
@@ -3463,7 +3469,7 @@ impl Db {
                 }),
             )
             .await?;
-            if let Ok(available) = wallet.available().await {
+            if let Ok(available) = wallet.available_in(tx.connection()).await {
                 Self::clear_balance_low(&mut tx, organization_id, available).await?;
             }
         }
@@ -3600,7 +3606,7 @@ impl Db {
                     .into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         // Re-claim the row: a raced lifecycle write between the read and the
         // verify must not close on stale terms — the refund stays open and
         // the caller re-submits.
@@ -3609,7 +3615,7 @@ impl Db {
              WHERE deposit_id = $1 FOR UPDATE",
         )
         .bind(deposit_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if !still_pending {
             return Err(WalletError::Conflict(
@@ -3631,7 +3637,7 @@ impl Db {
         .bind(deposit_id)
         .bind(RAIL_SOLANA)
         .bind(signature.trim())
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if signature_in_use {
             return Err(WalletError::Conflict(
@@ -3650,7 +3656,7 @@ impl Db {
         )
         .bind(deposit_id)
         .bind(signature.trim())
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .map_err(|e| {
             // A unique violation on deposits_solana_refund_signature means a

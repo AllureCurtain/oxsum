@@ -113,11 +113,8 @@ pub(super) fn excluded(sources: &Sources, ledger: &Ledger) -> Result<BTreeSet<Uu
                 let dispute = origin
                     .and_then(|id| sources.get("disputes", id))
                     .ok_or_else(|| error::invalid("void dispute missing"))?;
-                let entry = *crate::entry_id_for(&format!(
-                    "dispute-recharge/{}",
-                    dispute.id("dispute_id")?
-                ))
-                .as_uuid();
+                let entry =
+                    ledger.event_id(&format!("dispute-recharge/{}", dispute.id("dispute_id")?));
                 dispute.text("state")? == "lost"
                     && amount > 0
                     && ledger

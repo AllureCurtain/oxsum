@@ -1,7 +1,7 @@
 //! Atomic, source-linked per-request credits under current Business authority.
 
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -70,7 +70,7 @@ pub struct RequestCorrection {
 }
 
 async fn authorize(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     token: &str,
     organization: Uuid,
 ) -> Result<(Uuid, Uuid, String), WalletError> {
@@ -81,18 +81,18 @@ async fn authorize(
     let tenant =
         sqlx::query_scalar("SELECT tenant_id FROM oxsum.organizations WHERE organization_id=$1")
             .bind(organization)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
     Ok((business, actor.user_id, tenant))
 }
 
 async fn correction_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     id: Uuid,
 ) -> Result<RequestCorrection, WalletError> {
     let row = sqlx::query("SELECT * FROM oxsum.request_corrections WHERE correction_id=$1")
         .bind(id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
     Ok(RequestCorrection {
         id,
@@ -113,11 +113,11 @@ impl Db {
         token: &str,
         organization: Uuid,
     ) -> Result<Wallet, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let (_, _, tenant) = authorize(&mut tx, token, organization).await?;
-        let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-            .bind(format!("ledger_{tenant}.entries"))
-            .fetch_one(&mut *tx)
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.accounting_accounts a JOIN oxsum.organizations o ON o.organization_id=a.customer_id WHERE o.tenant_id=$1)")
+            .bind(&tenant)
+            .fetch_one(tx.connection())
             .await?;
         if !exists {
             return Err(WalletError::NotFound("source charge not found".into()));
@@ -134,7 +134,7 @@ impl Db {
         source: Uuid,
     ) -> Result<RequestCorrectionPreview, WalletError> {
         let wallet = self.correction_wallet(token, organization).await?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = wallet.begin_financial().await?;
         authorize(&mut tx, token, organization).await?;
         wallet.lock_append_in(&mut tx).await?;
         wallet
@@ -159,7 +159,7 @@ impl Db {
         }
         let wallet = self.correction_wallet(token, organization).await?;
         let detail = serde_json::json!({"organizationId":organization,"request":request});
-        let mut tx = self.pool().begin().await?;
+        let mut tx = wallet.begin_financial().await?;
         let (business, actor, _) = authorize(&mut tx, token, organization).await?;
         if let Some(id) = authority::replay(
             &mut tx,
@@ -199,9 +199,9 @@ impl Db {
             .append_request_correction_in(&mut tx, mutation.id, &source, request, actor, booked_on)
             .await?;
         sqlx::query("INSERT INTO oxsum.request_corrections (correction_id,organization_id,source_entry_id,source_hash,entry_id,content_hash,amount_minor,reason,actor_id,booked_on) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
-            .bind(mutation.id).bind(organization).bind(request.source_entry_id).bind(&source.source_hash).bind(receipt.entry_id.as_uuid()).bind(receipt.content_hash.to_hex()).bind(request.amount_minor).bind(&request.reason).bind(actor).bind(booked_on).execute(&mut *tx).await?;
+            .bind(mutation.id).bind(organization).bind(request.source_entry_id).bind(&source.source_hash).bind(receipt.entry_id.as_uuid()).bind(receipt.content_hash.to_hex()).bind(request.amount_minor).bind(&request.reason).bind(actor).bind(booked_on).execute(tx.connection()).await?;
         sqlx::query("INSERT INTO oxsum.finance_audit (audit_id,business_id,actor_user_id,action,target,detail,idempotency_key) VALUES ($1,$2,$3,'request.correct',$4,$5,$6)")
-            .bind(mutation.id).bind(business).bind(actor).bind(request.source_entry_id.to_string()).bind(&detail).bind(format!("request-correction:{}",mutation.id)).execute(&mut *tx).await?;
+            .bind(mutation.id).bind(business).bind(actor).bind(request.source_entry_id.to_string()).bind(&detail).bind(format!("request-correction:{}",mutation.id)).execute(tx.connection()).await?;
         let result = correction_in(&mut tx, mutation.id).await?;
         tx.commit().await?;
         Ok(result)

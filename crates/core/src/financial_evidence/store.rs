@@ -1,8 +1,8 @@
 //! Customer-scoped Merkle persistence using the established pure node algorithm.
 use doubleentry::merkle::{MerkleAccumulator, nodes};
-use doubleentry::{Hash, InclusionProof, TreeHead};
+use doubleentry::{ConsistencyProof, Hash, InclusionProof, TreeHead};
 use oxsum_verify::accounting::{Context, Record};
-use sqlx::Row;
+use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::accounting::{AccountingScope, FinancialOp};
@@ -46,6 +46,13 @@ pub(crate) async fn head_in(
     op: &mut FinancialOp,
     scope: AccountingScope,
 ) -> Result<TreeHead, WalletError> {
+    head_on(op.connection(), scope).await
+}
+
+pub(crate) async fn head_on(
+    connection: &mut PgConnection,
+    scope: AccountingScope,
+) -> Result<TreeHead, WalletError> {
     let (size, root): (i64, Vec<u8>) = sqlx::query_as(
         "SELECT size,root FROM oxsum.financial_evidence_streams \
         WHERE business_id=$1 AND customer_id=$2 AND stream_id=$3",
@@ -53,7 +60,7 @@ pub(crate) async fn head_in(
     .bind(scope.business)
     .bind(scope.customer)
     .bind(stream_id(scope))
-    .fetch_one(op.connection())
+    .fetch_one(connection)
     .await?;
     Ok(TreeHead {
         size: u64::try_from(size).map_err(invalid)?,
@@ -167,25 +174,76 @@ pub(crate) async fn append_in(
     Ok(accumulator.head())
 }
 
+#[cfg(test)]
 pub(crate) async fn inclusion_in(
     op: &mut FinancialOp,
     scope: AccountingScope,
     position: u64,
     size: u64,
 ) -> Result<InclusionProof, WalletError> {
-    let head = head_in(op, scope).await?;
-    if size > head.size {
+    inclusion_on(op.connection(), scope, position, size).await
+}
+
+pub(crate) async fn inclusion_on(
+    connection: &mut PgConnection,
+    scope: AccountingScope,
+    position: u64,
+    size: u64,
+) -> Result<InclusionProof, WalletError> {
+    check_prefix(connection, scope, size).await?;
+    let plan = nodes::InclusionPlan::new(position, size).map_err(invalid)?;
+    plan.assemble(&read_nodes(connection, scope, plan.nodes()).await?)
+        .map_err(invalid)
+}
+
+pub(crate) async fn head_at_on(
+    connection: &mut PgConnection,
+    scope: AccountingScope,
+    size: u64,
+) -> Result<TreeHead, WalletError> {
+    check_prefix(connection, scope, size).await?;
+    let plan = nodes::RootPlan::new(size);
+    let root = plan
+        .assemble(&read_nodes(connection, scope, plan.nodes()).await?)
+        .map_err(invalid)?;
+    Ok(TreeHead { size, root })
+}
+
+pub(crate) async fn consistency_on(
+    connection: &mut PgConnection,
+    scope: AccountingScope,
+    from: u64,
+    to: u64,
+) -> Result<ConsistencyProof, WalletError> {
+    check_prefix(connection, scope, to).await?;
+    let plan = nodes::ConsistencyPlan::new(from, to).map_err(invalid)?;
+    plan.assemble(&read_nodes(connection, scope, plan.nodes()).await?)
+        .map_err(invalid)
+}
+
+async fn check_prefix(
+    connection: &mut PgConnection,
+    scope: AccountingScope,
+    size: u64,
+) -> Result<(), WalletError> {
+    if size > head_on(connection, scope).await?.size {
         return Err(invalid("proof prefix exceeds committed stream"));
     }
-    let plan = nodes::InclusionPlan::new(position, size).map_err(invalid)?;
-    let indices = plan
-        .nodes()
+    Ok(())
+}
+
+async fn read_nodes(
+    connection: &mut PgConnection,
+    scope: AccountingScope,
+    indices: &[u64],
+) -> Result<Vec<Hash>, WalletError> {
+    let indices = indices
         .iter()
         .map(|n| i64::try_from(*n).map_err(invalid))
         .collect::<Result<Vec<_>, _>>()?;
     let rows:Vec<(i64,Vec<u8>)>=sqlx::query_as("SELECT node_index,digest FROM oxsum.financial_evidence_nodes WHERE stream_id=$1 AND node_index=ANY($2)")
-        .bind(stream_id(scope)).bind(&indices).fetch_all(op.connection()).await?;
-    let hashes = indices
+        .bind(stream_id(scope)).bind(&indices).fetch_all(connection).await?;
+    indices
         .iter()
         .map(|index| {
             rows.iter()
@@ -193,6 +251,5 @@ pub(crate) async fn inclusion_in(
                 .ok_or_else(|| invalid("missing proof node"))
                 .and_then(|(_, b)| hash(b.clone()))
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    plan.assemble(&hashes).map_err(invalid)
+        .collect()
 }

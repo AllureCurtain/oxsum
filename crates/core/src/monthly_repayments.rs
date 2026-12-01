@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -46,7 +46,7 @@ pub struct BusinessMonthlyPaymentResult {
 }
 
 async fn authorize(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     token: &str,
     customer: Uuid,
     statement: Uuid,
@@ -56,7 +56,7 @@ async fn authorize(
         authority::require_capability(tx, business, token, BusinessCapability::FundsWrite).await?;
     let account = customers::customer(tx, business, customer).await?;
     let tenant: Option<String> = sqlx::query_scalar("SELECT o.tenant_id FROM oxsum.organizations o JOIN oxsum.statements s USING(organization_id) WHERE o.organization_id=$1 AND s.statement_id=$2")
-        .bind(customer).bind(statement).fetch_optional(&mut **tx).await?;
+        .bind(customer).bind(statement).fetch_optional(tx.connection()).await?;
     Ok((
         business,
         actor.user_id,
@@ -66,12 +66,12 @@ async fn authorize(
 }
 
 async fn result_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     id: Uuid,
 ) -> Result<BusinessMonthlyPaymentResult, WalletError> {
     let row = sqlx::query("SELECT * FROM oxsum.monthly_repayments WHERE mutation_id=$1")
         .bind(id)
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
     Ok(BusinessMonthlyPaymentResult {
         id,
@@ -110,7 +110,7 @@ impl Db {
         }
         let action = "business.customer.monthly_payment";
         let detail = json!({"organizationId":customer,"statementId":statement,"request":request});
-        let mut preflight = self.pool().begin().await?;
+        let mut preflight = crate::FinancialOp::begin(self.pool()).await?;
         let (business, actor, tenant, state) =
             authorize(&mut preflight, token, customer, statement).await?;
         if let Some(id) = authority::replay(
@@ -132,7 +132,7 @@ impl Db {
         }
         preflight.commit().await?;
         let wallet = tenants.get(&tenant).await?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = wallet.begin_financial().await?;
         let (business, actor, _, state) = authorize(&mut tx, token, customer, statement).await?;
         if let Some(id) = authority::replay(
             &mut tx,
@@ -174,7 +174,7 @@ impl Db {
             .await?;
         sqlx::query("INSERT INTO oxsum.monthly_repayments(mutation_id,organization_id,statement_id,amount_minor,reference,entry_id,content_hash) VALUES($1,$2,$3,$4,$5,$6,$7)")
             .bind(mutation.id).bind(customer).bind(statement).bind(request.amount_minor).bind(&request.reference)
-            .bind(receipt.entry_id.as_uuid()).bind(receipt.content_hash.to_hex()).execute(&mut *tx).await
+            .bind(receipt.entry_id.as_uuid()).bind(receipt.content_hash.to_hex()).execute(tx.connection()).await
             .map_err(manual_receipts::payment_reference_error)?;
         let result = result_in(&mut tx, mutation.id).await?;
         tx.commit().await?;

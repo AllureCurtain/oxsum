@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 //! The `oxsum` binary: configuration, database open and the HTTP server.
 
 use std::net::SocketAddr;
@@ -13,6 +14,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A missing file is not an error: deployments pass real environment variables instead,
     // and real variables always win over the file.
     dotenvy::dotenv().ok();
+    oxsum_server::baseline::init()?;
 
     // Preflight needs only database configuration. Run before telemetry,
     // provider configuration and migrations so it has no external side effects
@@ -55,6 +57,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    if std::env::args().nth(1).as_deref() == Some("seed") && !demo_seed_enabled() {
+        return Err(
+            "refusing to seed: OXSUM_DEMO_SEED is not set to true — demo data is \
+                 opt-in, and a production deployment must never carry it"
+                .into(),
+        );
+    }
+
     let database_url = required_env("DATABASE_URL")?;
     // Mutable while the boot's mint audit fills the whitelist's on-chain
     // decimals into the rail's terms — nothing else shares the `Arc` yet.
@@ -63,7 +73,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // One pool for the whole database, shared by every tenant. Each PostgreSQL connection
     // is a backend process, so this number is the process's whole connection budget rather
     // than a per-tenant allowance; see docs/decisions.md, "all tenants share one connection
-    // pool". Tenants are told apart by `search_path`, pinned per transaction, not by pool.
+    // pool". Customers are resolved through immutable shared account mappings.
+    // Cala holds two LISTEN slots; Jobs also owns a separate pool of at most four.
     let max_connections = pool_size()?;
     let db = Db::connect(&database_url, max_connections).await?;
     tracing::info!(%max_connections, "database pool ready");
@@ -80,10 +91,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    // oxsum's own tables (users, organizations, memberships, API keys, channels and their prices)
-    // before anything else: a registration or a seed that arrives first must find them.
-    db.migrate().await?;
-    tracing::info!("oxsum schema ready");
+    // Deployment migration runs separately with its privileged database role.
+    // Refuse incompatible accounting before starting listeners or workers.
+    if db.applied_schema_version().await?.as_deref() != Some(Db::latest_schema_version()) {
+        return Err(
+            "database schema is not current; run --migrate-only with the migration role".into(),
+        );
+    }
+    db.start_accounting().await?;
+    tracing::info!("accounting runtime ready");
 
     // Every whitelisted SPL mint is audited on-chain before the rail serves
     // traffic (issues #1129, #1140, #1182): the mint's own decimals replace
@@ -109,13 +125,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             // used yet: a deployment that already holds organizations is a
             // production one, and the seed must refuse to touch it rather than
             // silently drop demo rows into live books (issue #619).
-            if !demo_seed_enabled() {
-                return Err(
-                    "refusing to seed: OXSUM_DEMO_SEED is not set to true — demo data is \
-                     opt-in, and a production deployment must never carry it"
-                        .into(),
-                );
-            }
             if db.any_organizations().await? {
                 return Err(
                     "refusing to seed: the database already holds organizations — demo data \
@@ -165,8 +174,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // client's connection pool, cloned (an `Arc`, not a second pool) — instead
     // of each pass opening its own pool to the same endpoints.
     let jobs_http = oxsum_server::jobs::http_client();
-    let _jobs_worker = oxsum_server::jobs::spawn_worker(
-        db,
+    let jobs_shutdown = tokio_util::sync::CancellationToken::new();
+    let mut jobs_worker = oxsum_server::jobs::spawn_worker_with_shutdown(
+        db.clone(),
         oxsum_server::jobs::JobContext {
             hold_timeout: config.hold_timeout(),
             metrics: metrics.clone(),
@@ -196,6 +206,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             // `OXSUM_SOLANA_*` set schedules no `solana-deposits` runs.
             solana: config.solana().map(|v| Arc::new(v.clone())),
         },
+        jobs_shutdown.clone(),
     );
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(%addr, "oxsum listening");
@@ -210,6 +221,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             secs = SHUTDOWN_GRACE.as_secs(),
             "shutdown drain timed out; exiting with connections still open"
         ),
+    }
+    jobs_shutdown.cancel();
+    if tokio::time::timeout(Duration::from_secs(5), &mut jobs_worker)
+        .await
+        .is_err()
+    {
+        jobs_worker.abort();
+        let _ = jobs_worker.await;
+        tracing::warn!("domain worker drain timed out; durable work remains recoverable");
+    }
+    match tokio::time::timeout(Duration::from_secs(5), db.stop_accounting()).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::warn!(%error, "accounting jobs drain failed"),
+        Err(_) => tracing::warn!("accounting jobs drain timed out"),
     }
     // Serving is over: flush whatever the batch exporter still holds. Without
     // the endpoint this is `None` and the process exits exactly as before.

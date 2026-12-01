@@ -349,17 +349,12 @@ pub fn verify_usage_report_js(
     json: &str,
     expected_end_user: &str,
     key_json: Option<String>,
+    expected_origin: Option<String>,
 ) -> Result<String, JsError> {
-    // The origin is named inside the signed note, not supplied by the caller —
-    // the report names its own ledger, so a report for another tenant answers
-    // under its own origin rather than silently inheriting this one.
-    let origin = serde_json::from_str::<serde_json::Value>(json)
-        .map_err(|_| JsError::new("the report did not parse as JSON"))?
-        .get("note")
-        .and_then(|v| v.as_str())
-        .and_then(|note| doubleentry::witness::SignedTreeHead::parse(note).ok())
-        .map(|parsed| parsed.origin.as_str().to_owned())
-        .unwrap_or_default();
+    let origin = match expected_origin {
+        Some(origin) => origin,
+        None => artifact_origin(json)?,
+    };
 
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -408,14 +403,12 @@ pub fn verify_evidence_bundle_js(
     json: &str,
     expected_organization: &str,
     key_json: Option<String>,
+    expected_origin: Option<String>,
 ) -> Result<String, JsError> {
-    let origin = serde_json::from_str::<serde_json::Value>(json)
-        .map_err(|_| JsError::new("the bundle did not parse as JSON"))?
-        .get("note")
-        .and_then(|v| v.as_str())
-        .and_then(|note| doubleentry::witness::SignedTreeHead::parse(note).ok())
-        .map(|parsed| parsed.origin.as_str().to_owned())
-        .unwrap_or_default();
+    let origin = match expected_origin {
+        Some(origin) => origin,
+        None => artifact_origin(json)?,
+    };
 
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -512,6 +505,156 @@ pub fn verify_accounting_evidence_js(
             Ok(()) => verdict(
                 true,
                 "accounting record matches retained scope and hash and is included",
+            ),
+            Err(error) => verdict(false, error.to_string()),
+        },
+    )
+}
+
+// Compatibility wrappers may check self-consistency without an external origin.
+// An explicit retained origin takes precedence and is required for identity trust.
+fn artifact_origin(json: &str) -> Result<String, JsError> {
+    let value: serde_json::Value =
+        serde_json::from_str(json).map_err(|e| JsError::new(&e.to_string()))?;
+    if let Some(note) = value.get("note").and_then(|v| v.as_str()) {
+        return doubleentry::witness::SignedTreeHead::parse(note)
+            .map(|note| note.origin.as_str().to_owned())
+            .map_err(|e| JsError::new(&e.to_string()));
+    }
+    let event = value
+        .get("marker")
+        .and_then(|v| v.get("entry"))
+        .or_else(|| {
+            value
+                .get("entries")
+                .and_then(|v| v.get(0))
+                .and_then(|v| v.get("entry"))
+        });
+    match event.filter(|v| v.get("protocol").is_some()) {
+        Some(value) => {
+            let event: crate::accounting::EvidenceEvent =
+                serde_json::from_value(value.clone()).map_err(|e| JsError::new(&e.to_string()))?;
+            event
+                .content_hash()
+                .map_err(|e| JsError::new(&e.to_string()))?;
+            Ok(event.record.origin())
+        }
+        None => Ok(String::new()), // Retained unsigned legacy artifact only.
+    }
+}
+
+/// Verify the complete evidence envelope, including commercial facts, against
+/// retained customer identity, hash and head. JSON strings preserve exact integers.
+#[wasm_bindgen(js_name = verifyAccountingEvent)]
+pub fn verify_accounting_event_js(
+    event_json: &str,
+    origin: &str,
+    customer: &str,
+    retained_hash: &str,
+    proof_json: &str,
+    head_json: &str,
+) -> Result<String, JsError> {
+    let event: crate::accounting::EvidenceEvent =
+        serde_json::from_str(event_json).map_err(|e| JsError::new(&e.to_string()))?;
+    if let Err(error) = event.content_hash() {
+        return Ok(verdict(false, error.to_string()));
+    }
+    verify_accounting_evidence_js(
+        &serde_json::to_string(&event.record).map_err(|e| JsError::new(&e.to_string()))?,
+        origin,
+        customer,
+        retained_hash,
+        proof_json,
+        head_json,
+    )
+}
+
+/// Verify a bounded full-history page at an independently retained prefix.
+#[wasm_bindgen(js_name = verifyAccountingEventPage)]
+pub fn verify_accounting_event_page_js(
+    json: &str,
+    origin: &str,
+    head_json: &str,
+) -> Result<String, JsError> {
+    let page: crate::accounting::EventPage =
+        serde_json::from_str(json).map_err(|e| JsError::new(&e.to_string()))?;
+    let head: TreeHead =
+        serde_json::from_str(head_json).map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(match page.verify(origin, &head) {
+        Ok(()) => verdict(true, "complete contiguous accounting page verifies"),
+        Err(error) => verdict(false, error.to_string()),
+    })
+}
+
+/// Check a period marker at an externally retained head. `history_json`, when
+/// supplied, is every EvidenceEvent from genesis through seal.treeHead.size.
+/// Without it the verdict covers checkpoint attestation only, not recomputation.
+#[wasm_bindgen(js_name = verifyAccountingPeriod)]
+pub fn verify_accounting_period_js(
+    json: &str,
+    origin: &str,
+    head_json: &str,
+    history_json: Option<String>,
+) -> Result<String, JsError> {
+    let export: crate::accounting::PeriodExport =
+        serde_json::from_str(json).map_err(|e| JsError::new(&e.to_string()))?;
+    let head: TreeHead =
+        serde_json::from_str(head_json).map_err(|e| JsError::new(&e.to_string()))?;
+    if let Err(error) = export.verify(origin, &head) {
+        return Ok(verdict(false, error.to_string()));
+    }
+    if let Some(history) = history_json {
+        let events: Vec<crate::accounting::EvidenceEvent> =
+            serde_json::from_str(&history).map_err(|e| JsError::new(&e.to_string()))?;
+        return Ok(match export.seal.verify_complete_history(&events) {
+            Ok(()) => verdict(true, "period marker and complete balance history verify"),
+            Err(error) => verdict(false, error.to_string()),
+        });
+    }
+    Ok(verdict(
+        true,
+        "period checkpoint attestation verifies; balance history was not recomputed",
+    ))
+}
+
+/// Recompute balances using an independently trusted previous seal and every
+/// subsequent included event. Period membership still requires genesis history.
+#[wasm_bindgen(js_name = verifyAccountingContinuation)]
+pub fn verify_accounting_continuation_js(
+    json: &str,
+    origin: &str,
+    head_json: &str,
+    previous_json: &str,
+    events_json: &str,
+) -> Result<String, JsError> {
+    let export: crate::accounting::PeriodExport =
+        serde_json::from_str(json).map_err(|e| JsError::new(&e.to_string()))?;
+    let head: TreeHead =
+        serde_json::from_str(head_json).map_err(|e| JsError::new(&e.to_string()))?;
+    let previous: crate::accounting::PeriodSeal =
+        serde_json::from_str(previous_json).map_err(|e| JsError::new(&e.to_string()))?;
+    let rows: Vec<crate::accounting::EventInclusion> =
+        serde_json::from_str(events_json).map_err(|e| JsError::new(&e.to_string()))?;
+    if let Err(error) = export.verify(origin, &head) {
+        return Ok(verdict(false, error.to_string()));
+    }
+    for row in &rows {
+        if let Err(error) = row.verify(&export.seal.tree_head) {
+            return Ok(verdict(false, error.to_string()));
+        }
+    }
+    let events = rows
+        .into_iter()
+        .map(|row| (row.entry, row.proof))
+        .collect::<Vec<_>>();
+    Ok(
+        match export
+            .seal
+            .verify_balances_from_checkpoint(&previous, &events)
+        {
+            Ok(()) => verdict(
+                true,
+                "balances recomputed from trusted checkpoint; period membership needs full history",
             ),
             Err(error) => verdict(false, error.to_string()),
         },

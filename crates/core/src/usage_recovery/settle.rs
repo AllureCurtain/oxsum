@@ -24,15 +24,16 @@ impl Db {
             .ok_or_else(conflict)?;
         let org = self.organization_by_id(claim.organization_id).await?;
         let wallet = tenants.get(&org.tenant_id).await?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = wallet.begin_financial().await?;
         wallet.lock_key_settlement_in(&mut tx, terms.key_id).await?;
+        wallet.lock_append_in(&mut tx).await?;
         let row =
             sqlx::query("SELECT * FROM oxsum.usage_recovery WHERE operation_id=$1 FOR UPDATE")
                 .bind(claim.operation_id)
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
         let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
         if row
             .try_get::<Option<OffsetDateTime>, _>("closed_at")?
@@ -85,7 +86,7 @@ impl Db {
             billable,
         )?;
         if billable && !waived.is_empty() && claim.needs_lookup && !unavailable && now < deadline {
-            sqlx::query("UPDATE oxsum.usage_recovery SET observed=$2,claim_token=NULL,claim_until=NULL,next_lookup_at=LEAST(deadline,clock_timestamp()+interval '15 seconds'),lookup_attempts=lookup_attempts+1 WHERE operation_id=$1").bind(claim.operation_id).bind(serde_json::to_value(&observed).map_err(crate::error::invalid)?).execute(&mut *tx).await?;
+            sqlx::query("UPDATE oxsum.usage_recovery SET observed=$2,claim_token=NULL,claim_until=NULL,next_lookup_at=LEAST(deadline,clock_timestamp()+interval '15 seconds'),lookup_attempts=lookup_attempts+1 WHERE operation_id=$1").bind(claim.operation_id).bind(serde_json::to_value(&observed).map_err(crate::error::invalid)?).execute(tx.connection()).await?;
             tx.commit().await?;
             return Ok(None);
         }
@@ -114,7 +115,7 @@ impl Db {
         usage.usage_details = Some(
             serde_json::json!({"providerEvidence":{"observed":observed,"waived":waived,"terminalObservation":terminal,"closeReason":close_reason,"policyDigest":terms.selection.policy.as_ref().map(|p|&p.digest)}}),
         );
-        let draw=sqlx::query("SELECT subscription_id,period_id,drawn_minor FROM oxsum.subscription_draws WHERE hold_key=$1").bind(&terms.hold_key).fetch_optional(&mut *tx).await?;
+        let draw=sqlx::query("SELECT subscription_id,period_id,drawn_minor FROM oxsum.subscription_draws WHERE hold_key=$1").bind(&terms.hold_key).fetch_optional(tx.connection()).await?;
         let sub = draw
             .map(|d| -> Result<_, WalletError> {
                 Ok((
@@ -178,7 +179,7 @@ impl Db {
             "SELECT experiment FROM oxsum.usage_recovery_attempts WHERE operation_id=$1",
         )
         .bind(claim.operation_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .flatten();
         let experiment_id = experiment
@@ -252,7 +253,7 @@ impl Db {
         let held: i64 =
             sqlx::query_scalar("SELECT wallet_minor FROM oxsum.open_holds WHERE hold_key=$1")
                 .bind(&terms.hold_key)
-                .fetch_one(&mut *tx)
+                .fetch_one(tx.connection())
                 .await?;
         if held > 0 {
             wallet
@@ -276,7 +277,7 @@ impl Db {
                 )
                 .await?;
         }
-        let closed=sqlx::query("UPDATE oxsum.request_operations SET state=$3,charged_minor=$4,outcome_kind=$5,completed_at=$6,updated_at=$6,leased_until=NULL WHERE operation_id=$1 AND lease_owner=$2 AND state IN ('leased','running')").bind(claim.operation_id).bind(claim.token.to_string()).bind(if terminal=="cancelled" {"cancelled"}else if terminal=="answered" && billable{"succeeded"}else{"failed"}).bind(charged).bind(kind.as_str()).bind(now).execute(&mut *tx).await?;
+        let closed=sqlx::query("UPDATE oxsum.request_operations SET state=$3,charged_minor=$4,outcome_kind=$5,completed_at=$6,updated_at=$6,leased_until=NULL WHERE operation_id=$1 AND lease_owner=$2 AND state IN ('leased','running')").bind(claim.operation_id).bind(claim.token.to_string()).bind(if terminal=="cancelled" {"cancelled"}else if terminal=="answered" && billable{"succeeded"}else{"failed"}).bind(charged).bind(kind.as_str()).bind(now).execute(tx.connection()).await?;
         if closed.rows_affected() != 1 {
             return Err(conflict());
         }
@@ -284,7 +285,7 @@ impl Db {
             "SELECT supplier_price FROM oxsum.usage_recovery_attempts WHERE operation_id=$1",
         )
         .bind(claim.operation_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         let supplier_cost = if let Some(supplier) = supplier {
             let price: crate::Price = serde_json::from_value(supplier.try_get("supplier_price")?)
@@ -302,7 +303,9 @@ impl Db {
             channel: route.channel.clone(),
             price_version: route.price_version,
             kind,
-            entry_id: *wallet::entry_id_for(&wallet::settlement_key_for(&terms.hold_key)).as_uuid(),
+            entry_id: *wallet
+                .event_id_for(&wallet::settlement_key_for(&terms.hold_key))
+                .as_uuid(),
             status: kind.status().into(),
             failure_reason: Some(reason),
             usage,
@@ -317,13 +320,13 @@ impl Db {
             },
             upstream_attempts: i64::from(attempt_id.is_some()),
         };
-        let available = wallet.available_in(&mut tx).await?;
+        let available = wallet.available_in(tx.connection()).await?;
         self.record_usage_in(&mut tx, &usage_row, Some(available))
             .await?;
         // Presence-aware provenance does not manufacture zero for a missing side.
-        sqlx::query("UPDATE oxsum.usage_records SET provider_input_tokens=$2,provider_output_tokens=$3 WHERE request_id=$1").bind(claim.operation_id.to_string()).bind(observed.input).bind(observed.output).execute(&mut *tx).await?;
-        sqlx::query("UPDATE oxsum.usage_recovery SET observed=$2,closed_at=$3,close_reason=$4,waived=$5,supplier_cost_minor=$6,claim_until=NULL WHERE operation_id=$1").bind(claim.operation_id).bind(serde_json::to_value(&observed).map_err(crate::error::invalid)?).bind(now).bind(close_reason).bind(serde_json::to_value(&waived).map_err(crate::error::invalid)?).bind(supplier_cost).execute(&mut *tx).await?;
-        sqlx::query("UPDATE oxsum.request_attempts SET completed_at=COALESCE(completed_at,$2),usage_json=$3,status=CASE WHEN status='refused' THEN status WHEN $4 THEN 'answered' ELSE 'unreachable' END,error=COALESCE(error,$5) WHERE attempt_id=$1").bind(attempt_id).bind(now).bind(serde_json::to_value(&observed).map_err(crate::error::invalid)?).bind(observed.eligible).bind(if terminal=="worker_lost" {Some("worker lost; external execution and consumption unknown")}else{None}).execute(&mut *tx).await?;
+        sqlx::query("UPDATE oxsum.usage_records SET provider_input_tokens=$2,provider_output_tokens=$3 WHERE request_id=$1").bind(claim.operation_id.to_string()).bind(observed.input).bind(observed.output).execute(tx.connection()).await?;
+        sqlx::query("UPDATE oxsum.usage_recovery SET observed=$2,closed_at=$3,close_reason=$4,waived=$5,supplier_cost_minor=$6,claim_until=NULL WHERE operation_id=$1").bind(claim.operation_id).bind(serde_json::to_value(&observed).map_err(crate::error::invalid)?).bind(now).bind(close_reason).bind(serde_json::to_value(&waived).map_err(crate::error::invalid)?).bind(supplier_cost).execute(tx.connection()).await?;
+        sqlx::query("UPDATE oxsum.request_attempts SET completed_at=COALESCE(completed_at,$2),usage_json=$3,status=CASE WHEN status='refused' THEN status WHEN $4 THEN 'answered' ELSE 'unreachable' END,error=COALESCE(error,$5) WHERE attempt_id=$1").bind(attempt_id).bind(now).bind(serde_json::to_value(&observed).map_err(crate::error::invalid)?).bind(observed.eligible).bind(if terminal=="worker_lost" {Some("worker lost; external execution and consumption unknown")}else{None}).execute(tx.connection()).await?;
         self.clear_open_hold_in(&mut tx, &terms.hold_key).await?;
         tx.commit().await?;
         let log = crate::RequestLogRow {

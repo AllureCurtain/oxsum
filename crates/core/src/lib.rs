@@ -1,16 +1,18 @@
 //! oxsum domain layer.
 //!
-//! A tenant is an organization: its balance, its ledger and its API keys. One organization
-//! maps to one PostgreSQL schema (`ledger_<tenant_id>`) and one doubleentry ledger, so each
-//! ledger has its own log, Merkle tree and idempotency-key space — physical isolation, not
-//! filtering. oxsum's own tables (users, organizations, memberships, API keys, channels and
-//! their prices, open holds, usage records) live in one `oxsum` schema, outside the ledgers;
-//! see [`Db`].
+//! A tenant is an authorized personal or team customer account. Cala owns all
+//! monetary entries and balances in shared physical tables. Scoped immutable
+//! mappings bind accounts to Business/customer identities; financial operations
+//! commit domain state, actual-effect evidence and Merkle updates together.
+//! Customer provisioning adds rows, never schemas. Pure verification lives in
+//! oxsum-verify and has no database or Cala runtime dependency.
 
 #[cfg(test)]
 extern crate self as oxsum_core;
 
 mod accounting;
+#[cfg(feature = "test-fixtures")]
+pub use accounting::test_fixtures;
 mod adapters;
 mod anomaly;
 mod audit;
@@ -124,8 +126,14 @@ mod wallet;
 mod webhooks;
 mod x402;
 
+pub use accounting::FinancialOp;
 pub use bundles::{
     BundleMutation, BundleOffer, BundlePublishRequest, BundleRetireRequest, BundleTerms,
+};
+pub use error::StorageError;
+pub use oxsum_verify::accounting::{
+    EventPage as AccountingEventPage, EventView, PROTOCOL as ACCOUNTING_EVIDENCE_PROTOCOL,
+    PeriodExport, PeriodSeal,
 };
 
 pub use adapters::{

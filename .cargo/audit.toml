@@ -12,6 +12,13 @@
 
 [advisories]
 ignore = [
+    # rkyv 0.7.46 — retained only as rust_decimal's optional archive feature in
+    # the unified Cala/SQLx lockfile. oxsum does not enable that feature or decode
+    # rkyv archives. check-release-dependencies.py rejects any normal/build path
+    # into the server on every target before this exclusion is applied. Revisit
+    # when the upstream optional dependency moves to the patched 0.8 line.
+    "RUSTSEC-2026-0235",
+
     # SQLite C CVE-2026-119375. Present only in the vendored engine's optional
     # sqlite backend (sqlx-sqlite 0.8.6 -> libsqlite3-sys 0.30.1). The released
     # oxsum server supports PostgreSQL only. CI checks the actual server graph

@@ -20,7 +20,7 @@ oxsum-web = { path = "crates/web" }
 # The `witness` feature enables doubleentry's witness module (tree-head notes and Ed25519
 # signing), which the operator uses to sign ledger heads. The module is used as a dependency;
 # `crates/doubleentry` itself is not modified.
-doubleentry = { path = "crates/doubleentry", features = ["postgres", "serde", "witness"] }
+doubleentry = { path = "crates/doubleentry", default-features = false, features = ["serde", "witness"] }
 
 axum = "0.8"
 # Per-suite scratch databases for integration tests (issue #226): created on
@@ -37,14 +37,13 @@ bs58 = "0.5"
 # SHA-256 digest that does *not* decompress to a curve point. Pulled in
 # directly (rather than through ed25519-dalek's private re-export) so the
 # Squads vault-PDA derivation is explicit about the curve check it relies on
-# (issue #1143). On 5.x while ed25519-dalek still resolves the 4.x line — the
-# derivation only reads `CompressedEdwardsY::decompress`, identical across the
-# major, so the duplicate is the cheap side of the split.
-curve25519-dalek = { version = "5", default-features = false, features = ["alloc"] }
+# (issue #1143). Keep it on the patched 5.1 line used by ed25519-dalek 3 so the
+# dependency graph has no vulnerable curve implementation.
+curve25519-dalek = { version = "5.1", default-features = false, features = ["alloc"] }
 # Signed spend mandates (issue #262): Ed25519 over the mandate's canonical body.
 # Same crate doubleentry's witness feature already resolves; no `rand_core`, so
 # seeds stay caller-supplied and the signing path deterministic.
-ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
 dotenvy = "0.15"
 # Server-rendered /verify and the public bill page (crates/web). The React
 # dashboard replaced the Topcoat and Leptos console (issue #256); Topcoat
@@ -102,6 +101,7 @@ async-stream = "0.3"
 # Local token estimation, on the interruption path only; the vocabulary is built in.
 tiktoken-rs = "0.12"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "signal", "net"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }

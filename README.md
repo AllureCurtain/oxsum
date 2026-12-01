@@ -17,6 +17,11 @@ Before an admitted model call, oxsum reserves the applicable upper bound, then s
 
 Rust stable at or above the workspace MSRV 1.98, and Docker with Compose. `.env.example` already points `DATABASE_URL` at the database `compose.yaml` creates. The server loads `.env` when the file is present.
 
+The Cala integration branch is a fresh-database candidate. It refuses the old
+per-customer ledger layout and does not migrate existing financial history.
+Read [the integration status](docs/cala-integration/p2-progress.md) before using
+this branch; no release acceptance or deployment is implied.
+
 ### The process is up
 
 ```bash
@@ -24,6 +29,7 @@ git clone https://github.com/AllureCurtain/oxsum.git
 cd oxsum
 cp .env.example .env
 docker compose up -d
+cargo run -p oxsum-server -- --migrate-only
 cargo run -p oxsum-server
 ```
 
@@ -64,7 +70,7 @@ bash scripts/check-verify-consumer.sh
 
 - **LLM usage-based billing.** Reserve an upper bound, settle recorded usage, and release unused credit. Unknown usage, estimation, and capped settlement stay explicit outcomes. Amounts are integers in minor units (1 credit = 1,000,000).
 - **OpenAI-compatible gateway.** `POST /v1/chat/completions` and `POST /v1/responses`, plus Anthropic Messages, Gemini, embeddings, and rerank on the surfaces documented in [docs/integrations.md](docs/integrations.md). Point an official SDK at this deployment's `/v1`.
-- **Double-entry ledger and Merkle log.** The ledger engine is [doubleentry](https://github.com/hupe1980/doubleentry) (MIT OR Apache-2.0), vendored in `crates/doubleentry`. oxsum adds the wallet, sale terms, and proof bundles on top.
+- **Double-entry accounting and customer evidence.** Embedded Cala 0.37.0 owns monetary entries and balances. oxsum commits scoped business effects and a separate Merkle evidence stream in the same transaction. Pure doubleentry primitives remain for canonical/Merkle/signature checks.
 - **Business portal and customer accounts.** The React app is served at `/app`, in English and 中文, and release builds embed it in the binary. Legacy `/dashboard`, auth, and `/admin` paths redirect there. `/verify` stays server-rendered. With the WASM assets installed, the browser runs the verifier that shipped with that server; otherwise the form checks on the server.
 - **Collection rails.** Stripe, Airwallex, and Hyperswitch checkouts, redemption codes, and staff-recorded receipts. `POST /api/v1/topups` refuses customer self-credit. A checkout response is not payment success; signed provider events and purpose-specific fulfillment establish what an order funded. The [rail matrix](docs/rails.md) separates local fixtures from provider and live-money evidence.
 - **Embeddable metering.** Owner-issued credentials with explicit scopes can reserve and settle events that never passed through the gateway. The embedded application lifecycle is part of [#725](https://github.com/AllureCurtain/oxsum/issues/725); a scoped API existing in this tree is not a claim that every planned endpoint is already accepted.
@@ -85,10 +91,10 @@ one Rust process (axum)
 oxsum-core  ──relay──►  upstream model provider
         │
         ▼
-doubleentry     double-entry bookkeeping and the Merkle log
+Cala + oxsum    accounting entries/balances + atomic customer evidence
         │
         ▼
-PostgreSQL 17   one ledger schema per organization, plus shared oxsum tables
+PostgreSQL 17   shared Cala, jobs/outbox and oxsum tables; customer rows only
 ```
 
 Domain logic lives in `crates/core`. The gateway does protocol and orchestration. `crates/verify` is the pure checker, shared with the browser and kept wasm32-clean. More detail is in [docs/architecture.md](docs/architecture.md).

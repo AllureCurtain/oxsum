@@ -1,7 +1,7 @@
 //! Published bundle versions own purchased credit, promotional credit and expiry.
 use crate::{BusinessCapability, Db, OrderRate, WalletError, business_staff as authority};
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -142,30 +142,27 @@ fn offer(row: &sqlx::postgres::PgRow) -> Result<BundleOffer, WalletError> {
     })
 }
 pub(crate) async fn available_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     id: Uuid,
 ) -> Result<BundleOffer, WalletError> {
     let row=sqlx::query("SELECT * FROM oxsum.bundle_offers WHERE bundle_version_id=$1 AND business_id=$2 AND retired_at IS NULL")
-        .bind(id).bind(business).fetch_optional(&mut **tx).await?.ok_or_else(||WalletError::NotFound("bundle version is not on sale".into()))?;
+        .bind(id).bind(business).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("bundle version is not on sale".into()))?;
     let result = offer(&row)?;
     result.terms.validate()?;
     Ok(result)
 }
-async fn replay_in(
-    tx: &mut Transaction<'_, Postgres>,
-    id: Uuid,
-) -> Result<BundleMutation, WalletError> {
+async fn replay_in(tx: &mut crate::FinancialOp, id: Uuid) -> Result<BundleMutation, WalletError> {
     let value: serde_json::Value =
         sqlx::query_scalar("SELECT result FROM oxsum.bundle_offer_mutations WHERE mutation_id=$1")
             .bind(id)
-            .fetch_one(&mut **tx)
+            .fetch_one(tx.connection())
             .await?;
     serde_json::from_value(value)
         .map_err(|_| WalletError::Misconfigured("invalid bundle mutation receipt".into()))
 }
 async fn record_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     business: Uuid,
     actor: Uuid,
     key: &str,
@@ -181,15 +178,16 @@ async fn record_in(
     sqlx::query("INSERT INTO oxsum.bundle_offer_mutations(mutation_id,result) VALUES($1,$2)")
         .bind(result.id)
         .bind(serde_json::json!(result))
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
     Ok(result)
 }
 impl Db {
     /// Publish the lot and immediately expire it in the same transaction when
     /// recovery happens beyond the sold lifetime. No caller can spend it between.
-    pub(crate) async fn grant_bundle_promotion(
+    pub(crate) async fn grant_bundle_promotion_in(
         &self,
+        tx: &mut crate::FinancialOp,
         wallet: &crate::Wallet,
         order: &crate::PaymentOrder,
         expires_at: Option<OffsetDateTime>,
@@ -200,10 +198,9 @@ impl Db {
             "promo-lot:{}:bundle_promo:{reference}",
             order.organization_id
         );
-        let mut tx = self.pool().begin().await?;
         let (lot, _) = wallet
             .grant_promo_lot_in(
-                &mut tx,
+                tx,
                 order.organization_id,
                 "bundle_promo",
                 &reference,
@@ -218,18 +215,17 @@ impl Db {
              AND expires_at <= now() AND closed_at IS NULL FOR UPDATE",
         )
         .bind(lot)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?;
         if let Some(remaining) = due {
             if remaining > 0 {
                 wallet
-                    .burn_promo_in(&mut tx, &format!("promo-expire:{lot}"), remaining, on)
+                    .burn_promo_in(tx, &format!("promo-expire:{lot}"), remaining, on)
                     .await?;
             }
             sqlx::query("UPDATE oxsum.promo_lots SET remaining_minor=0,closed_at=now(),close_reason='expired' WHERE lot_id=$1")
-                .bind(lot).execute(&mut *tx).await?;
+                .bind(lot).execute(tx.connection()).await?;
         }
-        tx.commit().await?;
         Ok(lot)
     }
     /// Safe customer catalog, only offers currently accepting new purchases.
@@ -243,11 +239,11 @@ impl Db {
         &self,
         token: &str,
     ) -> Result<Vec<BundleOffer>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::OverviewRead)
             .await?;
-        let rows=sqlx::query("SELECT * FROM oxsum.bundle_offers WHERE business_id=$1 ORDER BY published_at,bundle_version_id").bind(business).fetch_all(&mut *tx).await?;
+        let rows=sqlx::query("SELECT * FROM oxsum.bundle_offers WHERE business_id=$1 ORDER BY published_at,bundle_version_id").bind(business).fetch_all(tx.connection()).await?;
         let result = rows.iter().map(offer).collect();
         tx.commit().await?;
         result
@@ -263,7 +259,7 @@ impl Db {
         if request.expected_version < 0 || request.expected_version == i32::MAX {
             return Err(invalid("invalid expected bundle version"));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -292,7 +288,7 @@ impl Db {
         )
         .bind(business)
         .bind(id)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if request.bundle_id.is_some() && standing.is_none() {
             return Err(WalletError::NotFound("unknown bundle offer".into()));
@@ -303,7 +299,7 @@ impl Db {
             ));
         }
         let row=sqlx::query("INSERT INTO oxsum.bundle_offers(bundle_version_id,bundle_id,business_id,version,terms) VALUES($1,$2,$3,$4,$5) RETURNING *")
-            .bind(Uuid::new_v4()).bind(id).bind(business).bind(request.expected_version+1).bind(serde_json::json!(request.terms)).fetch_one(&mut *tx).await?;
+            .bind(Uuid::new_v4()).bind(id).bind(business).bind(request.expected_version+1).bind(serde_json::json!(request.terms)).fetch_one(tx.connection()).await?;
         let result = record_in(
             &mut tx,
             business,
@@ -325,7 +321,7 @@ impl Db {
         request: &BundleRetireRequest,
     ) -> Result<BundleMutation, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -349,7 +345,7 @@ impl Db {
             return replay_in(&mut tx, id).await;
         }
         let row=sqlx::query("UPDATE oxsum.bundle_offers SET retired_at=COALESCE(retired_at,now()) WHERE bundle_version_id=$1 AND business_id=$2 RETURNING *")
-            .bind(id).bind(business).fetch_optional(&mut *tx).await?.ok_or_else(||WalletError::NotFound("unknown bundle version".into()))?;
+            .bind(id).bind(business).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("unknown bundle version".into()))?;
         let result = record_in(
             &mut tx,
             business,

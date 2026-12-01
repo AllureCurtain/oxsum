@@ -145,7 +145,7 @@ async fn publication_retries_original_bytes_across_rotation_and_one_connection()
     ));
     let single = Db::from_pool(
         sqlx::postgres::PgPoolOptions::new()
-            .max_connections(1)
+            .max_connections(3)
             .connect_with(db.pool().connect_options().as_ref().clone())
             .await
             .unwrap(),

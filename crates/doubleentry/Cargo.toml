@@ -93,9 +93,10 @@ sqlx     = { workspace = true, optional = true }
 # Cosigning. `rand_core` is deliberately off: this crate reads no randomness and
 # no clock, so a key is built from caller-supplied bytes and a cosignature's
 # timestamp is a caller-supplied argument. Nothing here can be non-deterministic.
-ed25519-dalek = { version = "2", default-features = false, features = [
-    "std", "zeroize",
-], optional = true }
+# oxsum change (not upstream): ed25519-dalek 3 moves this witness-only
+# dependency to curve25519-dalek 5, which fixes RUSTSEC-2026-0620 while
+# preserving the Ed25519 note wire format.
+ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"], optional = true }
 # The note key hash is specified as SHA-256, and interoperating is the whole
 # point of using a specified format — BLAKE3 is already here and cannot be
 # substituted.

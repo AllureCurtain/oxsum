@@ -9,7 +9,7 @@
 use oxsum_core::{
     BillLine, CountsProvenance, Db, NewOperation, NewUser, OperationSettle, OperationState,
     ResetPeriod, Settlement, SettlementKind, Tenants, UsageRecord, UsageRow, WalletError,
-    entry_id_for, settlement_key_for,
+    settlement_key_for,
 };
 use sqlx::PgPool;
 use time::Date;
@@ -76,13 +76,13 @@ fn settle_description(request: &str, kind: SettlementKind, charged: i64, freeze:
     let lines = [
         BillLine {
             item: "input".into(),
-            units: 0,
-            price_per_m: 1_000_000,
+            units: 10,
+            price_per_m: charged * 100_000,
         },
         BillLine {
             item: "output".into(),
-            units: 0,
-            price_per_m: 2_000_000,
+            units: 2,
+            price_per_m: 0,
         },
     ];
     Settlement {
@@ -129,6 +129,7 @@ fn new_operation(org: Uuid, fingerprint: &str, bound: i64) -> NewOperation {
 }
 
 fn usage_row(
+    wallet: &oxsum_core::Wallet,
     request_id: &str,
     tenant_id: &str,
     hold_key: &str,
@@ -144,7 +145,7 @@ fn usage_row(
         channel: "deepseek".to_owned(),
         price_version: 7,
         kind: SettlementKind::Usage,
-        entry_id: *entry_id_for(&settlement_key_for(hold_key)).as_uuid(),
+        entry_id: *wallet.event_id_for(&settlement_key_for(hold_key)).as_uuid(),
         usage: UsageRecord::tokens(10, 2).unwrap(),
         status: "settled".to_owned(),
         failure_reason: None,
@@ -214,7 +215,9 @@ async fn a_settle_and_the_operation_close_commit_together() {
         100,
         ONE / 2,
     );
-    let mut tx = world.pool.begin().await.expect("begins");
+    let mut tx = oxsum_core::FinancialOp::begin(&world.pool)
+        .await
+        .expect("begins");
     wallet
         .settle_in(&mut tx, &hold_key, &description, 100, D)
         .await
@@ -239,6 +242,7 @@ async fn a_settle_and_the_operation_close_commit_together() {
         .record_usage_in(
             &mut tx,
             &usage_row(
+                &wallet,
                 &format!("req-{request_id}"),
                 &world.tenant_id,
                 &hold_key,
@@ -348,7 +352,9 @@ async fn a_fault_mid_settle_leaves_nothing_behind() {
         ONE / 4,
     );
 
-    let mut tx = world.pool.begin().await.expect("begins");
+    let mut tx = oxsum_core::FinancialOp::begin(&world.pool)
+        .await
+        .expect("begins");
     world
         .db
         .settle_subscription_draw_in(&mut tx, &hold_key, 50)
@@ -363,6 +369,7 @@ async fn a_fault_mid_settle_leaves_nothing_behind() {
         .record_usage_in(
             &mut tx,
             &usage_row(
+                &wallet,
                 &format!("req-{request_id}"),
                 &world.tenant_id,
                 &hold_key,
@@ -387,7 +394,12 @@ async fn a_fault_mid_settle_leaves_nothing_behind() {
         .expect("closes the operation");
     // The injected fault: a statement that cannot succeed, so every write in
     // the transaction — entry, nodes, draw, usage, close — aborts with it.
-    assert!(sqlx::query("SELECT 1/0").execute(&mut *tx).await.is_err());
+    assert!(
+        sqlx::query("SELECT 1/0")
+            .execute(tx.connection())
+            .await
+            .is_err()
+    );
     tx.rollback().await.expect("rolls back");
 
     // Nothing landed: the log did not grow (no entry, no proof leaf, no MMR
@@ -445,7 +457,7 @@ async fn a_fault_mid_settle_leaves_nothing_behind() {
 }
 
 /// A13: the typed zero-cost receipt. A fully entitlement-funded turn writes a
-/// balanced adjustments marker — the turn is recorded and provable, and no
+/// non-monetary evidence event — the turn is recorded and provable, and no
 /// balance, hold or revenue figure moves.
 #[tokio::test]
 async fn a_zero_cost_receipt_moves_no_money() {
@@ -463,6 +475,15 @@ async fn a_zero_cost_receipt_moves_no_money() {
     let description = settle_description(&format!("req-{request_id}"), SettlementKind::Usage, 0, 0);
     let actor = Uuid::new_v4().simple().to_string();
 
+    oxsum_core::test_fixtures::reserve_zero(
+        &world.pool,
+        wallet.tenant_id(),
+        &hold_key,
+        Some(&actor),
+        D,
+    )
+    .await
+    .unwrap();
     let receipt = wallet
         .usage_receipt(&hold_key, &description, Some(&actor), None, D)
         .await
@@ -562,9 +583,14 @@ async fn a_zero_cost_turn_settles_atomically() {
         .expect("draws on the plan");
     assert_eq!(admission.drawn_minor, ONE);
 
+    oxsum_core::test_fixtures::reserve_zero(&world.pool, wallet.tenant_id(), &hold_key, None, D)
+        .await
+        .unwrap();
     let description =
         settle_description(&format!("req-{request_id}"), SettlementKind::Usage, 0, ONE);
-    let mut tx = world.pool.begin().await.expect("begins");
+    let mut tx = oxsum_core::FinancialOp::begin(&world.pool)
+        .await
+        .expect("begins");
     world
         .db
         .settle_subscription_draw_in(&mut tx, &hold_key, 0)
@@ -594,6 +620,7 @@ async fn a_zero_cost_turn_settles_atomically() {
         .record_usage_in(
             &mut tx,
             &usage_row(
+                &wallet,
                 &format!("req-{request_id}"),
                 &world.tenant_id,
                 &hold_key,

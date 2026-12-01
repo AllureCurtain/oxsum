@@ -328,7 +328,7 @@ async fn settlement(world: &World, request_id: &str) -> Value {
         .await
         .expect("the wallet opens");
     let hold_key = format!("req-{request_id}:hold");
-    let entry_id = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&hold_key));
+    let entry_id = wallet.event_id_for(&oxsum_core::settlement_key_for(&hold_key));
     let text = wallet
         .receipt_proof(entry_id, None)
         .await

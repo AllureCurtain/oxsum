@@ -57,8 +57,12 @@ impl Db {
         reason: &str,
         idempotency_key: &str,
     ) -> Result<CreditNote, WalletError> {
+        wallet.require_customer(organization_id)?;
+        let mut tx = wallet.begin_financial().await?;
+        wallet.lock_append_in(&mut tx).await?;
         let receipt = wallet
-            .credit_note(
+            .credit_note_in(
+                &mut tx,
                 idempotency_key,
                 reason,
                 amount_minor,
@@ -66,10 +70,6 @@ impl Db {
             )
             .await?;
         let entry_id = *receipt.entry_id.as_uuid();
-        // A replayed key lands on the standing entry; answer its row.
-        if let Some(existing) = self.credit_note_by_entry(entry_id).await? {
-            return Ok(existing);
-        }
         sqlx::query(
             "INSERT INTO oxsum.credit_notes \
                  (credit_note_id, organization_id, entry_id, amount_minor, reason) \
@@ -81,8 +81,9 @@ impl Db {
         .bind(entry_id)
         .bind(amount_minor)
         .bind(reason)
-        .execute(self.pool())
+        .execute(tx.connection())
         .await?;
+        tx.commit().await?;
         self.credit_note_by_entry(entry_id)
             .await?
             .ok_or_else(|| WalletError::InvalidInput("the credit note did not land".into()))

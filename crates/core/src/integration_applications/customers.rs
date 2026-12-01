@@ -1,7 +1,7 @@
 //! Durable namespace/customer/request identities; no human or money authority.
 
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use uuid::Uuid;
 
 use crate::{
@@ -65,22 +65,22 @@ fn normalized(request: &ProvisionCustomerRequest) -> Result<serde_json::Value, W
 }
 
 async fn namespace_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     service: &ActingService,
 ) -> Result<Option<Uuid>, WalletError> {
     Ok(sqlx::query_scalar("SELECT application_id FROM oxsum.integration_credentials WHERE business_id=$1 AND credential_id=$2")
-        .bind(service.business_id).bind(service.credential_id).fetch_one(&mut **tx).await?)
+        .bind(service.business_id).bind(service.credential_id).fetch_one(tx.connection()).await?)
 }
 
 pub(super) async fn replay_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     namespace: Uuid,
     key: &str,
     action: &str,
     request: &serde_json::Value,
 ) -> Result<Option<serde_json::Value>, WalletError> {
     let row=sqlx::query("SELECT action,request,result FROM oxsum.integration_customer_operations WHERE namespace_id=$1 AND idempotency_key=$2")
-        .bind(namespace).bind(key).fetch_optional(&mut **tx).await?;
+        .bind(namespace).bind(key).fetch_optional(tx.connection()).await?;
     let Some(row) = row else { return Ok(None) };
     if row.try_get::<String, _>("action")? != action
         || row.try_get::<serde_json::Value, _>("request")? != *request
@@ -94,7 +94,7 @@ pub(super) async fn replay_in(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn record_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     service: &ActingService,
     namespace: Uuid,
     key: &str,
@@ -104,7 +104,7 @@ pub(super) async fn record_in(
     organization: Uuid,
 ) -> Result<(), WalletError> {
     sqlx::query("INSERT INTO oxsum.integration_customer_operations(namespace_id,idempotency_key,business_id,credential_id,action,request,result,organization_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")
-        .bind(namespace).bind(key).bind(service.business_id).bind(service.credential_id).bind(action).bind(request).bind(result).bind(organization).execute(&mut **tx).await?;
+        .bind(namespace).bind(key).bind(service.business_id).bind(service.credential_id).bind(action).bind(request).bind(result).bind(organization).execute(tx.connection()).await?;
     // Hash the namespace/key framing into the legacy audit's global key space.
     use sha2::{Digest, Sha256};
     let digest =
@@ -114,7 +114,7 @@ pub(super) async fn record_in(
         .bind(format!("business.application.customer.{action}"))
         .bind(format!("service:{}",service.credential_id)).bind(organization.to_string())
         .bind(serde_json::json!({"namespaceId":namespace,"request":request,"result":result}))
-        .bind(format!("app:{digest}")).execute(&mut **tx).await?;
+        .bind(format!("app:{digest}")).execute(tx.connection()).await?;
     Ok(())
 }
 
@@ -123,13 +123,13 @@ fn invalid_receipt(error: impl std::fmt::Display) -> WalletError {
 }
 
 async fn app_customer_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     service: &ActingService,
     app: Uuid,
     id: Uuid,
 ) -> Result<ApplicationCustomer, WalletError> {
     let external_id:String=sqlx::query_scalar("SELECT external_id FROM oxsum.application_customers WHERE business_id=$1 AND application_id=$2 AND organization_id=$3")
-        .bind(service.business_id).bind(app).bind(id).fetch_optional(&mut **tx).await?
+        .bind(service.business_id).bind(app).bind(id).fetch_optional(tx.connection()).await?
         .ok_or_else(||WalletError::NotFound("customer is not known".into()))?;
     Ok(ApplicationCustomer {
         application_id: app,
@@ -146,7 +146,7 @@ impl Db {
         request: &ProvisionCustomerRequest,
     ) -> Result<ApplicationCustomer, WalletError> {
         let terms = normalized(request)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         integration_credentials::require_integration(
             &mut tx,
@@ -166,7 +166,7 @@ impl Db {
         let config = super::application_in(&mut tx, business, app).await?;
         let external = external(&request.external_id)?;
         let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.application_customers WHERE application_id=$1 AND external_id=$2)")
-            .bind(app).bind(external).fetch_one(&mut *tx).await?;
+            .bind(app).bind(external).fetch_one(tx.connection()).await?;
         if exists {
             return Err(WalletError::Conflict(
                 "externalId already has an account; retrieve it or retry its original operation"
@@ -177,7 +177,7 @@ impl Db {
             "SELECT count(*) FROM oxsum.application_customers WHERE application_id=$1",
         )
         .bind(app)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         if count >= i64::from(config.customer_limit) {
             return Err(WalletError::Conflict(
@@ -189,10 +189,10 @@ impl Db {
         sqlx::query("UPDATE oxsum.customer_profiles SET contact_email=$2 WHERE organization_id=$1")
             .bind(id)
             .bind(terms["contactEmail"].as_str())
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         sqlx::query("INSERT INTO oxsum.application_customers(business_id,application_id,external_id,organization_id) VALUES($1,$2,$3,$4)")
-            .bind(business).bind(app).bind(external).bind(id).execute(&mut *tx).await?;
+            .bind(business).bind(app).bind(external).bind(id).execute(tx.connection()).await?;
         let result = app_customer_in(&mut tx, service, app, id).await?;
         record_in(
             &mut tx,
@@ -216,7 +216,7 @@ impl Db {
         external_id: &str,
     ) -> Result<ApplicationCustomer, WalletError> {
         let external = external(external_id)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         integration_credentials::require_integration(
             &mut tx,
             service,
@@ -228,7 +228,7 @@ impl Db {
             .await?
             .ok_or_else(|| WalletError::Forbidden("application credential required".into()))?;
         let id:Uuid=sqlx::query_scalar("SELECT organization_id FROM oxsum.application_customers WHERE application_id=$1 AND business_id=$2 AND external_id=$3")
-            .bind(app).bind(service.business_id).bind(external).fetch_optional(&mut *tx).await?
+            .bind(app).bind(service.business_id).bind(external).fetch_optional(tx.connection()).await?
             .ok_or_else(||WalletError::NotFound("customer is not known".into()))?;
         app_customer_in(&mut tx, service, app, id).await
     }
@@ -242,7 +242,7 @@ impl Db {
     ) -> Result<ApplicationCustomer, WalletError> {
         authority::validate(&request.idempotency_key, Some(&request.reason))?;
         let terms = serde_json::json!({"organizationId":id,"reason":request.reason.trim()});
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         authority::lock_business(&mut tx).await?;
         integration_credentials::require_integration(
             &mut tx,
@@ -262,11 +262,11 @@ impl Db {
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1 || $2::text,0))")
             .bind(crate::wallet::ORG_ADMISSION_LOCK)
             .bind(id.to_string())
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let before = app_customer_in(&mut tx, service, app, id).await?;
         sqlx::query("UPDATE oxsum.customer_profiles SET state='archived',archived_at=COALESCE(archived_at,now()) WHERE organization_id=$1 AND business_id=$2")
-            .bind(id).bind(service.business_id).execute(&mut *tx).await?;
+            .bind(id).bind(service.business_id).execute(tx.connection()).await?;
         if !before.customer.suspended {
             Self::enqueue_event(
                 &mut tx,
@@ -299,7 +299,7 @@ impl Db {
         request: &ProvisionCustomerRequest,
     ) -> Result<BusinessCustomer, WalletError> {
         let terms = normalized(request)?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         integration_credentials::require_integration(
             &mut tx,
@@ -328,7 +328,7 @@ impl Db {
         // Old receipts contain the exact original request and actor. Never infer
         // provision ownership from a later allowlist grant or a matching email.
         let historical=sqlx::query("SELECT actor,target,detail FROM oxsum.admin_audit WHERE action=$1 AND idempotency_key=$2")
-            .bind(crate::audit::action::BUSINESS_INTEGRATION_PROVISION).bind(format!("provisioning:{}",request.idempotency_key)).fetch_optional(&mut *tx).await?;
+            .bind(crate::audit::action::BUSINESS_INTEGRATION_PROVISION).bind(format!("provisioning:{}",request.idempotency_key)).fetch_optional(tx.connection()).await?;
         if let Some(row) = historical {
             if row.try_get::<String, _>("actor")? != format!("service:{namespace}") {
                 return Err(WalletError::Conflict(
@@ -365,7 +365,7 @@ impl Db {
             return Ok(result);
         }
         let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.customer_profiles WHERE business_id=$1 AND external_id=$2)")
-            .bind(business).bind(external(&request.external_id)?).fetch_one(&mut *tx).await?;
+            .bind(business).bind(external(&request.external_id)?).fetch_one(tx.connection()).await?;
         if exists {
             return Err(WalletError::Conflict(
                 "externalId already has an account; original source review or exact retry required"
@@ -376,12 +376,12 @@ impl Db {
         crate::orgs::insert(&mut tx, id, request.name.trim(), crate::Kind::Personal).await?;
         sqlx::query("DELETE FROM oxsum.customer_profiles WHERE organization_id=$1")
             .bind(id)
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         sqlx::query("INSERT INTO oxsum.customer_profiles(organization_id,business_id,external_id,contact_email) VALUES($1,$2,$3,$4)")
-            .bind(id).bind(business).bind(external(&request.external_id)?).bind(terms["contactEmail"].as_str()).execute(&mut *tx).await?;
+            .bind(id).bind(business).bind(external(&request.external_id)?).bind(terms["contactEmail"].as_str()).execute(tx.connection()).await?;
         sqlx::query("INSERT INTO oxsum.integration_credential_customers(business_id,credential_id,organization_id) VALUES($1,$2,$3)")
-            .bind(business).bind(service.credential_id).bind(id).execute(&mut *tx).await?;
+            .bind(business).bind(service.credential_id).bind(id).execute(tx.connection()).await?;
         let result = crate::customers::customer(&mut tx, business, id).await?;
         record_in(
             &mut tx,

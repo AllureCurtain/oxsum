@@ -24,7 +24,7 @@ use crate::billing::{Settlement, hold_description};
 use crate::error::{WalletError, invalid};
 use crate::holds::OpenHold;
 use crate::usage::{CostBasis, CountsProvenance, UsageRecord, UsageRow};
-use crate::wallet::{entry_id_for, settlement_key_for};
+use crate::wallet::settlement_key_for;
 use crate::{
     ActingKey, ApiKey, CatalogModel, Db, KeyConstraints, Member, MembershipActor, NewDiscount,
     NewUser, Organization, PriceBook, Role, SecretKey, SettlementKind, Tenants, Wallet,
@@ -244,7 +244,7 @@ impl Db {
         )
         .await?;
 
-        let tenants = Tenants::new(self.pool().clone());
+        let tenants = Tenants::for_database(self);
         let wallet = tenants.get(&organization.tenant_id).await?;
         let today = OffsetDateTime::now_utc().date();
 
@@ -546,7 +546,10 @@ impl Db {
                 channel: model.channel.clone(),
                 price_version: model.version,
                 kind,
-                entry_id: *entry_id_for(&settlement_key_for(&hold_key)).as_uuid(),
+                entry_id: *world
+                    .wallet
+                    .event_id_for(&settlement_key_for(&hold_key))
+                    .as_uuid(),
                 status: "settled".to_owned(),
                 failure_reason: None,
                 usage: usage.clone(),

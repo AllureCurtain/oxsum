@@ -15,8 +15,7 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
 use http_body_util::BodyExt;
 use oxsum_core::{
-    BillLine, Db, Settlement, SettlementKind, Tenants, UsageRecord, UsageRow, entry_id_for,
-    settlement_key_for,
+    BillLine, Db, Settlement, SettlementKind, Tenants, UsageRecord, UsageRow, settlement_key_for,
 };
 use oxsum_server::{Config, Signup};
 use serde_json::{Value, json};
@@ -223,11 +222,18 @@ async fn seed_request(
         price_version: 1,
         kind: SettlementKind::Usage,
         usage: &usage,
-        lines: &[BillLine {
-            item: "input".to_owned(),
-            units: usage.input_tokens,
-            price_per_m: 1_000,
-        }],
+        lines: &[
+            BillLine {
+                item: "input".to_owned(),
+                units: usage.input_tokens,
+                price_per_m: cost_minor * 10_000,
+            },
+            BillLine {
+                item: "output".into(),
+                units: usage.output_tokens,
+                price_per_m: 0,
+            },
+        ],
         matched_rule: None,
         discount_percent: None,
         charged: cost_minor,
@@ -261,7 +267,9 @@ async fn seed_request(
         channel: "mock".to_owned(),
         price_version: 1,
         kind: SettlementKind::Usage,
-        entry_id: *entry_id_for(&settlement_key_for(&hold_key)).as_uuid(),
+        entry_id: *wallet
+            .event_id_for(&settlement_key_for(&hold_key))
+            .as_uuid(),
         status: "settled".to_owned(),
         failure_reason: None,
         usage: usage.clone(),

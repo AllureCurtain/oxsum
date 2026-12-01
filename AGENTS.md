@@ -5,7 +5,7 @@ Self-hosted billing for AI-service businesses. One Business owns suppliers, sale
 ## Tech stack
 
 - Language: Rust stable, full stack; the workspace MSRV is `rust-version = "1.98"` in the root manifest
-- Ledger core: doubleentry, vendored in `crates/doubleentry`
+- Accounting: Cala 0.37.0 with SQLx 0.9.1; `crates/core/src/accounting` owns scoped posting and `financial_evidence` owns shared proofs. Vendored doubleentry remains pure canonical/Merkle/signature support; its PostgreSQL writer is test-only.
 - Backend: axum 0.8 + sqlx + PostgreSQL 17
 - Frontend: React + Vite dashboard in `web/` (issue #234), embedded into the binary and served at `/app`; the Topcoat server-rendered pages retired to it (issue #256) — `crates/web` now holds only the deliberately server-rendered `/verify` page and the bills-export row types. Legacy `/dashboard/*`, auth and `/admin` paths `301` to `/app`. UI rules in DESIGN.md
 - Deployment: a single binary + PostgreSQL, database runs locally via Docker Compose
@@ -13,7 +13,7 @@ Self-hosted billing for AI-service businesses. One Business owns suppliers, sale
 ## Layout
 
 ```
-crates/doubleentry/   Vendored ledger engine. Change rules below under Hard rules
+crates/doubleentry/   Vendored pure proof primitives and legacy test engine. Change rules below
 crates/core/          Domain layer: multi-tenant wallet, hold/settle, bill proofs
 crates/verify/        Pure verification (ProofBundle, verify_bundle), wasm32-clean for the browser
 crates/integrations/  Third-party service clients: GitHub OAuth, Stripe, Turnstile, SMTP mail
@@ -250,7 +250,7 @@ True cross-crate changes use the single full run and reuse rules above.
 ## Hard rules
 
 - Interface fields are defined by `crates/server/openapi.yaml`. Change the contract first, then the implementation.
-- Ledger table structure is managed by doubleentry's `migrate`; never edit it by hand. oxsum's own tables are only added through migrations.
+- Cala tables are managed by its pinned official migrations; never edit them by hand. oxsum tables use `crates/core/migrations`. Only `--migrate-only` runs DDL; serving checks readiness. Customer provisioning creates shared rows, never database objects.
 - Money is always an integer in minor units (1 credit = 1_000_000), never floating point.
 - When changing `crates/doubleentry`:
   - Mark the change site with an `oxsum change (not upstream):` comment explaining why

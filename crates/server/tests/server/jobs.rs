@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use oxsum_core::{
-    Db, OpenHold, Retention, SecretKey, Tenants, UpstreamPrices, Wallet, entry_id_for,
-    hold_description, kinds, settlement_key_for,
+    Db, OpenHold, Retention, SecretKey, Tenants, UpstreamPrices, Wallet, hold_description, kinds,
+    settlement_key_for,
 };
 use oxsum_server::Metrics;
 use oxsum_server::jobs::{JobContext, run_due};
@@ -45,7 +45,9 @@ async fn world(url: &str) -> World {
         .await
         .expect("clears leftover runs");
     let tenants = Tenants::new(pool);
-    let tenant = fresh("jobs");
+    let tenant = Uuid::new_v4().simple().to_string();
+    sqlx::query("INSERT INTO oxsum.organizations(organization_id,name,tenant_id,kind) VALUES($1,'Jobs fixture',$2,'personal')")
+        .bind(Uuid::parse_str(&tenant).unwrap()).bind(&tenant).execute(db.pool()).await.unwrap();
     let wallet = tenants.get(&tenant).await.expect("opens the ledger");
     wallet
         .top_up("top-1", 10_000, D)
@@ -152,7 +154,7 @@ async fn stale_hold(world: &World) -> String {
 
 /// The turn's settlement record once one exists.
 async fn settlement_record(wallet: &Arc<Wallet>, hold_key: &str) -> Option<Value> {
-    let entry_id = entry_id_for(&settlement_key_for(hold_key));
+    let entry_id = wallet.event_id_for(&settlement_key_for(hold_key));
     let bundle = wallet
         .receipt_proof(entry_id, None)
         .await
@@ -409,18 +411,12 @@ async fn witness_checkpoints_anchor_and_collect_cosignatures() {
     };
     let world = world(&url).await;
 
-    // The pass walks `oxsum.organizations`; the world's tenant gets a row.
-    let organization = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO oxsum.organizations (organization_id, name, tenant_id, kind) \
-         VALUES ($1, $2, $3, 'team')",
-    )
-    .bind(organization)
-    .bind("witness-test")
-    .bind(&world.tenant)
-    .execute(world.db.pool())
-    .await
-    .unwrap();
+    let organization: Uuid =
+        sqlx::query_scalar("SELECT organization_id FROM oxsum.organizations WHERE tenant_id=$1")
+            .bind(&world.tenant)
+            .fetch_one(world.db.pool())
+            .await
+            .unwrap();
 
     // A stub tlog-witness: accepts every checkpoint and answers with the note
     // plus its own signature line.
@@ -605,17 +601,12 @@ async fn upstream_bill_sync_records_and_flags_drift() {
 
     // A subscribed endpoint, so the drift's `anomaly.detected` broadcast has
     // somewhere to land — the broadcast fans out only to enabled subscribers.
-    let organization = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO oxsum.organizations (organization_id, name, tenant_id, kind) \
-         VALUES ($1, $2, $3, 'team')",
-    )
-    .bind(organization)
-    .bind("bill-drift-org")
-    .bind(&world.tenant)
-    .execute(world.db.pool())
-    .await
-    .unwrap();
+    let organization: Uuid =
+        sqlx::query_scalar("SELECT organization_id FROM oxsum.organizations WHERE tenant_id=$1")
+            .bind(&world.tenant)
+            .fetch_one(world.db.pool())
+            .await
+            .unwrap();
     // The endpoint id scopes the delivery count below: the suite shares one
     // scratch database across its tests (issue #271), so a bare
     // `WHERE event_type = 'anomaly.detected'` would also count a delivery an

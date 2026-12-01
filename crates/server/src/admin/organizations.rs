@@ -142,26 +142,18 @@ pub(crate) async fn adjust_organization(
 ) -> ApiResult<AdjustmentRes> {
     let organization = state.db.organization_by_id(organization_id).await?;
     let wallet = state.tenants.get(&organization.tenant_id).await?;
-    let receipt = wallet
-        .adjust(
+    let receipt = state
+        .db
+        .adjust_customer_wallet(
+            oxsum_core::FundingAuthority::Deployment,
+            &wallet,
+            organization_id,
             &request.idempotency_key,
             &request.reason,
             request.amount_minor,
             today(),
         )
         .await?;
-    record(
-        &state,
-        audit_action::ORGANIZATION_ADJUST,
-        Some(organization_id.to_string()),
-        serde_json::json!({
-            "amountMinor": request.amount_minor,
-            "reason": request.reason,
-            "entryId": receipt.entry_id,
-        }),
-        Some(&request.idempotency_key),
-    )
-    .await?;
     ok(AdjustmentRes {
         entry_id: receipt.entry_id.to_string(),
         organization_id,

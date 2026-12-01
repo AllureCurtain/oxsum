@@ -255,7 +255,8 @@ fn customer_route_capability(method: &str, path: &str) -> oxsum_core::CustomerCa
             | "/log/consistency"
             | "/log/checkpoint"
             | "/log/price-head"
-            | "/log/sale-head",
+            | "/log/sale-head"
+            | "/log/identity",
         )
         | ("POST", "/estimate-price") => C::ScopedRead,
         ("POST", "/topups" | "/holds" | "/settlements" | "/org/members") => C::Retired,
@@ -271,6 +272,9 @@ fn customer_route_capability(method: &str, path: &str) -> oxsum_core::CustomerCa
             | "/org/usage-reports"
             | "/org/usage-reports/{report_id}"
             | "/org/usage-reports/links"
+            | "/org/accounting-periods"
+            | "/org/accounting-periods/{period}"
+            | "/org/accounting-events"
             | "/org/evidence-bundles"
             | "/org/evidence-bundles/{bundle_id}"
             | "/org/evidence-bundles/{bundle_id}/share"

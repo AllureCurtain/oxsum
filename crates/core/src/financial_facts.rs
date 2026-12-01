@@ -434,9 +434,8 @@ impl Db {
     }
 
     /// `usage`/`rated` under the service clock — the period reads the
-    /// settlement entry's `booking_date`, which lives in the per-tenant
-    /// ledger schema, so each tenant's rows fetch under its own
-    /// schema-qualified join and sum.
+    /// actual-effect event's `booking_date` through a customer-scoped join
+    /// against shared financial event rows.
     async fn usage_figures_service(
         &self,
         filter: &FactFilter,
@@ -445,20 +444,12 @@ impl Db {
         let mut usage_minor = 0_i64;
         let mut all_rated: Vec<RatedRow> = Vec::new();
         for tenant in tenants {
-            let schema = format!("ledger_{}", tenant.replace('"', "\"\""));
-            let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-                .bind(format!("\"{schema}\".entries"))
-                .fetch_one(self.pool())
-                .await?;
-            if !exists {
-                continue;
-            }
             let mut w = Where::new();
             let mut binds: Vec<Bind<'_>> = Vec::new();
             // tenant_id is always bound first on this per-tenant read.
             let mut sql = format!(
                 "SELECT {RATED_COLS} FROM oxsum.usage_records u \
-                 JOIN \"{schema}\".entries e ON e.entry_id = u.entry_id \
+                 JOIN oxsum.financial_event_rows e ON e.entry_id = u.entry_id AND e.tenant_id=u.tenant_id \
                  WHERE u.tenant_id = {} AND u.status = 'settled'",
                 w.clause("?")
             );
@@ -719,19 +710,9 @@ impl Db {
                 .fetch_one(self.pool())
                 .await?;
         for tenant in self.fact_tenants(filter.organization_id).await? {
-            let schema = format!("ledger_{}", tenant.replace('"', "\"\""));
-            let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-                .bind(format!("\"{schema}\".entries"))
-                .fetch_one(self.pool())
-                .await?;
-            if !exists {
-                continue;
-            }
             let mut w = Where::new();
             let mut binds = Vec::new();
-            let mut sql = format!(
-                "SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM \"{schema}\".entries e JOIN \"{schema}\".postings p USING(entry_id) JOIN \"{schema}\".accounts a USING(account_index) WHERE e.log_index IS NOT NULL AND a.path='Assets:Cash' AND p.layer='settled' AND e.entry_id IN (SELECT n.entry_id FROM oxsum.credit_notes n JOIN oxsum.refunds r USING(refund_id) JOIN oxsum.organizations o ON o.organization_id=r.organization_id WHERE o.tenant_id=$1 AND n.entry_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM oxsum.plan_refund_effects f WHERE f.refund_id=r.refund_id) AND NOT EXISTS(SELECT 1 FROM oxsum.nonplan_refund_effects f WHERE f.refund_id=r.refund_id) AND NOT EXISTS(SELECT 1 FROM oxsum.statement_payment_effects f WHERE f.kind='refund' AND f.source_ref=r.refund_id))"
-            );
+            let mut sql = "SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM oxsum.financial_event_rows e JOIN oxsum.accounting_posting_rows p USING(business_id,customer_id,entry_id) JOIN oxsum.accounting_account_rows a USING(business_id,customer_id,account_index) WHERE e.tenant_id=$1 AND e.log_index IS NOT NULL AND a.path='Assets:Cash' AND p.layer='settled' AND e.entry_id IN (SELECT n.entry_id FROM oxsum.credit_notes n JOIN oxsum.refunds r USING(refund_id) JOIN oxsum.organizations o ON o.organization_id=r.organization_id WHERE o.tenant_id=$1 AND n.entry_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM oxsum.plan_refund_effects f WHERE f.refund_id=r.refund_id) AND NOT EXISTS(SELECT 1 FROM oxsum.nonplan_refund_effects f WHERE f.refund_id=r.refund_id) AND NOT EXISTS(SELECT 1 FROM oxsum.statement_payment_effects f WHERE f.kind='refund' AND f.source_ref=r.refund_id))".to_owned();
             binds.push(Bind::Text(&tenant));
             w.next = 2;
             if let Some(from) = filter.from {
@@ -984,7 +965,7 @@ impl Db {
         token: &str,
         filter: &FactFilter,
     ) -> Result<FinancialFacts, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1109,7 +1090,7 @@ impl Db {
         from: Option<Date>,
         to: Option<Date>,
     ) -> Result<CostCoverage, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1319,7 +1300,7 @@ impl Db {
         after: Option<Uuid>,
         limit: i64,
     ) -> Result<Vec<ReconciliationRun>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1346,7 +1327,7 @@ impl Db {
         token: &str,
         run_id: Uuid,
     ) -> Result<Option<ReconciliationRun>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1373,7 +1354,7 @@ impl Db {
         run_id: Option<Uuid>,
         only_open: bool,
     ) -> Result<Vec<ReconciliationException>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         authority::require_capability(&mut tx, business, token, BusinessCapability::ReportsRead)
             .await?;
@@ -1445,7 +1426,7 @@ impl Db {
             }
         };
         authority::validate(idempotency_key, Some(resolution))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let principal =
             authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)
@@ -1459,7 +1440,7 @@ impl Db {
         .bind(state)
         .bind(principal.user_id)
         .bind(resolution)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         if changed.rows_affected() == 0 {
             tx.rollback().await?;
@@ -1480,7 +1461,7 @@ impl Db {
         .bind(exception_id.to_string())
         .bind(serde_json::json!({"resolution":resolution,"state":state}))
         .bind(idempotency_key)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -1528,7 +1509,7 @@ impl Db {
             ));
         }
         authority::validate(idempotency_key, Some(reason))?;
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let business = authority::lock_business(&mut tx).await?;
         let principal =
             authority::require_capability(&mut tx, business, token, BusinessCapability::FundsWrite)
@@ -1539,7 +1520,7 @@ impl Db {
              WHERE exception_id=$1 AND state='open' FOR UPDATE"
         )))
         .bind(exception_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or_else(|| WalletError::NotFound("no open exception under that id".into()))?;
         let source_table: Option<String> = exception.try_get("source_table")?;
@@ -1578,7 +1559,7 @@ impl Db {
                      WHERE request_id=$1 FOR UPDATE",
                 )
                 .bind(request_id)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(tx.connection())
                 .await?
                 .ok_or_else(|| WalletError::NotFound("the usage row is gone".into()))?;
                 let before = serde_json::json!({
@@ -1593,7 +1574,7 @@ impl Db {
                 .bind(request_id)
                 .bind(new_basis)
                 .bind(new_cost)
-                .execute(&mut *tx)
+                .execute(tx.connection())
                 .await?;
                 let after = serde_json::json!({
                     "costBasis": new_basis,
@@ -1635,7 +1616,7 @@ impl Db {
         .bind(exception_id.to_string())
         .bind(serde_json::json!({"action":action,"reason":reason,"before":before,"after":after}))
         .bind(idempotency_key)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         // The repair row — the audited corrective fact.
         let repair_id = Uuid::new_v4();
@@ -1652,7 +1633,7 @@ impl Db {
         .bind(&after)
         .bind(audit_id)
         .bind(reason)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await?;
         tx.commit().await?;
         Ok(ReconciliationRepair {

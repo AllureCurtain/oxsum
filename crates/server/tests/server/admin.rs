@@ -866,6 +866,11 @@ async fn the_anomalies_list_shows_the_turns_that_did_not_price_cleanly() {
         ("unpriced", "anomaly-unpriced"),
     ];
     for (kind, request) in kinds {
+        let charged = if matches!(kind, "upstream_error" | "swept") {
+            0
+        } else {
+            60
+        };
         let hold_key = fresh(request);
         wallet
             .hold(&hold_key, "", 900_000, today)
@@ -876,12 +881,12 @@ async fn the_anomalies_list_shows_the_turns_that_did_not_price_cleanly() {
             oxsum_core::BillLine {
                 item: "input".to_owned(),
                 units: usage.input_tokens,
-                price_per_m: 1_000,
+                price_per_m: charged * 100_000,
             },
             oxsum_core::BillLine {
                 item: "output".to_owned(),
                 units: usage.output_tokens,
-                price_per_m: 2_000,
+                price_per_m: 0,
             },
         ];
         let description = oxsum_core::Settlement {
@@ -898,7 +903,7 @@ async fn the_anomalies_list_shows_the_turns_that_did_not_price_cleanly() {
             lines: &lines,
             matched_rule: None,
             discount_percent: None,
-            charged: 60,
+            charged,
             freeze: 900_000,
             upstream_attempts: 1,
             mandate: None,
@@ -912,7 +917,7 @@ async fn the_anomalies_list_shows_the_turns_that_did_not_price_cleanly() {
         .description()
         .expect("the settlement record serializes");
         wallet
-            .settle(&hold_key, &description, 60, today)
+            .settle(&hold_key, &description, charged, today)
             .await
             .expect("the turn settles");
     }
@@ -935,7 +940,10 @@ async fn the_anomalies_list_shows_the_turns_that_did_not_price_cleanly() {
         assert_eq!(row["channel"], "chan-y");
         assert_eq!(row["model"], "model-x");
         assert_eq!(row["priceVersion"], 2);
-        assert_eq!(row["chargedMinor"], 60);
+        assert_eq!(
+            row["chargedMinor"],
+            if request == "anomaly-swept" { 0 } else { 60 }
+        );
         assert_eq!(row["freezeMinor"], 900_000);
         assert!(row["bookedOn"].is_string(), "the booking date: {row}");
         assert_ne!(
@@ -1014,12 +1022,12 @@ async fn anomalies_carry_a_score_and_filter_by_severity() {
             oxsum_core::BillLine {
                 item: "input".to_owned(),
                 units: usage.input_tokens,
-                price_per_m: 1_000,
+                price_per_m: charged * 100_000,
             },
             oxsum_core::BillLine {
                 item: "output".to_owned(),
                 units: usage.output_tokens,
-                price_per_m: 2_000,
+                price_per_m: 0,
             },
         ];
         let description = oxsum_core::Settlement {
@@ -1674,9 +1682,8 @@ async fn a_credited_deposit_reverses_once() {
             .fetch_one(&pool)
             .await
             .unwrap();
-    let description: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT description FROM ledger_{tenant_id}.entries WHERE entry_id = $1"
-    )))
+    let description: String = sqlx::query_scalar("SELECT description FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1) WHERE entry_id = $2")
+        .bind(&tenant_id)
     .bind(uuid::Uuid::parse_str(&reversal_entry).unwrap())
     .fetch_one(&pool)
     .await

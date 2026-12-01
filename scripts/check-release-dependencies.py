@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-FORBIDDEN = {"libsqlite3-sys", "sqlx-sqlite"}
+FORBIDDEN = {"libsqlite3-sys", "sqlx-sqlite", "rkyv"}
 PACKAGE = re.compile(r"^([A-Za-z0-9_-]+) v\S+(?: .*)?$")
 
 
@@ -21,7 +21,7 @@ def check(tree):
         raise ValueError("missing oxsum-server root")
     found = sorted(names & FORBIDDEN)
     if found:
-        raise ValueError("excluded SQLite backend reaches oxsum-server: " + ", ".join(found))
+        raise ValueError("excluded optional dependency reaches oxsum-server: " + ", ".join(found))
 
 
 def main():
@@ -39,7 +39,7 @@ def main():
     except ValueError as error:
         print(f"release dependency guard: {error}", file=sys.stderr)
         return 1
-    print("release dependency guard: no SQLite path in the server's active build graph")
+    print("release dependency guard: no SQLite or rkyv path in the server's active build graph")
     return 0
 
 

@@ -1,7 +1,7 @@
 //! Bounded staff inspection of monthly statements, without ledger or document writes.
 
 use serde::Serialize;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -33,7 +33,7 @@ pub struct BusinessMonthlyStatementDetail {
 }
 
 async fn authorize(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     token: &str,
     customer: Uuid,
 ) -> Result<(), WalletError> {
@@ -76,13 +76,13 @@ impl Db {
         if let Some(period) = period {
             statements::statement_period(period)?;
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         authorize(&mut tx, token, customer).await?;
         let rows=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {} FROM oxsum.statements WHERE organization_id=$1 AND ($2::text IS NULL OR period=$2) AND ($3::uuid IS NULL OR statement_id>$3) ORDER BY statement_id LIMIT $4",statements::STATEMENT_COLS)))
-            .bind(customer).bind(period).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
+            .bind(customer).bind(period).bind(after).bind(limit+1).fetch_all(tx.connection()).await?;
         let mut documents = rows
             .iter()
             .map(statements::statement_from_row)
@@ -96,7 +96,7 @@ impl Db {
         };
         tx.commit().await?;
         // A snapshot that waited behind revocation must not expose old authority.
-        let mut current = self.pool().begin().await?;
+        let mut current = crate::FinancialOp::begin(self.pool()).await?;
         authorize(&mut current, token, customer).await?;
         Ok(BusinessMonthlyStatementPage {
             statements: documents,
@@ -111,9 +111,9 @@ impl Db {
         customer: Uuid,
         statement: Uuid,
     ) -> Result<BusinessMonthlyStatementDetail, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         authorize(&mut tx, token, customer).await?;
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -122,7 +122,7 @@ impl Db {
         )))
         .bind(customer)
         .bind(statement)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(tx.connection())
         .await?
         .ok_or_else(|| WalletError::NotFound("monthly statement not found".into()))?;
         let document = display_standing(statements::statement_from_row(&row)?);
@@ -137,7 +137,7 @@ impl Db {
             None
         };
         tx.commit().await?;
-        let mut current = self.pool().begin().await?;
+        let mut current = crate::FinancialOp::begin(self.pool()).await?;
         authorize(&mut current, token, customer).await?;
         Ok(BusinessMonthlyStatementDetail {
             statement: document,
@@ -148,16 +148,16 @@ impl Db {
     /// Decode bounded original lines on the caller's snapshot or locked writer.
     pub(crate) async fn monthly_lines_in(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut crate::FinancialOp,
         statement: Uuid,
     ) -> Result<Vec<StatementLine>, WalletError> {
-        let bytes:i64=sqlx::query_scalar("SELECT COALESCE(SUM(octet_length(row_to_json(l)::text)),0)::bigint FROM (SELECT * FROM oxsum.statement_lines WHERE statement_id=$1 ORDER BY line_no LIMIT 1001) l").bind(statement).fetch_one(&mut **tx).await?;
+        let bytes:i64=sqlx::query_scalar("SELECT COALESCE(SUM(octet_length(row_to_json(l)::text)),0)::bigint FROM (SELECT * FROM oxsum.statement_lines WHERE statement_id=$1 ORDER BY line_no LIMIT 1001) l").bind(statement).fetch_one(tx.connection()).await?;
         if bytes > 2 * 1024 * 1024 {
             return Err(WalletError::InvalidInput(
                 "monthly statement exceeds the 2 MiB detail limit".into(),
             ));
         }
-        let rows=sqlx::query("SELECT channel,model,turns,input_tokens,output_tokens,cached_tokens,reasoning_tokens,amount_minor FROM oxsum.statement_lines WHERE statement_id=$1 ORDER BY line_no LIMIT 1001").bind(statement).fetch_all(&mut **tx).await?;
+        let rows=sqlx::query("SELECT channel,model,turns,input_tokens,output_tokens,cached_tokens,reasoning_tokens,amount_minor FROM oxsum.statement_lines WHERE statement_id=$1 ORDER BY line_no LIMIT 1001").bind(statement).fetch_all(tx.connection()).await?;
         if rows.len() > 1000 {
             return Err(WalletError::InvalidInput(
                 "monthly statement exceeds the 1000-line detail limit".into(),

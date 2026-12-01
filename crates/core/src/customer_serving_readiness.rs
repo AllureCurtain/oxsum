@@ -78,11 +78,8 @@ impl Db {
         // Account identities are immutable. Opening the registry reads only;
         // every balance/authority/sale fact below uses the one transaction.
         // Open before borrowing its connection so one-connection pools work.
-        let initialized: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-            .bind(format!(
-                "\"ledger_{}\".entries",
-                organization.tenant_id.replace('"', "\"\"")
-            ))
+        let initialized: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.accounting_accounts a JOIN oxsum.organizations o ON o.organization_id=a.customer_id WHERE o.tenant_id=$1)")
+            .bind(&organization.tenant_id)
             .fetch_one(self.pool())
             .await?;
         let wallet = if initialized {
@@ -90,18 +87,18 @@ impl Db {
         } else {
             None
         };
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let as_of = sqlx::query_scalar("SELECT now()")
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
         let restricted: bool = sqlx::query_scalar(
             "SELECT o.suspended_at IS NOT NULL OR o.dunning_suspended_at IS NOT NULL OR c.state='archived' \
              FROM oxsum.organizations o JOIN oxsum.customer_profiles c USING(organization_id) \
              WHERE o.organization_id=$1 AND o.tenant_id=$2",
-        ).bind(organization.id).bind(&organization.tenant_id).fetch_one(&mut *tx).await?;
+        ).bind(organization.id).bind(&organization.tenant_id).fetch_one(tx.connection()).await?;
         let keys: Vec<Uuid> = sqlx::query_scalar(
             "SELECT key_id FROM oxsum.api_keys WHERE organization_id=$1 \
              AND ($2::uuid IS NULL OR created_by=$2) AND revoked_at IS NULL \
@@ -110,7 +107,7 @@ impl Db {
         .bind(organization.id)
         .bind(owner)
         .bind((KEY_LIMIT + 1) as i64)
-        .fetch_all(&mut *tx)
+        .fetch_all(tx.connection())
         .await?;
         let mut result = CustomerServingReadiness {
             as_of,
@@ -135,7 +132,12 @@ impl Db {
                 .serving_access_in(&mut tx, organization.id, Some(key))
                 .await?;
             let names = access
-                .public_models_filtered_in(&mut tx, None, (MODEL_LIMIT + 1) as i64, Some("chat"))
+                .public_models_filtered_in(
+                    tx.connection(),
+                    None,
+                    (MODEL_LIMIT + 1) as i64,
+                    Some("chat"),
+                )
                 .await?;
             result.scan_limited |= names.len() > MODEL_LIMIT;
             for model in names.into_iter().take(MODEL_LIMIT) {

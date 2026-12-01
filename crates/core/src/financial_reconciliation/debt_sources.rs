@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -66,9 +66,9 @@ impl Db {
     ) -> Result<StatementDebtSources, WalletError> {
         principal.require_customer(CustomerCapability::Personal)?;
         let organization = principal.organization();
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await?;
         let answer =
             inspect_in(&mut tx, organization.id, &organization.tenant_id, statement).await?;
@@ -80,16 +80,16 @@ impl Db {
 /// The caller owns snapshot isolation and, for mutation, the subscription and
 /// plan locks. Capture never obtains a second connection or bootstraps a ledger.
 pub(crate) async fn inspect_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
     tenant: &str,
     statement: Uuid,
 ) -> Result<StatementDebtSources, WalletError> {
     let header = sqlx::query("SELECT total_minor,paid_minor,state FROM oxsum.plan_statements WHERE statement_id=$1 AND organization_id=$2 AND state<>'open'")
-        .bind(statement).bind(organization).fetch_optional(&mut **tx).await?
+        .bind(statement).bind(organization).fetch_optional(tx.connection()).await?
         .ok_or_else(||WalletError::NotFound("customer statement not found".into()))?;
     let as_of = sqlx::query_scalar("SELECT now()")
-        .fetch_one(&mut **tx)
+        .fetch_one(tx.connection())
         .await?;
     let state: String = header.try_get("state")?;
     let outstanding = types::sub(
@@ -110,8 +110,8 @@ pub(crate) async fn inspect_in(
         answer.reason = Some("statementNotPayable");
         return Ok(answer);
     }
-    let captured = sources::capture(tx, organization).await?;
-    let official = ledger::capture(tx, tenant).await?;
+    let captured = sources::capture(tx.connection(), organization).await?;
+    let official = ledger::capture(tx.connection(), tenant).await?;
     if captured
         .bytes
         .checked_add(official.bytes)
@@ -249,8 +249,7 @@ pub(super) fn map_documents(
                     if source.text("state")? != "lost" {
                         return Ok(None);
                     }
-                    let entry =
-                        *crate::entry_id_for(&format!("dispute-recharge/{dispute}")).as_uuid();
+                    let entry = ledger.event_id(&format!("dispute-recharge/{dispute}"));
                     if source.optional_id("recharge_entry_id")? != Some(entry)
                         || ledger
                             .net(&BTreeSet::from([entry]), ledger::RECEIVABLE)?
@@ -393,12 +392,12 @@ pub(super) fn map_documents(
 
 /// Verify the complete customer history before widening the old one-document void.
 pub(crate) async fn verify_void_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
     tenant: &str,
 ) -> Result<(), WalletError> {
-    let captured = sources::capture(tx, organization).await?;
-    let official = ledger::capture(tx, tenant).await?;
+    let captured = sources::capture(tx.connection(), organization).await?;
+    let official = ledger::capture(tx.connection(), tenant).await?;
     if captured
         .bytes
         .checked_add(official.bytes)
@@ -432,14 +431,14 @@ pub(crate) async fn verify_void_in(
 
 /// Capture source ownership only after complete comparison passed under writer locks.
 pub(crate) async fn void_lines_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
     tenant: &str,
     journal: Uuid,
 ) -> Result<BTreeMap<Uuid, Vec<Uuid>>, WalletError> {
     verify_void_in(tx, organization, tenant).await?;
-    let sources = sources::capture(tx, organization).await?;
-    let ledger = ledger::capture(tx, tenant).await?;
+    let sources = sources::capture(tx.connection(), organization).await?;
+    let ledger = ledger::capture(tx.connection(), tenant).await?;
     let excluded = super::source_voids::excluded(&sources, &ledger)?;
     let mut selected = BTreeMap::<Uuid, Vec<Uuid>>::new();
     for (id, line) in sources.table("plan_statement_lines") {
@@ -464,14 +463,14 @@ pub(crate) async fn void_lines_in(
 
 /// A whole-document void must not silently cancel only its wrapping journal.
 pub(crate) async fn require_exclusive_document_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     organization: Uuid,
     tenant: &str,
     statement: Uuid,
     journal: Uuid,
 ) -> Result<(), WalletError> {
-    let captured = sources::capture(tx, organization).await?;
-    let ledger = ledger::capture(tx, tenant).await?;
+    let captured = sources::capture(tx.connection(), organization).await?;
+    let ledger = ledger::capture(tx.connection(), tenant).await?;
     let excluded = super::source_voids::excluded(&captured, &ledger)?;
     for (id, line) in captured.table("plan_statement_lines") {
         if line.id("statement_id")? == statement

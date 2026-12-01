@@ -4,6 +4,23 @@ The wire protocol a bill verifier speaks. One document naming every object the l
 
 Version: **v1**. Any change to entry encoding, `SCALE`, hash domains, signed-note format, or the description schemas revs this document. The product's prose companion is [docs/proofs.md](proofs.md) — that page says what each check *establishes*; this page says *how* it is computed.
 
+## Current accounting event protocol
+
+The retained Entry/hash examples below define the legacy protocol. Cala outputs
+are explicitly tagged `oxsum/accounting-evidence/v1`, with distinct canonical
+SHA-256 record hashing, actual engine-entry references and an `EvidenceEvent`
+envelope `{protocol, record, facts}`. The complete new encoding, fixed tags,
+independent vectors and period/page wire contract are normative in
+[Accounting evidence v1](cala-integration/evidence-v1.md). These formats are
+selected explicitly; unknown versions fail and an old Entry decoder must never
+adopt a new event. Legacy artifact bytes and their BLAKE3 hashes are unchanged.
+
+New origins include deployment, Business, customer and generation. Authenticated
+`GET /api/v1/log/identity` returns that identity even without a signing key.
+Obtain the expected customer and retained signed head/key independently. Hash
+membership, head authentication, arithmetic and complete-balance verification
+remain distinct checks. New evidence-only markers carry no money or Cala entry.
+
 ## 1. What a verifier holds
 
 A verifier needs only three things, all public:

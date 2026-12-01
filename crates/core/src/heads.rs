@@ -35,7 +35,9 @@ pub use doubleentry::witness::{
 /// share nothing must not share a seed, and the public key is what tells them apart.
 pub const KEY_NAME: &str = "oxsum/tree-heads";
 
-/// The origin of a tenant's ledger log: `oxsum/ledgers/<tenant_id>`.
+/// Legacy artifact origin only: `oxsum/ledgers/<tenant_id>`.
+/// New accounting reads and signatures use `Wallet::evidence_origin`, including
+/// deployment, Business, customer and generation.
 ///
 /// One origin per Merkle log, because a witness keys its state on the origin and two logs
 /// sharing one would read as each other's fork. Tenant ids are lowercase letters, digits
@@ -858,7 +860,7 @@ impl crate::Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn record_witness_checkpoint(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         organization: uuid::Uuid,
         head_size: i64,
         note: &str,
@@ -873,7 +875,7 @@ impl crate::Db {
         .bind(organization)
         .bind(head_size)
         .bind(note)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         Ok(())
     }
@@ -885,7 +887,7 @@ impl crate::Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn record_witness_cosignature(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         organization: uuid::Uuid,
         witness_url: &str,
         head_size: i64,
@@ -900,7 +902,7 @@ impl crate::Db {
         .bind(witness_url)
         .bind(head_size)
         .bind(note)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         Ok(())
     }
@@ -915,12 +917,12 @@ impl crate::Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn lock_witness_origin(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         origin: &str,
     ) -> Result<(), WalletError> {
         sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
             .bind(origin)
-            .execute(&mut **tx)
+            .execute(tx.connection())
             .await?;
         Ok(())
     }
@@ -932,14 +934,14 @@ impl crate::Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn witness_served_head(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         origin: &str,
     ) -> Result<Option<TreeHead>, WalletError> {
         use base64::Engine as _;
         use sqlx::Row;
         sqlx::query("SELECT head_size, root_b64 FROM oxsum.witness_served WHERE origin = $1")
             .bind(origin)
-            .fetch_optional(&mut **tx)
+            .fetch_optional(tx.connection())
             .await?
             .map(|row| {
                 let size: i64 = row.try_get("head_size")?;
@@ -968,7 +970,7 @@ impl crate::Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn record_witness_served(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         origin: &str,
         head: TreeHead,
     ) -> Result<(), WalletError> {
@@ -985,7 +987,7 @@ impl crate::Db {
             use base64::Engine as _;
             base64::engine::general_purpose::STANDARD.encode(head.root.as_bytes())
         })
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         Ok(())
     }
@@ -997,7 +999,7 @@ impl crate::Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn record_witness_vouched(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut crate::FinancialOp,
         origin: &str,
         head_size: i64,
         note: &str,
@@ -1009,7 +1011,7 @@ impl crate::Db {
         .bind(origin)
         .bind(head_size)
         .bind(note)
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
         Ok(())
     }

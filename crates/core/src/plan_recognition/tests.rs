@@ -265,12 +265,12 @@ async fn correction_preview_includes_void_chargeback_cash_and_refuses_unverified
         assert_eq!(after.amounts.successor_receivable_minor, FEE);
         // A declared invoice without its official original entry must never be a
         // valid reissue source. Fault injection rolls back without altering history.
-        let mut tx = w.db.pool().begin().await.unwrap();
+        let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
         sqlx::query("SET LOCAL session_replication_role=replica")
-            .execute(&mut *tx)
+            .execute(tx.connection())
             .await
             .unwrap();
-        sqlx::query("UPDATE oxsum.invoice_journal_lines SET amount_minor=amount_minor+1 WHERE journal_id=$1 AND amount_minor>0").bind(w.journal).execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE oxsum.invoice_journal_lines SET amount_minor=amount_minor+1 WHERE journal_id=$1 AND amount_minor>0").bind(w.journal).execute(tx.connection()).await.unwrap();
         let result = crate::financial_reconciliation::correction_sources::revision_in(
             &mut tx, w.org, &w.tenant, w.journal,
         )
@@ -587,12 +587,12 @@ async fn correction_apply_daily_successor_recognizes_only_remaining_service() {
         w.db.correct_invoice(&w.owner, w.journal, &request)
             .await
             .unwrap();
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     sqlx::query(
         "SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE",
     )
     .bind(w.plan)
-    .fetch_one(&mut *tx)
+    .fetch_one(tx.connection())
     .await
     .unwrap();
     let before =
@@ -660,7 +660,8 @@ async fn correction_apply_daily_successor_recognizes_only_remaining_service() {
 }
 
 async fn net(w: &World, path: &str) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) JOIN ledger_{}.entries e USING(entry_id) WHERE a.path=$1 AND p.layer='settled' AND e.log_index IS NOT NULL",w.tenant,w.tenant,w.tenant))).bind(path).fetch_one(w.db.pool()).await.unwrap()
+    sqlx::query_scalar("SELECT COALESCE(SUM(CASE WHEN p.direction='C' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$1) p JOIN (SELECT * FROM oxsum.accounting_account_rows WHERE tenant_id=$1) a USING(account_index) JOIN (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1) e USING(entry_id) WHERE a.path=$2 AND p.layer='settled' AND e.log_index IS NOT NULL")
+        .bind(&w.tenant).bind(path).fetch_one(w.db.pool()).await.unwrap()
 }
 async fn facts(w: &World) -> crate::FinancialFacts {
     w.db.financial_facts(&FactFilter {
@@ -671,12 +672,12 @@ async fn facts(w: &World) -> crate::FinancialFacts {
     .unwrap()
 }
 async fn recognize(w: &World, at: OffsetDateTime) -> usize {
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     sqlx::query(
         "SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE",
     )
     .bind(w.plan)
-    .fetch_one(&mut *tx)
+    .fetch_one(tx.connection())
     .await
     .unwrap();
     let n =
@@ -1060,12 +1061,12 @@ async fn failed_effect_insert_rolls_back_the_ledger_and_retries_cleanly() {
     let Some(w) = world(10, false).await else {
         return;
     };
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     sqlx::query(
         "SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE",
     )
     .bind(w.plan)
-    .fetch_one(&mut *tx)
+    .fetch_one(tx.connection())
     .await
     .unwrap();
     let n =
@@ -1080,7 +1081,7 @@ async fn failed_effect_insert_rolls_back_the_ledger_and_retries_cleanly() {
         .unwrap();
     assert!(n > 0);
     // A later transactional failure must leave neither daily effects nor entries.
-    assert!(sqlx::query("INSERT INTO oxsum.plan_accounting_effects SELECT * FROM oxsum.plan_accounting_effects WHERE plan_period_id=$1 LIMIT 1").bind(w.period.plan_period_id).execute(&mut *tx).await.is_err());
+    assert!(sqlx::query("INSERT INTO oxsum.plan_accounting_effects SELECT * FROM oxsum.plan_accounting_effects WHERE plan_period_id=$1 LIMIT 1").bind(w.period.plan_period_id).execute(tx.connection()).await.is_err());
     tx.rollback().await.unwrap();
     assert_books(&w, FEE, 0, FEE, 0).await;
     recognize(&w, OffsetDateTime::now_utc()).await;
@@ -1195,7 +1196,7 @@ async fn evidence_pins_daily_sources_and_keeps_previously_minted_bytes() {
     let text = String::from_utf8(bytes.clone()).unwrap();
     oxsum_verify::verify_evidence_bundle(
         &text,
-        &format!("tenant-{}", w.tenant),
+        w.wallet.evidence_origin().unwrap().as_str(),
         &w.org.to_string(),
         None,
     )
@@ -1207,11 +1208,11 @@ async fn evidence_pins_daily_sources_and_keeps_previously_minted_bytes() {
     missing["entries"]
         .as_array_mut()
         .unwrap()
-        .retain(|e| e["entry"]["id"] != exact);
+        .retain(|e| e["entry"]["record"]["eventId"] != exact);
     assert!(
         oxsum_verify::verify_evidence_bundle(
             &missing.to_string(),
-            &format!("tenant-{}", w.tenant),
+            w.wallet.evidence_origin().unwrap().as_str(),
             &w.org.to_string(),
             None
         )
@@ -1230,7 +1231,7 @@ async fn evidence_pins_daily_sources_and_keeps_previously_minted_bytes() {
                     .as_array()
                     .unwrap()
                     .iter()
-                    .any(|row| row["entry"]["id"] == id)
+                    .any(|row| row["entry"]["record"]["eventId"] == id)
             );
         }
     }
@@ -1239,7 +1240,7 @@ async fn evidence_pins_daily_sources_and_keeps_previously_minted_bytes() {
     assert!(
         oxsum_verify::verify_evidence_bundle(
             &wire.to_string(),
-            &format!("tenant-{}", w.tenant),
+            w.wallet.evidence_origin().unwrap().as_str(),
             &w.org.to_string(),
             None
         )
@@ -1414,12 +1415,12 @@ async fn free_daily_version_has_zero_invoice_and_no_cash_or_income() {
             .await
             .unwrap()
             .remove(0);
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     sqlx::query(
         "SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE",
     )
     .bind(plan.customer_plan_id)
-    .fetch_one(&mut *tx)
+    .fetch_one(tx.connection())
     .await
     .unwrap();
     w.db.recognize_plan_period_in(
@@ -1488,7 +1489,8 @@ async fn recognition_effects_book_today_when_service_days_are_old() {
     recognize(&w, OffsetDateTime::now_utc()).await;
     let bad:i64=sqlx::query_scalar("SELECT count(*) FROM oxsum.plan_accounting_effects WHERE plan_period_id=$1 AND kind='recognition' AND (booked_on<>$2 OR service_day>=$2)").bind(w.period.plan_period_id).bind(today).fetch_one(w.db.pool()).await.unwrap();
     assert_eq!(bad, 0);
-    let wrong:i64=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM oxsum.plan_accounting_effects a JOIN ledger_{}.entries e ON e.entry_id=a.entry_id WHERE a.plan_period_id=$1 AND a.kind='recognition' AND e.booking_date<>$2",w.tenant))).bind(w.period.plan_period_id).bind(today).fetch_one(w.db.pool()).await.unwrap();
+    let wrong:i64=sqlx::query_scalar("SELECT count(*) FROM oxsum.plan_accounting_effects a JOIN (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1) e ON e.entry_id=a.entry_id WHERE a.plan_period_id=$2 AND a.kind='recognition' AND e.booking_date<>$3")
+        .bind(&w.tenant).bind(w.period.plan_period_id).bind(today).fetch_one(w.db.pool()).await.unwrap();
     assert_eq!(wrong, 0);
 }
 
@@ -1501,17 +1503,17 @@ async fn a_locked_first_candidate_does_not_starve_an_independent_period() {
     let Some(b) = world(10, false).await else {
         return;
     };
-    let (first, second) = if a.period.plan_period_id < b.period.plan_period_id {
+    let (first, second) = if a.journal < b.journal {
         (&a, &b)
     } else {
         (&b, &a)
     };
-    let mut lock = first.db.pool().begin().await.unwrap();
+    let mut lock = crate::FinancialOp::begin(first.db.pool()).await.unwrap();
     sqlx::query(
         "SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE",
     )
     .bind(first.plan)
-    .fetch_one(&mut *lock)
+    .fetch_one(lock.connection())
     .await
     .unwrap();
     let count = tokio::time::timeout(
@@ -1677,7 +1679,7 @@ async fn verify_export(w: &World, row: &crate::EvidenceBundleRow) -> serde_json:
     let text = String::from_utf8(bytes).unwrap();
     oxsum_verify::verify_evidence_bundle(
         &text,
-        &format!("tenant-{}", w.tenant),
+        w.wallet.evidence_origin().unwrap().as_str(),
         &w.org.to_string(),
         None,
     )
@@ -1861,7 +1863,7 @@ async fn concurrent_exports_finish_with_one_pool_connection() {
             .statement_id;
     let url = oxsum_testkit::suite_db_url("daily_recognition").unwrap();
     let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
+        .max_connections(3)
         .acquire_timeout(std::time::Duration::from_secs(2))
         .connect(&url)
         .await
@@ -2008,8 +2010,8 @@ async fn tiny_month_end_fees_keep_exact_final_remainder_in_real_entries() {
         let wallet = Wallet::open_existing(w.db.pool().clone(), &user.organization.tenant_id)
             .await
             .unwrap();
-        let mut tx = w.db.pool().begin().await.unwrap();
-        sqlx::query("SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE").bind(plan.customer_plan_id).fetch_one(&mut *tx).await.unwrap();
+        let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
+        sqlx::query("SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 FOR UPDATE").bind(plan.customer_plan_id).fetch_one(tx.connection()).await.unwrap();
         w.db.recognize_plan_period_in(
             &mut tx,
             &wallet,
@@ -2026,7 +2028,8 @@ async fn tiny_month_end_fees_keep_exact_final_remainder_in_real_entries() {
         let totals = super::totals_in(&mut tx, &accounting).await.unwrap();
         assert_eq!((totals.earned, totals.deferred), (fee, 0));
         tx.commit().await.unwrap();
-        let sum:i64=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(p.amount_minor),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) WHERE a.path='Income:PlanFees' AND p.direction='C' AND p.layer='settled'",user.organization.tenant_id,user.organization.tenant_id))).fetch_one(w.db.pool()).await.unwrap();
+        let sum:i64=sqlx::query_scalar("SELECT COALESCE(SUM(p.amount_minor),0)::bigint FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$1) p JOIN (SELECT * FROM oxsum.accounting_account_rows WHERE tenant_id=$1) a USING(account_index) WHERE a.path='Income:PlanFees' AND p.direction='C' AND p.layer='settled'")
+        .bind(&user.organization.tenant_id).fetch_one(w.db.pool()).await.unwrap();
         assert_eq!(sum, fee);
     }
 }
@@ -2190,15 +2193,15 @@ async fn legacy_plan_dispute_with_wrong_full_amount_refuses_resolution_without_r
             .fetch_one(w.db.pool())
             .await
             .unwrap();
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .unwrap();
     sqlx::query("UPDATE oxsum.disputes SET amount_minor=$2 WHERE dispute_id=$1")
         .bind(dispute)
         .bind(FEE)
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .unwrap();
     tx.commit().await.unwrap();

@@ -1,8 +1,8 @@
 //! One transaction owns dispute authority, source effects and the selected outcome.
 
 use serde_json::json;
+use sqlx::Row;
 use sqlx::postgres::PgRow;
-use sqlx::{Postgres, Row, Transaction};
 use time::Date;
 use uuid::Uuid;
 
@@ -34,21 +34,20 @@ struct Allocation {
 /// Read exact sequenced postings, including old effects orphaned before the
 /// dispute's terminal commit. No pooled read can overlook this transaction.
 async fn retained_effect(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     wallet: &Wallet,
     dispute: &OrderDispute,
     plan: bool,
 ) -> Result<Allocation, WalletError> {
     let key = format!("dispute-recharge/{}", dispute.dispute_id);
-    let id = *crate::entry_id_for(&key).as_uuid();
+    let id = *wallet.event_id_for(&key).as_uuid();
     let tenant = wallet.tenant_id();
-    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT entry_id,idempotency_key,reverses,log_index FROM ledger_{tenant}.entries \
-         WHERE entry_id=$1 OR idempotency_key=$2"
-    )))
+    let rows = sqlx::query("SELECT entry_id,idempotency_key,reverses,log_index FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$3) \
+         WHERE entry_id=$1 OR idempotency_key=$2")
     .bind(id)
     .bind(key.as_bytes())
-    .fetch_all(&mut **tx)
+    .bind(tenant)
+        .fetch_all(tx.connection())
     .await?;
     if rows.is_empty() {
         return Ok(Allocation::default());
@@ -62,22 +61,25 @@ async fn retained_effect(
         return Err(review());
     }
     if !plan {
-        let reversed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT EXISTS(SELECT 1 FROM ledger_{tenant}.entries WHERE reverses=$1)"
-        )))
+        let reversed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$2) WHERE reverses=$1)")
         .bind(id)
-        .fetch_one(&mut **tx)
+        .bind(tenant)
+        .fetch_one(tx.connection())
         .await?;
-        if reversed || wallet.verified_source_hash_in(tx, id).await?.is_none() {
+        if reversed
+            || wallet
+                .verified_source_hash_in(tx.connection(), id)
+                .await?
+                .is_none()
+        {
             return Err(review());
         }
     }
-    let postings = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM ledger_{tenant}.postings p \
-         JOIN ledger_{tenant}.accounts a USING(account_index) WHERE p.entry_id=$1"
-    )))
+    let postings = sqlx::query("SELECT a.path,p.account_index,p.direction,p.amount_minor,p.currency,p.layer FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$2) p \
+         JOIN (SELECT * FROM oxsum.accounting_account_rows WHERE tenant_id=$2) a USING(account_index) WHERE p.entry_id=$1")
     .bind(id)
-    .fetch_all(&mut **tx)
+    .bind(tenant)
+        .fetch_all(tx.connection())
     .await?;
     let mut cash = 0i64;
     let mut debt = 0i64;
@@ -98,7 +100,7 @@ async fn retained_effect(
         }
         let minor: i64 = row.try_get("amount_minor")?;
         if minor <= 0
-            || row.try_get::<String, _>("currency")? != "USD"
+            || row.try_get::<String, _>("currency")? != oxsum_verify::accounting::UNIT
             || row.try_get::<String, _>("layer")? != "settled"
         {
             return Err(review());
@@ -133,7 +135,7 @@ async fn retained_effect(
 }
 
 async fn verify_history(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     row: &PgRow,
     business: Uuid,
     dispute: &OrderDispute,
@@ -152,7 +154,7 @@ async fn verify_history(
         };
     }
     let audit = sqlx::query("SELECT target,actor_user_id,detail FROM oxsum.finance_audit WHERE audit_id=$1 AND business_id=$2 AND action='dispute.resolve'")
-        .bind(audit_id).bind(business).fetch_optional(&mut **tx).await?.ok_or_else(review)?;
+        .bind(audit_id).bind(business).fetch_optional(tx.connection()).await?.ok_or_else(review)?;
     let detail: serde_json::Value = audit.try_get("detail")?;
     if audit.try_get::<String, _>("target")? != dispute.dispute_id.to_string()
         || Some(audit.try_get::<Uuid, _>("actor_user_id")?)
@@ -224,7 +226,7 @@ impl Db {
     ) -> Result<OrderDispute, WalletError> {
         authority::validate(idempotency_key, reason)?;
         let reason = reason.map(str::trim);
-        let mut tx = self.pool().begin().await?;
+        let mut tx = wallet.begin_financial().await?;
         let business = authority::lock_business(&mut tx).await?;
         let actor = authority::require_capability(
             &mut tx,
@@ -236,7 +238,7 @@ impl Db {
         let scope = sqlx::query(SCOPED_DISPUTE)
             .bind(dispute_id)
             .bind(business)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(tx.connection())
             .await?
             .ok_or_else(|| WalletError::NotFound("unknown dispute".into()))?;
         let organization: Uuid = scope.try_get("organization_id")?;
@@ -249,6 +251,8 @@ impl Db {
                 "dispute wallet or order ownership differs".into(),
             ));
         }
+        wallet.require_customer(organization)?;
+        wallet.try_lock_append_in(&mut tx).await?;
         if scope.try_get::<String, _>("purpose")? == "statement_repayment" {
             crate::statement_payments::lock_owner_in(&mut tx, organization, self.pool()).await?;
             crate::nonplan_returns::lock_source_in(&mut tx, scope.try_get("order_id")?).await?;
@@ -257,13 +261,13 @@ impl Db {
             )))
             .bind(dispute_id)
             .bind(business)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
             let dispute = dispute_from_row(&row)?;
             let receipt: Uuid = row
                 .try_get::<Option<Uuid>, _>("inbox_receipt_id")?
                 .ok_or_else(review)?;
-            let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.merchant_event_inbox e JOIN oxsum.payment_orders p ON p.order_id=$2 WHERE e.receipt_id=$1 AND e.merchant_id=p.merchant_id AND e.version_id=p.merchant_version_id AND e.state IN ('accepted','applied'))").bind(receipt).bind(dispute.order_id).fetch_one(&mut *tx).await?;
+            let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.merchant_event_inbox e JOIN oxsum.payment_orders p ON p.order_id=$2 WHERE e.receipt_id=$1 AND e.merchant_id=p.merchant_id AND e.version_id=p.merchant_version_id AND e.state IN ('accepted','applied'))").bind(receipt).bind(dispute.order_id).fetch_one(tx.connection()).await?;
             let event = crate::merchant_events::data_in(&mut tx, receipt)
                 .await?
                 .ok_or_else(review)?;
@@ -283,7 +287,7 @@ impl Db {
             {
                 return Err(review());
             }
-            let prior=sqlx::query("SELECT target,actor_user_id,detail FROM oxsum.finance_audit WHERE business_id=$1 AND action='dispute.resolve' AND idempotency_key=$2").bind(business).bind(idempotency_key).fetch_optional(&mut *tx).await?;
+            let prior=sqlx::query("SELECT target,actor_user_id,detail FROM oxsum.finance_audit WHERE business_id=$1 AND action='dispute.resolve' AND idempotency_key=$2").bind(business).bind(idempotency_key).fetch_optional(tx.connection()).await?;
             if let Some(prior) = &prior {
                 let detail: serde_json::Value = prior.try_get("detail")?;
                 if prior.try_get::<String, _>("target")? != dispute_id.to_string()
@@ -301,7 +305,7 @@ impl Db {
                     ));
                 }
                 let audit: Option<serde_json::Value> = sqlx::query_scalar("SELECT a.detail FROM oxsum.finance_audit a JOIN oxsum.disputes d ON d.audit_ref=a.audit_id WHERE d.dispute_id=$1 AND a.action='dispute.resolve' AND a.target=d.dispute_id::text AND a.actor_user_id=d.resolved_by")
-                    .bind(dispute_id).fetch_optional(&mut *tx).await?;
+                    .bind(dispute_id).fetch_optional(tx.connection()).await?;
                 let audit = audit.ok_or_else(review)?;
                 let effects = crate::statement_payments::evidence::effects_in(
                     &mut tx,
@@ -352,14 +356,14 @@ impl Db {
             let entry = effects.first().map(|e| e.entry);
             let audit = Uuid::new_v4();
             sqlx::query("UPDATE oxsum.disputes SET state=$2,recharge_entry_id=$3,resolved_by=$4,audit_ref=$5,updated_at=now() WHERE dispute_id=$1")
-                .bind(dispute_id).bind(resolution.as_str()).bind(entry).bind(actor.user_id).bind(audit).execute(&mut *tx).await?;
+                .bind(dispute_id).bind(resolution.as_str()).bind(entry).bind(actor.user_id).bind(audit).execute(tx.connection()).await?;
             sqlx::query("INSERT INTO oxsum.finance_audit(audit_id,business_id,actor_user_id,action,target,detail,idempotency_key) VALUES($1,$2,$3,'dispute.resolve',$4,$5,$6)")
-                .bind(audit).bind(business).bind(actor.user_id).bind(dispute_id.to_string()).bind(json!({"orderId":dispute.order_id,"resolution":resolution.as_str(),"contestedMinor":amount,"currency":dispute.currency,"rechargeEntryId":entry,"allocations":effects,"reason":reason})).bind(idempotency_key).execute(&mut *tx).await?;
+                .bind(audit).bind(business).bind(actor.user_id).bind(dispute_id.to_string()).bind(json!({"orderId":dispute.order_id,"resolution":resolution.as_str(),"contestedMinor":amount,"currency":dispute.currency,"rechargeEntryId":entry,"allocations":effects,"reason":reason})).bind(idempotency_key).execute(tx.connection()).await?;
             let result = dispute_from_row(
                 &sqlx::query(SCOPED_DISPUTE)
                     .bind(dispute_id)
                     .bind(business)
-                    .fetch_one(&mut *tx)
+                    .fetch_one(tx.connection())
                     .await?,
             )?;
             tx.commit().await?;
@@ -371,12 +375,12 @@ impl Db {
         // Do not acquire the payment order after its owner: activation owns it first.
         if plan {
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oxsum.subscription' || $1::text,0))")
-                .bind(organization.to_string()).execute(&mut *tx).await?;
+                .bind(organization.to_string()).execute(tx.connection()).await?;
             sqlx::query("SELECT subscription_id FROM oxsum.org_subscriptions WHERE organization_id=$1 AND state='active' FOR UPDATE")
-                .bind(organization).fetch_optional(&mut *tx).await?;
+                .bind(organization).fetch_optional(tx.connection()).await?;
             sqlx::query("SELECT customer_plan_id FROM oxsum.customer_plans WHERE customer_plan_id=$1 AND organization_id=$2 FOR UPDATE")
                 .bind(scope.try_get::<Option<Uuid>, _>("purpose_ref")?).bind(organization)
-                .fetch_optional(&mut *tx).await?.ok_or_else(review)?;
+                .fetch_optional(tx.connection()).await?.ok_or_else(review)?;
         }
         if !plan {
             crate::nonplan_returns::lock_source_in(&mut tx, scope.try_get("order_id")?).await?;
@@ -386,7 +390,7 @@ impl Db {
         )))
         .bind(dispute_id)
         .bind(business)
-        .fetch_one(&mut *tx)
+        .fetch_one(tx.connection())
         .await?;
         let dispute = dispute_from_row(&row)?;
         if !plan && dispute.cash_correction.is_some() {
@@ -395,7 +399,7 @@ impl Db {
                 .await?
                 .ok_or_else(review)?;
             if let Some(audit)=sqlx::query("SELECT target,actor_user_id,detail FROM oxsum.finance_audit WHERE business_id=$1 AND action='dispute.resolve' AND idempotency_key=$2")
-                .bind(business).bind(idempotency_key).fetch_optional(&mut *tx).await? {
+                .bind(business).bind(idempotency_key).fetch_optional(tx.connection()).await? {
                 let detail:serde_json::Value=audit.try_get("detail")?;
                 if audit.try_get::<String,_>("target")?!=dispute_id.to_string()
                     || audit.try_get::<Uuid,_>("actor_user_id")?!=actor.user_id
@@ -420,7 +424,7 @@ impl Db {
             let event_id: Option<Uuid> = row.try_get("inbox_receipt_id")?;
             let event_id = event_id.ok_or_else(review)?;
             let valid_receipt: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.merchant_event_inbox e JOIN oxsum.payment_orders p ON p.order_id=$2 WHERE e.receipt_id=$1 AND e.merchant_id=p.merchant_id AND e.version_id=p.merchant_version_id AND e.state IN ('accepted','applied'))")
-                .bind(event_id).bind(dispute.order_id).fetch_one(&mut *tx).await?;
+                .bind(event_id).bind(dispute.order_id).fetch_one(tx.connection()).await?;
             if !valid_receipt {
                 return Err(review());
             }
@@ -450,7 +454,7 @@ impl Db {
         let retained = retained_effect(&mut tx, wallet, &dispute, plan).await?;
         verify_history(&mut tx, &row, business, &dispute, &retained).await?;
         if let Some(audit) = sqlx::query("SELECT target,actor_user_id,detail FROM oxsum.finance_audit WHERE business_id=$1 AND action='dispute.resolve' AND idempotency_key=$2")
-            .bind(business).bind(idempotency_key).fetch_optional(&mut *tx).await? {
+            .bind(business).bind(idempotency_key).fetch_optional(tx.connection()).await? {
             let detail: serde_json::Value = audit.try_get("detail")?;
             if audit.try_get::<String, _>("target")? != dispute_id.to_string()
                 || audit.try_get::<Uuid, _>("actor_user_id")? != actor.user_id
@@ -520,7 +524,7 @@ impl Db {
                 source = Some(evidence);
                 if row.try_get::<String, _>("purpose")? == "bundle" {
                     let lot: Option<Uuid> = sqlx::query_scalar("SELECT lot_id FROM oxsum.promo_lots WHERE organization_id=$1 AND source='bundle_promo' AND source_ref=$2")
-                        .bind(organization).bind(dispute.order_id.to_string()).fetch_optional(&mut *tx).await?;
+                        .bind(organization).bind(dispute.order_id.to_string()).fetch_optional(tx.connection()).await?;
                     if let Some(lot) = lot {
                         self.cancel_promo_lot_in(&mut tx, wallet, lot, on).await?;
                         cancelled_promo_lot = Some(lot);
@@ -530,7 +534,7 @@ impl Db {
         }
         let audit_id = Uuid::new_v4();
         sqlx::query("UPDATE oxsum.disputes SET state=$2,recharge_entry_id=$3,resolved_by=$4,audit_ref=$5,updated_at=now() WHERE dispute_id=$1")
-            .bind(dispute_id).bind(resolution.as_str()).bind(allocation.entry).bind(actor.user_id).bind(audit_id).execute(&mut *tx).await?;
+            .bind(dispute_id).bind(resolution.as_str()).bind(allocation.entry).bind(actor.user_id).bind(audit_id).execute(tx.connection()).await?;
         sqlx::query("INSERT INTO oxsum.finance_audit(audit_id,business_id,actor_user_id,action,target,detail,idempotency_key) VALUES($1,$2,$3,'dispute.resolve',$4,$5,$6)")
             .bind(audit_id).bind(business).bind(actor.user_id).bind(dispute_id.to_string())
             .bind(json!({
@@ -541,11 +545,11 @@ impl Db {
                 "requiresReview":allocation.unallocated>0,"correctedJournals":corrected_journals,
                 "reviewReason":if corrected_journals.is_empty(){None}else{Some("historical usage correction requires explicit payable allocation")},
                 "currency":dispute.currency,"rechargeEntryId":allocation.entry,"reason":reason,
-            })).bind(idempotency_key).execute(&mut *tx).await?;
+            })).bind(idempotency_key).execute(tx.connection()).await?;
         let resolved = sqlx::query(SCOPED_DISPUTE)
             .bind(dispute_id)
             .bind(business)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await?;
         let result = dispute_from_row(&resolved)?;
         tx.commit().await?;

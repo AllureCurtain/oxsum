@@ -1,6 +1,6 @@
 //! Immediate customer receipt readiness from scoped accounting and canonical evidence.
 
-use doubleentry::storage::postgres::PostgresError;
+use crate::error::StorageError;
 use serde::Serialize;
 use sqlx::Row;
 use uuid::Uuid;
@@ -52,14 +52,10 @@ impl Db {
         principal.require_customer(CustomerCapability::Personal)?;
         let scope = self.customer_record_scope(principal).await?;
         let tenant = &principal.organization().tenant_id;
-        let exists = sqlx::query_scalar::<_, Option<String>>("SELECT to_regclass($1)::text")
-            .bind(format!(
-                "\"ledger_{}\".entries",
-                tenant.replace('"', "\"\"")
-            ))
+        let exists = sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM oxsum.accounting_accounts a JOIN oxsum.organizations o ON o.organization_id=a.customer_id WHERE o.tenant_id=$1)")
+            .bind(tenant)
             .fetch_one(self.pool())
-            .await?
-            .is_some();
+            .await?;
         if !exists {
             return Ok(None);
         }
@@ -119,8 +115,13 @@ impl Db {
                 Ok(Some(bundle)) => bundle,
                 Ok(None)
                 | Err(WalletError::Storage(
-                    PostgresError::Integrity(_) | PostgresError::Malformed(_),
+                    StorageError::Integrity(_) | StorageError::Malformed(_),
                 )) => continue,
+                Err(WalletError::Misconfigured(message))
+                    if message.starts_with("accounting integrity:") =>
+                {
+                    continue;
+                }
                 Err(error) => return Err(error),
             };
             let description = bundle.entry.description().as_str();
@@ -149,7 +150,7 @@ impl Db {
             };
             if quota_charge < 0
                 || wallet_charge < 0
-                || crate::entry_id_for(ledger_key).as_uuid() != &entry_id
+                || wallet.event_id_for(ledger_key).as_uuid() != &entry_id
                 || bundle.entry.id().as_uuid() != &entry_id
                 || actor != key.as_deref()
                 || record.request != request_id

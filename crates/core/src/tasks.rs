@@ -24,7 +24,7 @@ use crate::error::WalletError;
 use crate::operations::OperationState;
 use crate::tenants::Tenants;
 use crate::usage::{CostBasis, CountsProvenance, UsageRecord, UsageRow};
-use crate::wallet::{entry_id_for, settlement_key_for};
+use crate::wallet::settlement_key_for;
 
 /// A task's billing class — what the submission declared. `custom` covers
 /// every kind the enum does not name.
@@ -85,8 +85,7 @@ impl FromStr for TaskKind {
 /// everything else is terminal and means the hold already settled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskState {
-    /// Written but not yet asked upstream (the submit relay failed after the
-    /// row, or the first poll has not run).
+    /// Upstream accepted the submission; the first poll has not run.
     Submitted,
     /// Upstream accepted the job and reports it mid-flight.
     Running,
@@ -276,6 +275,222 @@ pub const TASK_SUCCEEDED: &str = "task.succeeded";
 pub const TASK_FAILED: &str = "task.failed";
 
 impl Db {
+    /// Resolve a retained task submission after the HTTP cache misses.
+    /// A dispatched task with no confirmed response must never be sent again.
+    pub async fn task_submission_replay(
+        &self,
+        organization: Uuid,
+        key: Uuid,
+        idempotency_key: &str,
+        fingerprint: &str,
+    ) -> Result<Option<Task>, WalletError> {
+        let row: Option<(Uuid,String,String)> = sqlx::query_as(
+            "SELECT operation_id,request_fingerprint,state FROM oxsum.task_submissions WHERE organization_id=$1 AND key_id=$2 AND idempotency_key=$3 AND state<>'refused'",
+        ).bind(organization).bind(key).bind(idempotency_key).fetch_optional(self.pool()).await?;
+        let Some((operation, original, state)) = row else {
+            return Ok(None);
+        };
+        if original != fingerprint {
+            return Err(WalletError::InvalidInput(
+                "task idempotency intent differs".into(),
+            ));
+        }
+        if state == "accepted" {
+            return self
+                .task(organization, operation)
+                .await?
+                .map(Some)
+                .ok_or_else(|| WalletError::Misconfigured("accepted task is missing".into()));
+        }
+        Err(WalletError::Conflict(
+            "task dispatch is pending or unknown; it cannot be repeated".into(),
+        ))
+    }
+
+    /// Commit the dispatch fence and attempt before any provider network action.
+    pub async fn begin_task_dispatch(
+        &self,
+        organization: Uuid,
+        operation: Uuid,
+        channel: &str,
+        credential: Uuid,
+    ) -> Result<Uuid, WalletError> {
+        let mut tx = crate::FinancialOp::for_customer(self.pool(), organization).await?;
+        tx.lock_organization(organization).await?;
+        let state: String = sqlx::query_scalar("SELECT state FROM oxsum.task_submissions WHERE organization_id=$1 AND operation_id=$2 FOR UPDATE")
+            .bind(organization).bind(operation).fetch_one(tx.connection()).await?;
+        if state != "admitted" {
+            return Err(WalletError::Conflict("task already dispatched".into()));
+        }
+        let attempt: Uuid = sqlx::query_scalar("INSERT INTO oxsum.request_attempts (operation_id,channel,credential_id) VALUES ($1,$2,$3) RETURNING attempt_id")
+            .bind(operation).bind(channel).bind(credential).fetch_one(tx.connection()).await?;
+        sqlx::query("UPDATE oxsum.task_submissions SET state='dispatched',attempt_id=$2 WHERE operation_id=$1")
+            .bind(operation).bind(attempt).execute(tx.connection()).await?;
+        tx.commit().await?;
+        Ok(attempt)
+    }
+
+    /// Confirm the accepted external identity, task and operation in one commit.
+    pub async fn accept_task_submission(
+        &self,
+        task: &NewTask,
+        endpoint: &TaskProviderEndpoint,
+        attempt: Uuid,
+    ) -> Result<Task, WalletError> {
+        let mut tx = crate::FinancialOp::for_customer(self.pool(), task.organization_id).await?;
+        tx.lock_organization(task.organization_id).await?;
+        let touched = sqlx::query("UPDATE oxsum.task_submissions SET state='accepted' WHERE operation_id=$1 AND organization_id=$2 AND attempt_id=$3 AND state='dispatched'")
+            .bind(task.task_id).bind(task.organization_id).bind(attempt).execute(tx.connection()).await?;
+        if touched.rows_affected() != 1 {
+            return Err(WalletError::Conflict(
+                "task dispatch confirmation differs".into(),
+            ));
+        }
+        self.insert_task_in(&mut tx, task, Some(endpoint)).await?;
+        sqlx::query("UPDATE oxsum.request_attempts SET external_id=$2,status='answered',completed_at=now() WHERE attempt_id=$1 AND operation_id=$3 AND status='started'")
+            .bind(attempt).bind(&task.external_task_id).bind(task.task_id).execute(tx.connection()).await?;
+        let touched = sqlx::query("UPDATE oxsum.request_operations SET state='running',lease_owner='task-settle',leased_until=now()+interval '60 seconds',updated_at=now() WHERE operation_id=$1 AND state='leased' AND lease_owner='task-submit'")
+            .bind(task.task_id).execute(tx.connection()).await?;
+        if touched.rows_affected() != 1 {
+            return Err(WalletError::Conflict(
+                "task operation no longer owns its reservation".into(),
+            ));
+        }
+        tx.commit().await?;
+        self.task(task.organization_id, task.task_id)
+            .await?
+            .ok_or_else(|| {
+                WalletError::Misconfigured("accepted task could not be confirmed".into())
+            })
+    }
+
+    /// Release an untrackable submit together with its operation and watch.
+    /// Unknown dispatch remains durably fenced even after the hold is released.
+    pub async fn release_task_submission(
+        &self,
+        wallet: &crate::Wallet,
+        operation: Uuid,
+        unknown: bool,
+        on: Date,
+    ) -> Result<(), WalletError> {
+        let organization = Uuid::parse_str(wallet.tenant_id()).map_err(crate::error::invalid)?;
+        let source: (Uuid,String) = sqlx::query_as("SELECT s.key_id,o.hold_key FROM oxsum.task_submissions s JOIN oxsum.request_operations o USING(operation_id) WHERE s.organization_id=$1 AND s.operation_id=$2")
+            .bind(organization).bind(operation).fetch_one(self.pool()).await?;
+        let mut tx = wallet.begin_financial().await?;
+        wallet.lock_key_settlement_in(&mut tx, source.0).await?;
+        wallet.lock_append_in(&mut tx).await?;
+        let state: String = sqlx::query_scalar(
+            "SELECT state FROM oxsum.task_submissions WHERE operation_id=$1 FOR UPDATE",
+        )
+        .bind(operation)
+        .fetch_one(tx.connection())
+        .await?;
+        if matches!(state.as_str(), "refused" | "unknown") {
+            let closed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.request_operations WHERE operation_id=$1 AND state='failed' AND charged_minor=0)")
+                .bind(operation).fetch_one(tx.connection()).await?;
+            if closed {
+                return Ok(());
+            }
+            return Err(WalletError::Misconfigured(
+                "task refusal has no financial closure".into(),
+            ));
+        }
+        if !matches!(state.as_str(), "admitted" | "dispatched") {
+            return Err(WalletError::Conflict(
+                "accepted task requires terminal settlement".into(),
+            ));
+        }
+        let reason = if unknown {
+            "task submission outcome unknown"
+        } else {
+            "task submission refused"
+        };
+        wallet.settle_in(&mut tx, &source.1, reason, 0, on).await?;
+        if self
+            .settle_operation_in(
+                &mut tx,
+                operation,
+                "task-submit",
+                OperationState::Failed,
+                0,
+                if unknown {
+                    "submit_unknown"
+                } else {
+                    "submit_refused"
+                },
+            )
+            .await?
+            != crate::OperationSettle::Settled
+        {
+            return Err(WalletError::Conflict("task submission cannot close".into()));
+        }
+        sqlx::query("UPDATE oxsum.task_submissions SET state=$2 WHERE operation_id=$1")
+            .bind(operation)
+            .bind(if unknown { "unknown" } else { "refused" })
+            .execute(tx.connection())
+            .await?;
+        if !unknown {
+            sqlx::query("UPDATE oxsum.request_attempts SET status='refused',completed_at=now() WHERE operation_id=$1 AND status='started'")
+                .bind(operation).execute(tx.connection()).await?;
+        }
+        self.clear_open_hold_in(&mut tx, &source.1).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Confirm terminal task state only when its accounting closure is durable.
+    /// A failed read or inconsistent source never counts as a successful completion.
+    pub async fn confirm_task_closure(
+        &self,
+        tenants: &Tenants,
+        task: &Task,
+    ) -> Result<bool, WalletError> {
+        if !task.state.is_terminal() {
+            return Ok(false);
+        }
+        let wallet = tenants
+            .get(&crate::orgs::tenant_id_for(task.organization_id))
+            .await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(tx.connection())
+            .await?;
+        let state: Option<(String,Option<i64>)> = sqlx::query_as("SELECT state,charged_minor FROM oxsum.request_operations WHERE operation_id=$1 AND organization_id=$2")
+            .bind(task.task_id).bind(task.organization_id).fetch_optional(tx.connection()).await?;
+        let Some((state, amount)) = state else {
+            return Ok(false);
+        };
+        let state_matches = state == task.state.as_str()
+            || (task.state == TaskState::Failed && state == "timed_out" && amount == Some(0));
+        if !state_matches || amount != task.charged_minor {
+            return Ok(false);
+        }
+        let matches_task: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.tasks WHERE task_id=$1 AND organization_id=$2 AND state=$3 AND charged_minor=$4 AND hold_key=$5)")
+            .bind(task.task_id).bind(task.organization_id).bind(task.state.as_str()).bind(task.charged_minor).bind(&task.hold_key)
+            .fetch_one(tx.connection()).await?;
+        if !matches_task {
+            return Ok(false);
+        }
+        let watch: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.open_holds WHERE hold_key=$1)")
+                .bind(&task.hold_key)
+                .fetch_one(tx.connection())
+                .await?;
+        if watch {
+            return Ok(false);
+        }
+        let event = crate::ledger_source::entry_in(
+            tx.connection(),
+            wallet.tenant_id(),
+            wallet.event_id_for(&settlement_key_for(&task.hold_key)),
+        )
+        .await?;
+        Ok(event.is_some_and(|event| {
+            task.charged_minor
+                .is_some_and(|amount| wallet.receipt_charge_matches(&event.entry, amount))
+        }))
+    }
+
     /// Writes the task row a submission creates — after the hold landed and
     /// upstream answered with `external_task_id`. The row goes in `submitted`;
     /// the first poll moves it.
@@ -307,6 +522,21 @@ impl Db {
         task: &NewTask,
         endpoint: Option<&TaskProviderEndpoint>,
     ) -> Result<Task, WalletError> {
+        let mut tx = crate::FinancialOp::for_customer(self.pool(), task.organization_id).await?;
+        tx.lock_organization(task.organization_id).await?;
+        self.insert_task_in(&mut tx, task, endpoint).await?;
+        tx.commit().await?;
+        self.task(task.organization_id, task.task_id)
+            .await?
+            .ok_or_else(|| WalletError::InvalidInput("the task row was not written".into()))
+    }
+
+    async fn insert_task_in(
+        &self,
+        tx: &mut crate::FinancialOp,
+        task: &NewTask,
+        endpoint: Option<&TaskProviderEndpoint>,
+    ) -> Result<(), WalletError> {
         sqlx::query(
             "INSERT INTO oxsum.tasks \
              (task_id, organization_id, key_id, channel_id, external_task_id, \
@@ -328,11 +558,9 @@ impl Db {
                 .transpose()
                 .map_err(|_| WalletError::Misconfigured("invalid provider endpoint".into()))?,
         )
-        .execute(self.pool())
+        .execute(tx.connection())
         .await?;
-        self.task(task.organization_id, task.task_id)
-            .await?
-            .ok_or_else(|| WalletError::InvalidInput("the task row was not written".into()))
+        Ok(())
     }
 
     /// Reads one task — the caller's poll's row, owned by `organization_id`.
@@ -457,14 +685,45 @@ impl Db {
     ///
     /// Storage failures surface as [`WalletError`].
     pub async fn note_task_running(&self, task_id: Uuid) -> Result<(), WalletError> {
-        sqlx::query(
-            "UPDATE oxsum.tasks SET state = 'running' \
-             WHERE task_id = $1 AND state = 'submitted'",
-        )
-        .bind(task_id)
-        .execute(self.pool())
-        .await?;
+        self.heartbeat_task(task_id, true).await?;
         Ok(())
+    }
+
+    /// Renew an accepted task after a valid nonterminal provider poll. A sweeper
+    /// that already claimed the operation cannot be displaced or resurrected.
+    pub async fn heartbeat_task(&self, task_id: Uuid, running: bool) -> Result<bool, WalletError> {
+        let source: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
+            "SELECT organization_id,key_id FROM oxsum.tasks WHERE task_id=$1 AND state IN ('submitted','running')",
+        ).bind(task_id).fetch_optional(self.pool()).await?;
+        let Some((customer, key)) = source else {
+            return Ok(false);
+        };
+        let tenant = self.organization_by_id(customer).await?.tenant_id;
+        let wallet = crate::Wallet::open_existing(self.pool().clone(), &tenant).await?;
+        let mut tx = wallet.begin_financial().await?;
+        if let Some(key) = key {
+            wallet.lock_key_settlement_in(&mut tx, key).await?;
+        }
+        wallet.lock_append_in(&mut tx).await?;
+        let changed = sqlx::query("UPDATE oxsum.request_operations SET leased_until=now()+interval '60 seconds',updated_at=now() WHERE operation_id=$1 AND organization_id=$2 AND lease_owner='task-settle' AND state IN ('leased','running')")
+            .bind(task_id).bind(customer).execute(tx.connection()).await?;
+        if changed.rows_affected() != 1 {
+            return Ok(false);
+        }
+        let hold: Option<String> = sqlx::query_scalar("UPDATE oxsum.tasks SET state=CASE WHEN $2 THEN 'running' ELSE state END WHERE task_id=$1 AND state IN ('submitted','running') RETURNING hold_key")
+            .bind(task_id).bind(running).fetch_optional(tx.connection()).await?;
+        let Some(hold) = hold else {
+            return Ok(false);
+        };
+        sqlx::query(
+            "UPDATE oxsum.open_holds SET opened_at=now() WHERE hold_key=$1 AND tenant_id=$2",
+        )
+        .bind(hold)
+        .bind(tenant)
+        .execute(tx.connection())
+        .await?;
+        tx.commit().await?;
+        Ok(true)
     }
 }
 
@@ -496,12 +755,9 @@ pub struct TaskOutcome {
 
 /// Settles a task's hold on its terminal state: `succeeded` prices the
 /// result's usage against the channel's price (capped at the freeze when the
-/// report overshoots it), `failed`/`cancelled` release at zero. The ledger
-/// settle commits first — the settlement's idempotency key derives from the
-/// hold, so a raced second settle conflicts rather than double-charges — then
-/// the row's terminal update, the usage record and the webhook land in one
-/// transaction, and the watch row clears last so the sweeper never reaps a
-/// settled hold.
+/// report overshoots it), `failed`/`cancelled` release at zero. The financial
+/// effect, operation/task terminal states, usage, watch and durable webhook
+/// commit together. A raced second settlement observes the closed source.
 ///
 /// `usage` is the terminal answer's `usage` field already normalized, `None`
 /// when upstream reported none — a reportless success prices a zero-count
@@ -526,22 +782,20 @@ pub async fn settle_task(
     let tenant_id = crate::orgs::tenant_id_for(organization_id);
     let wallet = tenants.get(&tenant_id).await?;
 
-    // The bill is priced at the version the hold froze under — the version
-    // the watch row recorded at submit — not whatever is latest at settle
-    // time: a task can run minutes past a price change and still owes the
-    // rate it was quoted. The watch row is gone only when the sweeper already
-    // resolved the hold, in which case this settle conflicts below anyway,
-    // so a missing row falls back to latest rather than refusing the row's
-    // terminal write.
-    let pinned = db.open_hold(&task.hold_key).await?.map(|h| h.price_version);
-    let priced = crate::channels::price_row(db.pool(), &task.channel, &task.model, pinned)
+    // Settlement can only price the retained admission. A missing watch or
+    // pinned discount is an integrity failure, never a reason to use current terms.
+    let pinned = db
+        .open_hold(&task.hold_key)
         .await?
-        .ok_or_else(|| WalletError::InvalidInput(format!("no price for {}", task.model)))?;
-
-    let discount_percent = db
-        .discount_percent(organization_id, &task.model)
+        .ok_or_else(|| WalletError::Conflict("task reservation is no longer open".into()))?
+        .price_version;
+    let priced = crate::channels::price_row(db.pool(), &task.channel, &task.model, Some(pinned))
         .await?
-        .map(i64::from);
+        .ok_or_else(|| WalletError::Misconfigured("task admission price is missing".into()))?;
+    let discount_percent: Option<i32> = sqlx::query_scalar(
+        "SELECT discount_percent FROM oxsum.task_submissions WHERE organization_id=$1 AND operation_id=$2 AND state='accepted'",
+    ).bind(organization_id).bind(task.task_id).fetch_one(db.pool()).await?;
+    let discount_percent = discount_percent.map(i64::from);
 
     // The charge and the kind: succeeded bills the usage (a reportless
     // success prices a zero-count record, so `costPerRequest`-only prices
@@ -600,48 +854,15 @@ pub async fn settle_task(
     }
     .description()?;
 
-    match wallet
-        .settle(&task.hold_key, &description, charged, on)
-        .await
-    {
-        Ok(_) => {}
-        Err(WalletError::Conflict(_)) | Err(WalletError::HoldNotFound(_)) => {
-            // Settled already — the sweeper or a raced cancel. The task row
-            // still takes its terminal state; the charge is whatever the
-            // committed settlement recorded.
-            return Err(WalletError::Conflict("task hold already settled".into()));
-        }
-        Err(error) => return Err(error),
-    }
-
-    // The operation's terminal write (issue #601): the task's operation_id is
-    // its task_id — the same figure the submit minted — so the durable parent
-    // goes terminal under the same outcome the settlement wrote. `succeeded`
-    // bills the usage; `failed`/`cancelled` release at zero. The CAS makes a
-    // raced sweeper-or-second-poll settle `AlreadySettled`, not an error; a
-    // failed write is logged like the usage row's, never the settle's failure.
     let operation_state = match outcome.state {
         TaskState::Succeeded => OperationState::Succeeded,
         TaskState::Failed => OperationState::Failed,
         TaskState::Cancelled => OperationState::Cancelled,
         _ => unreachable!("settle_task is terminal-only"),
     };
-    if let Err(error) = db
-        .settle_operation(
-            task.task_id,
-            "task-settle",
-            operation_state,
-            charged,
-            kind.as_str(),
-        )
-        .await
-    {
-        tracing::error!(%error, task = %task.task_id,
-            "the task's operation terminal write failed");
-    }
-
-    let settlement_id = *entry_id_for(&settlement_key_for(&task.hold_key)).as_uuid();
-    let available = wallet.available().await.ok();
+    let settlement_id = *wallet
+        .event_id_for(&settlement_key_for(&task.hold_key))
+        .as_uuid();
 
     // The platform's cost for the task's usage (issue #604): a succeeded task
     // is a real attempt whose usage the price's `upstream` block can price —
@@ -695,12 +916,44 @@ pub async fn settle_task(
         cost_basis,
         upstream_attempts: 0,
     };
-    // The ledger settle is committed; the usage row, the task's terminal
-    // update and the webhook write land in one transaction so they agree or
-    // roll back together. The watch row clears after, not inside — a crash
-    // between them leaves the sweeper a settled hold to release, which the
-    // ledger's derived key makes a no-op (issue #503).
-    let mut tx = db.pool().begin().await?;
+    // Customer ownership precedes task/operation rows. Settlement, usage,
+    // terminal state, watch and durable notifications share the final commit.
+    let mut tx = wallet.begin_financial().await?;
+    if let Some(key) = task.key_id {
+        wallet.lock_key_settlement_in(&mut tx, key).await?;
+    }
+    wallet.lock_append_in(&mut tx).await?;
+    wallet.require_customer(organization_id)?;
+    let current: Option<String> = sqlx::query_scalar(
+        "SELECT state FROM oxsum.tasks WHERE task_id=$1 AND organization_id=$2 FOR UPDATE",
+    )
+    .bind(task.task_id)
+    .bind(organization_id)
+    .fetch_optional(tx.connection())
+    .await?;
+    if !matches!(current.as_deref(), Some("submitted" | "running")) {
+        return Err(WalletError::Conflict(
+            "task is already terminal or absent".into(),
+        ));
+    }
+    wallet
+        .settle_in(&mut tx, &task.hold_key, &description, charged, on)
+        .await?;
+    if db
+        .settle_operation_in(
+            &mut tx,
+            task.task_id,
+            "task-settle",
+            operation_state,
+            charged,
+            kind.as_str(),
+        )
+        .await?
+        != crate::OperationSettle::Settled
+    {
+        return Err(WalletError::Conflict("task operation cannot close".into()));
+    }
+    let available = Some(wallet.available_in(tx.connection()).await?);
     sqlx::query(
         "UPDATE oxsum.tasks \
          SET state = $2, charged_minor = $3, result_json = $4, error_json = $5, \
@@ -713,7 +966,7 @@ pub async fn settle_task(
     .bind(&outcome.result_json)
     .bind(&outcome.error_json)
     .bind(&outcome.usage_json)
-    .execute(&mut *tx)
+    .execute(tx.connection())
     .await?;
     db.record_usage_in(&mut tx, &row, available).await?;
     if let Some(event) = match outcome.state {
@@ -734,8 +987,22 @@ pub async fn settle_task(
         )
         .await?;
     }
-    tx.commit().await?;
-    db.clear_open_hold(&task.hold_key).await?;
+    db.clear_open_hold_in(&mut tx, &task.hold_key).await?;
+    if let Err(error) = tx.commit().await {
+        // A lost acknowledgement cannot justify another settlement or provider
+        // request. Only the original durable task/effect can confirm this result.
+        let confirmed = match db.task(organization_id, task.task_id).await {
+            Ok(Some(current))
+                if current.state == outcome.state && current.charged_minor == Some(charged) =>
+            {
+                matches!(db.confirm_task_closure(tenants, &current).await, Ok(true))
+            }
+            _ => false,
+        };
+        if !confirmed {
+            return Err(error.into());
+        }
+    }
 
     Ok(TaskSettlement {
         charged_minor: charged,

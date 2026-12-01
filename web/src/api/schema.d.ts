@@ -7301,7 +7301,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
-                                entry: Record<string, never>;
+                                entry: components["schemas"]["AccountingEvidenceEntry"];
                                 head: Record<string, never>;
                                 proof: Record<string, never>;
                                 price?: components["schemas"]["PriceLink"];
@@ -7912,6 +7912,142 @@ export interface paths {
                 500: components["responses"]["Error"];
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/org/accounting-periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List immutable accounting period checkpoints */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Verified customer accounting evidence; trust requires an independently retained origin and head. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AccountingPeriodSeal"][];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/org/accounting-periods/{period}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export a period seal and its committed marker */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    period: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Verified customer accounting evidence; trust requires an independently retained origin and head. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AccountingPeriodExport"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/org/accounting-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Page complete customer evidence at one retained prefix */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Retained prefix size; use the period seal treeHead.size for full balance recomputation. */
+                    size: number;
+                    start?: number;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Verified customer accounting evidence; trust requires an independently retained origin and head. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AccountingEventPage"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -8542,7 +8678,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The proof bundle. The internal shape of entry/head/proof follows doubleentry's serde encoding. */
+                /** @description Versioned customer evidence event with immutable facts, actual Cala references, inclusion proof and committed tree head. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -8550,7 +8686,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
-                                entry: Record<string, never>;
+                                entry: components["schemas"]["AccountingEvidenceEntry"];
                                 head: {
                                     /** Format: int64 */
                                     size?: number;
@@ -8636,6 +8772,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/log/identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the current deployment and customer proof origin
+         * @description First observation metadata, not independent trust. A new generation never extends the previous origin.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Immutable identity for this accounting generation; available without signing configuration. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                /** @constant */
+                                protocol: "oxsum/accounting-evidence/v1";
+                                /** Format: uuid */
+                                organizationId: string;
+                                origin: string;
+                            };
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/log/head": {
         parameters: {
             query?: never;
@@ -8650,7 +8835,7 @@ export interface paths {
          *     is what the signature covers, byte for byte, so verify what you read, not what you
          *     re-render: parse `note`, find the signature line whose selector is `keyHash`, check it
          *     against `publicKey`, then check that the body carries `origin`, `size` and `root`.
-         *     The origin names this tenant's ledger (`oxsum/ledgers/<tenant_id>`); the operator signs
+         *     The origin names this tenant's ledger (`oxsum/accounting/<deployment>/<business>/<customer>/<generation>`); the operator signs
          *     under the fixed key name `oxsum/tree-heads`. `publicKey` and `keyHash` are repeated here so
          *     the note is self-describing; the same key is published at `GET /api/v1/log/key`.
          *     A deployment with no `OXSUM_HEAD_SIGNING_KEY` answers 503.
@@ -18952,7 +19137,7 @@ export interface components {
             eventId: string;
             position: number;
             /** @enum {string} */
-            eventKind: "financial" | "zeroClosure" | "usageAnchor" | "reportMarker" | "statementMarker" | "manifestMarker" | "periodSeal";
+            eventKind: "financial" | "zeroClosure" | "usageAnchor" | "reportMarker" | "statementMarker" | "manifestMarker" | "periodSeal" | "zeroAdmission";
             /** @description Signed days since 1970-01-01. */
             bookingDay: number;
             /** @description Signed Unix microseconds. */
@@ -19012,6 +19197,90 @@ export interface components {
                 /** @description Account purpose for an allocation; absent for nonmonetary references. */
                 purpose?: string;
             }[];
+        };
+        /** @description Exact immutable commercial facts; canonical encoding binds the source key, attribution and existing versioned billing description without monetary authority. */
+        AccountingBusinessFacts: {
+            /** @constant */
+            version: 1;
+            sourceKey: string;
+            description: string;
+            actor?: string;
+            correlation?: string;
+            document?: string;
+            documentHash?: string;
+            source?: string;
+            kind?: string;
+            /** @description Days since 1970-01-01; absent means the booking day. */
+            valueDay?: number;
+            /** Format: uuid */
+            reverses?: string;
+            originalBookingDay?: number;
+        };
+        /** @description Explicit versioned evidence event and its committed business facts. Event identity is not an engine transaction or entry identity; actual Cala references occur only in record.transactions. */
+        AccountingEvidenceEntry: {
+            /** @constant */
+            protocol: "oxsum/accounting-evidence/v1";
+            record: components["schemas"]["AccountingEvidenceRecord"];
+            facts: components["schemas"]["AccountingBusinessFacts"];
+        };
+        AccountingEventInclusion: {
+            entry: components["schemas"]["AccountingEvidenceEntry"];
+            contentHash: string;
+            proof: components["schemas"]["AccountingInclusionProof"];
+        };
+        AccountingInclusionProof: {
+            leafIndex: number;
+            treeSize: number;
+            path: string[];
+        };
+        AccountingEventPage: {
+            origin: string;
+            head: components["schemas"]["TreeHead"];
+            start: number;
+            next: number | null;
+            entries: components["schemas"]["AccountingEventInclusion"][];
+        };
+        AccountingPeriodExport: {
+            seal: components["schemas"]["AccountingPeriodSeal"];
+            marker: components["schemas"]["AccountingEventInclusion"];
+            /** @description Consistency from the covered prefix to head; null only for the empty genesis prefix. */
+            prefix: components["schemas"]["ConsistencyProof"] | null;
+            head: components["schemas"]["TreeHead"];
+        };
+        /** @description Operator-attested complete Cala balance checkpoint over a pre-marker customer evidence prefix. Independent monetary recomputation additionally needs every covered record. */
+        AccountingPeriodSeal: {
+            /** @constant */
+            protocol: "oxsum/accounting-period-seal/v1";
+            ledger: string;
+            period: string;
+            startsOn: number;
+            endsOn: number;
+            firstIndex: number | null;
+            lastIndex: number | null;
+            entryCount: number;
+            treeHead: components["schemas"]["TreeHead"];
+            trialBalance: components["schemas"]["TreeHead"];
+            accounts: components["schemas"]["TreeHead"];
+            checkpoint: {
+                /** Format: uuid */
+                account: string;
+                purpose: string;
+                /** Format: int64 */
+                settled: number;
+                /** Format: int64 */
+                reserved: number;
+            }[];
+            /** @description Frozen per-end-user usage-day commitments, ordered by Unix day and UTF-8 end-user identity. Empty means no recorded attributed usage in this period; attribution remains operator-attested. */
+            usageDays: {
+                day: number;
+                endUser: string;
+                entryCount: number;
+                rowsRoot: string;
+                leafHash: string;
+            }[];
+            prevSeal: string | null;
+            prevConsistency: Record<string, never> | null;
+            sealHash: string;
         };
         AccountingEvidenceProof: {
             record: components["schemas"]["AccountingEvidenceRecord"];
@@ -21287,8 +21556,7 @@ export interface components {
             subsetHash: string;
             /** @description the usage-report marker entry — the entry itself (whose DocumentRef binds the subset digest and whose description commits the report), its recorded content hash, and its inclusion proof */
             marker: {
-                /** @description the marker entry, doubleentry's serde encoding — the verifier recomputes its hash and reads its DocumentRef + description */
-                entry: Record<string, never>;
+                entry: components["schemas"]["AccountingEvidenceEntry"];
                 /** @description the hash the Merkle log commits to — the verifier re-derives it with `adopt_verified` before trusting the entry */
                 contentHash: string;
                 /** @description the marker's inclusion proof into `head` */
@@ -21296,8 +21564,7 @@ export interface components {
             };
             /** @description every settlement entry the subset shows, in log order — each proves its own membership against `head` */
             entries: {
-                /** @description the settlement entry, doubleentry's serde encoding */
-                entry: Record<string, never>;
+                entry: components["schemas"]["AccountingEvidenceEntry"];
                 /** @description the hash the Merkle log commits to — re-derived with `adopt_verified` */
                 contentHash: string;
                 /** @description this entry's inclusion proof into `head` */
@@ -21317,7 +21584,7 @@ export interface components {
             /** @description the signature-line selector */
             keyHash: string | null;
             /**
-             * @description the tenant log's origin (`oxsum/ledgers/<tenant>`), so a reader's
+             * @description the deployment/Business/customer/generation accounting origin, so a reader's
              *     witness check knows which log the cosignatures must name (issue #328)
              */
             witnessOrigin?: string | null;
@@ -21358,7 +21625,7 @@ export interface components {
                 /** @description the ledger entry the daily pass appended, its recorded hash and its inclusion proof into `head` */
                 anchor: {
                     entry: {
-                        /** @description doubleentry's serde encoding of the anchor entry */
+                        /** @description the explicit AccountingEvidenceEntry envelope */
                         entry: Record<string, never>;
                         contentHash: string;
                         proof: Record<string, never>;
@@ -21507,8 +21774,7 @@ export interface components {
              *     are the money artifacts' ledger links, each proven against `head`.
              */
             entries: {
-                /** @description the ledger entry, doubleentry's serde encoding — re-derived with `adopt_verified` */
-                entry: Record<string, never>;
+                entry: components["schemas"]["AccountingEvidenceEntry"];
                 /** @description the hash the Merkle log commits to */
                 contentHash: string;
                 /** @description this entry's inclusion proof into `head` */
@@ -24006,7 +24272,7 @@ export interface components {
                 windowHash: string;
                 /** @description digest over the statement's canonical lines and totals */
                 rollupHash: string;
-                /** @description the ledger's origin, `oxsum/ledgers/<tenant>` */
+                /** @description the ledger's origin, `oxsum/accounting/<deployment>/<business>/<customer>/<generation>` */
                 origin: string;
                 /** @description signed-note text over the tree head right after the anchor — the anchor's inclusion is proven by the head that follows it */
                 note?: string | null;
@@ -24050,7 +24316,7 @@ export interface components {
             windowHashes: string[];
             /** @description the signed tree head at `anchor.logIndex + 1` — the head whose log already contains the anchor; null on a deployment that signs no heads, the same honesty `anchor.note` keeps */
             expectedHead: components["schemas"]["TreeHead"] | null;
-            /** @description the tenant ledger origin, `oxsum/ledgers/<tenant>` — the same string `anchor.origin` and `GET /api/v1/log/head` carry */
+            /** @description the tenant ledger origin, `oxsum/accounting/<deployment>/<business>/<customer>/<generation>` — the same string `anchor.origin` and `GET /api/v1/log/head` carry */
             expectedOrigin: string;
         };
         AmountRequest: {
@@ -25981,7 +26247,7 @@ export interface components {
         SignedTreeHead: {
             /** @description the complete C2SP signed-note text: body, blank line, signature lines */
             note: string;
-            /** @description the log this head belongs to: `oxsum/ledgers/<tenant_id>` */
+            /** @description the log this head belongs to: `oxsum/accounting/<deployment>/<business>/<customer>/<generation>` */
             origin: string;
             keyName: string;
             /** @description the operator's Ed25519 verifying key, base64 of 32 bytes */

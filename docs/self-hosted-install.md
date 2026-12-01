@@ -6,11 +6,15 @@ procedures have their own runbook (`docs/self-hosted-upgrade.md`), and the
 development quick start stays in `docs/development.md` — this file is the
 *deployment* path.
 
+This Cala candidate requires a fresh database and separate migration/runtime
+roles; it does not upgrade an existing financial history. Follow the
+[Cala operations guide](cala-integration/operations.md) and complete the release
+gates before deployment.
+
 What an install produces:
 
 - `postgres` — PostgreSQL 17, the only stateful service (all of oxsum's state
-  is database rows: the shared `oxsum` schema plus one `ledger_<tenant>`
-  schema per organization).
+  is database rows in shared `oxsum` and Cala `public` tables).
 - `oxsum-migrate` — a one-shot container that runs `oxsum --migrate-only` and
   exits; the serving container refuses to start until it has.
 - `oxsum` — the serving binary on `127.0.0.1:3000` by default.
@@ -37,6 +41,7 @@ The minimum a boot needs:
 ```dotenv
 OXSUM_IMAGE_REF=ghcr.io/allurecurtain/oxsum@sha256:<verified-registry-digest>
 POSTGRES_PASSWORD=<openssl rand -hex 32>
+OXSUM_RUNTIME_DATABASE_URL=postgres://oxsum_runtime:<separate-password>@postgres:5432/oxsum
 OXSUM_ADMIN_TOKEN=<openssl rand -hex 32>
 OXSUM_SECRET_KEY=<openssl rand -base64 32>
 ```
@@ -45,8 +50,9 @@ OXSUM_SECRET_KEY=<openssl rand -base64 32>
   receipt. Both migration and serving use exactly this image; no implicit
   `latest` is selected. Existing `OXSUM_IMAGE_TAG` deployments must replace that
   variable with the full reference before using this profile.
-- `POSTGRES_PASSWORD` — the only database credential; the compose file builds
-  `DATABASE_URL` from it for the oxsum containers.
+- `POSTGRES_PASSWORD` — the owner credential used by PostgreSQL and migration.
+- `OXSUM_RUNTIME_DATABASE_URL` — the separate least-privilege serving login.
+  Provision it and apply `scripts/accounting-runtime-role.sql` after migration.
 - `OXSUM_ADMIN_TOKEN` — the operator token on `/api/v1/admin` and `/metrics`.
   The initialization calls below authenticate with it.
 - `OXSUM_SECRET_KEY` — seals provider and rail credentials stored in the
@@ -105,9 +111,8 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.core.yml run --rm
 
 `oxsum --migrate-only` applies every pending migration and exits. It is
 idempotent — running it again on a current schema is a no-op that still
-prints the version — and it is the *same* migration pass the serving binary
-runs at boot; the compose dependency just makes the step visible and lets an
-operator run it deliberately. A failed migration refuses with the file named
+prints the version. Serving validates readiness and never performs DDL.
+Provision the runtime role and grants before starting the server. A failed migration refuses with the file named
 and leaves the database at the last good version, never half-applied.
 
 ## 4. Start the server

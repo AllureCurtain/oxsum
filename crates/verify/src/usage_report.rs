@@ -1,9 +1,8 @@
 //! End-user usage reports: the signed report bundle, the subset digest, and
 //! the anchored-day completeness proof.
 
-use doubleentry::{Balanced, Draft, Entry, Hash, InclusionProof, MerkleAccumulator, TreeHead};
+use doubleentry::{Hash, InclusionProof, MerkleAccumulator, TreeHead};
 
-use crate::SCALE;
 use crate::head::{HeadError, PublishedKey, verify_signed_head};
 
 // ── end-user usage reports (issue #261) ──────────────────────────────────────
@@ -117,7 +116,7 @@ pub fn usage_anchor_pair_leaf(end_user: &str, head_root: &Hash, size: u64) -> Ha
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReportEntryWire {
-    entry: Entry<Draft, SCALE>,
+    entry: crate::entry_source::Source,
     content_hash: String,
     proof: InclusionProof,
 }
@@ -127,7 +126,7 @@ impl ReportEntryWire {
     /// a tampered entry fails adoption before its proof is ever asked. On a
     /// clean bind returns the balanced entry whose `content_hash()` is now
     /// trustworthy.
-    fn adopt(&self) -> Result<Entry<Balanced, SCALE>, UsageReportError> {
+    fn adopt(&self) -> Result<crate::entry_source::Verified, UsageReportError> {
         let recorded = Hash::parse_hex(&self.content_hash)
             .map_err(|_| UsageReportError::Malformed("a content hash is not hex".into()))?;
         // adopt_verified consumes the draft; clone so the caller still holds it.
@@ -327,11 +326,13 @@ pub fn verify_usage_report(
     }
 
     // Membership: the marker and every shown entry include against the head.
-    if !wire.marker.proof.verify(&marker.content_hash(), &wire.head) {
+    if !marker.includes(&wire.marker.proof, &wire.head)
+        || !marker.matches_scope(expected_origin, None)
+    {
         return Err(UsageReportError::Inclusion("the report marker".into()));
     }
     for (i, (row, entry)) in wire.entries.iter().zip(shown.iter()).enumerate() {
-        if !row.proof.verify(&entry.content_hash(), &wire.head) {
+        if !entry.includes(&row.proof, &wire.head) || !entry.matches_scope(expected_origin, None) {
             return Err(UsageReportError::Inclusion(format!("entry {i}")));
         }
     }
@@ -352,7 +353,7 @@ pub fn verify_usage_report(
     // anchored head was folded from — a dropped row changes its day's leaf, a
     // dropped day breaks the head, and a substituted anchor fails the map.
     if let Some(completeness) = &wire.completeness {
-        verify_completeness(completeness, &wire, &shown)?;
+        verify_completeness(completeness, &wire, &shown, expected_origin)?;
     }
 
     // The head's signature, when the deployment signs heads — the same check
@@ -417,7 +418,8 @@ pub fn verify_usage_report(
 fn verify_completeness(
     completeness: &CompletenessWire,
     wire: &UsageReportWire,
-    shown: &[Entry<Balanced, SCALE>],
+    shown: &[crate::entry_source::Verified],
+    expected_origin: &str,
 ) -> Result<(), UsageReportError> {
     if completeness.v != 1 {
         return Err(UsageReportError::Completeness(
@@ -460,11 +462,8 @@ fn verify_completeness(
         ));
     }
     // 2. The anchor is in the ledger the bundle's head attests.
-    if !completeness
-        .anchor
-        .entry
-        .proof
-        .verify(&anchor.content_hash(), &wire.head)
+    if !anchor.includes(&completeness.anchor.entry.proof, &wire.head)
+        || !anchor.matches_scope(expected_origin, None)
     {
         return Err(UsageReportError::Completeness(
             "the anchor entry is not in the ledger head".into(),

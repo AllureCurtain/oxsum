@@ -758,13 +758,10 @@ async fn a_suspended_organization_cannot_hold() {
         matches!(refused, Err(WalletError::Forbidden(_))),
         "{refused:?}"
     );
-    // The refused hold left nothing for the sweeper to watch.
-    assert!(
-        w.db.open_hold(&w.hold_key("sus").await)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    // Rejected admission commits no authorization, watch or operation.
+    let counts: (i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM oxsum.metering_authorizations WHERE organization_id=$1),(SELECT count(*) FROM oxsum.open_holds WHERE tenant_id=$2),(SELECT count(*) FROM oxsum.request_operations WHERE organization_id=$1)")
+        .bind(w.organization_id).bind(&w.tenant_id).fetch_one(w.db.pool()).await.unwrap();
+    assert_eq!(counts, (0, 0, 0));
 }
 
 #[tokio::test]
@@ -806,10 +803,8 @@ async fn the_v6_description_recomputes_and_a_tampered_one_does_not() {
         .unwrap();
     // The settlement entry's description as the ledger stored it — the
     // derivable entry id names it directly.
-    let description: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT description FROM ledger_{}.entries WHERE entry_id = $1",
-        w.tenant_id
-    )))
+    let description: String = sqlx::query_scalar("SELECT description FROM (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1) WHERE entry_id = $2")
+        .bind(&w.tenant_id)
     .bind(outcome.settlement_id)
     .fetch_one(w.db.pool())
     .await
@@ -820,4 +815,77 @@ async fn the_v6_description_recomputes_and_a_tampered_one_does_not() {
     // A tampered charge fails the recompute.
     let tampered = description.replacen("\"charged\":25", "\"charged\":26", 1);
     assert_eq!(verify_charge(&tampered), ChargeCheck::Mismatch);
+}
+
+/// A late usage write failure must roll the entire recovery back, including
+/// release, evidence, operation terminal state and the watched reservation.
+#[tokio::test]
+async fn sweeper_failure_keeps_metered_reservation_and_retries_atomically() {
+    let url = db_or_skip!();
+    let w = world(&url, 1000).await;
+    let wallet = w.tenants.get(&w.tenant_id).await.unwrap();
+    let hold =
+        w.db.metering_hold(
+            &w.tenants,
+            &w.service,
+            w.organization_id,
+            "recover-atomic",
+            &w.event(100),
+            D,
+        )
+        .await
+        .unwrap();
+    let size = wallet.log_size().await.unwrap();
+    let constraint = format!("fixture_swept_usage_{}", w.organization_id.simple());
+    sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE oxsum.usage_records ADD CONSTRAINT {constraint} CHECK(tenant_id <> '{}') NOT VALID",w.tenant_id)))
+        .execute(w.db.pool()).await.unwrap();
+    let cutoff = time::OffsetDateTime::now_utc() + time::Duration::hours(1);
+    let first = oxsum_core::sweep_stale_holds(&w.db, &w.tenants, cutoff, D)
+        .await
+        .unwrap();
+    assert_eq!(first.resolved, 0);
+    assert_eq!(wallet.reserved().await.unwrap(), 100);
+    assert_eq!(wallet.log_size().await.unwrap(), size);
+    assert!(w.db.open_hold(&hold.hold_key).await.unwrap().is_some());
+    let state: String =
+        sqlx::query_scalar("SELECT state FROM oxsum.request_operations WHERE hold_key=$1")
+            .bind(&hold.hold_key)
+            .fetch_one(w.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(state, "leased");
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "ALTER TABLE oxsum.usage_records DROP CONSTRAINT {constraint}"
+    )))
+    .execute(w.db.pool())
+    .await
+    .unwrap();
+    let second = oxsum_core::sweep_stale_holds(&w.db, &w.tenants, cutoff, D)
+        .await
+        .unwrap();
+    assert_eq!(second.resolved, 1);
+    assert_eq!(wallet.reserved().await.unwrap(), 0);
+    assert_eq!(wallet.available().await.unwrap(), 1000);
+    assert_eq!(wallet.log_size().await.unwrap(), size + 1);
+    assert!(w.db.open_hold(&hold.hold_key).await.unwrap().is_none());
+    let state: String =
+        sqlx::query_scalar("SELECT state FROM oxsum.request_operations WHERE hold_key=$1")
+            .bind(&hold.hold_key)
+            .fetch_one(w.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(state, "timed_out");
+    assert!(matches!(
+        w.db.metering_settle(
+            &w.tenants,
+            &w.service,
+            w.organization_id,
+            &hold.hold_key,
+            None,
+            &event_usage(40),
+            D
+        )
+        .await,
+        Err(WalletError::Conflict(_))
+    ));
 }

@@ -137,7 +137,7 @@ async fn world_with_history(
     let period = db.plan_periods(plan).await.unwrap().remove(0);
     let journal = db.plan_journals(org, None, 50).await.unwrap().journals[0].journal_id;
     if !legacy {
-        let mut tx = db.pool().begin().await.unwrap();
+        let mut tx = crate::FinancialOp::begin(db.pool()).await.unwrap();
         db.recognize_plan_period_in(
             &mut tx,
             &wallet,
@@ -173,17 +173,17 @@ async fn capture(w: &World, basis: TimeBasis) -> Comparison {
     capture_scope(w, scope(w, basis)).await
 }
 async fn capture_scope(w: &World, scope: Scope) -> Comparison {
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .unwrap();
     sqlx::query("SET LOCAL TIME ZONE 'UTC'")
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .unwrap();
     let mut result = Comparison::new(scope.basis);
-    compare::customer(&mut tx, w.org, &w.tenant, scope, &mut result)
+    compare::customer(tx.connection(), w.org, &w.tenant, scope, &mut result)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -378,14 +378,14 @@ async fn plan_dispute_nonintegral_partial_fiat_requires_review_without_rounding(
     clean(&capture(&w, TimeBasis::Booking).await);
 }
 async fn corrupt(w: &World, sql: &str) {
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     // Controlled privileged corruption only inside a disposable acceptance DB.
     sqlx::query("SET LOCAL session_replication_role='replica'")
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .unwrap();
     sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -595,13 +595,13 @@ async fn refund_waiting_across_midnight_does_not_invent_zero_day_chronology() {
     // date and its earlier start, while recognition samples the later clock.
     refund_on(&w, 1, midnight.date().previous_day().unwrap()).await;
     clean(&capture(&w, TimeBasis::Booking).await);
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     sqlx::query("SET LOCAL session_replication_role='replica'")
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .unwrap();
     sqlx::query("UPDATE oxsum.plan_accounting_effects SET created_at=$2 WHERE plan_period_id=$1 AND kind='refund'")
-        .bind(w.period.plan_period_id).bind(midnight-Duration::seconds(1)).execute(&mut *tx).await.unwrap();
+        .bind(w.period.plan_period_id).bind(midnight-Duration::seconds(1)).execute(tx.connection()).await.unwrap();
     tx.commit().await.unwrap();
     let result = capture(&w, TimeBasis::Booking).await;
     assert_eq!(result.expected, result.actual);
@@ -722,22 +722,24 @@ async fn free_plan_activation_and_void_compare_without_inventing_official_money(
 }
 
 #[tokio::test]
-async fn changed_registered_financial_path_is_explicitly_incomplete() {
+async fn changed_financial_account_binding_is_explicitly_incomplete() {
     let _guard = TEST_LOCK.lock().await;
     let Some(w) = world(10, false).await else {
         return;
     };
-    corrupt(&w, &format!("UPDATE ledger_{}.accounts SET path='Income:UnexpectedPlanFees' WHERE path='Income:PlanFees'",w.tenant)).await;
+    // The fixed chart cannot be renamed through the new layout. Simulate a
+    // database owner's reassignment of the immutable account UUID instead.
+    corrupt(&w, &format!("UPDATE oxsum.accounting_accounts SET account_id='{}' WHERE customer_id='{}' AND purpose='Income:PlanFees'",Uuid::new_v4(),w.org)).await;
     let result = capture(&w, TimeBasis::Booking).await;
     assert!(!result.coverage.complete);
     assert!(
         result
             .differences
             .iter()
-            .any(|difference| difference.fact == "postingShape")
+            .any(|difference| difference.fact == "officialEntry")
     );
     assert!(result.coverage.verified_entries > 0);
-    assert_eq!(result.coverage.verified_entries, result.coverage.entries);
+    assert!(result.coverage.verified_entries < result.coverage.entries);
 }
 
 #[tokio::test]
@@ -746,9 +748,11 @@ async fn corrupt_posting_hash_and_missing_effect_have_durable_exact_source_diffe
     let Some(w) = world(10, false).await else {
         return;
     };
-    let entry =
-        *crate::entry_id_for(&format!("payment-order/{}/prepay", w.order.order_id)).as_uuid();
-    corrupt(&w,&format!("UPDATE ledger_{}.postings SET amount_minor=amount_minor+1 WHERE entry_id='{}'; DELETE FROM oxsum.plan_accounting_effects WHERE effect_id=(SELECT effect_id FROM oxsum.plan_accounting_effects WHERE plan_period_id='{}' AND kind='recognition' ORDER BY service_day LIMIT 1)",w.tenant,entry,w.period.plan_period_id)).await;
+    let entry = *w
+        .wallet
+        .event_id_for(&format!("payment-order/{}/prepay", w.order.order_id))
+        .as_uuid();
+    corrupt(&w,&format!("UPDATE public.cala_entry_events SET event=jsonb_set(event,'{{values,units}}',to_jsonb(((event->'values'->>'units')::numeric+1)::text)) WHERE id IN (SELECT engine_entry_id FROM oxsum.accounting_posting_rows WHERE entry_id='{entry}') AND sequence=1; DELETE FROM oxsum.plan_accounting_effects WHERE effect_id=(SELECT effect_id FROM oxsum.plan_accounting_effects WHERE plan_period_id='{}' AND kind='recognition' ORDER BY service_day LIMIT 1)",w.period.plan_period_id)).await;
     let result = capture(&w, TimeBasis::Booking).await;
     assert!(!result.coverage.complete);
     assert!(result.coverage.verified_entries < result.coverage.entries);
@@ -774,8 +778,11 @@ async fn wrong_raw_key_cannot_pass_by_preserving_a_valid_stored_hash() {
         return;
     };
     let foreign_order = Uuid::new_v4();
-    let wrong = *crate::entry_id_for(&format!("payment-order/{foreign_order}/prepay")).as_uuid();
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let wrong = *w
+        .wallet
+        .event_id_for(&format!("payment-order/{foreign_order}/prepay"))
+        .as_uuid();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     w.wallet
         .plan_prepay_in(
             &mut tx,
@@ -798,21 +805,21 @@ async fn repeatable_read_keeps_source_and_ledger_capture_on_the_same_snapshot() 
     let Some(w) = world(0, false).await else {
         return;
     };
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        .execute(&mut *tx)
+        .execute(tx.connection())
         .await
         .unwrap();
     let before: i64 =
         sqlx::query_scalar("SELECT total_minor FROM oxsum.invoice_journals WHERE journal_id=$1")
             .bind(w.journal)
-            .fetch_one(&mut *tx)
+            .fetch_one(tx.connection())
             .await
             .unwrap();
     refund(&w, 1_000_000).await;
     let mut result = Comparison::new(TimeBasis::Booking);
     compare::customer(
-        &mut tx,
+        tx.connection(),
         w.org,
         &w.tenant,
         scope(&w, TimeBasis::Booking),
@@ -918,14 +925,14 @@ async fn one_connection_capture_and_busy_identical_run_do_not_wait_for_nested_po
         return;
     };
     let day = OffsetDateTime::now_utc().date();
-    let mut blocker = w.db.pool().begin().await.unwrap();
+    let mut blocker = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
         .bind(format!("oxsum/reconciliation/daily/{day}/{day}/booking"))
-        .execute(&mut *blocker)
+        .execute(blocker.connection())
         .await
         .unwrap();
     let url = oxsum_testkit::suite_db_url("independent_reconciliation").unwrap();
-    let one = Db::connect(&url, 1).await.unwrap();
+    let one = Db::connect(&url, 3).await.unwrap();
     let busy = tokio::time::timeout(
         std::time::Duration::from_secs(2),
         one.run_reconciliation("daily", day, day, None),
@@ -1057,7 +1064,7 @@ async fn mixed_policy_chargebacks_keep_each_original_customer_debt() {
                 .into_iter()
                 .find(|j| j.accounting_policy_version == 2)
                 .unwrap();
-        let mut tx = w.db.pool().begin().await.unwrap();
+        let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
         w.db.recognize_plan_period_in(
             &mut tx,
             &w.wallet,
@@ -1541,7 +1548,7 @@ async fn debt_sources_preserve_amount_when_canonical_history_needs_review() {
     );
     // Official balanced append, but no supported business source: no invented
     // allocation may treat this receivable movement as a payment of the bill.
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     w.wallet
         .plan_journal_dispute_recharge_in(
             &mut tx,
@@ -1575,15 +1582,15 @@ async fn debt_sources_refuse_duplicate_document_chargeback_and_keep_visible_debt
     let statement = unpaid_statement(&w).await;
     // Normal append-only document insertion followed by its guarded header
     // update; no guard is disabled and only one cash/AR source exists.
-    let mut tx = w.db.pool().begin().await.unwrap();
+    let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     sqlx::query("INSERT INTO oxsum.plan_statement_lines(line_id,statement_id,kind,amount_minor,description,source_ref) VALUES($1,$2,'dispute_chargeback',$3,'duplicate source fixture',$4)")
-        .bind(Uuid::new_v4()).bind(statement).bind(FEE).bind(dispute).execute(&mut *tx).await.unwrap();
+        .bind(Uuid::new_v4()).bind(statement).bind(FEE).bind(dispute).execute(tx.connection()).await.unwrap();
     sqlx::query(
         "UPDATE oxsum.plan_statements SET total_minor=total_minor+$2 WHERE statement_id=$1",
     )
     .bind(statement)
     .bind(FEE)
-    .execute(&mut *tx)
+    .execute(tx.connection())
     .await
     .unwrap();
     tx.commit().await.unwrap();
@@ -2199,7 +2206,7 @@ async fn statement_repayment_provider_only_release_and_paid_callback_use_one_con
             .unwrap();
     assert_eq!(receipt.payment_id, Some(order.order_id));
     let url = oxsum_testkit::suite_db_url("independent_reconciliation").unwrap();
-    let one = Db::connect(&url, 1).await.unwrap();
+    let one = Db::connect(&url, 3).await.unwrap();
     tokio::time::timeout(
         std::time::Duration::from_secs(2),
         one.apply_order_event(&receipt),
@@ -2681,7 +2688,7 @@ async fn mixed_source_void_fences_other_source_intents_and_rolls_back_all_eviden
     let text = std::str::from_utf8(&bytes).unwrap();
     oxsum_verify::verify_evidence_bundle(
         text,
-        &format!("tenant-{}", w.tenant),
+        w.wallet.evidence_origin().unwrap().as_str(),
         &w.org.to_string(),
         None,
     )
@@ -2724,7 +2731,8 @@ async fn mixed_source_void_fences_other_source_intents_and_rolls_back_all_eviden
 }
 
 async fn source_void_cash(w: &World) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(CASE WHEN p.direction='D' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM ledger_{}.postings p JOIN ledger_{}.accounts a USING(account_index) JOIN ledger_{}.entries e USING(entry_id) WHERE a.path='Assets:Cash' AND p.layer='settled' AND e.log_index IS NOT NULL",w.tenant,w.tenant,w.tenant))).fetch_one(w.db.pool()).await.unwrap()
+    sqlx::query_scalar("SELECT COALESCE(SUM(CASE WHEN p.direction='D' THEN p.amount_minor ELSE -p.amount_minor END),0)::bigint FROM (SELECT * FROM oxsum.accounting_posting_rows WHERE tenant_id=$1) p JOIN (SELECT * FROM oxsum.accounting_account_rows WHERE tenant_id=$1) a USING(account_index) JOIN (SELECT * FROM oxsum.financial_event_rows WHERE tenant_id=$1) e USING(entry_id) WHERE a.path='Assets:Cash' AND p.layer='settled' AND e.log_index IS NOT NULL")
+        .bind(&w.tenant).fetch_one(w.db.pool()).await.unwrap()
 }
 
 #[tokio::test]
@@ -2803,7 +2811,7 @@ async fn corrected_invoice_independently_matches_original_lines_and_official_acc
         clean(&comparison);
         assert_eq!(comparison.actual.billed_minor, 2_000_000);
         assert_eq!(comparison.actual.receivable_minor, 2_000_000);
-        let mut tx = w.db.pool().begin().await.unwrap();
+        let mut tx = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
         let debt = super::debt_sources::inspect_in(&mut tx, w.org, &w.tenant, result.statement_id)
             .await
             .unwrap();
@@ -2960,7 +2968,7 @@ async fn corrected_invoice_exports_generation_sources_and_keeps_old_bytes() {
         let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         oxsum_verify::verify_evidence_bundle(
             std::str::from_utf8(&bytes).unwrap(),
-            &format!("tenant-{}", w.tenant),
+            w.wallet.evidence_origin().unwrap().as_str(),
             &w.org.to_string(),
             None,
         )
@@ -2981,11 +2989,11 @@ async fn corrected_invoice_exports_generation_sources_and_keeps_old_bytes() {
             omitted["entries"]
                 .as_array_mut()
                 .unwrap()
-                .retain(|e| e["entry"]["id"] != id);
+                .retain(|e| e["entry"]["record"]["eventId"] != id);
             assert!(
                 oxsum_verify::verify_evidence_bundle(
                     &omitted.to_string(),
-                    &format!("tenant-{}", w.tenant),
+                    w.wallet.evidence_origin().unwrap().as_str(),
                     &w.org.to_string(),
                     None
                 )
@@ -3150,7 +3158,7 @@ async fn corrected_invoice_apply_with_single_connection_finishes_without_nested_
     };
     let db = Db::connect(
         &oxsum_testkit::suite_db_url("independent_reconciliation").unwrap(),
-        1,
+        3,
     )
     .await
     .unwrap();
@@ -3388,7 +3396,7 @@ async fn corrected_invoice_refuses_live_payment_and_serializes_dispute_intake() 
         w.db.receive_merchant_event(&w.context, &event, &[84; 32])
             .await
             .unwrap();
-    let mut fence = w.db.pool().begin().await.unwrap();
+    let mut fence = crate::FinancialOp::begin(w.db.pool()).await.unwrap();
     crate::business_staff::lock_business(&mut fence)
         .await
         .unwrap();

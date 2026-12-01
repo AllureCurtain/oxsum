@@ -356,7 +356,10 @@ impl World {
     /// The settlement entry's description for a request id, parsed.
     async fn settlement(&self, request_id: &str) -> Option<Value> {
         let hold_key = format!("req-{request_id}:hold");
-        let entry_id = oxsum_core::entry_id_for(&oxsum_core::settlement_key_for(&hold_key));
+        let entry_id = self
+            .wallet()
+            .await
+            .event_id_for(&oxsum_core::settlement_key_for(&hold_key));
         let text = self
             .wallet()
             .await
@@ -365,6 +368,31 @@ impl World {
             .expect("the proof is built")
             .map(|bundle| bundle.entry.description().as_str().to_owned());
         text.map(|t| serde_json::from_str(&t).expect("the description is JSON"))
+    }
+    /// Waits for the cache row created asynchronously for this request's settlement.
+    async fn cached_source_within(&self, request_id: &str) {
+        let source = *self
+            .wallet()
+            .await
+            .event_id_for(&oxsum_core::settlement_key_for(&format!(
+                "req-{request_id}:hold"
+            )))
+            .as_uuid();
+        let deadline = oxsum_testkit::settle_deadline();
+        while std::time::Instant::now() < deadline {
+            let stored: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM oxsum.cached_responses WHERE source_entry_id=$1)",
+            )
+            .bind(source)
+            .fetch_one(&self.pool)
+            .await
+            .expect("the exact cache source receipt reads");
+            if stored {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the response was never cached");
     }
     /// The operation row for a request id — `operation_id` is the request id.
     async fn operation(&self, request_id: &str) -> sqlx::postgres::PgRow {
@@ -868,7 +896,9 @@ async fn a_cache_hit_records_cache_reuse_and_no_upstream_call() {
     )
     .await;
     assert_eq!(first.status(), StatusCode::OK);
+    let first_request_id = request_id(&first);
     let _ = first.into_body().collect().await;
+    world.cached_source_within(&first_request_id).await;
     let upstream_calls = world.script.seen_for(&world.model("cached"));
     assert_eq!(upstream_calls, 1, "the miss called upstream once");
 

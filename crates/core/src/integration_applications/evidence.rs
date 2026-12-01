@@ -2,13 +2,13 @@
 use std::collections::BTreeSet;
 
 use serde::Serialize;
+use sqlx::Row;
 use sqlx::postgres::PgRow;
-use sqlx::{Postgres, Row, Transaction};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::evidence_json;
-use crate::{ActingService, Db, IntegrationScope, WalletError, heads, integration_credentials};
+use crate::{ActingService, Db, IntegrationScope, WalletError, integration_credentials};
 
 const MAX_BYTES: i32 = 16 * 1024 * 1024;
 
@@ -67,12 +67,12 @@ fn summary(row: &PgRow) -> Result<ApplicationEvidenceSummary, WalletError> {
     })
 }
 async fn authorize(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     service: &ActingService,
     org: Uuid,
 ) -> Result<Uuid, WalletError> {
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        .execute(&mut **tx)
+        .execute(tx.connection())
         .await?;
     integration_credentials::require_integration(
         tx,
@@ -104,7 +104,7 @@ fn validate(
     bytes: &[u8],
     descriptor: &ApplicationEvidenceSummary,
     org: Uuid,
-    tenant: &str,
+    origin: &str,
 ) -> Result<(), WalletError> {
     let text = std::str::from_utf8(bytes).map_err(|_| unavailable())?;
     let value = evidence_json::parse(text).map_err(|_| unavailable())?;
@@ -153,7 +153,8 @@ fn validate(
     let entries = value["entries"].as_array().ok_or_else(unavailable)?;
     if i64::try_from(entries.len()).ok() != Some(descriptor.entry_count)
         || entries.first().is_none_or(|entry| {
-            entry["entry"]["id"] != descriptor.bundle_id.to_string()
+            entry["entry"]["protocol"] != oxsum_verify::accounting::PROTOCOL
+                || entry["entry"]["record"]["eventId"] != descriptor.bundle_id.to_string()
                 || entry["proof"]["leaf_index"] != descriptor.anchor_log_index
         })
     {
@@ -199,10 +200,9 @@ fn validate(
         }
         _ => return Err(unavailable()),
     };
-    let origin = heads::origin_for(tenant).map_err(|_| unavailable())?;
     // The retained key establishes internal consistency only. Consumers still
     // verify the original bytes against independently retained trust inputs.
-    oxsum_verify::verify_evidence_bundle(text, origin.as_str(), &org.to_string(), key.as_ref())
+    oxsum_verify::verify_evidence_bundle(text, origin, &org.to_string(), key.as_ref())
         .map_err(|_| unavailable())
 }
 impl Db {
@@ -219,10 +219,10 @@ impl Db {
                 "limit must be between 1 and 50".into(),
             ));
         }
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         let application_id = authorize(&mut tx, service, org).await?;
         let rows=sqlx::query("SELECT bundle_id,kind,period_from,period_to,statement_id,manifest_digest,anchor_log_index,entry_count,created_at FROM oxsum.evidence_bundles WHERE organization_id=$1 AND ($2::uuid IS NULL OR bundle_id>$2) ORDER BY bundle_id LIMIT $3")
-            .bind(org).bind(after).bind(limit+1).fetch_all(&mut *tx).await?;
+            .bind(org).bind(after).bind(limit+1).fetch_all(tx.connection()).await?;
         let mut bundles = rows.iter().map(summary).collect::<Result<Vec<_>, _>>()?;
         let more = bundles.len() > limit as usize;
         bundles.truncate(limit as usize);
@@ -246,7 +246,7 @@ impl Db {
         org: Uuid,
         bundle: Uuid,
     ) -> Result<Vec<u8>, WalletError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         authorize(&mut tx, service, org).await?;
         let bytes = safe_bytes_in(&mut tx, org, bundle).await?;
         tx.commit().await?;
@@ -256,18 +256,23 @@ impl Db {
 
 /// Reuse the same bounded integrity/disclosure check after publication authority.
 pub(super) async fn safe_bytes_in(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut crate::FinancialOp,
     org: Uuid,
     bundle: Uuid,
 ) -> Result<Vec<u8>, WalletError> {
     let row=sqlx::query("SELECT b.bundle_id,b.kind,b.period_from,b.period_to,b.statement_id,b.manifest_digest,b.anchor_log_index,b.entry_count,b.created_at,o.tenant_id,CASE WHEN octet_length(b.bundle_json)<=$3 THEN b.bundle_json END AS bytes FROM oxsum.evidence_bundles b JOIN oxsum.organizations o USING(organization_id) WHERE b.organization_id=$1 AND b.bundle_id=$2")
-            .bind(org).bind(bundle).bind(MAX_BYTES).fetch_optional(&mut **tx).await?.ok_or_else(||WalletError::NotFound("evidence bundle is not known".into()))?;
+            .bind(org).bind(bundle).bind(MAX_BYTES).fetch_optional(tx.connection()).await?.ok_or_else(||WalletError::NotFound("evidence bundle is not known".into()))?;
     let bytes: Vec<u8> = row.try_get::<Option<Vec<u8>>, _>("bytes")?.ok_or_else(|| {
         WalletError::Conflict(
             "retained evidence exceeds the 16 MiB download bound; request a smaller scoped export"
                 .into(),
         )
     })?;
-    validate(&bytes, &summary(&row)?, org, row.try_get("tenant_id")?)?;
+    let scope = crate::accounting::AccountingScope::for_tenant_in(
+        tx.connection(),
+        row.try_get("tenant_id")?,
+    )
+    .await?;
+    validate(&bytes, &summary(&row)?, org, &scope.origin())?;
     Ok(bytes)
 }
