@@ -17,6 +17,7 @@ mod lifecycle;
 mod markers;
 mod operation;
 mod periods;
+mod projection;
 mod queue;
 mod reads;
 mod reservations;

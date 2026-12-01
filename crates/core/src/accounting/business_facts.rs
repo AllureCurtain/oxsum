@@ -37,13 +37,19 @@ impl Accounting {
         }
         facts.verify(record).map_err(runtime::fault)?;
         let digest = facts.digest().map_err(runtime::fault)?;
-        sqlx::query("INSERT INTO oxsum.financial_evidence_facts (business_id,customer_id,event_id,version,facts_json,digest) VALUES ($1,$2,$3,1,$4,$5) ON CONFLICT (business_id,customer_id,event_id) DO NOTHING")
+        // RETURNING answers whether this statement inserted its own row. An
+        // inserted row within the same transaction reads back exactly what was
+        // written, so the verification re-read only pays its round trip in the
+        // conflicting case it exists to detect (screening v9).
+        let inserted: Option<uuid::Uuid> = sqlx::query_scalar("INSERT INTO oxsum.financial_evidence_facts (business_id,customer_id,event_id,version,facts_json,digest) VALUES ($1,$2,$3,1,$4,$5) ON CONFLICT (business_id,customer_id,event_id) DO NOTHING RETURNING event_id")
             .bind(scope.business).bind(scope.customer).bind(record.context.event_id)
             .bind(serde_json::to_value(facts).map_err(runtime::fault)?).bind(digest.as_bytes().as_slice())
-            .execute(op.connection()).await?;
-        let stored = self.facts_in(op, scope, record).await?;
-        if stored != *facts {
-            return Err(runtime::fault("stored business artifact changed"));
+            .fetch_optional(op.connection()).await?;
+        if inserted.is_none() {
+            let stored = self.facts_in(op, scope, record).await?;
+            if stored != *facts {
+                return Err(runtime::fault("stored business artifact changed"));
+            }
         }
         Ok(())
     }

@@ -428,16 +428,33 @@ impl Wallet {
                 "this key may not call model {model:?}"
             )));
         }
-        if let Some(limit) = row.try_get::<Option<i64>, _>("spend_limit_minor")? {
-            let since = row
-                .try_get::<Option<String>, _>("budget_duration")?
+        let spend_limit: Option<i64> = row.try_get("spend_limit_minor")?;
+        let concurrent_hold_limit: Option<i32> = row.try_get("max_concurrent_holds")?;
+        let since = if spend_limit.is_some() {
+            row.try_get::<Option<String>, _>("budget_duration")?
                 .as_deref()
                 .map(BudgetDuration::parse)
                 .transpose()?
-                .map(|period| period.period_start(on));
-            let committed = self
-                .key_committed_in(tx.connection(), &key.key_id, since)
-                .await?;
+                .map(|period| period.period_start(on))
+        } else {
+            None
+        };
+        let admission_totals = if spend_limit.is_some() && concurrent_hold_limit.is_some() {
+            Some(
+                self.key_admission_totals_in(tx.connection(), &key.key_id, since)
+                    .await?,
+            )
+        } else {
+            None
+        };
+        if let Some(limit) = spend_limit {
+            let committed = match admission_totals {
+                Some((committed, _)) => committed,
+                None => {
+                    self.key_committed_in(tx.connection(), &key.key_id, since)
+                        .await?
+                }
+            };
             check_budget(committed, minor, limit)?;
         }
         let mut team = None;
@@ -466,11 +483,13 @@ impl Wallet {
                 )?;
             }
         }
-        if let Some(cap) = row.try_get::<Option<i32>, _>("max_concurrent_holds")? {
-            let open = self.key_open_holds_in(tx.connection(), &key.key_id).await?
-                + self
-                    .zero_wallet_reservations_in(tx.connection(), key.key_id)
-                    .await?;
+        if let Some(cap) = concurrent_hold_limit {
+            let open = match admission_totals {
+                Some((_, open)) => open,
+                None => self.key_open_holds_in(tx.connection(), &key.key_id).await?,
+            } + self
+                .zero_wallet_reservations_in(tx.connection(), key.key_id)
+                .await?;
             if open >= i64::from(cap) {
                 return Err(WalletError::TooManyHolds {
                     limit: i64::from(cap),

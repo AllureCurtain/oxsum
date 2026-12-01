@@ -1859,17 +1859,31 @@ selected boundary until the supervising test kills the process.
 
 ## Cala process acceptance tools
 
-Build `cargo build -p oxsum-server --bin oxsum --example cala_integration` in the
-shared target before rehearsal. The example accepts an explicit JSON workload
-and `seed`, `run`, `fault` or `processes`; it creates a new
+Build the example and production binary in separate locked invocations in the
+shared target before rehearsal. Combining them unifies dev-dependency features
+into the production binary. For frozen screening use `--release`, set the exact
+`OXSUM_GIT_SHA` for each invocation, copy both outputs and record their hashes:
+
+```bash
+cargo build --release --locked -p oxsum-server --example cala_integration
+cargo build --release --locked -p oxsum-server --bin oxsum
+```
+
+The example accepts an explicit JSON workload and `seed`, `run`, `fault`,
+`processes` or `payments`; it creates a new
 `oxsum_cala_integration_*` database and refuses reuse. `seed` records complete
 catalog snapshots at 10/100/1,000 fully funded customers. The private credentials
 file contains synthetic keys and must stay outside Git.
 
 Run each command under `python3 scripts/cala-guard.py --output <new-run-dir>
 --container oxsum-postgres-1 --wall-seconds <finite-bound> -- <runner> <command>
-<workload.json>`. The independent supervisor samples every three seconds and
-stops its owned process group at the agreed VM/cgroup/disk/OOM/missed-sample
+<workload.json>`. Before spawning any database preparation, the supervisor
+requires the existing container's Docker health to be healthy, a successful TCP
+`SELECT 1`, and readable VM/cgroup/disk resources. An unavailable readiness or
+resource probe records a stopped preflight (exit 75), never a measured window.
+`python3 scripts/test_cala_guard.py` checks these refusal paths without a database.
+The independent supervisor samples every three seconds and stops its owned
+process group at the agreed VM/cgroup/disk/OOM/missed-sample
 bounds. A stop retains the database and every artifact. No build runs alongside
 measurement. The runner's additional SQL/metrics samples are observations, not
 the safety authority. Production 30-minute hold expiry, 60-second operation lease
@@ -1886,3 +1900,15 @@ Cala lifecycle role and backup/restore tests invoke the PostgreSQL client tools
 inside `OXSUM_CALA_TEST_CONTAINER` (default `oxsum-postgres-1`). CI supplies its
 actual PostgreSQL service container ID. This is test tooling only; the selected
 container must host the isolated database from the test URL.
+
+The frozen matrix is driven by `scripts/cala-screening.py freeze` / `run`; the
+read-only `scripts/cala-screening-report.py` reports retained case status and
+comparison thresholds. Financial failures and unequal successful outcomes take
+precedence over measurement noise; noise only makes otherwise correct pairs
+inconclusive. `python3 scripts/test_cala_screening_report.py` checks that boundary
+without a database, and CI runs it alongside the resource-guard tests.
+Failed/stopped or interrupted cases require diagnosis and a new manifest, never
+overwritten evidence. See the
+[P4 report](cala-integration/p4-report.md) for the exact artifact identities,
+blocked 2026-11-30 preflight, and continuation commands. Health, SQL and resource
+readiness must pass together before any new persistent preparation.

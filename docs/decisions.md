@@ -5504,3 +5504,57 @@ normal cancellation cleanup, propagates rollback errors and does not execute
 commit hooks. Regression coverage checks cross-connection lock release, discarded
 writes/hooks and a terminated backend; supplier-statement HTTP coverage exercises
 the sequential reader/writer path that exposed the race in CI.
+
+## 2026-11-30 — Bound actor-history joins in Cala admission reads (#1274)
+
+The frozen legacy hot-SSE window exposed repeated customer-history scans in
+`key_open_holds_in`. Expanding both shared compatibility views exceeded the
+planner's ordinary join search and rescanned the actor's facts for each pending
+posting. Read-only EXPLAIN on the retained failed database also reproduced the
+same problem in `key_committed_in`. Their long transactions held the customer
+permit until admissions and completed streams timed out in the bounded queue.
+
+Materialize the scoped actor/correlation event set once before joining the
+authoritative posting view. Apply the same boundary to individual, batched,
+member, team and mandate budget reads. Preserve account filters, pending releases,
+booking windows, customer bindings and the single financial transaction. No
+balance projection, index, engine schema change, larger queue or longer timeout
+is introduced. Query-plan regression coverage checks actual fact-scan loops
+alongside open-hold, committed-spend and foreign-customer results; retained
+before/after plans and a newly frozen workload carry separate evidence identities.
+
+## 2026-11-30 — Correlate posting reads to selected evidence events (#1274)
+
+The v5 repaired legacy hot-SSE window still completed only 4,701 of 6,000
+offered calls. Its exact financial oracle passed, but 1,299 HTTP errors and
+growing admission queues remain a screening failure. Read-only prepared-query
+plans on the retained database revealed another join expansion: although facts
+were scanned once, a custom budget plan rescanned its 704 selected events for
+each of 10,510 customer postings. The previous scan-count regression did not
+check that event boundary.
+
+Use an event-correlated `LATERAL` posting subquery with `OFFSET 0` to preserve
+that boundary under both PostgreSQL custom and generic prepared plans. Apply it
+to individual, batched, member, team and mandate reads. Actual Cala entries,
+scope, accounts, windows, pending releases and empty-key results retain their
+existing semantics. Extend the regression to assert one scan of both the facts
+and selected events under both plan modes. This changes the query plan, not the
+engine schema, monetary authority, queue size or timeout. Newly built artifacts
+and workload evidence are required; the retained v5 failure is not a pass.
+
+## 2026-11-30 — Share key-budget and open-hold admission history (#1274)
+
+The v6 legacy hot-SSE window retained correct financial/proof results but still
+returned `POOL_BUSY` for 430 of 6,000 calls. The selected event and fact scan
+counts were bounded, yet admission separately traversed the same key history
+for committed spend and open holds. On the retained database, combining both
+aggregates reduced a read-only `EXPLAIN ANALYZE` observation from about 59 ms to
+16 ms while returning the same committed and open-hold totals.
+
+When both the key spend limit and concurrent-hold limit are active, calculate
+them from one scoped event/posting read inside the existing financial
+transaction. Keep the standalone reads for callers that need only one value.
+The combined result still uses actual Cala postings and preserves pending
+releases and booking-window rules; it adds no balance cache or monetary
+projection. Build and screen this source as a distinct candidate. The failed v6
+window remains a failure.
