@@ -1097,9 +1097,9 @@ so the formatter matches the one the local scripts run:
   `#![cfg(feature = "postgres")]` gate means a plain `--workspace` archive would
   ship an empty binary. `Free disk space` lives here, the only job that still
   compiles the heavy targets.
-- `test-shard` (matrix of three, heavy tier): downloads the archive and runs
-  `cargo nextest run --archive-file … --partition count:i/3`, so the suite's
-  wall-clock is a third of one runner's. Each shard gets its own
+- `test-shard` (matrix of four, heavy tier): downloads the archive and runs
+  `cargo nextest run --archive-file … --partition count:i/4`, so the suite's
+  wall-clock is a quarter of one runner's. Each shard gets its own
   `postgres:17-alpine` service and runs the scratch-database sweep before the
   tests — an interrupted run's residue cannot bleed into the next shard's
   timing (issue #271).
@@ -1146,7 +1146,7 @@ The compile jobs cache the cargo registry and `target/` through
 dependency tree. Compiled object files themselves are cached across runs through
 `mozilla-actions/sccache-action` (`RUSTC_WRAPPER=sccache`, GitHub cache backend —
 issue #237), which is what cuts cold-run compile time once a commit reuses any
-of the workspace's dependency graph. On the `main` push the three test shards and
+of the workspace's dependency graph. On the `main` push the four test shards and
 test-extras all run in parallel once build-tests hands them the archive; a pull
 request never waits for any of them (issue #552).
 
