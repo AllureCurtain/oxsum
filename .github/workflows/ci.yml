@@ -4,7 +4,7 @@
 # Two tiers (issue #552, reworked in issue #1214). Every pull request runs the
 # fast tier — `filter`, `fmt`, `clippy --all-targets`, the lib/doc tests,
 # `wasm`, `frontend`, `publishable` and `audit`. The heavy tier (`build-tests`,
-# the three shards, `test-extras`, `solana-e2e`) runs on a pull request whose
+# the four shards, `test-extras`, `solana-e2e`) runs on a pull request whose
 # diff touches `crates/**` (core, server, integrations, migrations…), the Cargo
 # manifests/lockfile, the cargo/toolchain config or the CI definition itself —
 # or that carries the `ci:heavy` label — and always on a push to `main`, the
@@ -560,18 +560,20 @@ jobs:
   # own postgres service and sweeps it before running, so scratch databases from
   # interrupted runs can't bleed into this one's timing (issue #271).
   test-shard:
-    name: test-shard (${{ matrix.shard }}/3)
+    name: test-shard (${{ matrix.shard }}/4)
     needs: [filter, build-tests]
     # Heavy tier (issues #552, #549, #1214). See build-tests above.
     if: needs.filter.outputs.heavy == 'true'
     runs-on: ubuntu-latest
-    # Two complete attempts reached 844/886 passing cases before the old
-    # 15-minute cap. Keep the full selection and a bounded completion window.
+    # The count-based partition does not balance wall time — integration
+    # tests cluster unpredictably — and runner noise inflates it up to 2x;
+    # the worst shard hit exactly this cap on main (issue #1285) before the
+    # fourth shard was added. Keep the full selection and a bounded window.
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:17-alpine
@@ -612,12 +614,12 @@ jobs:
       # parallel workers race on that shared state (dropped schemas, double
       # seeds). They stay on cargo test in test-extras, which runs one binary
       # per process.
-      - name: Run the workspace test suites (shard ${{ matrix.shard }}/3)
+      - name: Run the workspace test suites (shard ${{ matrix.shard }}/4)
         env:
           OXSUM_CALA_TEST_CONTAINER: ${{ job.services.postgres.id }}
         run: >-
           cargo nextest run --archive-file nextest-archive.tar.zst
-          --partition count:${{ matrix.shard }}/3
+          --partition count:${{ matrix.shard }}/4
           -E 'not ((package(=oxsum-core) and binary(=core) and test(/^(generative|seed|jobs)::/)) or (package(=oxsum-server) and binary(=server) and test(/^jobs::/)))'
 
   # The suites that can't run under nextest, plus doctests, plus doubleentry's
