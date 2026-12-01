@@ -89,9 +89,9 @@ jobs:
             type=gha,scope=frontend
             type=gha,scope=release
           cache-to: type=gha,mode=max,scope=release
-      # The service container's health check normally gates the steps, but the server
-      # migrates at startup and refuses to boot against a database it cannot reach, so
-      # the wait is explicit and bounded instead of assumed.
+      # The service container's health check normally gates the steps; the wait is
+      # explicit and bounded instead of assumed so a dead database fails fast with a
+      # clear message.
       - name: Wait for PostgreSQL
         run: |
           for attempt in $(seq 1 30); do
@@ -106,7 +106,14 @@ jobs:
           docker ps --all
           exit 1
       # --network host and DATABASE_URL match each other, see the note at the top of
-      # the file. The image migrates the schema at startup, so there is no migrate step.
+      # the file. Serving refuses a schema that is not current — the deployment
+      # contract since the Cala accounting migration — so the one-shot migrator
+      # runs first, exactly like the compose oxsum-migrate service.
+      - name: Migrate the schema with the image
+        run: |
+          docker run --rm --network host \
+            --env DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/oxsum \
+            oxsum:ci --migrate-only
       - name: Run the image against the database
         run: |
           docker run --detach --name oxsum --network host \
@@ -159,8 +166,8 @@ jobs:
             fi
           }
 
-          # The wallet is up and its schema migrated: the server migrates before it
-          # starts serving, and refuses to boot at all if the database is unreachable.
+          # The wallet is up and its schema migrated: the migrate step above ran the
+          # one-shot migrator first, and serving refuses to boot on a stale schema.
           expect_status /healthz 200
           # Readiness and the deployment's own identity (issue #619): /readyz is
           # the probe a compose healthcheck gates on, /api/v1/version the
