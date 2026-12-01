@@ -234,11 +234,12 @@ to open the credentials inside it.
 
 The restore drill (`scripts/backup-restore-drill.sh`, and
 `scripts/backup.sh` + `restore.sh` as the production pair) is the evidence:
-on a development database of ~2 organizations it runs in seconds, on a
-database with thousands of ledger schemas the dump and restore take minutes
-each — the runbook says *measure your database*, because the recovery time
-is dominated by how many `ledger_*` schemas `pg_restore` rebuilds. No RPO or
-RTO figure is promised here that a drill has not measured on your data.
+historical small development databases restored in seconds, while the old
+per-customer schema layout took minutes at larger populations. Those timings
+do not establish recovery performance for the shared Cala layout. Current
+customers add rows to a fixed catalog; row volume, indexes, storage and restore
+parallelism still affect duration. Measure a backup and restore of the intended
+Cala database. No RPO or RTO figure is promised without that drill.
 
 
 ## Development artifact recovery evidence

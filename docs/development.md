@@ -687,12 +687,13 @@ yet, each in one transaction together with its row in `oxsum._migrations`, under
 advisory lock so two migrating processes cannot race. A failed migration refuses the step. Serving
 never migrates: the server checks the schema is current at boot and refuses to start otherwise —
 the compose `oxsum-migrate` service and the upgrade runbook's deliberate migrate are the two
-sanctioned ways to bring it current. Ledger schemas are untouched by either: doubleentry's
-`migrate` creates `ledger_<tenant_id>` on first use. It records the complete applied ledger
-schema revision in `ledger_meta` with the DDL in one transaction. Independent wallet opens
-check that revision under the migration lock and skip current DDL; ownership checks,
-account rules and lazy wallet data migrations still run. Missing or changed ledger
-revisions require the upgrade runbook's stop/drain boundary.
+sanctioned ways to bring it current. The same migration step runs Cala's pinned official
+migrations and initializes the shared accounting chart, templates and controls. Serving
+starts the process-owned accounting runtime with engine migrations disabled. First wallet
+use provisions customer account bindings and evidence state as rows in shared tables;
+it creates no customer schema, table or index. A legacy `ledger_*` layout is refused and
+requires a separate fresh Cala database, not an in-place conversion. See
+[Cala operations](cala-integration/operations.md) for runtime-role and restore boundaries.
 
 ## Commands
 
@@ -1301,9 +1302,9 @@ dispatch.
 
 ## Business ownership upgrade preflight (#593)
 
-Before starting an upgraded server, back up the database and encryption/signing keys using the deployment runbook. Run the candidate binary with `oxsum ownership-preview` against the intended database to inspect customer, channel, plan and ledger-schema counts. This subcommand executes before `Db::migrate` and provider preparation; it changes no schema or ownership and makes no provider call. It handles a fresh database (zero counts) and the legacy schema. Normal server startup applies additive migration 0072 and records the mapped counts once.
+Before starting an upgraded server, back up the database and encryption/signing keys using the deployment runbook. Run the candidate binary with `oxsum ownership-preview` against the intended database to inspect customer, channel, plan and ledger-schema counts. This subcommand executes before `Db::migrate` and provider preparation; it changes no schema or ownership and makes no provider call. It handles a fresh database (zero counts) and can inspect the legacy schema. Migration 0072 belongs to the historical Business-ownership conversion; the current server never migrates on startup. Cala initialization uses `--migrate-only` on a fresh database and refuses a legacy `ledger_*` layout.
 
-Inspect `GET /api/v1/admin/business` with deployment authority after startup. `initializedAt: null` and an empty business_staff table are intentional: existing customers are never silently promoted. The authenticated setup flow is delivered in T03. New orgs map automatically; their ledgers remain lazy. A schema downgrade is unsupported: restoring the matching database/key backup is the rollback route. Do not dispatch the live Deploy workflow to rehearse migration; use an isolated database and candidate binary.
+Inspect `GET /api/v1/admin/business` with deployment authority after startup. `initializedAt: null` and an empty business_staff table are intentional: existing customers are never silently promoted. The authenticated setup flow is delivered in T03. New organizations receive business ownership automatically; first wallet use provisions their shared accounting rows without DDL. A schema downgrade is unsupported: restoring the matching database/key backup is the rollback route. Do not dispatch the live Deploy workflow to rehearse migration; use an isolated database and candidate binary.
 
 ## Initial business owner setup (#629)
 

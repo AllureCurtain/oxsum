@@ -79,10 +79,10 @@ pub struct Registration {
 impl Db {
     /// Registers a user with a personal organization and the first API key.
     ///
-    /// The ledger is deliberately not part of this transaction: it is created on first use
-    /// by `Tenants::get`, idempotently, and a ledger whose schema already exists is reused.
-    /// Registering therefore cannot fail half way through a ledger migration, and a retry
-    /// after a failed registration is safe.
+    /// Registration inserts identity, organization, membership and key rows atomically.
+    /// `Tenants::get` provisions the customer's shared accounting rows idempotently on
+    /// first wallet use. Neither path creates database objects; the deployment schema
+    /// must already have been initialized by the explicit migration step.
     pub async fn register(&self, new: NewUser) -> Result<Registration, WalletError> {
         let email = validate_email(&new.email)?;
         validate_password(&new.password)?;

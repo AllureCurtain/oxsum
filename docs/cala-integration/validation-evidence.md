@@ -1,11 +1,18 @@
 # Correctness and validation evidence inventory
 
-Evidence root (local, retained):
+Historical local evidence root:
 `/Users/yao/dev/projects/oxsum/.worktrees/cala-evidence/integration-20261129`.
-This index distinguishes commands, retained outcomes and coverage. Original
-failures remain present; later focused success does not rewrite an earlier log.
-Runtime screening identities and its completed/stopped/unexecuted cases are
-reported separately in the [P4 delivery report](p4-report.md).
+The owner deleted this archive, the baseline archive and their compressed copies
+on 2026-12-01. Relative evidence paths and retention statements below describe
+what existed when each entry was recorded; the raw files are no longer present
+for independent replay. Committed tests and reports remain. New measurement
+claims require new artifacts and executions.
+
+The implementation is merged through #1275, #1277 and #1278. Main `be4327d0`
+passed CI `46631721381` and Release image `46631721090`; the current development
+follow-up does not run formal performance or release acceptance. This inventory
+preserves earlier failures and coverage limits. Screening outcomes are recorded
+separately in the [P4 delivery report](p4-report.md).
 
 ## Admission-projection equivalence and hot-window validation
 
