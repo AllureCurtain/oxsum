@@ -5558,3 +5558,33 @@ The combined result still uses actual Cala postings and preserves pending
 releases and booking-window rules; it adds no balance cache or monetary
 projection. Build and screen this source as a distinct candidate. The failed v6
 window remains a failure.
+
+## 2026-12-01 — Pin a bounded Agentgateway relay before external billing hooks (#1294)
+
+The next gateway integration uses the documented intermediate topology
+`client -> oxsum -> Agentgateway -> fixed supplier`. Pin Agentgateway v1.8.0 by
+commit and platform SHA256 and use an exact-path POST HTTP route. It is an optional
+development process; the default oxsum binary/PostgreSQL deployment is unchanged.
+One fixed route preserves raw body/usage, credential and model identity without
+proxy retries, fallbacks, mirrors, caches or protocol conversion. The existing
+oxsum channel and provider-reported v2 policy own all commercial authority and
+terminal success. No redundant financial API or second reservation is introduced.
+
+The fixture verifies a real upstream call sees committed admission, and tests
+whole/SSE replay, missing evidence, refusal, disconnect/cancellation, proxy death
+and failed closure/recovery against actual Cala records. Checksums are verified
+before executing downloaded releases; dedicated CI executes the otherwise ignored
+process tests. This establishes compatibility of the bounded relay, not a speedup,
+formal capacity result or complete public data-plane replacement.
+
+A direct client-to-Agentgateway topology still needs an authenticated durable
+admit/attempt/observe/finalize contract with explicit terminal acknowledgement and
+fenced recovery. ExtAuthz/ExtProc presence or clean processor EOF does not establish
+that guarantee. Retaining oxsum in this first streaming path preserves the current
+semantics while that connector remains separate work. Rig is not added until a
+specific provider boundary demonstrates a concrete capability or maintenance gain.
+
+Loopback prevents public access but is not local-process authentication. oxsum
+validates the relay destination; Agentgateway's static reviewed configuration owns
+the second hop. This fixture uses a local provider and does not certify TLS,
+provider protocol conversion, dynamic routing or real credentials.

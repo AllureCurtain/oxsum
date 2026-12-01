@@ -75,6 +75,18 @@ attributed through the current member roster.
 The accepted [design](roadmap/self-hosted-v1/DESIGN.md) (#591) retains existing Organization IDs as customer billing accounts; the Cala candidate creates a fresh proof generation and adds separate Business ownership/staff scope. There is no second commercial wallet or project wholesale charge. Durable single-customer operations coordinate financial and entitlement effects; sale prices remain independent of provider expense. These changes are planned until their [implementation issues](roadmap/self-hosted-v1/STATUS.md) integrate. [Baseline reconciliation](roadmap/self-hosted-v1/BASELINE.md) records the current source and compatibility boundaries.
 
 
+## Optional development relay
+
+The [Agentgateway integration](../examples/agentgateway/README.md) uses the existing
+channel destination boundary: oxsum's provider HTTP client calls a loopback
+Agentgateway v1.8.0 listener, which forwards to one fixed supplier. Admission and
+reported-usage attempt persistence precede this hop; the existing relay/recovery
+code owns usage checkpoints and confirmed financial closure. SSE content remains
+streamed through oxsum, with terminal success withheld until settlement confirms.
+There is no second accounting writer or external billing API. Destination policy
+checks the first hop; the second hop is trusted, explicitly configured relay
+egress. Public clients must continue to enter through oxsum.
+
 ## Overview
 
 ```

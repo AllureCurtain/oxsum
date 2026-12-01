@@ -1920,3 +1920,17 @@ overwritten evidence. See the
 [P4 report](cala-integration/p4-report.md) for the exact artifact identities,
 blocked 2026-11-30 preflight, and continuation commands. Health, SQL and resource
 readiness must pass together before any new persistent preparation.
+
+## Agentgateway relay conformance
+
+Use `python3 scripts/agentgateway.py install` to download and checksum-verify the
+pinned platform binary under the main checkout's `.worktrees/agentgateway-tools/`.
+With an explicit `DATABASE_URL`, run `python3 scripts/agentgateway.py test`. It
+runs the ignored `operations::agentgateway` suite serially with a real relay,
+local synthetic provider and scratch PostgreSQL/Cala database. It rejects missing
+prerequisites; ordinary integration runs do not implicitly certify the relay.
+CI's `test-extras` runs the same cases from the existing nextest archive.
+`--binary` selects a checksum-matching binary; `--archive` selects a prebuilt
+nextest archive. Python 3.11+ is required. See the [example](../examples/agentgateway/README.md)
+for topology, ports and channel setup. The runner sets the test-only
+`OXSUM_AGENTGATEWAY_BIN` process variable; it is not a server deployment option.
