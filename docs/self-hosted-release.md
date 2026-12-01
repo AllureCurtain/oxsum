@@ -9,7 +9,7 @@ and "a version is published". Publishing (`release.yml`) and deploying
 
 | Gate | What runs | Where | On what |
 | --- | --- | --- | --- |
-| 0 | Full CI heavy tier — all three nextest shards, process-shared suites and doubleentry Postgres conformance, executed successfully | `ci.yml` on main; dispatch a full run when a push skips anything | the exact candidate SHA |
+| 0 | Full CI heavy tier — all four nextest shards, process-shared suites and doubleentry Postgres conformance, executed successfully | `ci.yml` on main; dispatch a full run when a push skips anything | the exact candidate SHA |
 | 1 | `release-candidate.yml` — fmt, clippy, lib/doc tests, wasm build, frontend build, verify-consumer, candidate image build, manifest + checksums + notes draft | manual `gh workflow run release-candidate.yml -f sha=<sha>` | the exact promoted SHA |
 | 2 | `scripts/release-candidate-smoke.sh` — live smoke, including an exact version SHA assertion | candidate image job, automatically; repeatable locally | the image built in gate 1 |
 | 3 | `release.yml` — validate online provenance, upload the original image config/layer bytes, retain immutable digest receipt | manual dispatch with candidate run/attempt/source and explicit version | the saved candidate archive |

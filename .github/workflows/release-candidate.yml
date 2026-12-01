@@ -28,7 +28,7 @@
 #                                    image digest}, and a release-notes draft
 #                                    cut from openapi.yaml's changelog
 #
-# The heavy tier (the three nextest shards + process-shared suites against
+# The heavy tier (the four nextest shards + process-shared suites against
 # real PostgreSQL) deliberately stays in ci.yml: a promoted SHA must be a main
 # commit. resolve validates a successful, fully executed ci.yml run on that
 # exact SHA, including engine conformance. Missing/skipped/red evidence fails
