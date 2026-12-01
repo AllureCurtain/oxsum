@@ -678,12 +678,13 @@ a collector can build `--no-default-features` and drop it. That binary's
 misconfiguration to surface, not to swallow. The clippy CI job compiles the
 crate `--no-default-features` so the gate cannot silently rot.
 
-oxsum's own tables are migrated at startup, in the same process that serves requests: `Db::migrate`
+oxsum's own tables are migrated by `oxsum --migrate-only`, a deliberate one-shot step: `Db::migrate`
 creates the `oxsum` schema and applies the files under `crates/core/migrations/` that have not run
 yet, each in one transaction together with its row in `oxsum._migrations`, under a database-wide
-advisory lock so two starting processes cannot race. A failed migration refuses to boot.
-`oxsum --migrate-only` runs the same pass and exits — the deploy `oxsum-migrate` step and the
-upgrade runbook's deliberate migrate. Ledger schemas are untouched by either: doubleentry's
+advisory lock so two migrating processes cannot race. A failed migration refuses the step. Serving
+never migrates: the server checks the schema is current at boot and refuses to start otherwise —
+the compose `oxsum-migrate` service and the upgrade runbook's deliberate migrate are the two
+sanctioned ways to bring it current. Ledger schemas are untouched by either: doubleentry's
 `migrate` creates `ledger_<tenant_id>` on first use. It records the complete applied ledger
 schema revision in `ledger_meta` with the DDL in one transaction. Independent wallet opens
 check that revision under the migration lock and skip current DDL; ownership checks,
@@ -789,7 +790,8 @@ docker run --rm -p 3000:3000 -e DATABASE_URL=postgresql://user:pass@dbhost/oxsum
 - The image never bakes in `.env` (`.dockerignore` excludes it); `DATABASE_URL` points
   at an external PostgreSQL and is supplied at `docker run`, along with the `OXSUM_*`
   settings above. `OXSUM_ADDR` defaults to `0.0.0.0:3000` inside the image so the port
-  mapping works. The schema is migrated at startup, so there is no separate migrate step.
+  mapping works. Serving refuses a schema that is not current: run the image once with
+  `--migrate-only` first, exactly like the compose `oxsum-migrate` service.
 
 The `Release image` workflow builds this image on every push to `main` (docs-only and
 markdown-only pushes are skipped) and smoke-tests it over HTTP against a real PostgreSQL —
@@ -1161,8 +1163,10 @@ runner's loopback, so `DATABASE_URL` names `127.0.0.1:5432` to match that choice
 workflow waits for `pg_isready`, then polls `http://127.0.0.1:3000/healthz` in a
 bounded retry loop and asserts that:
 
-- `/healthz` answers 200. The image migrates at startup and refuses to boot at all
-  against a database it cannot reach, so a 200 also means the schema is in place.
+- `/healthz` answers 200. The smoke migrates the schema with a one-shot
+  `--migrate-only` container first — serving refuses a schema that is not
+  current — so a 200 also means migrations and startup both succeed against a
+  real database.
 - `/app` answers 200 with `id="root"`, and the hashed `/app/assets/*` script its
   shell names answers 200 — proof that the frontend stage's bundle was embedded
   (issue #234).
