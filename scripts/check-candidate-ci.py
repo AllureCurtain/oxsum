@@ -8,8 +8,9 @@ import re
 import subprocess
 import sys
 
+SHARD_COUNT = 4
 REQUIRED_JOBS = {"fmt", "clippy", "test", "wasm", "frontend", "build-tests",
-                 "test-extras", *(f"test-shard ({i}/3)" for i in range(1, 4))}
+                 "test-extras", *(f"test-shard ({i}/{SHARD_COUNT})" for i in range(1, SHARD_COUNT + 1))}
 ENGINE_STEP = "Run doubleentry's Postgres conformance suite"
 SHARED_STEP = "Run the process-shared suites"
 REQUIRED_STEPS = {
@@ -20,7 +21,8 @@ REQUIRED_STEPS = {
     "frontend": {"Build the frontend stage"},
     "build-tests": {"Archive the test binaries"},
     "test-extras": {SHARED_STEP, ENGINE_STEP},
-    **{f"test-shard ({i}/3)": {f"Run the workspace test suites (shard {i}/3)"} for i in range(1, 4)},
+    **{f"test-shard ({i}/{SHARD_COUNT})": {f"Run the workspace test suites (shard {i}/{SHARD_COUNT})"}
+       for i in range(1, SHARD_COUNT + 1)},
 }
 
 
