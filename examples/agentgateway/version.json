@@ -1,0 +1,10 @@
+{
+  "version": "v1.8.0",
+  "commit": "131238ca603537775c76456586825f280f00a32f",
+  "repository": "agentgateway/agentgateway",
+  "sha256": {
+    "darwin-arm64": "06e7baa793d07482e97e17baa225595b2f2880374ad28275d0955b2f84ece17b",
+    "linux-amd64": "9f10f53a1b376a67bdcd9cd7b0457d26efc6f0abd8cc108b8082baa696dd640e",
+    "linux-arm64": "a797d8d74f7536ba93b3622208e4e868f792f35999c9e1fa7ca4af09fab91e42"
+  }
+}

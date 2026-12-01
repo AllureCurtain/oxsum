@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Install the pinned relay or run its real-process billing conformance suite."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import stat
+import subprocess
+import tempfile
+import urllib.request
+
+ROOT = Path(__file__).resolve().parent.parent
+PIN = json.loads((ROOT / "examples/agentgateway/version.json").read_text())
+FILTER = "test(/^operations::agentgateway::/)"
+
+
+def platform_key():
+    machine = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64"}.get(platform.machine())
+    key = f"{platform.system().lower()}-{machine}"
+    if key not in PIN["sha256"]:
+        raise SystemExit(f"Unsupported Agentgateway platform: {key}")
+    return key
+
+
+def verify(path, key):
+    with path.open("rb") as source:
+        digest = hashlib.file_digest(source, "sha256").hexdigest()
+    if digest != PIN["sha256"][key]:
+        raise SystemExit(f"Agentgateway SHA256 mismatch: {path}")
+
+
+def binary_path(destination):
+    key = platform_key()
+    destination = destination.expanduser().resolve()
+    if not destination.exists():
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        url = (f"https://github.com/{PIN['repository']}/releases/download/"
+               f"{PIN['version']}/agentgateway-{key}")
+        # Download to a private file and verify before publishing or executing it.
+        with tempfile.TemporaryDirectory(dir=destination.parent) as scratch:
+            downloaded = Path(scratch) / "agentgateway"
+            with urllib.request.urlopen(url, timeout=60) as response, downloaded.open("wb") as output:
+                shutil.copyfileobj(response, output)
+            verify(downloaded, key)
+            downloaded.chmod(0o755)
+            downloaded.replace(destination)
+    verify(destination, key)
+    destination.chmod(destination.stat().st_mode | stat.S_IXUSR)
+    return destination
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["install", "test"])
+    parser.add_argument("--binary", type=Path, help="existing pinned binary or installation path")
+    parser.add_argument("--archive", type=Path, help="prebuilt nextest archive for CI")
+    args = parser.parse_args()
+    # Git's common directory points to the main repository even from a worktree.
+    common = Path(subprocess.check_output(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        cwd=ROOT, text=True).strip()).parent
+    destination = args.binary or common / ".worktrees" / "agentgateway-tools" / "agentgateway"
+    if args.command == "test" and not os.environ.get("DATABASE_URL"):
+        parser.error("test requires an explicit DATABASE_URL for the scratch database cluster")
+    binary = binary_path(destination)
+    print(f"Verified Agentgateway {PIN['version']}: {binary}", flush=True)
+    if args.command == "install":
+        return
+    env = os.environ.copy()
+    env["OXSUM_AGENTGATEWAY_BIN"] = str(binary)
+    command = ["cargo", "nextest", "run"]
+    if args.archive:
+        command += ["--archive-file", str(args.archive.resolve())]
+    else:
+        command += ["--locked", "-p", "oxsum-server", "--test", "server"]
+    command += ["--run-ignored", "only", "--test-threads", "1", "-E", FILTER]
+    subprocess.run(command, cwd=ROOT, env=env, check=True)
+
+
+if __name__ == "__main__":
+    main()
