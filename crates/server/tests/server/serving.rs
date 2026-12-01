@@ -405,6 +405,28 @@ impl World {
         .await
         .expect("the operation row reads")
     }
+    /// The operation row once it reached `state` — the terminal write rides a
+    /// spawned settlement after the response, so a test asserting terminal
+    /// evidence must wait for it rather than sample a row mid-flight.
+    async fn operation_within(&self, request_id: &str, state: &str) -> sqlx::postgres::PgRow {
+        let deadline = oxsum_testkit::settle_deadline();
+        while std::time::Instant::now() < deadline {
+            if let Some(row) = sqlx::query(
+                "SELECT operation_id, state, charged_minor, outcome_kind, surface, bound_minor, hold_key \
+                 FROM oxsum.request_operations WHERE operation_id = $1 AND state = $2",
+            )
+            .bind(Uuid::parse_str(request_id).unwrap())
+            .bind(state)
+            .fetch_optional(&self.pool)
+            .await
+            .expect("the operation row reads")
+            {
+                return row;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the operation never reached state {state}");
+    }
     /// The attempts under an operation, oldest first.
     async fn attempts(&self, operation_id: Uuid) -> Vec<sqlx::postgres::PgRow> {
         sqlx::query(
@@ -426,6 +448,27 @@ impl World {
         .fetch_one(&self.pool)
         .await
         .expect("the usage row reads")
+    }
+    /// The usage row once the settlement wrote it — the terminal usage insert
+    /// rides the same spawned task as the operation close, so it can still be
+    /// absent when the response body has already been read.
+    async fn usage_row_within(&self, request_id: &str) -> sqlx::postgres::PgRow {
+        let deadline = oxsum_testkit::settle_deadline();
+        while std::time::Instant::now() < deadline {
+            if let Some(row) = sqlx::query(
+                "SELECT kind, charged_minor, upstream_cost_minor, cost_basis, upstream_attempts \
+                 FROM oxsum.usage_records WHERE request_id = $1",
+            )
+            .bind(request_id)
+            .fetch_optional(&self.pool)
+            .await
+            .expect("the usage row reads")
+            {
+                return row;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the usage row never landed");
     }
     /// Writes this world's channel `semanticCache` through the admin API — the
     /// same call an operator makes, so the test reads what the gateway reads.
@@ -927,10 +970,13 @@ async fn a_cache_hit_records_cache_reuse_and_no_upstream_call() {
         "the hit never re-called upstream"
     );
 
-    let operation = world.operation(&request_id).await;
+    // The hit's response leaves while its settlement still rides the spawned
+    // closure task: wait for the exact terminal evidence rather than sample a
+    // row the write has not reached.
+    let operation = world.operation_within(&request_id, "succeeded").await;
     assert_eq!(operation.get::<String, _>("outcome_kind"), "cache_hit");
     assert_eq!(operation.get::<String, _>("state"), "succeeded");
-    let usage = world.usage_row(&request_id).await;
+    let usage = world.usage_row_within(&request_id).await;
     assert_eq!(usage.get::<String, _>("cost_basis"), "cache_reuse");
     assert_eq!(usage.get::<i32, _>("upstream_attempts"), 0);
 }
