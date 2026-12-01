@@ -274,14 +274,26 @@ impl Accounting {
             i64::try_from(source.revision).map_err(runtime::fault)?,
         );
         let event_id = scope.event_id(&facts.source_key);
-        let reused: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.financial_evidence_records WHERE business_id=$1 AND customer_id=$2 AND event_id=$3)")
-            .bind(scope.business).bind(scope.customer).bind(event_id).fetch_one(op.connection()).await?;
+        // The two identity probes and the transaction timestamp share one
+        // round trip: the timestamp is fixed at transaction start, so it is
+        // the same value here as after the posting (screening v9).
+        let (reused, orphan, recorded): (bool, bool, time::OffsetDateTime) = sqlx::query_as(
+            "SELECT \
+             EXISTS(SELECT 1 FROM oxsum.financial_evidence_records WHERE business_id=$1 AND customer_id=$2 AND event_id=$3), \
+             (EXISTS(SELECT 1 FROM public.cala_transactions WHERE id=$4) OR EXISTS(SELECT 1 FROM oxsum.accounting_effects WHERE transaction_id=$4)), \
+             transaction_timestamp()",
+        )
+        .bind(scope.business)
+        .bind(scope.customer)
+        .bind(event_id)
+        .bind(id)
+        .fetch_one(op.connection())
+        .await?;
         if reused {
             return Err(WalletError::Conflict(
                 "evidence key is already bound to another source".into(),
             ));
         }
-        let orphan:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM public.cala_transactions WHERE id=$1) OR EXISTS(SELECT 1 FROM oxsum.accounting_effects WHERE transaction_id=$1)").bind(id).fetch_one(op.connection()).await?;
         if orphan {
             return Err(runtime::fault(
                 "effect exists without complete durable evidence",
@@ -349,14 +361,26 @@ impl Accounting {
             self.assert_invariants_in(op.connection(), scope).await?;
             sqlx::query("INSERT INTO oxsum.accounting_effects (business_id,customer_id,effect_id,source_kind,source_id,action,revision,fingerprint,template_code,template_digest,transaction_id,journal_id,booking_date) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$3,$11,$12)")
                 .bind(scope.business).bind(scope.customer).bind(id).bind(&source.kind).bind(source.id).bind(&source.action).bind(i64::try_from(source.revision).map_err(runtime::fault)?).bind(source.fingerprint.as_bytes().as_slice()).bind(action.code()).bind(action.digest().as_bytes().as_slice()).bind(scope.journal).bind(on).execute(op.connection()).await?;
-            for entry in &actual.entries {
-                sqlx::query("INSERT INTO oxsum.accounting_effect_entries (business_id,customer_id,effect_id,entry_id,ordinal,account_id) VALUES ($1,$2,$3,$4,$5,$6)").bind(scope.business).bind(scope.customer).bind(id).bind(entry.entry_id).bind(i32::try_from(entry.ordinal).map_err(runtime::fault)?).bind(entry.account_id).execute(op.connection()).await?;
-            }
+            // One array insert for every entry row: a round trip per ledger
+            // entry was measurable queue time under a hot customer's
+            // serialized guard (screening v9).
+            let entry_ids: Vec<uuid::Uuid> =
+                actual.entries.iter().map(|entry| entry.entry_id).collect();
+            let ordinals: Vec<i32> = actual
+                .entries
+                .iter()
+                .map(|entry| i32::try_from(entry.ordinal).map_err(runtime::fault))
+                .collect::<Result<_, _>>()?;
+            let entry_accounts: Vec<uuid::Uuid> = actual
+                .entries
+                .iter()
+                .map(|entry| entry.account_id)
+                .collect();
+            sqlx::query("INSERT INTO oxsum.accounting_effect_entries (business_id,customer_id,effect_id,entry_id,ordinal,account_id) \
+                SELECT $1,$2,$3,entry_id,ordinal,account_id FROM unnest($4::uuid[], $5::int[], $6::uuid[]) AS u(entry_id, ordinal, account_id)")
+                .bind(scope.business).bind(scope.customer).bind(id).bind(&entry_ids).bind(&ordinals).bind(&entry_accounts).execute(op.connection()).await?;
             transactions.push(actual);
         }
-        let recorded: time::OffsetDateTime = sqlx::query_scalar("SELECT transaction_timestamp()")
-            .fetch_one(op.connection())
-            .await?;
         let record = Record::new(
             Context::new(
                 scope.deployment,

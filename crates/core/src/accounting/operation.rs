@@ -28,7 +28,11 @@ impl FinancialOp {
     pub async fn begin(pool: &PgPool) -> Result<Self, sqlx::Error> {
         let mut inner = DbOp::init(pool).await?;
         // Fixed trusted schema, bounded acquisition. Every application table is
-        // qualified; Cala/job/obix use the one engine schema (public).
+        // qualified; Cala/job/obix use the one engine schema (public). These
+        // must stay SET LOCAL statements rather than a set_config SELECT: the
+        // engine issues SET TRANSACTION later in the transaction's life, which
+        // PostgreSQL forbids after any query — and a SELECT counts, a SET does
+        // not.
         sqlx::query("SET LOCAL search_path = public, pg_catalog")
             .execute(inner.as_executor())
             .await?;

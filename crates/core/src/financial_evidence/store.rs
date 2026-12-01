@@ -149,19 +149,44 @@ pub(crate) async fn append_in(
         .bind(scope.business).bind(scope.customer).bind(stream).bind(size).bind(record.context.event_id)
         .bind(&record.source.kind).bind(record.source.id).bind(&record.source.action).bind(i64::try_from(record.source.revision).map_err(invalid)?)
         .bind(bytes).bind(serde_json::to_value(record).map_err(invalid)?).bind(digest.as_bytes().as_slice()).execute(op.connection()).await?;
-    for (ordinal, tx) in record.transactions.iter().enumerate() {
+    if !record.transactions.is_empty() {
         // Missing or foreign effects are integrity failures, enforced by the
         // compound FK. The effect identity is the deterministic transaction ID.
-        sqlx::query("INSERT INTO oxsum.financial_evidence_effects (business_id,customer_id,event_id,effect_id,ordinal) VALUES ($1,$2,$3,$4,$5)")
-            .bind(scope.business).bind(scope.customer).bind(record.context.event_id).bind(tx.transaction_id)
-            .bind(i32::try_from(ordinal).map_err(invalid)?).execute(op.connection()).await?;
+        // One array insert: a round trip per transaction was measurable queue
+        // time under a hot customer's serialized guard (screening v9).
+        let effect_ids: Vec<Uuid> = record
+            .transactions
+            .iter()
+            .map(|tx| tx.transaction_id)
+            .collect();
+        let ordinals: Vec<i32> = (0..record.transactions.len())
+            .map(|ordinal| i32::try_from(ordinal).map_err(invalid))
+            .collect::<Result<_, _>>()?;
+        sqlx::query("INSERT INTO oxsum.financial_evidence_effects (business_id,customer_id,event_id,effect_id,ordinal) \
+            SELECT $1,$2,$3,effect_id,ordinal FROM unnest($4::uuid[], $5::int[]) AS u(effect_id, ordinal)")
+            .bind(scope.business).bind(scope.customer).bind(record.context.event_id)
+            .bind(&effect_ids).bind(&ordinals).execute(op.connection()).await?;
     }
-    for (offset, node) in written.iter().enumerate() {
-        let index = first_node
-            .checked_add(offset as u64)
-            .ok_or_else(|| invalid("evidence node overflow"))?;
-        sqlx::query("INSERT INTO oxsum.financial_evidence_nodes (stream_id,node_index,digest) VALUES ($1,$2,$3)")
-            .bind(stream).bind(i64::try_from(index).map_err(invalid)?).bind(node.as_bytes().as_slice()).execute(op.connection()).await?;
+    if !written.is_empty() {
+        // The Merkle frontier grows logarithmically, but a round trip per node
+        // still cost the hot settlement path several milliseconds once a
+        // customer's tree deepened; one array insert keeps the write constant
+        // (screening v9).
+        let indices: Vec<i64> = (0..written.len())
+            .map(|offset| {
+                let index = first_node
+                    .checked_add(offset as u64)
+                    .ok_or_else(|| invalid("evidence node overflow"))?;
+                i64::try_from(index).map_err(invalid)
+            })
+            .collect::<Result<_, _>>()?;
+        let digests: Vec<Vec<u8>> = written
+            .iter()
+            .map(|node| node.as_bytes().as_slice().to_vec())
+            .collect();
+        sqlx::query("INSERT INTO oxsum.financial_evidence_nodes (stream_id,node_index,digest) \
+            SELECT $1,node_index,digest FROM unnest($2::bigint[], $3::bytea[]) AS u(node_index, digest)")
+            .bind(stream).bind(&indices).bind(&digests).execute(op.connection()).await?;
     }
     let mut frontier = Vec::new();
     for (level, digest) in accumulator.subtrees() {
