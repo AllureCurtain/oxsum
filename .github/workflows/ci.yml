@@ -120,6 +120,7 @@ jobs:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'crates/**'
+              - 'examples/agentgateway/**'
               - 'scripts/**'
               - 'rustfmt-nightly'
               - 'rustfmt.toml'
@@ -139,12 +140,14 @@ jobs:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'crates/**'
+              - 'examples/agentgateway/**'
               - '.cargo/**'
               - 'rust-toolchain.toml'
               - '.config/nextest.toml'
               - '.github/workflows/ci.yml'
               - '.github/actions/**'
               - 'scripts/run-shared-suites.py'
+              - 'scripts/agentgateway.py'
               - 'scripts/drop-test-scratch.sql'
               - 'scripts/clean-testcontainers.sh'
 
@@ -673,6 +676,12 @@ jobs:
       # module in one process; refuse absent binaries or empty suite selections.
       - name: Run the process-shared suites
         run: python3 scripts/run-shared-suites.py target/nextest/extracted/target/debug/deps
+      - name: Install nextest for relay conformance
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - name: Run Agentgateway billing conformance
+        run: python3 scripts/agentgateway.py test --archive nextest-archive.tar.zst
       # Doctests already run in the `test` job — no need to pay for a fresh
       # compile here.
       # doubleentry's Postgres conformance suite spins up testcontainers for several

@@ -68,6 +68,8 @@ struct Script {
     chat_calls: Arc<std::sync::atomic::AtomicUsize>,
     chat_delay_ms: Arc<std::sync::atomic::AtomicU64>,
     chat_requests: Arc<Mutex<Vec<Value>>>,
+    chat_headers: Arc<Mutex<Vec<HeaderMap>>>,
+    admission_probe: Arc<Mutex<Option<(PgPool, Uuid)>>>,
 }
 
 impl Script {
@@ -139,8 +141,23 @@ async fn poll_upstream(
 /// A fixed chat answer with a usage report — the settle's priced counts.
 async fn chat_upstream(
     State(script): State<Script>,
+    headers: HeaderMap,
     axum::Json(request): axum::Json<Value>,
 ) -> Response {
+    let probe = script.admission_probe.lock().unwrap().clone();
+    if let Some((pool, organization)) = probe {
+        let holds: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM oxsum.open_holds h JOIN oxsum.organizations o USING(tenant_id) WHERE o.organization_id=$1")
+                .bind(organization)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            holds, 1,
+            "provider execution requires a committed reservation"
+        );
+    }
+    script.chat_headers.lock().unwrap().push(headers);
     script.chat_requests.lock().unwrap().push(request);
     script
         .chat_calls
@@ -207,6 +224,8 @@ struct World {
     #[allow(dead_code)]
     session: String,
     script: Script,
+    chat_channel: String,
+    upstream_base: String,
     /// The broadcast sender — kept like the tasks suite keeps its own.
     #[allow(dead_code)]
     billing: broadcast::Sender<BillingEvent>,
@@ -223,6 +242,7 @@ async fn world(url: &str, top_up: i64) -> World {
     let secret = SecretKey::from_bytes([7; 32]);
     let script = Script::default();
     let base_url = start_upstream(script.clone()).await;
+    let chat_channel = format!("chat-{suffix}");
     for (channel, protocol, model, price) in [
         (
             format!("tasks-{suffix}"),
@@ -243,7 +263,7 @@ async fn world(url: &str, top_up: i64) -> World {
             },
         ),
         (
-            format!("chat-{suffix}"),
+            chat_channel.clone(),
             "openai",
             "chat-model",
             oxsum_core::Price {
@@ -319,6 +339,8 @@ async fn world(url: &str, top_up: i64) -> World {
         key,
         session,
         script,
+        chat_channel,
+        upstream_base: base_url,
         billing,
     }
 }
@@ -2738,3 +2760,6 @@ async fn legacy_whole_and_stream_withhold_success_when_settlement_rolls_back() {
         2
     );
 }
+
+#[path = "operations_agentgateway.rs"]
+mod agentgateway;
