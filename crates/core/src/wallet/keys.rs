@@ -14,6 +14,10 @@ use uuid::Uuid;
 // join can repeatedly scan a hot customer's facts while its financial guard is held.
 // Keep the posting view correlated to one selected event with OFFSET 0: flattening
 // that boundary can scan all customer postings and rescan the event set per posting.
+// Since the admission reads moved to the commit-maintained projection (screening
+// v9), these scan statements survive only as the equivalence oracle the query
+// tests compare the projection against — production never runs them.
+#[cfg(test)]
 const KEY_COMMITTED_SQL: &str = "WITH actor_facts AS MATERIALIZED (SELECT event_id \
              FROM oxsum.financial_evidence_facts WHERE business_id=$4 AND customer_id=$5 \
                AND facts_json->>'actor' = $2), \
@@ -27,6 +31,7 @@ const KEY_COMMITTED_SQL: &str = "WITH actor_facts AS MATERIALIZED (SELECT event_
              WHERE p.account_index = ANY($1) \
                AND (p.layer = 'pending' OR $3::date IS NULL OR e.booking_date >= $3)";
 
+#[cfg(test)]
 const KEY_OPEN_HOLDS_SQL: &str = "WITH actor_facts AS MATERIALIZED (SELECT event_id \
              FROM oxsum.financial_evidence_facts WHERE business_id=$3 AND customer_id=$4 \
                AND facts_json->>'actor' = $2), \
@@ -48,6 +53,7 @@ const KEY_OPEN_HOLDS_SQL: &str = "WITH actor_facts AS MATERIALIZED (SELECT event
                  GROUP BY e.entry_id \
              ) per_entry";
 
+#[cfg(test)]
 const KEY_ADMISSION_TOTALS_SQL: &str = r#"
 WITH actor_facts AS MATERIALIZED (
     SELECT event_id
@@ -140,24 +146,15 @@ impl Wallet {
         // One grouped read over the actor set: `unnest` pairs each key's actor
         // string with its own window start so the per-key `since` rule matches
         // `key_committed_in` — pending postings always count, settled ones only
-        // on or after that key's window start.
-        let sql = "WITH actor_facts AS MATERIALIZED (SELECT event_id,facts_json->>'actor' AS provenance_actor \
-             FROM oxsum.financial_evidence_facts WHERE business_id=$4 AND customer_id=$5 \
-               AND facts_json->>'actor' = ANY($2)), \
-             key_events AS MATERIALIZED (SELECT r.event_id AS entry_id,f.provenance_actor, \
-               DATE '1970-01-01' + (r.record_json->>'bookingDay')::integer AS booking_date \
-             FROM oxsum.financial_evidence_records r JOIN actor_facts f USING(event_id) \
-             WHERE r.business_id=$4 AND r.customer_id=$5) SELECT actors.actor, COALESCE(SUM(CASE WHEN p.direction = 'D' \
-                              THEN p.amount_minor ELSE -p.amount_minor END), 0)::bigint AS committed \
-             FROM unnest($2::text[], $3::date[]) AS actors(actor, since) \
-             LEFT JOIN key_events e \
-               ON e.provenance_actor = actors.actor \
-             LEFT JOIN LATERAL (SELECT * FROM oxsum.accounting_posting_rows \
-               WHERE business_id=$4 AND customer_id=$5 AND entry_id=e.entry_id \
-                 AND account_index = ANY($1) \
-                 AND (layer = 'pending' OR actors.since IS NULL OR e.booking_date >= actors.since) \
-               OFFSET 0) p ON TRUE \
-             GROUP BY actors.actor";
+        // on or after that key's window start. Both halves read the projection
+        // the posting commit maintains (screening v9).
+        let sql = "SELECT actors.actor, \
+               COALESCE((SELECT h.pending_net_minor FROM oxsum.key_admission_holds h \
+                 WHERE h.business_id=$3 AND h.customer_id=$4 AND h.actor=actors.actor), 0) \
+             + (SELECT COALESCE(SUM(d.settled_net_minor)::bigint, 0) FROM oxsum.key_admission_daily d \
+                 WHERE d.business_id=$3 AND d.customer_id=$4 AND d.actor=actors.actor \
+                   AND (actors.since IS NULL OR d.booking_date >= actors.since)) AS committed \
+             FROM unnest($1::text[], $2::date[]) AS actors(actor, since)";
         // Scoped shared-table query; all actual values are bound.
 
         let ids: Vec<String> = keys
@@ -166,11 +163,6 @@ impl Wallet {
             .collect();
         let sinces: Vec<Option<Date>> = keys.iter().map(|(_, since)| *since).collect();
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(vec![
-                self.wallet.index() as i32,
-                self.bonus.index() as i32,
-                self.credit_line.index() as i32,
-            ])
             .bind(ids)
             .bind(sinces)
             .bind(self.store.scope.business)
@@ -210,20 +202,21 @@ impl Wallet {
         key_id: &Uuid,
         since: Option<Date>,
     ) -> Result<i64, WalletError> {
-        // The actor is the key's simple UUID; both ownership coordinates are bound.
-        let committed: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(KEY_COMMITTED_SQL))
-            .bind(vec![
-                self.wallet.index() as i32,
-                self.bonus.index() as i32,
-                self.credit_line.index() as i32,
-            ])
-            .bind(key_id.as_simple().to_string())
-            .bind(since)
-            .bind(self.store.scope.business)
-            .bind(self.store.scope.customer)
-            .fetch_one(&mut *conn)
-            .await?;
-        Ok(committed)
+        // The actor is the key's simple UUID. The projection counters are
+        // written in the posting's own commit, so this aggregate of running
+        // totals is exactly what the evidence scan would compute — pending
+        // always counts, settled counts on or after the window start — without
+        // traversing the customer's history per read (screening v9).
+        let committed: Option<i64> = sqlx::query_scalar(
+            "SELECT COALESCE((SELECT pending_net_minor FROM oxsum.key_admission_holds              WHERE business_id=$3 AND customer_id=$4 AND actor=$1), 0)              + (SELECT COALESCE(SUM(settled_net_minor)::bigint, 0) FROM oxsum.key_admission_daily              WHERE business_id=$3 AND customer_id=$4 AND actor=$1 AND ($2::date IS NULL OR booking_date >= $2))",
+        )
+        .bind(key_id.as_simple().to_string())
+        .bind(since)
+        .bind(self.store.scope.business)
+        .bind(self.store.scope.customer)
+        .fetch_one(&mut *conn)
+        .await?;
+        Ok(committed.unwrap_or(0))
     }
 
     /// Reads the key's committed spend and outstanding holds from one selected ledger history.
@@ -236,25 +229,22 @@ impl Wallet {
         key_id: &Uuid,
         since: Option<Date>,
     ) -> Result<(i64, i64), WalletError> {
-        let row = sqlx::query(sqlx::AssertSqlSafe(KEY_ADMISSION_TOTALS_SQL))
-            .bind(vec![
-                self.wallet.index() as i32,
-                self.bonus.index() as i32,
-                self.credit_line.index() as i32,
-            ])
-            .bind(key_id.as_simple().to_string())
-            .bind(since)
-            .bind(self.store.scope.business)
-            .bind(self.store.scope.customer)
-            .bind(vec![
-                self.promo.index() as i32,
-                self.wallet.index() as i32,
-                self.bonus.index() as i32,
-                self.credit_line.index() as i32,
-            ])
-            .fetch_one(&mut *conn)
-            .await?;
-        Ok((row.try_get("committed")?, row.try_get("open_holds")?))
+        // One round trip for the committed and open-hold figures, both read
+        // from the projection the posting commit maintains — the same answer
+        // the combined evidence scan computes (screening v9).
+        let row = sqlx::query(
+            "SELECT COALESCE((SELECT pending_net_minor FROM oxsum.key_admission_holds              WHERE business_id=$3 AND customer_id=$4 AND actor=$1), 0)              + (SELECT COALESCE(SUM(settled_net_minor)::bigint, 0) FROM oxsum.key_admission_daily              WHERE business_id=$3 AND customer_id=$4 AND actor=$1 AND ($2::date IS NULL OR booking_date >= $2)) AS committed,              COALESCE((SELECT open_debit_events - open_credit_events FROM oxsum.key_admission_holds              WHERE business_id=$3 AND customer_id=$4 AND actor=$1), 0) AS open_holds",
+        )
+        .bind(key_id.as_simple().to_string())
+        .bind(since)
+        .bind(self.store.scope.business)
+        .bind(self.store.scope.customer)
+        .fetch_one(&mut *conn)
+        .await?;
+        Ok((
+            row.try_get::<Option<i64>, _>("committed")?.unwrap_or(0),
+            row.try_get::<Option<i64>, _>("open_holds")?.unwrap_or(0),
+        ))
     }
     /// What one member's keys have committed in total: the sum of
     /// [`key_committed_in`](Self::key_committed_in) over every key they minted —
@@ -280,30 +270,20 @@ impl Wallet {
         .bind(member)
         .fetch_all(&mut *conn)
         .await?;
-        let sql = "WITH actor_facts AS MATERIALIZED (SELECT event_id \
-             FROM oxsum.financial_evidence_facts WHERE business_id=$3 AND customer_id=$4 \
-               AND facts_json->>'actor' = ANY($2)), \
-             key_events AS MATERIALIZED (SELECT r.event_id AS entry_id, \
-               DATE '1970-01-01' + (r.record_json->>'bookingDay')::integer AS booking_date \
-             FROM oxsum.financial_evidence_records r JOIN actor_facts f USING(event_id) \
-             WHERE r.business_id=$3 AND r.customer_id=$4) SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
-                              ELSE -p.amount_minor END), 0)::bigint AS committed \
-             FROM key_events e CROSS JOIN LATERAL (SELECT * FROM oxsum.accounting_posting_rows \
-               WHERE business_id=$3 AND customer_id=$4 AND entry_id=e.entry_id OFFSET 0) p \
-             WHERE p.account_index = ANY($1)";
-        // Scoped shared-table query; all actual values are bound.
-
-        let committed: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-            .bind(vec![
-                self.wallet.index() as i32,
-                self.bonus.index() as i32,
-                self.credit_line.index() as i32,
-            ])
-            .bind(keys)
-            .bind(self.store.scope.business)
-            .bind(self.store.scope.customer)
-            .fetch_one(&mut *conn)
-            .await?;
+        // The member cap has no window: a NULL-`since` sum of the projection,
+        // which already nets pending and every settled posting exactly like the
+        // unwindowed evidence scan (screening v9).
+        let committed: i64 = sqlx::query_scalar(
+            "SELECT (SELECT COALESCE(SUM(h.pending_net_minor)::bigint, 0) FROM oxsum.key_admission_holds h \
+               WHERE h.business_id=$2 AND h.customer_id=$3 AND h.actor=ANY($1)) \
+             + (SELECT COALESCE(SUM(d.settled_net_minor)::bigint, 0) FROM oxsum.key_admission_daily d \
+               WHERE d.business_id=$2 AND d.customer_id=$3 AND d.actor=ANY($1))",
+        )
+        .bind(keys)
+        .bind(self.store.scope.business)
+        .bind(self.store.scope.customer)
+        .fetch_one(&mut *conn)
+        .await?;
         Ok(committed)
     }
     /// The `team_committed_in` read on its own
@@ -350,30 +330,19 @@ impl Wallet {
         .bind(team_id)
         .fetch_all(&mut *conn)
         .await?;
-        let sql = "WITH actor_facts AS MATERIALIZED (SELECT event_id \
-             FROM oxsum.financial_evidence_facts WHERE business_id=$3 AND customer_id=$4 \
-               AND facts_json->>'actor' = ANY($2)), \
-             key_events AS MATERIALIZED (SELECT r.event_id AS entry_id, \
-               DATE '1970-01-01' + (r.record_json->>'bookingDay')::integer AS booking_date \
-             FROM oxsum.financial_evidence_records r JOIN actor_facts f USING(event_id) \
-             WHERE r.business_id=$3 AND r.customer_id=$4) SELECT COALESCE(SUM(CASE WHEN p.direction = 'D' THEN p.amount_minor \
-                              ELSE -p.amount_minor END), 0)::bigint AS committed \
-             FROM key_events e CROSS JOIN LATERAL (SELECT * FROM oxsum.accounting_posting_rows \
-               WHERE business_id=$3 AND customer_id=$4 AND entry_id=e.entry_id OFFSET 0) p \
-             WHERE p.account_index = ANY($1)";
-        // Scoped shared-table query; all actual values are bound.
-
-        let committed: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-            .bind(vec![
-                self.wallet.index() as i32,
-                self.bonus.index() as i32,
-                self.credit_line.index() as i32,
-            ])
-            .bind(keys)
-            .bind(self.store.scope.business)
-            .bind(self.store.scope.customer)
-            .fetch_one(&mut *conn)
-            .await?;
+        // The team cap has no window either: like `member_committed_in`, an
+        // unwindowed sum of the same commit-maintained projection (screening v9).
+        let committed: i64 = sqlx::query_scalar(
+            "SELECT (SELECT COALESCE(SUM(h.pending_net_minor)::bigint, 0) FROM oxsum.key_admission_holds h \
+               WHERE h.business_id=$2 AND h.customer_id=$3 AND h.actor=ANY($1)) \
+             + (SELECT COALESCE(SUM(d.settled_net_minor)::bigint, 0) FROM oxsum.key_admission_daily d \
+               WHERE d.business_id=$2 AND d.customer_id=$3 AND d.actor=ANY($1))",
+        )
+        .bind(keys)
+        .bind(self.store.scope.business)
+        .bind(self.store.scope.customer)
+        .fetch_one(&mut *conn)
+        .await?;
         Ok(committed)
     }
     /// How many holds the key has outstanding, counted from the ledger's own
@@ -389,21 +358,18 @@ impl Wallet {
         conn: &mut sqlx::PgConnection,
         key_id: &Uuid,
     ) -> Result<i64, WalletError> {
-        // Scoped shared-table query; all actual values are bound.
-
-        let open: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(KEY_OPEN_HOLDS_SQL))
-            .bind(vec![
-                self.promo.index() as i32,
-                self.wallet.index() as i32,
-                self.bonus.index() as i32,
-                self.credit_line.index() as i32,
-            ])
-            .bind(key_id.as_simple().to_string())
-            .bind(self.store.scope.business)
-            .bind(self.store.scope.customer)
-            .fetch_one(&mut *conn)
-            .await?;
-        Ok(open)
+        // The projection counters move in the posting's own commit, so the
+        // difference of open debit and credit events is exactly what the
+        // evidence scan would count, without traversing history (screening v9).
+        let open: Option<i64> = sqlx::query_scalar(
+            "SELECT open_debit_events - open_credit_events FROM oxsum.key_admission_holds              WHERE business_id=$2 AND customer_id=$3 AND actor=$1",
+        )
+        .bind(key_id.as_simple().to_string())
+        .bind(self.store.scope.business)
+        .bind(self.store.scope.customer)
+        .fetch_optional(&mut *conn)
+        .await?;
+        Ok(open.unwrap_or(0))
     }
     /// What one mandate has committed: the settled charges under its
     /// What one mandate has committed in total: the sum of settled charges and

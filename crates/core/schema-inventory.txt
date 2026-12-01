@@ -1,10 +1,10 @@
+#     PR fast tier) derives the set statically from `migrations/*.sql`;
+#     it with `information_schema.tables` after migrating a real database.
+#   - `db::tests::schema_inventory_matches_the_migrations` (lib test, no database,
+#   - `identity::migrating_twice_and_concurrently_is_safe` (heavy tier) compares
+# A migration that adds, drops or renames a table updates this file in the same PR.
 # Every table and view the migrations leave in the `oxsum` schema, one per line,
 # sorted. Two checks read this file (issue #1215):
-#   - `db::tests::schema_inventory_matches_the_migrations` (lib test, no database,
-#     PR fast tier) derives the set statically from `migrations/*.sql`;
-#   - `identity::migrating_twice_and_concurrently_is_safe` (heavy tier) compares
-#     it with `information_schema.tables` after migrating a real database.
-# A migration that adds, drops or renames a table updates this file in the same PR.
 _migrations
 accounting_account_rows
 accounting_accounts
@@ -75,6 +75,8 @@ invoice_corrections
 invoice_journal_lines
 invoice_journals
 jobs
+key_admission_daily
+key_admission_holds
 mandates
 manual_receipts
 memberships

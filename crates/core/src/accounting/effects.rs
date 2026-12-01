@@ -381,6 +381,17 @@ impl Accounting {
                 .bind(scope.business).bind(scope.customer).bind(id).bind(&entry_ids).bind(&ordinals).bind(&entry_accounts).execute(op.connection()).await?;
             transactions.push(actual);
         }
+        // The admission counters move in the same commit as the entries they
+        // project, so a budget or concurrency read can never observe totals
+        // the books do not already contain (screening v9).
+        self.project_admission_in(
+            op.connection(),
+            scope,
+            &transactions,
+            facts.actor.as_deref(),
+            on,
+        )
+        .await?;
         let record = Record::new(
             Context::new(
                 scope.deployment,
