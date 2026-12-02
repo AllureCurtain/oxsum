@@ -23,6 +23,32 @@ The first synchronous supplier POST rides the client's ExtProc exchange. Additio
 
 Rig runs its provider-specific `Wire::encode` without an SDK network client. Its generated fields and authentication feed the admitted request. The adapter preserves the customer's native JSON spellings, extensions, version headers and the financial output ceiling. Inputs outside Rig's typed vocabulary use the native request encoder. Raw replies and SSE bytes remain the input to oxsum's usage decoder, including absent counters, reported zeroes and the separate Anthropic cache lifetimes. Task polling, catalog access and accounting are owned by oxsum in all profiles.
 
+## Measured results on December 2, 2026
+
+Each configuration passed the same 47 protocol and financial scenarios. On the same implementation, the workspace suite passed 2,722 tests with 25 skipped. A separate suite passed all 17 real-proxy tests, including the Rig customer client, loss of the proxy and recovery after failed settlement. The [machine-readable results](comparison-results.json) include the scenario names, source revisions, individual Chat timings and full capacity reports.
+
+| Configuration | Whole Chat p95 to end of body | SSE Chat p95 to end of body | Short load p95 to first chunk | Short load p95 to end of body |
+| --- | ---: | ---: | ---: | ---: |
+| Native | 60.818 ms | 57.051 ms | 45.807 ms | 179.691 ms |
+| Rig | 62.091 ms | 63.760 ms | 45.629 ms | 177.025 ms |
+| Agentgateway | 59.227 ms | 55.723 ms | 49.796 ms | 176.936 ms |
+| Combined | 82.584 ms | 53.272 ms | 58.632 ms | 197.606 ms |
+
+The first two columns use five rotating rounds and 50 measured requests per shape and configuration. The short load used 10 customers, 20 keys, five slots and a 100 ms supplier delay. Each configuration completed 100 of 100 requests, charged the expected 700 minor units and finished with zero per-customer balance drift, reserved funds and open holds.
+
+### Five-minute streaming load (D09)
+
+Both runs provisioned 1,000 wallets and 10,000 keys, targeted 20 submissions/s for 300 seconds and reached 100 simultaneous supplier streams with a five-second delay. The generator skips missed ticks at the concurrency limit. The submission rate counts requests sent during scheduling. The completion rate includes the time to drain outstanding streams. The p95 overhead upper bound subtracts the configured supplier delay from client-observed end-of-body time.
+
+| Configuration | Successful / submitted | Submitted/s | Completed/s | First chunk p95 | Overhead upper bound p95 | Expected / charged (minor units) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Native | 5,912 / 5,912 | 19.707 | 19.384 | 42.958 ms | 77.582 ms | 41,384 / 41,384 |
+| Combined | 5,909 / 5,909 | 19.697 | 19.374 | 45.280 ms | 82.353 ms | 41,363 / 41,363 |
+
+Every successful request produced one settled operation and one usage record. Both runs ended with zero failures, zero open holds, zero reserved balance and zero summed absolute per-customer balance drift. Both fell short of the 20/s throughput target and recorded a p95 overhead upper bound below 100 ms.
+
+These measurements used debug test binaries, PostgreSQL 17.12 and deterministic loopback suppliers on one 12-core, 24 GiB Apple M6. Conformance and capacity ran at `45c72e58`. The rotating latency rounds ran at `df8beb43`. The only intervening change corrected the capacity fixture's shared-wallet assertion. Reference-host capacity (4 vCPU, 8 GiB Linux), eight-hour endurance and real-provider interoperability remain open.
+
 ## Run the comparison
 
 With PostgreSQL running, build and execute the profiles from this branch. The harness creates its own scratch databases, supplies test-only credentials and starts the verified proxy on ephemeral loopback ports.

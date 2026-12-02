@@ -1,0 +1,1077 @@
+{
+  "date": "2026-12-02",
+  "host": {
+    "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "cpu": "Apple M6",
+    "logical_cpus": 12,
+    "memory_gib": 24,
+    "rustc": "1.99.1",
+    "build_profile": "test (debug)",
+    "postgresql": "17.12",
+    "supplier": "deterministic loopback HTTP"
+  },
+  "dependencies": {
+    "rig": "0.47.1",
+    "agentgateway": {
+      "version": "v1.8.0",
+      "commit": "131238ca603537775c76456586825f280f00a32f",
+      "platform": "darwin-arm64",
+      "binary_sha256": "06e7baa793d07482e97e17baa225595b2f2880374ad28275d0955b2f84ece17b"
+    }
+  },
+  "conformance": {
+    "revision": "45c72e586407e27218c64303ff775102275efd8a",
+    "worktree_dirty": false,
+    "passed_scenarios_common_to_every_profile": [
+      "fallbacks::a_chain_walks_its_models_in_order",
+      "fallbacks::a_failed_model_falls_back_to_the_next",
+      "fallbacks::a_fallback_alias_cannot_widen_the_keys_model_grant",
+      "fallbacks::a_mandate_denied_fallback_is_skipped_not_served",
+      "gateway::a_freeze_beyond_the_balance_is_refused_before_upstream_is_contacted",
+      "gateway::a_gemini_answer_without_usage_settles_estimated",
+      "gateway::a_gemini_stream_ends_on_the_finish_reason",
+      "gateway::a_gemini_turn_freezes_then_settles_against_its_usage",
+      "gateway::a_refused_credential_fails_over_inside_the_pool",
+      "gateway::a_rerank_turn_bills_query_and_documents_together",
+      "gateway::a_rerank_turn_fails_over_to_the_answering_route",
+      "gateway::a_responses_media_part_is_refused_before_upstream",
+      "gateway::a_responses_stream_settles_on_the_completed_event",
+      "gateway::a_responses_turn_freezes_then_settles_against_its_usage",
+      "gateway::a_retried_embeddings_turn_replays_its_answer",
+      "gateway::a_retried_turn_replays_its_answer_without_running_again",
+      "gateway::a_streamed_answer_reports_its_charge_in_a_trailer",
+      "gateway::a_streamed_turn_charges_the_usage_of_its_last_chunk",
+      "gateway::a_streamed_turn_replays_its_settled_receipt",
+      "gateway::a_whole_answer_is_charged_from_upstreams_usage",
+      "gateway::an_alias_serves_the_channels_upstream_model",
+      "gateway::an_anthropic_refusal_answers_in_anthropics_shape",
+      "gateway::an_anthropic_stream_merges_the_usage_reports",
+      "gateway::an_anthropic_turn_freezes_then_settles_against_its_usage",
+      "gateway::an_embeddings_turn_bills_the_reported_input",
+      "gateway::failover_and_a_bounded_retry_after_recover_the_turn",
+      "gateway::the_model_list_is_what_this_deployment_serves",
+      "operations::charge_receipt_is_durable_scoped_and_customer_safe",
+      "operations::provider_policy_gateway_preserves_receipt_requests_replay_and_single_attempt",
+      "operations::provider_policy_missing_usage_closes_unknown_and_dispatch_failure_keeps_replay",
+      "operations::stream_success_requires_durable_financial_closure",
+      "operations::stream_success_requires_durable_usage_evidence",
+      "operations::whole_success_requires_durable_financial_closure",
+      "serving::a_cache_hit_records_cache_reuse_and_no_upstream_call",
+      "serving::a_missing_usage_report_records_an_estimate_basis",
+      "serving::a_prebyte_refusal_retries_under_one_operation",
+      "serving::every_surface_produces_an_operation_and_settles",
+      "serving::the_gemini_surface_produces_an_operation",
+      "serving::the_messages_surface_produces_an_operation",
+      "tasks::cancel_releases_and_tells_upstream",
+      "tasks::poll_to_failed_releases",
+      "tasks::poll_to_succeeded_settles",
+      "tasks::sibling_key_cannot_poll_cancel_or_replay_a_task",
+      "tasks::submit_contract_break_releases_hold_but_keeps_claim",
+      "tasks::submit_freezes_and_relays",
+      "tasks::task_lost_commit_acknowledgement_confirms_without_another_provider_cancel",
+      "tasks::task_poll_and_cancel_retain_submission_endpoint_after_channel_repoint"
+    ],
+    "passed_by_profile": {
+      "native": 47,
+      "rig": 47,
+      "agentgateway": 47,
+      "combined": 47
+    }
+  },
+  "checks": {
+    "revision": "45c72e586407e27218c64303ff775102275efd8a",
+    "workspace_nextest": {
+      "passed": 2722,
+      "skipped": 25
+    },
+    "real_proxy_suite": {
+      "passed": 17,
+      "scenarios": [
+        "operations::agentgateway::client_cancel_after_checkpoint_closes_once_without_success",
+        "operations::agentgateway::fragmented_sse_duplicate_usage_and_done_close_once_before_provider_eof",
+        "operations::agentgateway::killed_proxy_cannot_reissue_inference_or_leave_a_reservation",
+        "operations::agentgateway::missing_usage_is_unknown_and_provider_refusals_are_never_retried",
+        "operations::agentgateway::processor::client_drop_after_durable_usage_closes_once",
+        "operations::agentgateway::processor::documented_python_supplier_serves_whole_and_streamed_requests",
+        "operations::agentgateway::processor::failed_stream_settlement_recovers",
+        "operations::agentgateway::processor::failed_whole_settlement_recovers",
+        "operations::agentgateway::processor::refused_calls_and_processor_loss_leave_supplier_idle",
+        "operations::agentgateway::processor::rig_client_through_external_processor",
+        "operations::agentgateway::processor::whole_failures_and_unknown_usage_preserve_charge_facts",
+        "operations::agentgateway::processor::whole_replay_and_stream_confirm_actual_charges",
+        "operations::agentgateway::refused_admission_and_unmatched_routes_never_execute_provider",
+        "operations::agentgateway::sse_success_waits_for_settlement_and_failed_closure_recovers",
+        "operations::agentgateway::upstream_disconnect_preserves_only_observed_usage_and_never_done",
+        "operations::agentgateway::whole_preserves_wire_identity_and_replays_without_another_paid_post",
+        "operations::agentgateway::whole_success_waits_for_settlement_and_failed_closure_recovers"
+      ]
+    }
+  },
+  "chat_body_latency": {
+    "revision": "df8beb4368ed700a247cc0fb0be42d3d1b797b2b",
+    "worktree_dirty": false,
+    "unit": "microseconds",
+    "rounds": 5,
+    "warmup_calls_per_shape_per_round": 5,
+    "timed_calls_per_shape_per_round": 10,
+    "charged_minor_per_call": 12,
+    "profiles": {
+      "native": {
+        "rounds": [
+          [
+            {
+              "stream": false,
+              "us": [
+                45759,
+                44761,
+                67385,
+                45592,
+                47236,
+                42624,
+                44234,
+                44077,
+                44634,
+                43465
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                48626,
+                44762,
+                44373,
+                41605,
+                42581,
+                41710,
+                40694,
+                41348,
+                42470,
+                56806
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                42903,
+                45200,
+                53957,
+                56680,
+                45121,
+                43719,
+                43827,
+                44181,
+                43591,
+                45702
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                50807,
+                50223,
+                50046,
+                50464,
+                46108,
+                57051,
+                66745,
+                51045,
+                50505,
+                60919
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                58683,
+                71309,
+                47513,
+                47750,
+                45591,
+                46916,
+                49709,
+                44255,
+                44826,
+                53618
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                45950,
+                43440,
+                46271,
+                41789,
+                41410,
+                43390,
+                42024,
+                40755,
+                48253,
+                46571
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                60818,
+                50087,
+                52003,
+                49697,
+                54784,
+                46360,
+                44199,
+                41338,
+                43421,
+                43982
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                43650,
+                42699,
+                41712,
+                42092,
+                41167,
+                44497,
+                47723,
+                47343,
+                45920,
+                44860
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                49386,
+                45140,
+                42409,
+                44104,
+                45532,
+                42963,
+                46336,
+                44374,
+                42248,
+                43244
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                43619,
+                52662,
+                42584,
+                43597,
+                42692,
+                53343,
+                49635,
+                41785,
+                43035,
+                54820
+              ]
+            }
+          ]
+        ],
+        "body_complete_us": {
+          "whole": {
+            "p50": 45140,
+            "p95": 60818,
+            "p99": 71309
+          },
+          "sse": {
+            "p50": 44497,
+            "p95": 57051,
+            "p99": 66745
+          }
+        }
+      },
+      "rig": {
+        "rounds": [
+          [
+            {
+              "stream": false,
+              "us": [
+                58535,
+                57986,
+                44580,
+                43510,
+                45880,
+                46311,
+                49006,
+                45428,
+                53284,
+                47704
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                41101,
+                43159,
+                44707,
+                49536,
+                60779,
+                43394,
+                41377,
+                41472,
+                41266,
+                41056
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                44960,
+                44345,
+                51415,
+                58703,
+                47062,
+                46948,
+                52930,
+                48646,
+                46554,
+                43783
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                42927,
+                40689,
+                42550,
+                43669,
+                42289,
+                64071,
+                63933,
+                59432,
+                58963,
+                63760
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                46818,
+                45780,
+                43555,
+                44174,
+                51722,
+                45253,
+                46632,
+                56644,
+                49251,
+                58826
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                48788,
+                43340,
+                42382,
+                44799,
+                47216,
+                46781,
+                49999,
+                49725,
+                40790,
+                44939
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                42282,
+                59622,
+                45228,
+                42601,
+                46211,
+                45218,
+                45905,
+                41275,
+                43211,
+                42258
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                41093,
+                40945,
+                43176,
+                43178,
+                41713,
+                42361,
+                51165,
+                43308,
+                44879,
+                41686
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                70271,
+                53928,
+                56753,
+                68044,
+                62091,
+                53864,
+                61540,
+                53123,
+                52914,
+                45925
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                43344,
+                41766,
+                41879,
+                42151,
+                41137,
+                41474,
+                41166,
+                41327,
+                41306,
+                43945
+              ]
+            }
+          ]
+        ],
+        "body_complete_us": {
+          "whole": {
+            "p50": 46818,
+            "p95": 62091,
+            "p99": 70271
+          },
+          "sse": {
+            "p50": 43159,
+            "p95": 63760,
+            "p99": 64071
+          }
+        }
+      },
+      "agentgateway": {
+        "rounds": [
+          [
+            {
+              "stream": false,
+              "us": [
+                50865,
+                59227,
+                43084,
+                44335,
+                43044,
+                45579,
+                45513,
+                42333,
+                44326,
+                43768
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                61379,
+                55723,
+                54587,
+                53234,
+                55273,
+                55050,
+                54083,
+                55898,
+                48438,
+                47689
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                47323,
+                45432,
+                44017,
+                43010,
+                44126,
+                44137,
+                47089,
+                47726,
+                48334,
+                64066
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                49790,
+                48073,
+                43731,
+                44148,
+                44949,
+                43026,
+                42268,
+                42093,
+                41927,
+                41505
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                60422,
+                49833,
+                47749,
+                46499,
+                45646,
+                45302,
+                44449,
+                44489,
+                45163,
+                42108
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                54781,
+                47072,
+                44760,
+                45748,
+                45270,
+                45944,
+                48434,
+                45581,
+                45007,
+                45581
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                44103,
+                45226,
+                52786,
+                52258,
+                45027,
+                43861,
+                45214,
+                44227,
+                57088,
+                50754
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                42702,
+                42452,
+                42744,
+                43358,
+                41508,
+                42241,
+                41990,
+                42556,
+                49581,
+                54049
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                52924,
+                55528,
+                43985,
+                45853,
+                44607,
+                46685,
+                58627,
+                45087,
+                43814,
+                42420
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                46484,
+                43774,
+                41456,
+                42867,
+                45001,
+                44628,
+                41177,
+                42348,
+                43586,
+                43137
+              ]
+            }
+          ]
+        ],
+        "body_complete_us": {
+          "whole": {
+            "p50": 45226,
+            "p95": 59227,
+            "p99": 64066
+          },
+          "sse": {
+            "p50": 44949,
+            "p95": 55723,
+            "p99": 61379
+          }
+        }
+      },
+      "combined": {
+        "rounds": [
+          [
+            {
+              "stream": false,
+              "us": [
+                82584,
+                50157,
+                47169,
+                46701,
+                43910,
+                45130,
+                43464,
+                44036,
+                43504,
+                44574
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                43032,
+                42579,
+                42357,
+                53235,
+                45062,
+                53272,
+                57254,
+                61623,
+                47328,
+                45441
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                50175,
+                45642,
+                45259,
+                45536,
+                45629,
+                45733,
+                45196,
+                45119,
+                55852,
+                45261
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                41424,
+                47346,
+                44107,
+                49285,
+                45440,
+                42689,
+                42566,
+                41543,
+                42097,
+                42888
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                48918,
+                57790,
+                55395,
+                45750,
+                45885,
+                44322,
+                42884,
+                45765,
+                43102,
+                44419
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                42341,
+                44421,
+                42830,
+                46526,
+                44564,
+                48455,
+                45591,
+                51515,
+                49842,
+                46563
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                118246,
+                97495,
+                59559,
+                76170,
+                54808,
+                66398,
+                44543,
+                44179,
+                47603,
+                49112
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                42542,
+                43397,
+                43379,
+                42319,
+                41713,
+                42783,
+                44163,
+                44634,
+                42540,
+                47754
+              ]
+            }
+          ],
+          [
+            {
+              "stream": false,
+              "us": [
+                46209,
+                48090,
+                58551,
+                44771,
+                43012,
+                44398,
+                44361,
+                42091,
+                41915,
+                45515
+              ]
+            },
+            {
+              "stream": true,
+              "us": [
+                43094,
+                42887,
+                42127,
+                41824,
+                42514,
+                42243,
+                42399,
+                44570,
+                51237,
+                49998
+              ]
+            }
+          ]
+        ],
+        "body_complete_us": {
+          "whole": {
+            "p50": 45629,
+            "p95": 82584,
+            "p99": 118246
+          },
+          "sse": {
+            "p50": 43397,
+            "p95": 53272,
+            "p99": 61623
+          }
+        }
+      }
+    }
+  },
+  "short_stream_capacity": {
+    "revision": "45c72e586407e27218c64303ff775102275efd8a",
+    "worktree_dirty": false,
+    "profiles": {
+      "native": {
+        "accounting": {
+          "absolute_balance_drift_minor": 0,
+          "charged_minor": 700,
+          "correct_operations": 100,
+          "expected_minor": 700,
+          "open_holds": 0,
+          "operations": 100,
+          "reserved_minor": 0,
+          "usage_charged_minor": 700,
+          "usage_rows": 100
+        },
+        "admission_seconds": 10.003409583,
+        "admitted_per_second": 9.996591579129387,
+        "completed_per_second": 9.938980869325384,
+        "concurrency_limit": 5,
+        "configured_rate": 10,
+        "configured_seconds": 10,
+        "customer_accounts": 10,
+        "customer_wallets": 10,
+        "elapsed_seconds_including_drain": 10.06139375,
+        "failures": 0,
+        "keys": 20,
+        "latency_us": {
+          "overhead_upper_bound_p95": 79691,
+          "total_p50": 158422,
+          "total_p95": 179691,
+          "total_p99": 190938,
+          "ttft_p50": 32041,
+          "ttft_p95": 45807,
+          "ttft_p99": 60079
+        },
+        "ledger_schemas": 0,
+        "peak_upstream_streams": 2,
+        "pool_connections": 30,
+        "requests": 100,
+        "stub_stream_ms": 100,
+        "wallet_and_key_provisioning_seconds": 0.261866792
+      },
+      "rig": {
+        "accounting": {
+          "absolute_balance_drift_minor": 0,
+          "charged_minor": 700,
+          "correct_operations": 100,
+          "expected_minor": 700,
+          "open_holds": 0,
+          "operations": 100,
+          "reserved_minor": 0,
+          "usage_charged_minor": 700,
+          "usage_rows": 100
+        },
+        "admission_seconds": 10.000755208,
+        "admitted_per_second": 9.999244849029607,
+        "completed_per_second": 9.933996006305719,
+        "concurrency_limit": 5,
+        "configured_rate": 10,
+        "configured_seconds": 10,
+        "customer_accounts": 10,
+        "customer_wallets": 10,
+        "elapsed_seconds_including_drain": 10.066442541,
+        "failures": 0,
+        "keys": 20,
+        "latency_us": {
+          "overhead_upper_bound_p95": 77025,
+          "total_p50": 156674,
+          "total_p95": 177025,
+          "total_p99": 207245,
+          "ttft_p50": 31254,
+          "ttft_p95": 45629,
+          "ttft_p99": 77372
+        },
+        "ledger_schemas": 0,
+        "peak_upstream_streams": 3,
+        "pool_connections": 30,
+        "requests": 100,
+        "stub_stream_ms": 100,
+        "wallet_and_key_provisioning_seconds": 0.308205458
+      },
+      "agentgateway": {
+        "accounting": {
+          "absolute_balance_drift_minor": 0,
+          "charged_minor": 700,
+          "correct_operations": 100,
+          "expected_minor": 700,
+          "open_holds": 0,
+          "operations": 100,
+          "reserved_minor": 0,
+          "usage_charged_minor": 700,
+          "usage_rows": 100
+        },
+        "admission_seconds": 10.002555209,
+        "admitted_per_second": 9.997445443742514,
+        "completed_per_second": 9.90095958738939,
+        "concurrency_limit": 5,
+        "configured_rate": 10,
+        "configured_seconds": 10,
+        "customer_accounts": 10,
+        "customer_wallets": 10,
+        "elapsed_seconds_including_drain": 10.100031125,
+        "failures": 0,
+        "keys": 20,
+        "latency_us": {
+          "overhead_upper_bound_p95": 76936,
+          "total_p50": 156934,
+          "total_p95": 176936,
+          "total_p99": 197015,
+          "ttft_p50": 31604,
+          "ttft_p95": 49796,
+          "ttft_p99": 64720
+        },
+        "ledger_schemas": 0,
+        "peak_upstream_streams": 2,
+        "pool_connections": 30,
+        "requests": 100,
+        "stub_stream_ms": 100,
+        "wallet_and_key_provisioning_seconds": 0.24401975
+      },
+      "combined": {
+        "accounting": {
+          "absolute_balance_drift_minor": 0,
+          "charged_minor": 700,
+          "correct_operations": 100,
+          "expected_minor": 700,
+          "open_holds": 0,
+          "operations": 100,
+          "reserved_minor": 0,
+          "usage_charged_minor": 700,
+          "usage_rows": 100
+        },
+        "admission_seconds": 10.001437334,
+        "admitted_per_second": 9.998562872563213,
+        "completed_per_second": 9.923663048639472,
+        "concurrency_limit": 5,
+        "configured_rate": 10,
+        "configured_seconds": 10,
+        "customer_accounts": 10,
+        "customer_wallets": 10,
+        "elapsed_seconds_including_drain": 10.076924167,
+        "failures": 0,
+        "keys": 20,
+        "latency_us": {
+          "overhead_upper_bound_p95": 97606,
+          "total_p50": 160060,
+          "total_p95": 197606,
+          "total_p99": 215711,
+          "ttft_p50": 33328,
+          "ttft_p95": 58632,
+          "ttft_p99": 63864
+        },
+        "ledger_schemas": 0,
+        "peak_upstream_streams": 2,
+        "pool_connections": 30,
+        "requests": 100,
+        "stub_stream_ms": 100,
+        "wallet_and_key_provisioning_seconds": 0.32852225
+      }
+    }
+  },
+  "d09": {
+    "revision": "45c72e586407e27218c64303ff775102275efd8a",
+    "profiles": {
+      "native": {
+        "accounting": {
+          "absolute_balance_drift_minor": 0,
+          "charged_minor": 41384,
+          "correct_operations": 5912,
+          "expected_minor": 41384,
+          "open_holds": 0,
+          "operations": 5912,
+          "reserved_minor": 0,
+          "usage_charged_minor": 41384,
+          "usage_rows": 5912
+        },
+        "admission_seconds": 300.000935792,
+        "admitted_per_second": 19.706605195721703,
+        "completed_per_second": 19.383770453511566,
+        "concurrency_limit": 100,
+        "configured_rate": 20,
+        "configured_seconds": 300,
+        "customer_accounts": 1000,
+        "customer_wallets": 1000,
+        "elapsed_seconds_including_drain": 304.997421125,
+        "failures": 0,
+        "keys": 10000,
+        "latency_us": {
+          "overhead_upper_bound_p95": 77582,
+          "total_p50": 5046242,
+          "total_p95": 5077582,
+          "total_p99": 5097282,
+          "ttft_p50": 24523,
+          "ttft_p95": 42958,
+          "ttft_p99": 56747
+        },
+        "ledger_schemas": 0,
+        "peak_upstream_streams": 100,
+        "pool_connections": 30,
+        "requests": 5912,
+        "stub_stream_ms": 5000,
+        "wallet_and_key_provisioning_seconds": 14.48218925
+      },
+      "combined": {
+        "accounting": {
+          "absolute_balance_drift_minor": 0,
+          "charged_minor": 41363,
+          "correct_operations": 5909,
+          "expected_minor": 41363,
+          "open_holds": 0,
+          "operations": 5909,
+          "reserved_minor": 0,
+          "usage_charged_minor": 41363,
+          "usage_rows": 5909
+        },
+        "admission_seconds": 300.00079,
+        "admitted_per_second": 19.696614798914364,
+        "completed_per_second": 19.373773567278672,
+        "concurrency_limit": 100,
+        "configured_rate": 20,
+        "configured_seconds": 300,
+        "customer_accounts": 1000,
+        "customer_wallets": 1000,
+        "elapsed_seconds_including_drain": 304.999951583,
+        "failures": 0,
+        "keys": 10000,
+        "latency_us": {
+          "overhead_upper_bound_p95": 82353,
+          "total_p50": 5046052,
+          "total_p95": 5082353,
+          "total_p99": 5114342,
+          "ttft_p50": 24528,
+          "ttft_p95": 45280,
+          "ttft_p99": 63295
+        },
+        "ledger_schemas": 0,
+        "peak_upstream_streams": 100,
+        "pool_connections": 30,
+        "requests": 5909,
+        "stub_stream_ms": 5000,
+        "wallet_and_key_provisioning_seconds": 14.316033667
+      }
+    }
+  },
+  "capacity_metric_definitions": {
+    "admitted_per_second": "Submitted requests divided by scheduling time. Admission timing is not independently captured. The generator skips missed arrival ticks when its slots are full.",
+    "completed_per_second": "Submitted requests divided by elapsed time including drain. All requests completed successfully in the reported runs.",
+    "ttft_p95": "p95 elapsed client time to first HTTP body chunk, in microseconds.",
+    "overhead_upper_bound_p95": "p95 of end-of-body duration minus the configured supplier delay, floored at zero, in microseconds.",
+    "absolute_balance_drift_minor": "Sum of absolute differences between actual and expected available balances across customer wallets, in minor units."
+  }
+}
