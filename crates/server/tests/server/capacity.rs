@@ -192,7 +192,13 @@ async fn gateway_capacity_and_accounting() {
             .fetch_one(db.pool())
             .await
             .unwrap();
-    assert_eq!(schema_count, customers as i64);
+    assert_eq!(
+        schema_count, 0,
+        "customer provisioning uses shared Cala tables"
+    );
+    let wallet_count: i64 = sqlx::query_scalar("SELECT count(*) FROM oxsum.accounting_accounts WHERE purpose='Liabilities:Wallet' AND customer_id = ANY($1)")
+        .bind(wallets.keys().copied().collect::<Vec<_>>()).fetch_one(db.pool()).await.unwrap();
+    assert_eq!(wallet_count, customers as i64);
     let key_count: i64 = sqlx::query_scalar("SELECT count(*) FROM oxsum.api_keys")
         .fetch_one(db.pool())
         .await
@@ -287,7 +293,7 @@ async fn gateway_capacity_and_accounting() {
         .map(|v| v.saturating_sub(stream_ms as u64 * 1_000))
         .collect();
     overhead.sort_unstable();
-    let report = json!({"customer_accounts":customers,"keys":key_count,"ledger_schemas":schema_count,
+    let report = json!({"customer_accounts":customers,"keys":key_count,"ledger_schemas":schema_count,"customer_wallets":wallet_count,
         "concurrency_limit":concurrency,"peak_upstream_streams":upstream.peak.load(Ordering::SeqCst),
         "pool_connections":pool_size,"configured_rate":rate,"configured_seconds":seconds,"stub_stream_ms":stream_ms,
         "wallet_and_key_provisioning_seconds":provisioning_seconds,
