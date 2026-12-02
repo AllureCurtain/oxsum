@@ -1635,11 +1635,13 @@ async fn run(
             Ok(policy) => {
                 state
                     .provider_http
-                    .request(
+                    .request_with_read_timeout(
                         reqwest::Method::POST,
                         &candidate.base_url,
                         &policy,
                         &segments,
+                        (billing_terms.provider_reported() && state.external_dispatch.is_none())
+                            .then_some(state.config.gateway_limits.idle),
                     )
                     .await
             }
@@ -1694,8 +1696,8 @@ async fn run(
                 }
             }
         };
-        if billing_terms.provider_reported() {
-            call = call.timeout(Duration::from_secs(300));
+        if billing_terms.provider_reported() && state.external_dispatch.is_none() {
+            call = call.timeout(state.config.gateway_limits.total);
         }
         crate::baseline::record(
             "dispatched",

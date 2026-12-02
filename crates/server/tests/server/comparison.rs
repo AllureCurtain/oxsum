@@ -26,7 +26,14 @@ pub(super) struct Comparison {
 
 impl Comparison {
     pub(super) fn new(primary: &str, secondary: Option<&str>) -> Self {
-        let profile = std::env::var("OXSUM_COMPARISON_CASE").unwrap_or_default();
+        Self::with_profile(
+            primary,
+            secondary,
+            std::env::var("OXSUM_COMPARISON_CASE").unwrap_or_default(),
+        )
+    }
+
+    pub(super) fn with_profile(primary: &str, secondary: Option<&str>, profile: String) -> Self {
         assert!(matches!(
             profile.as_str(),
             "" | "native" | "rig" | "agentgateway" | "combined"
@@ -77,6 +84,14 @@ impl Comparison {
 
     /// Bind the test client directly to the profile's public HTTP listener.
     pub(super) async fn listen(self, app: Router) -> (String, Running) {
+        self.listen_with_deadlines(app, None).await
+    }
+
+    pub(super) async fn listen_with_deadlines(
+        self,
+        app: Router,
+        limits: Option<(Duration, Duration)>,
+    ) -> (String, Running) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let origin = app.clone();
@@ -90,6 +105,10 @@ impl Comparison {
             let processor = Processor::try_new("127.0.0.1:0".parse().unwrap(), relay, &token)
                 .unwrap()
                 .with_relay_routes();
+            let processor = match limits {
+                Some((idle, total)) => processor.with_deadlines(idle, total).unwrap(),
+                None => processor,
+            };
             let listener = processor.bind().await.unwrap();
             let mut cfg: Value = serde_json::from_str(CONFIG).unwrap();
             cfg["gateways"]["egress"]["port"] = json!(relay.port());

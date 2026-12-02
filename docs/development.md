@@ -1937,6 +1937,8 @@ for topology, ports and channel setup. The runner sets the test-only
 
 ## External Agentgateway chat
 
+Synchronous ExtProc exchanges share one idle deadline and one absolute deadline across all admitted attempts. Configure `OXSUM_GATEWAY_IDLE_SECS` (default 120) and `OXSUM_GATEWAY_TOTAL_SECS` (default 1800) as positive whole seconds with idle at most total. The same values configure read and request timeouts for direct HTTP supplier calls under provider-reported billing, including requests negotiating charge trailers. The checked supplier client's connect timeout remains 10 seconds. See the [comparison runbook](../examples/agentgateway/COMPARISON.md) for timing boundaries and a reproducible load test.
+
 The pinned Agentgateway conformance runner also exercises the external processor against a real proxy, a local supplier and PostgreSQL. Set OXSUM_PROCESSOR_ADDR, OXSUM_PROCESSOR_SUPPLIER and OXSUM_PROCESSOR_TOKEN together to enable the processor on a development server. See the [processor configuration and run instructions](../examples/agentgateway/PROCESSOR.md).
 
 ## Agentgateway and Rig evaluation

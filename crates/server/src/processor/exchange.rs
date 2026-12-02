@@ -4,6 +4,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::Activity;
+use http_body_util::BodyExt;
 use tokio::sync::{mpsc, oneshot};
 
 #[derive(Clone)]
@@ -12,6 +14,7 @@ pub(crate) struct Dispatch {
     pending: mpsc::Sender<Call>,
     pub(crate) relay_routes: bool,
     first: Arc<AtomicBool>,
+    activity: Activity,
 }
 
 pub(super) struct Call {
@@ -23,6 +26,7 @@ impl Dispatch {
     pub(super) fn channel(
         supplier: SocketAddr,
         relay_routes: bool,
+        activity: Activity,
     ) -> (Self, mpsc::Receiver<Call>) {
         let (pending, rx) = mpsc::channel(1);
         (
@@ -30,6 +34,7 @@ impl Dispatch {
                 base: format!("http://{supplier}"),
                 pending,
                 relay_routes,
+                activity,
                 first: Arc::new(AtomicBool::new(true)),
             },
             rx,
@@ -60,10 +65,23 @@ impl Dispatch {
         // ExtProc supplies one downstream HTTP exchange. Each further admitted
         // attempt uses the same pinned relay via its already checked client.
         if self.relay_routes && !self.first.swap(false, Ordering::AcqRel) {
-            return client
+            let response = client
                 .execute(request)
                 .await
-                .map_err(|error| error.without_url().to_string());
+                .map_err(|error| error.without_url().to_string())?;
+            self.activity.touch();
+            let response: axum::http::Response<reqwest::Body> = response.into();
+            let activity = self.activity.clone();
+            return Ok(response
+                .map(|body| {
+                    reqwest::Body::wrap(body.map_frame(move |frame| {
+                        if frame.data_ref().is_some_and(|data| !data.is_empty()) {
+                            activity.touch();
+                        }
+                        frame
+                    }))
+                })
+                .into());
         }
         let (response, answer) = oneshot::channel();
         self.pending

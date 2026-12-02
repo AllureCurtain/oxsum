@@ -14,19 +14,25 @@ use tokio::sync::mpsc::Sender;
 use tonic::{Status, Streaming};
 use tower::ServiceExt;
 
-use super::{Dispatch, wire};
+use super::{Activity, Dispatch, wire};
 
 const MAX_INPUT: usize = 2 * 1024 * 1024;
 type InputStream = Streaming<proto::ProcessingRequest>;
-type Sink = Sender<proto::ProcessingResponse>;
+struct Sink<'a> {
+    tx: &'a Sender<proto::ProcessingResponse>,
+    activity: &'a Activity,
+}
 
-async fn send(out: &Sink, response: Output) -> Result<(), Status> {
-    out.send(proto::ProcessingResponse {
-        response: Some(response),
-        ..Default::default()
-    })
-    .await
-    .map_err(|_| Status::cancelled("proxy disconnected"))
+async fn send(out: &Sink<'_>, response: Output) -> Result<(), Status> {
+    out.tx
+        .send(proto::ProcessingResponse {
+            response: Some(response),
+            ..Default::default()
+        })
+        .await
+        .map_err(|_| Status::cancelled("proxy disconnected"))?;
+    out.activity.touch();
+    Ok(())
 }
 
 async fn next(input: &mut InputStream) -> Result<Input, Status> {
@@ -37,7 +43,7 @@ async fn next(input: &mut InputStream) -> Result<Input, Status> {
         .ok_or_else(|| Status::cancelled("proxy stream ended"))
 }
 
-async fn immediate(response: Response, out: &Sink) -> Result<(), Status> {
+async fn immediate(response: Response, out: &Sink<'_>) -> Result<(), Status> {
     let (head, body) = response.into_parts();
     let headers = proto::HeaderMutation {
         set_headers: head
@@ -69,8 +75,10 @@ pub(super) async fn run(
     supplier: SocketAddr,
     relay_routes: bool,
     mut input: InputStream,
-    out: &Sink,
+    tx: &Sender<proto::ProcessingResponse>,
+    activity: &Activity,
 ) -> Result<(), Status> {
+    let out = &Sink { tx, activity };
     let first = input
         .message()
         .await?
@@ -87,6 +95,7 @@ pub(super) async fn run(
     let Some(Input::RequestHeaders(head)) = first.request else {
         return Err(Status::invalid_argument("expected request headers"));
     };
+    activity.touch();
     let empty = head.end_of_stream;
     let original = wire::Headers::read(head)?;
     let uri = original
@@ -116,13 +125,16 @@ pub(super) async fn run(
                 *response.status_mut() = StatusCode::PAYLOAD_TOO_LARGE;
                 return immediate(response, out).await;
             }
+            if !chunk.body.is_empty() {
+                activity.touch();
+            }
             body.extend_from_slice(&chunk.body);
             if chunk.end_of_stream {
                 break;
             }
         }
     }
-    let (dispatch, mut pending) = Dispatch::channel(supplier, relay_routes);
+    let (dispatch, mut pending) = Dispatch::channel(supplier, relay_routes, activity.clone());
     let mut request = Request::post(uri)
         .extension(dispatch)
         .body(Body::from(body))
@@ -165,12 +177,14 @@ pub(super) async fn run(
         .get(":status")
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| Status::invalid_argument("missing supplier status"))?;
+    activity.touch();
+    let incoming = activity.clone();
     let stream = async_stream::stream! {
         if !empty {
             loop {
                 match next(&mut input).await {
                     Ok(Input::ResponseBody(chunk)) => {
-                        if !chunk.body.is_empty() { yield Ok(Bytes::from(chunk.body)); }
+                        if !chunk.body.is_empty() { incoming.touch(); yield Ok(Bytes::from(chunk.body)); }
                         if chunk.end_of_stream { break; }
                     }
                     Ok(Input::ResponseTrailers(_)) => break,

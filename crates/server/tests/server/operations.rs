@@ -66,6 +66,8 @@ struct Script {
     chat: Arc<Mutex<Option<(u16, Value)>>>,
     chat_stream: Arc<Mutex<Option<StreamAnswer>>>,
     chat_calls: Arc<std::sync::atomic::AtomicUsize>,
+    refuse_next: Arc<std::sync::atomic::AtomicBool>,
+    frame_delay_ms: Arc<std::sync::atomic::AtomicU64>,
     chat_delay_ms: Arc<std::sync::atomic::AtomicU64>,
     chat_requests: Arc<Mutex<Vec<Value>>>,
     chat_headers: Arc<Mutex<Vec<HeaderMap>>>,
@@ -168,12 +170,28 @@ async fn chat_upstream(
             .load(std::sync::atomic::Ordering::SeqCst),
     ))
     .await;
+    if script
+        .refuse_next
+        .swap(false, std::sync::atomic::Ordering::Relaxed)
+    {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            [("retry-after", "0")],
+            "retry",
+        )
+            .into_response();
+    }
     let stream_answer = script.chat_stream.lock().unwrap().clone();
     if let Some(answer) = stream_answer {
+        let delay = Duration::from_millis(
+            script
+                .frame_delay_ms
+                .load(std::sync::atomic::Ordering::Relaxed),
+        );
         let stream = async_stream::stream! {
             for chunk in answer.chunks {
                 yield Ok::<Bytes, std::io::Error>(Bytes::from(chunk));
-                tokio::task::yield_now().await;
+                if delay.is_zero() { tokio::task::yield_now().await; } else { tokio::time::sleep(delay).await; }
             }
             match answer.end {
                 StreamEnd::Eof => {}

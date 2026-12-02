@@ -1,5 +1,6 @@
 //! Authenticated, loopback-only external billing processor for Agentgateway supplier routes.
 mod exchange;
+mod limits;
 mod session;
 mod wire;
 
@@ -22,6 +23,8 @@ use tokio_stream::wrappers::TcpListenerStream;
 use tonic::{Request, Response, Status, Streaming};
 
 pub(crate) use exchange::Dispatch;
+use limits::Activity;
+pub(crate) use limits::Limits;
 
 /// Startup configuration for the optional supplier processor.
 #[derive(Clone)]
@@ -29,6 +32,7 @@ pub struct Processor {
     listener: SocketAddr,
     supplier: SocketAddr,
     token: Arc<str>,
+    limits: Limits,
     relay_routes: bool,
 }
 
@@ -50,6 +54,7 @@ impl Processor {
             supplier,
             token: Arc::from(token),
             relay_routes: false,
+            limits: Limits::default(),
         })
     }
 
@@ -58,6 +63,12 @@ impl Processor {
     pub fn with_relay_routes(mut self) -> Self {
         self.relay_routes = true;
         self
+    }
+
+    /// Set inactivity and absolute limits for an authenticated exchange.
+    pub fn with_deadlines(mut self, idle: Duration, total: Duration) -> io::Result<Self> {
+        self.limits = Limits::try_new(idle, total)?;
+        Ok(self)
     }
 
     /// Read the processor settings together.
@@ -79,7 +90,8 @@ impl Processor {
                 .parse()
                 .map_err(|_| io::Error::other(format!("invalid {name}")))
         };
-        let config = Self::try_new(address(names[0])?, address(names[1])?, &get(names[2])?)?;
+        let mut config = Self::try_new(address(names[0])?, address(names[1])?, &get(names[2])?)?;
+        config.limits = Limits::from_env()?;
         match std::env::var("OXSUM_PROCESSOR_PROFILE").as_deref() {
             Err(std::env::VarError::NotPresent) | Ok("fixed-chat") => Ok(Some(config)),
             Ok("relay-routes") => Ok(Some(config.with_relay_routes())),
@@ -131,11 +143,15 @@ impl ExternalProcessor for Service {
         let app = self.app.clone();
         let supplier = self.config.supplier;
         let relay_routes = self.config.relay_routes;
+        let limits = self.config.limits;
         let mut worker = tokio::spawn(async move {
+            let activity = Activity::new();
             tokio::select! {
+                biased;
                 () = tx.closed() => Err(Status::cancelled("proxy disconnected")),
-                result = tokio::time::timeout(Duration::from_secs(300), session::run(app, supplier, relay_routes, request.into_inner(), &tx)) =>
-                    result.map_err(|_| Status::deadline_exceeded("processing deadline"))?,
+                () = tokio::time::sleep(limits.total) => Err(Status::deadline_exceeded("processing total deadline")),
+                () = activity.idle(limits.idle) => Err(Status::deadline_exceeded("processing idle deadline")),
+                result = session::run(app, supplier, relay_routes, request.into_inner(), &tx, &activity) => result,
             }
         });
         let stream = async_stream::stream! {
