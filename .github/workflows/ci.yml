@@ -121,6 +121,7 @@ jobs:
               - 'Cargo.lock'
               - 'crates/**'
               - 'examples/agentgateway/**'
+              - 'examples/rig-chat/**'
               - 'scripts/**'
               - 'rustfmt-nightly'
               - 'rustfmt.toml'
@@ -141,6 +142,7 @@ jobs:
               - 'Cargo.lock'
               - 'crates/**'
               - 'examples/agentgateway/**'
+              - 'examples/rig-chat/**'
               - '.cargo/**'
               - 'rust-toolchain.toml'
               - '.config/nextest.toml'
@@ -542,6 +544,13 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: nextest
+      - name: Build the locked Rig consumer
+        run: cargo build --locked --manifest-path examples/rig-chat/Cargo.toml --target-dir target
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rig-chat-consumer
+          path: target/debug/oxsum-rig-chat
+          retention-days: 1
       # Archive every test target — the process-shared suites and the
       # doubleentry conformance binary are included, and their jobs run the
       # same binaries straight from this archive instead of recompiling.
@@ -680,6 +689,14 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: nextest
+      - uses: actions/download-artifact@v8
+        with:
+          name: rig-chat-consumer
+          path: rig-bin
+      - name: Run Rig billing conformance
+        run: |
+          chmod +x rig-bin/oxsum-rig-chat
+          OXSUM_RIG_BIN="$PWD/rig-bin/oxsum-rig-chat" cargo nextest run --archive-file nextest-archive.tar.zst --run-ignored only -E 'test(=operations::rig_client_charges_whole_and_stream_once_each)'
       - name: Run Agentgateway billing conformance
         run: python3 scripts/agentgateway.py test --archive nextest-archive.tar.zst
       # Doctests already run in the `test` job — no need to pay for a fresh

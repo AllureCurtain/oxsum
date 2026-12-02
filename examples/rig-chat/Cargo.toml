@@ -1,0 +1,13 @@
+[package]
+name = "oxsum-rig-chat"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+
+[workspace]
+
+[dependencies]
+rig-core = { version = "=0.47.1", default-features = false, features = ["reqwest", "rustls"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
