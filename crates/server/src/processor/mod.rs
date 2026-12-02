@@ -1,0 +1,135 @@
+//! Authenticated, loopback-only external billing processor for a fixed Agentgateway route.
+mod exchange;
+mod session;
+mod wire;
+
+use std::io;
+use std::net::SocketAddr;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use envoy_types::pb::envoy::service::ext_proc::v3::external_processor_server::{
+    ExternalProcessor, ExternalProcessorServer,
+};
+use envoy_types::pb::envoy::service::ext_proc::v3::{ProcessingRequest, ProcessingResponse};
+use futures_core::Stream;
+use subtle::ConstantTimeEq;
+use tokio::net::TcpListener;
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::TcpListenerStream;
+use tonic::{Request, Response, Status, Streaming};
+
+pub(crate) use exchange::Dispatch;
+
+/// Startup configuration for the optional fixed-supplier processor.
+#[derive(Clone)]
+pub struct Processor {
+    listener: SocketAddr,
+    supplier: SocketAddr,
+    token: Arc<str>,
+}
+
+impl Processor {
+    /// Configure an explicit pair of loopback sockets and a dedicated proxy secret.
+    pub fn try_new(listener: SocketAddr, supplier: SocketAddr, token: &str) -> io::Result<Self> {
+        if !listener.ip().is_loopback()
+            || !supplier.ip().is_loopback()
+            || supplier.port() == 0
+            || token.len() < 32
+            || !token.bytes().all(|b| b.is_ascii_alphanumeric())
+        {
+            return Err(io::Error::other(
+                "processor requires loopback sockets and a dedicated alphanumeric token of at least 32 characters",
+            ));
+        }
+        Ok(Self {
+            listener,
+            supplier,
+            token: Arc::from(token),
+        })
+    }
+
+    /// Read the three opt-in settings together.
+    pub fn from_env() -> io::Result<Option<Self>> {
+        let names = [
+            "OXSUM_PROCESSOR_ADDR",
+            "OXSUM_PROCESSOR_SUPPLIER",
+            "OXSUM_PROCESSOR_TOKEN",
+        ];
+        if names.iter().all(|name| std::env::var_os(name).is_none()) {
+            return Ok(None);
+        }
+        let get =
+            |name| std::env::var(name).map_err(|_| io::Error::other(format!("missing {name}")));
+        let address = |name| {
+            get(name)?
+                .parse()
+                .map_err(|_| io::Error::other(format!("invalid {name}")))
+        };
+        Self::try_new(address(names[0])?, address(names[1])?, &get(names[2])?).map(Some)
+    }
+
+    /// Bind the configured gRPC listener.
+    pub async fn bind(&self) -> io::Result<TcpListener> {
+        TcpListener::bind(self.listener).await
+    }
+
+    /// Serve processing streams against the same router and financial state as ordinary HTTP calls.
+    pub async fn serve(
+        self,
+        listener: TcpListener,
+        app: Router,
+        shutdown: impl Future<Output = ()>,
+    ) -> Result<(), tonic::transport::Error> {
+        let service = Service { config: self, app };
+        tonic::transport::Server::builder()
+            .add_service(ExternalProcessorServer::new(service))
+            .serve_with_incoming_shutdown(TcpListenerStream::new(listener), shutdown)
+            .await
+    }
+}
+
+struct Service {
+    config: Processor,
+    app: Router,
+}
+
+#[tonic::async_trait]
+impl ExternalProcessor for Service {
+    type ProcessStream = Pin<Box<dyn Stream<Item = Result<ProcessingResponse, Status>> + Send>>;
+    async fn process(
+        &self,
+        request: Request<Streaming<ProcessingRequest>>,
+    ) -> Result<Response<Self::ProcessStream>, Status> {
+        let supplied = request
+            .metadata()
+            .get("x-oxsum-processor-token")
+            .map(|v| v.as_bytes())
+            .unwrap_or_default();
+        if !bool::from(supplied.ct_eq(self.config.token.as_bytes())) {
+            return Err(Status::unauthenticated("invalid proxy credential"));
+        }
+        let (tx, mut rx) = mpsc::channel(1);
+        let app = self.app.clone();
+        let supplier = self.config.supplier;
+        let mut worker = tokio::spawn(async move {
+            tokio::select! {
+                () = tx.closed() => Err(Status::cancelled("proxy disconnected")),
+                result = tokio::time::timeout(Duration::from_secs(300), session::run(app, supplier, request.into_inner(), &tx)) =>
+                    result.map_err(|_| Status::deadline_exceeded("processing deadline"))?,
+            }
+        });
+        let stream = async_stream::stream! {
+            while let Some(message) = rx.recv().await { yield Ok(message); }
+            // An OK EOF means processing may be skipped in the pinned proxy.
+            let error = match (&mut worker).await {
+                Ok(Err(error)) => error,
+                _ => Status::cancelled("processing stream ended"),
+            };
+            yield Err(error);
+        };
+        Ok(Response::new(Box::pin(stream)))
+    }
+}

@@ -1,0 +1,50 @@
+{
+  "config": {
+    "adminAddr": "127.0.0.1:18082",
+    "statsAddr": "127.0.0.1:18083",
+    "readinessAddr": "127.0.0.1:18084"
+  },
+  "gateways": {
+    "default": {
+      "port": 18080,
+      "bindAddress": "127.0.0.1",
+      "protocol": "HTTP"
+    }
+  },
+  "routes": [
+    {
+      "name": "oxsum-external-chat",
+      "matches": [
+        {
+          "path": {
+            "exact": "/v1/chat/completions"
+          },
+          "method": "POST"
+        }
+      ],
+      "backends": [
+        {
+          "host": "127.0.0.1:18081"
+        }
+      ],
+      "policies": {
+        "extProc": {
+          "host": "127.0.0.1:18085",
+          "failureMode": "failClosed",
+          "metadataContext": {
+            "agentgateway.dev.grpc_initial_metadata": {
+              "x-oxsum-processor-token": "'REPLACE_WITH_DEDICATED_PROCESSOR_TOKEN'"
+            }
+          },
+          "processingOptions": {
+            "requestHeaderMode": "send",
+            "responseHeaderMode": "send",
+            "requestBodyMode": "fullDuplexStreamed",
+            "responseBodyMode": "fullDuplexStreamed",
+            "allowModeOverride": false
+          }
+        }
+      }
+    }
+  ]
+}

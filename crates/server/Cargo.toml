@@ -15,6 +15,9 @@ name = "oxsum"
 path = "src/main.rs"
 
 [dependencies]
+envoy-types = "=0.7.7"
+tonic = "0.14"
+tokio-stream = { version = "0.1", features = ["net"] }
 oxsum-core.workspace = true
 oxsum-integrations.workspace = true
 # The `ws` feature serves the dashboard's `/ws/billing` socket; it used to

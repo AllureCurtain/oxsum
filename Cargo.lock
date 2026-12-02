@@ -1834,6 +1834,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "envoy-types"
+version = "0.7.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1fdd3fa7e8347872dd5d6e8626441589f0fd87d7fcf3003a4cca2103ecc39c0"
+dependencies = [
+ "futures-core",
+ "prost",
+ "tonic",
+ "tonic-prost",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3810,6 +3822,7 @@ dependencies = [
  "dotenvy",
  "doubleentry",
  "ed25519-dalek",
+ "envoy-types",
  "futures-core",
  "futures-util",
  "hmac 0.13.0",
@@ -3838,8 +3851,10 @@ dependencies = [
  "subtle",
  "time",
  "tokio",
+ "tokio-stream",
  "tokio-tungstenite 0.30.0",
  "tokio-util",
+ "tonic",
  "topcoat",
  "tower",
  "tower-http 0.7.1",
