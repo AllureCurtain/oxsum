@@ -1479,6 +1479,10 @@ async fn run(
     );
     if billing_terms.provider_reported() {
         turn.enable_provider_recovery(billing_terms.provider_stream());
+    } else if state.external_dispatch.is_some() {
+        // Retain the legacy reservation while waiting for headers or retrying.
+        // Starting only at SSE body handoff leaves these phases unleased.
+        turn.start_heartbeat();
     }
     turn.note_requested_model(&requested_model);
     turn.note_input_count(request.counted_input);

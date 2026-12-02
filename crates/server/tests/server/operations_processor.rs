@@ -455,6 +455,60 @@ async fn paced_whole_retry_extends_idle_under_one_hold() {
     assert_eq!(world.db.open_hold_count().await.unwrap(), 0);
 }
 
+#[tokio::test]
+#[ignore = "waits through a real operation lease with pinned Agentgateway"]
+async fn slow_retry_keeps_its_hold_during_a_recovery_pass() {
+    let url = oxsum_testkit::suite_db_url("leased_retry").unwrap();
+    let world = operations::world(&url, 10_000).await;
+    let (base, _guard) = combined(&world, None).await;
+    world
+        .script
+        .refuse_next
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    world
+        .script
+        .chat_delay_ms
+        .store(38_000, std::sync::atomic::Ordering::Relaxed);
+    let request = reqwest::Client::new()
+        .post(format!("{base}/v1/chat/completions"))
+        .bearer_auth(&world.key)
+        .timeout(Duration::from_secs(100))
+        .json(&whole_body());
+    let pending = tokio::spawn(request.send());
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while calls(&world) == 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_secs(62)).await;
+    assert_eq!(calls(&world), 2);
+    let now = time::OffsetDateTime::now_utc();
+    let pass = oxsum_core::sweep_stale_holds(
+        &world.db,
+        &oxsum_core::Tenants::new(world.pool.clone()),
+        now - time::Duration::minutes(30),
+        now.date(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        pass.resolved, 0,
+        "the live retry still owns the original hold"
+    );
+    assert_eq!(world.db.open_hold_count().await.unwrap(), 1);
+    let response = pending.await.unwrap().unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["x-oxsum-charged-minor"], "18");
+    assert_eq!(
+        response.json::<Value>().await.unwrap()["usage"]["total_tokens"],
+        18
+    );
+    assert_eq!(calls(&world), 2);
+    assert_eq!(world.db.open_hold_count().await.unwrap(), 0);
+}
+
 async fn closure_fault(stream: bool) {
     let world = operations::settlement_fault_world(
         if stream {
