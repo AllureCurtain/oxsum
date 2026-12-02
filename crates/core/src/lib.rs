@@ -448,8 +448,8 @@ pub use request_corrections::{
     RequestCorrection, RequestCorrectionInput, RequestCorrectionPreview,
 };
 pub use wallet::{
-    BusinessChargeReceipt, ChargeReceipt, ReceiptAttempt, ReceiptCorrection, ReceiptLine,
-    ReceiptMovement,
+    BusinessChargeReceipt, BusinessSupplierAttempt, ChargeReceipt, ReceiptAttempt,
+    ReceiptCorrection, ReceiptLine, ReceiptMovement,
 };
 
 pub use billing_policies::{

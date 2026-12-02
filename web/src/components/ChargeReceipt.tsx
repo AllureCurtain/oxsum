@@ -38,8 +38,8 @@ export function ChargeReceiptLookup({ customerId, business = false }: { customer
   const endpoint = business ? "/business/charge-receipt" : customerId ? `/business/customers/${customerId}/charge-receipt` : "/charge-receipt";
   const query = useQuery({ queryKey: ["charge-receipt", endpoint, active], enabled: active !== "", retry: false, refetchInterval: q => q.state.data?.receipt.recovery && q.state.data.receipt.recovery.state !== "closed" ? 5_000 : false,
     queryFn: async () => {
-      if (business) return api<{ organizationId: string; customerName: string; receipt: Receipt }>(`${endpoint}?identifier=${encodeURIComponent(active)}`);
-      return { organizationId: customerId, customerName: undefined, receipt: await api<Receipt>(`${endpoint}?identifier=${encodeURIComponent(active)}`) };
+      if (business) return api<{ organizationId: string; customerName: string; receipt: Receipt; supplierAttempts?: components["schemas"]["BusinessSupplierAttempt"][] }>(`${endpoint}?identifier=${encodeURIComponent(active)}`);
+      return { organizationId: customerId, customerName: undefined, supplierAttempts: undefined, receipt: await api<Receipt>(`${endpoint}?identifier=${encodeURIComponent(active)}`) };
     } });
   const r = query.data?.receipt;
   const resolvedCustomer = query.data?.organizationId;
@@ -96,6 +96,13 @@ export function ChargeReceiptLookup({ customerId, business = false }: { customer
       {r.attempts.length > 0 ? <TableShell head={["Attempt", "Provider ID", "Observation", "Started", "Completed"]}>
         {r.attempts.map(a => <tr key={a.attemptId}><Td mono>{a.attemptId}</Td><Td mono>{a.externalId ?? "Not recorded"}</Td><td>{a.status}</td><td>{a.startedAt}</td><td>{a.completedAt ?? "Not recorded"}</td></tr>)}
       </TableShell> : null}
+      {query.data?.supplierAttempts ? <section aria-label="Supplier attempt audit">
+        <h3 className="font-semibold">Supplier attempts</h3>
+        <TableShell head={["Attempt", "Channel", "Supplier model", "Protocol", "Observation"]}>
+          {query.data.supplierAttempts.map(a => <tr key={a.attemptId}><Td mono>{a.attemptId}</Td><td>{a.channel}</td><Td mono>{a.upstreamModel ?? "Not recorded"}</Td><td>{a.protocol ?? "Not recorded"}</td><td>{a.status}</td></tr>)}
+        </TableShell>
+        {query.data.supplierAttempts.map(a => <details key={a.attemptId}><summary>Usage evidence · {a.attemptId}</summary><pre className="overflow-x-auto text-xs">{JSON.stringify(a.usageJson, null, 2)}</pre></details>)}
+      </section> : null}
       <ul className="list-disc pl-4 text-sm text-ink-secondary">{r.diagnostics.map(d => <li key={d}>{d}</li>)}</ul>
       <p className="text-sm text-ink-secondary">Verification checks recorded entry inclusion and supported arithmetic. It does not establish provider usage truth or customer delivery. Retain independently trusted log heads.</p>
     </div> : null}

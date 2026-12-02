@@ -7,10 +7,11 @@
 //! never has to trust the network. The order is the promise: the hold is taken first, upstream
 //! second, the settlement third, and each step has one place where it happens. The POST
 //! surfaces run that same pipeline in their own wire dialect — OpenAI's, Anthropic's,
-//! Gemini's, or the input-only embeddings/rerank shapes — and each serves only the channels
-//! that declare its protocol, priced under the surface's own billing mode.
+//! Gemini's, or input-only embeddings/rerank shapes. The optional Chat relay also
+//! translates authorized Anthropic routes while metering their original evidence.
 
 mod chat;
+mod chat_bridge;
 mod embeddings;
 pub(crate) mod error;
 mod evidence;

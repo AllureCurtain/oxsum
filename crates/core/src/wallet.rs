@@ -47,8 +47,8 @@ mod transaction_reads;
 
 pub use admission::GatewayAdmission;
 pub use charge_receipt::{
-    BusinessChargeReceipt, ChargeReceipt, ReceiptAttempt, ReceiptCorrection, ReceiptLine,
-    ReceiptMovement,
+    BusinessChargeReceipt, BusinessSupplierAttempt, ChargeReceipt, ReceiptAttempt,
+    ReceiptCorrection, ReceiptLine, ReceiptMovement,
 };
 pub use funding_preview::GatewayFundingPreview;
 pub use reads::{

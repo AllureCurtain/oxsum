@@ -522,3 +522,5 @@ expand authority, prove provider token truth or attest external payment finality
 ## Agentgateway and Rig evaluation
 
 The branch includes four selectable configurations for all synchronous protocols, the model catalog and the task lifecycle. The reproducible comparison also exercises credential rotation, model fallback, streaming terminal events, scoped receipts and negotiated charge trailers. See [gateway comparison](../examples/agentgateway/COMPARISON.md).
+
+The opt-in [Chat relay](../examples/agentgateway/CHAT-RELAY.md) adds OpenAI Chat → Anthropic Messages conversion to both the direct and combined evaluation profiles. One shared alias can now pin different supplier models on different channels. It retains legacy billing semantics and explicitly refuses provider-reported text policies for translated routes.

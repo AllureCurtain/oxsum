@@ -301,6 +301,8 @@ pub struct ProbeChannel {
 /// What one request relays to and is charged by, resolved once when the request starts.
 #[derive(Clone)]
 pub struct Serving {
+    /// The upstream model pinned by this channel's alias, if any.
+    pub upstream_model: Option<String>,
     /// The channel's name.
     pub channel: String,
     /// The channel's id, the key the conversation-affinity map sticks under.
@@ -365,7 +367,7 @@ impl std::fmt::Debug for Serving {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelAlias {
-    /// The public name callers write — unique across channels, enforced at write time.
+    /// The public name callers write; one mapping per channel in the owning Business.
     pub alias: String,
     /// The channel that serves the alias.
     pub channel: String,
@@ -765,6 +767,7 @@ impl Db {
             servings.push(Serving {
                 channel: row.try_get("name")?,
                 channel_id,
+                upstream_model: None,
                 base_url: row.try_get("base_url")?,
                 protocol: row.try_get("protocol")?,
                 credentials: Self::open_pool(connection, channel_id, key).await?,
@@ -982,10 +985,8 @@ impl Db {
 
     /// Claims a public alias for one of a channel's upstream models.
     ///
-    /// Uniqueness is the point and it is enforced at write time: a name already
-    /// claimed as an alias on any channel is a conflict, and so is a name that
-    /// is another channel's direct model — the one-name-one-route-set rule, so
-    /// two channels can never split a served name's traffic.
+    /// A Business may map one public name to different targets on its channels.
+    /// Duplicate mappings, cross-Business claims and direct-name collisions fail.
     ///
     /// # Errors
     ///
@@ -1010,35 +1011,7 @@ impl Db {
                 .ok_or_else(|| {
                     WalletError::InvalidInput(format!("no channel named {channel:?}"))
                 })?;
-        // The name must not be claimed already — as an alias on any channel,
-        // or as a direct model name on a different channel. Checked under the
-        // alias row's key range: the primary-key insert is the final guard,
-        // the explicit check is what spells the conflict in caller terms.
-        let claimed_by: Option<Uuid> =
-            sqlx::query_scalar("SELECT channel_id FROM oxsum.model_aliases WHERE alias = $1")
-                .bind(alias)
-                .fetch_optional(tx.connection())
-                .await?;
-        if let Some(owner) = claimed_by {
-            return Err(WalletError::Conflict(if owner == channel_id {
-                format!("alias {alias:?} is already claimed by this channel")
-            } else {
-                format!("alias {alias:?} is already claimed by another channel")
-            }));
-        }
-        let direct: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM oxsum.channel_prices p \
-             WHERE p.model = $1 AND p.channel_id <> $2)",
-        )
-        .bind(alias)
-        .bind(channel_id)
-        .fetch_one(tx.connection())
-        .await?;
-        if direct {
-            return Err(WalletError::Conflict(format!(
-                "alias {alias:?} collides with a model another channel serves directly"
-            )));
-        }
+        Self::check_alias_available(tx.connection(), channel_id, alias).await?;
         let row = sqlx::query(
             "INSERT INTO oxsum.model_aliases (alias, channel_id, upstream_model) \
              VALUES ($1, $2, $3) \
@@ -1114,16 +1087,15 @@ impl Db {
         Ok(dropped > 0)
     }
 
-    /// Resolves a served name to its route: `Some((channel name, upstream
-    /// model))` when the name is an alias, `None` when it is a direct name —
-    /// today's per-model multi-channel routing, unchanged.
+    /// Returns the alphabetically first channel mapping for legacy inspection.
+    /// Use [`servings_named`](Self::servings_named) for routing and permissions.
     pub async fn resolve_alias(
         &self,
         model: &str,
     ) -> Result<Option<(String, String)>, WalletError> {
         let row = sqlx::query(
             "SELECT c.name, a.upstream_model FROM oxsum.model_aliases a \
-             JOIN oxsum.channels c USING (channel_id) WHERE a.alias = $1",
+             JOIN oxsum.channels c USING (channel_id) WHERE a.alias = $1 ORDER BY c.name LIMIT 1",
         )
         .bind(model)
         .fetch_optional(self.pool())
@@ -1181,15 +1153,10 @@ impl Db {
             .collect()
     }
 
-    /// The servings a request naming `model` may take, resolving an alias
-    /// first: when `model` is an alias the answer is the one route on the
-    /// alias's channel — priced by the alias's own price row if the channel
-    /// wrote one, the upstream model's otherwise (the alias price wins, so the
-    /// public name can be priced differently). When `model` is not an alias the
-    /// answer is [`servings`](Self::servings)' — every channel serving the name.
-    ///
-    /// The second element of the pair is the upstream name the channel relays:
-    /// the alias's `upstream_model`, or `model` itself for a direct name.
+    /// Resolve a public model to its permitted channels, pinning each alias target
+    /// on its Serving. Each channel's alias price wins over its target price.
+    /// The second tuple element preserves the legacy single-mapping summary;
+    /// multiple mappings return None and callers must inspect each route.
     ///
     /// # Errors
     ///
@@ -1226,26 +1193,52 @@ impl Db {
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(tx.connection())
             .await?;
-        let alias: Option<(Uuid, String, String)> = sqlx::query_as("SELECT c.channel_id,c.name,a.upstream_model FROM oxsum.model_aliases a JOIN oxsum.channels c USING(channel_id) WHERE a.alias=$1")
-            .bind(model).fetch_optional(tx.connection()).await?;
-        let Some((channel_id, channel, upstream_model)) = alias else {
+        let aliases: Vec<(Uuid, String, String)> = sqlx::query_as("SELECT c.channel_id,c.name,a.upstream_model FROM oxsum.model_aliases a JOIN oxsum.channels c USING(channel_id) WHERE a.alias=$1 ORDER BY c.name")
+            .bind(model).fetch_all(tx.connection()).await?;
+        if aliases.is_empty() {
             return Ok((
                 Self::servings_in(tx.connection(), model, key, access).await?,
                 None,
             ));
-        };
-        if access.is_some_and(|scope| {
-            !scope.allows_path(model, Some(&upstream_model)) || !scope.allows_channel(channel_id)
-        }) {
-            return Ok((Vec::new(), Some(upstream_model)));
         }
-        // The alias's own price wins when the channel wrote one; the upstream
-        // model's is the fallback that keeps an unpriced public name servable.
-        let serving = match Self::serving_on(tx.connection(), &channel, model, key).await? {
-            Some(serving) => Some(serving),
-            None => Self::serving_on(tx.connection(), &channel, &upstream_model, key).await?,
-        };
-        Ok((serving.into_iter().collect(), Some(upstream_model)))
+        // The legacy summary is meaningful only for a single mapping. Routing
+        // always uses the target attached to each Serving.
+        let summary = (aliases.len() == 1).then(|| aliases[0].2.clone());
+        let mut routes = Vec::new();
+        for (channel_id, channel, upstream_model) in aliases {
+            if access.is_some_and(|scope| {
+                !scope.allows_path(model, Some(&upstream_model))
+                    || !scope.allows_channel(channel_id)
+            }) {
+                continue;
+            }
+            let serving = match Self::serving_on(tx.connection(), &channel, model, key).await? {
+                Some(serving) => Some(serving),
+                None => Self::serving_on(tx.connection(), &channel, &upstream_model, key).await?,
+            };
+            if let Some(mut serving) = serving {
+                serving.upstream_model = Some(upstream_model);
+                routes.push(serving);
+            }
+        }
+        Ok((routes, summary))
+    }
+
+    /// Serialize callers with the configuration lock before checking a new mapping.
+    pub(crate) async fn check_alias_available(
+        connection: &mut sqlx::PgConnection,
+        channel: Uuid,
+        alias: &str,
+    ) -> Result<(), WalletError> {
+        let claimed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.model_aliases a JOIN oxsum.channels owner ON owner.channel_id=a.channel_id JOIN oxsum.channels target ON target.channel_id=$2 WHERE a.alias=$1 AND (a.channel_id=$2 OR owner.business_id IS DISTINCT FROM target.business_id)) OR EXISTS(SELECT 1 FROM oxsum.channel_prices p WHERE p.model=$1 AND p.channel_id<>$2 AND NOT EXISTS(SELECT 1 FROM oxsum.model_aliases a WHERE a.alias=$1 AND a.channel_id=p.channel_id))")
+            .bind(alias).bind(channel).fetch_one(connection).await?;
+        if claimed {
+            return Err(WalletError::Conflict(
+                "alias name is already claimed by this channel, another Business or a direct model"
+                    .into(),
+            ));
+        }
+        Ok(())
     }
 
     /// One channel's current price for one name, as a [`Serving`] — the
@@ -1280,6 +1273,7 @@ impl Db {
                 Ok(Some(Serving {
                     channel: row.try_get("name")?,
                     channel_id,
+                    upstream_model: None,
                     base_url: row.try_get("base_url")?,
                     protocol: row.try_get("protocol")?,
                     credentials: Self::open_pool(connection, channel_id, key).await?,

@@ -665,14 +665,21 @@ async fn an_alias_resolves_to_its_channel_and_prices_by_its_own_row() {
     assert_eq!(resolved, None);
     assert_eq!(servings.len(), 1);
 
-    // One name, one route set: the alias on another channel conflicts, and so
-    // does a name another channel serves directly — while the same channel may
-    // freely alias a name it serves itself.
-    let conflict = db
-        .create_alias(&other, &alias, &upstream)
+    // Same-Business channels may share an alias, with independent targets.
+    db.append_price(&other, &upstream, price(3, 4, 100), 100)
         .await
-        .unwrap_err();
-    assert!(matches!(conflict, WalletError::Conflict(_)), "{conflict:?}");
+        .unwrap();
+    db.create_alias(&other, &alias, &upstream).await.unwrap();
+    let (routes, summary) = db.servings_named(&alias, &key()).await.unwrap();
+    assert_eq!(routes.len(), 2);
+    assert!(summary.is_none());
+    assert!(
+        routes
+            .iter()
+            .all(|route| route.upstream_model.as_deref() == Some(upstream.as_str()))
+    );
+    assert!(db.create_alias(&other, &alias, &upstream).await.is_err());
+    db.delete_alias(&other, &alias).await.unwrap();
     let own = fresh("own");
     db.append_price(&other, &own, price(1, 2, 3), 100)
         .await

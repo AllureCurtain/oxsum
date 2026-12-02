@@ -292,6 +292,7 @@ pub struct Config {
     signup: Signup,
     gateway: Option<Gateway>,
     pub(crate) rig_wire: bool,
+    pub(crate) chat_relay: bool,
     pub(crate) gateway_limits: crate::processor::Limits,
     secret: Option<SecretKey>,
     admin_token: Option<String>,
@@ -418,6 +419,7 @@ impl Config {
             merchant_bootstraps: Vec::new(),
             public_url: None,
             rig_wire: false,
+            chat_relay: false,
             gateway_limits: crate::processor::Limits::default(),
             rate_limit_backend: RateLimitBackend::default(),
             retention: oxsum_core::Retention::default(),
@@ -469,6 +471,12 @@ impl Config {
     #[must_use]
     pub fn with_secret(mut self, secret: SecretKey) -> Self {
         self.secret = Some(secret);
+        self
+    }
+
+    /// Enable the bounded Chat-to-Messages relay for legacy billing terms.
+    pub fn with_chat_relay(mut self) -> Self {
+        self.chat_relay = true;
         self
     }
 
@@ -609,6 +617,11 @@ impl Config {
             signup,
             gateway: Gateway::from_env()?,
             gateway_limits: crate::processor::Limits::from_env().map_err(|e| e.to_string())?,
+            chat_relay: match var("OXSUM_CHAT_RELAY").as_deref() {
+                None | Some("false") => false,
+                Some("true") => true,
+                Some(_) => return Err("OXSUM_CHAT_RELAY must be true or false".into()),
+            },
             rig_wire: match var("OXSUM_PROVIDER_ADAPTER").as_deref() {
                 None | Some("native") => false,
                 Some("rig") => true,

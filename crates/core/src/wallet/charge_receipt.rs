@@ -523,6 +523,24 @@ impl Wallet {
     }
 }
 
+/// Owner-only supplier observations, separate from the customer-safe receipt.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BusinessSupplierAttempt {
+    /// Durable attempt identity, joining the receipt's timeline.
+    pub attempt_id: Uuid,
+    /// Actual channel used for this attempt.
+    pub channel: String,
+    /// Supplier model pinned before dispatch, when retained.
+    pub upstream_model: Option<String>,
+    /// Supplier wire pinned before dispatch, when retained.
+    pub protocol: Option<String>,
+    /// Observed attempt outcome.
+    pub status: String,
+    /// Original supplier usage or explicit estimate evidence.
+    pub usage_json: Option<serde_json::Value>,
+}
+
 /// A Business-wide exact lookup also identifies the owning customer.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -533,6 +551,9 @@ pub struct BusinessChargeReceipt {
     pub customer_name: String,
     /// The same safe shape returned on the customer's own endpoint.
     pub receipt: ChargeReceipt,
+    /// Supplier observations visible only to the Business owner.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supplier_attempts: Option<Vec<BusinessSupplierAttempt>>,
 }
 
 impl Db {
@@ -588,7 +609,29 @@ impl Db {
                 if found.is_some() {
                     return Err(WalletError::Conflict("identifier matches several customers; select a customer or use an operation ID".into()));
                 }
+                let supplier_attempts = if principal.role == crate::BusinessRole::Owner {
+                    let attempts = match receipt.operation_id {
+                        Some(operation) => self.operation_attempts(operation).await?,
+                        None => Vec::new(),
+                    };
+                    Some(
+                        attempts
+                            .into_iter()
+                            .map(|a| BusinessSupplierAttempt {
+                                attempt_id: a.attempt_id,
+                                channel: a.channel,
+                                upstream_model: a.upstream_model,
+                                protocol: a.protocol,
+                                status: a.status.as_str().to_owned(),
+                                usage_json: a.usage_json,
+                            })
+                            .collect(),
+                    )
+                } else {
+                    None
+                };
                 found = Some(BusinessChargeReceipt {
+                    supplier_attempts,
                     organization_id: id,
                     customer_name: row.try_get("name")?,
                     receipt,

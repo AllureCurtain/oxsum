@@ -136,6 +136,7 @@ impl Comparison {
             proxy = Some(relay);
         }
         let running = Running {
+            http_base: format!("http://{address}"),
             _proxy: proxy,
             server,
             worker,
@@ -187,6 +188,7 @@ fn socket(url: &reqwest::Url) -> SocketAddr {
 }
 
 pub(super) struct Running {
+    pub(super) http_base: String,
     _proxy: Option<Relay>,
     server: tokio::task::JoinHandle<()>,
     worker: Option<tokio::task::JoinHandle<Result<(), tonic::transport::Error>>>,

@@ -638,3 +638,34 @@ async fn customer_alias_target_scope_and_alias_price_shadowing_match_routes() {
         Some("modelUnavailable")
     );
 }
+
+#[tokio::test]
+async fn shared_alias_funding_accepts_any_authorized_target() {
+    let Some(f) = fixture().await else { return };
+    let other = fixture().await.unwrap();
+    let alias = format!("shared-{}", Uuid::new_v4().simple());
+    f.db.create_alias(&f.channel, &alias, &f.model)
+        .await
+        .unwrap();
+    f.db.create_alias(&other.channel, &alias, &other.model)
+        .await
+        .unwrap();
+    let wallet = f.tenants.get(&f.reg.organization.tenant_id).await.unwrap();
+    for target in [&f.model, &other.model] {
+        f.db.update_key_constraints_as(
+            &f.principal,
+            f.reg.api_key.key.id,
+            KeyConstraints {
+                model_allowlist: Some(vec![alias.clone(), target.clone()]),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let result = wallet
+            .preview_gateway_funding(&f.db, &f.principal, f.reg.api_key.key.id, &alias, 0)
+            .await
+            .unwrap();
+        assert!(result.allowed, "{result:?}");
+    }
+}

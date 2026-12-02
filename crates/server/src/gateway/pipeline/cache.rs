@@ -74,6 +74,7 @@ pub(super) fn cache_route(route: &Serving) -> Value {
     json!({
         "channelId": route.channel_id,
         "channel": &route.channel,
+        "upstreamModel": &route.upstream_model,
         "protocol": &route.protocol,
         "baseUrl": &route.base_url,
         "settings": &route.settings,

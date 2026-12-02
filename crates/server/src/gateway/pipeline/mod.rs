@@ -16,7 +16,7 @@ use futures_util::StreamExt;
 use http_body_util::{BodyExt, StreamBody};
 use oxsum_core::{
     ActingKey, Claim, OpenHold, Organization, Serving, SettlementKind, UsageRecord, UsageRow,
-    WalletError, credential_fingerprint, hold_description, parse_presented, route_order_stats,
+    credential_fingerprint, hold_description, parse_presented, route_order_stats,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -718,7 +718,7 @@ async fn run(
     }
     if !original_candidates.iter().any(|route| {
         access.allows_channel(route.channel_id)
-            && route.protocol == surface.protocol()
+            && accepts_protocol(surface, &route.protocol, state.config.chat_relay)
             && route.price.mode == surface.billing_mode()
     }) {
         return Err(GatewayError::model_not_served(&requested_model));
@@ -858,23 +858,22 @@ async fn run(
             "the mandate does not allow this model path".into(),
         ));
     }
-    // The routes for this model are resolved once, here, before anything is
-    // frozen: this turn is priced by the versions in force when it starts,
-    // whatever happens to prices later. A surface serves only the channels
-    // that speak its protocol — an `anthropic` route is not a candidate on the
-    // OpenAI surface, and vice versa (issue #168) — and only prices of the
-    // surface's own billing mode: a chat-priced model is not an embeddings
-    // route, because its rates do not mean the same counts (issue #170). The
-    // servings were fetched above under the admitted access snapshot.
+    // Resolve every allowed route before freezing. The opt-in Chat bridge widens
+    // protocol compatibility only; channel, model and mandate authority still
+    // apply independently to every supplier target.
     let candidates: Vec<Serving> = candidates
         .into_iter()
         .filter(|serving| {
-            serving.protocol == surface.protocol() && serving.price.mode == surface.billing_mode()
+            accepts_protocol(surface, &serving.protocol, state.config.chat_relay)
+                && serving.price.mode == surface.billing_mode()
         })
         .collect();
     let candidates: Vec<Serving> = candidates
         .into_iter()
-        .filter(|serving| access.allows_channel(serving.channel_id))
+        .filter(|serving| {
+            access.allows_channel(serving.channel_id)
+                && model_permitted(&request.model, serving.upstream_model.as_deref())
+        })
         .collect();
     if candidates.is_empty() {
         return Err(GatewayError::model_not_served(&request.model));
@@ -921,10 +920,13 @@ async fn run(
         let ordered: Vec<Serving> = servings
             .into_iter()
             .filter(|serving| {
-                serving.protocol == surface.protocol()
+                accepts_protocol(surface, &serving.protocol, state.config.chat_relay)
                     && serving.price.mode == surface.billing_mode()
             })
-            .filter(|serving| access.allows_channel(serving.channel_id))
+            .filter(|serving| {
+                access.allows_channel(serving.channel_id)
+                    && model_permitted(model, serving.upstream_model.as_deref())
+            })
             .collect();
         if ordered.is_empty() {
             continue;
@@ -935,21 +937,35 @@ async fn run(
             ordered: route_order_stats(ordered, rand::random::<f64>(), Some(route_stats)),
         });
     }
-    // The surface selects the adapter that reads usage reports — every
-    // candidate speaks its protocol after the filter. A name the registry does
-    // not know is refused when the channel is written, so reaching here means
-    // a row was edited by hand — a deployment problem, not the caller's.
-    let Some(adapter) =
-        oxsum_core::adapter_for_endpoint(surface.protocol(), surface.upstream_path())
-    else {
-        tracing::error!(protocol = %surface.protocol(),
-            "the surface names a protocol this build has no usage adapter for");
-        return Err(WalletError::Misconfigured(format!(
-            "surface {} names an unknown protocol",
-            surface.protocol()
-        ))
-        .into());
-    };
+    let primary = &model_routes[0].ordered[0];
+    request.upstream_model = primary.upstream_model.clone();
+    let supplier_surface = wire_surface(surface, &primary.protocol);
+    let adapter = oxsum_core::adapter_for_endpoint(
+        supplier_surface.protocol(),
+        supplier_surface.upstream_path(),
+    )
+    .ok_or(GatewayError::Internal)?;
+    let translated = model_routes
+        .iter()
+        .flat_map(|routes| &routes.ordered)
+        .any(|route| wire_surface(surface, &route.protocol) != surface);
+    if translated {
+        // Check every option before taking a hold, even if a native route leads.
+        super::chat_bridge::request(&request.forwarded(request.max_tokens.unwrap_or(1)))?;
+        // Chat's text estimator already includes system, user and tool-result
+        // text. Add structured tool definitions and prior calls once.
+        let original = request.cache_body();
+        if let Some(tools) = original.get("tools") {
+            request.texts.push(tools.to_string());
+        }
+        if let Some(messages) = original["messages"].as_array() {
+            for message in messages {
+                if let Some(calls) = message.get("tool_calls") {
+                    request.texts.push(calls.to_string());
+                }
+            }
+        }
+    }
     // The discount was resolved above, beside the servings: the
     // turn settles under the percent in force when it started, whatever the
     // rows do later — the snapshot the settlement description writes
@@ -1086,10 +1102,16 @@ async fn run(
             let mut price = sale.as_ref().map_or(&route.price,|s| &s.price).clone();
             price.upstream = None;
             for rule in &mut price.rules { rule.price.upstream = None; }
-            oxsum_core::BillingRouteTerms { channel_id: route.channel_id, channel: route.channel.clone(), price_version: route.version, model: model.model.clone(), upstream_model: model.upstream_model.clone(), price }
+            oxsum_core::BillingRouteTerms { channel_id: route.channel_id, channel: route.channel.clone(), price_version: route.version, model: model.model.clone(), upstream_model: route.upstream_model.clone(), price }
         })).collect(),
         arithmetic: "integer-credit-1e6; sum dimensions then discount, one ceiling division, cap at admission ceiling".into(),
     };
+    if translated && billing_terms.provider_reported() {
+        return Err(GatewayError::Invalid {
+            message: "Chat-to-Messages requires legacy billing terms; provider-reported text recovery is protocol-specific".into(),
+            param: Some("model"),
+        });
+    }
     if billing_terms.provider_reported() {
         request.validate_provider_text()?;
     }
@@ -1196,7 +1218,7 @@ async fn run(
                 channel: &serving.channel,
                 requested_model: &requested_model,
                 served_model: &routes.model,
-                upstream_model: routes.upstream_model.as_deref(),
+                upstream_model: serving.upstream_model.as_deref(),
                 service_tier: request.attribution.service_tier.as_deref(),
                 experiment_variant: experiment.as_ref().map(|binding| binding.variant.as_str()),
                 price: sale.as_ref().map_or(&serving.price, |sale| &sale.price),
@@ -1312,7 +1334,7 @@ async fn run(
     // all. A streamed request never looks: the store holds whole bodies, and a
     // client that asked for SSE cannot be handed one — re-chunking a finished
     // answer is a feature, not this one's (whole-response hits only).
-    let cache_policy = if request.stream || primary.credentials.is_empty() {
+    let cache_policy = if translated || request.stream || primary.credentials.is_empty() {
         oxsum_core::CachePolicy::default()
     } else {
         oxsum_core::CachePolicy::of(Some(&primary.settings)).map_err(|error| {
@@ -1329,7 +1351,7 @@ async fn run(
             let forwarded_body = {
                 let mut forwarded_request = request.clone();
                 forwarded_request.model = model_routes[0].model.clone();
-                forwarded_request.upstream_model = model_routes[0].upstream_model.clone();
+                forwarded_request.upstream_model = primary.upstream_model.clone();
                 forwarded_request.forwarded(output_bound)
             };
             let semantic_headers = cache::cache_semantic_headers(surface, headers);
@@ -1548,9 +1570,8 @@ async fn run(
         let candidate = &routes.ordered[*route_index];
         attempts += 1;
         // The operation's child row (issue #601): one attempt per upstream
-        // call — the failover audit. Best-effort like the usage record: a
-        // row that cannot write only means the operation's failover detail
-        // is thinner, never a failed turn. `external_id` patches in later
+        // call — the failover audit. Dispatch requires its supplier identity
+        // to be durable. `external_id` patches in later
         // when the body's `id` names it.
         let attempt_id = if billing_terms.provider_reported() {
             let route_index = model_routes
@@ -1591,21 +1612,30 @@ async fn run(
             }
         } else {
             match &operation {
-                Some((operation, _)) => state
-                    .db
-                    .record_attempt(
-                        operation.operation_id,
-                        &candidate.channel,
-                        Some(credential.credential_id),
-                        None,
-                    )
-                    .await
-                    .map_err(|error| {
-                        tracing::warn!(%error, request = %request_id,
-                        "recording the operation's attempt failed");
-                        error
-                    })
-                    .ok(),
+                Some((operation, _)) => {
+                    match state
+                        .db
+                        .record_gateway_attempt(
+                            operation.operation_id,
+                            &candidate.channel,
+                            credential.credential_id,
+                            candidate.upstream_model.as_deref().unwrap_or(&routes.model),
+                            &candidate.protocol,
+                        )
+                        .await
+                    {
+                        Ok(id) => Some(id),
+                        Err(error) => {
+                            turn.settle(
+                                SettlementKind::UpstreamError,
+                                Charge::Nothing,
+                                Some("attempt context could not be committed"),
+                            )
+                            .await;
+                            return Err(error.into());
+                        }
+                    }
+                }
                 None => None,
             }
         };
@@ -1618,9 +1648,16 @@ async fn run(
         // the same name, an alias resolves to its target.
         let mut forwarded_request = request.clone();
         forwarded_request.model = routes.model.clone();
-        forwarded_request.upstream_model = routes.upstream_model.clone();
+        forwarded_request.upstream_model = candidate.upstream_model.clone();
         crate::baseline::record("transformation_begin", request_id, None);
+        let wire = wire_surface(surface, &candidate.protocol);
         let forwarded = forwarded_request.forwarded(output_bound);
+        let forwarded = if wire != surface {
+            // Already validated before admission; only model and output ceiling changed.
+            super::chat_bridge::request(&forwarded)?
+        } else {
+            forwarded
+        };
         crate::baseline::record("transformation_end", request_id, None);
         // The credential goes upstream in the protocol's own spelling:
         // `Authorization: Bearer` for OpenAI, `x-api-key` for Anthropic — which
@@ -1628,12 +1665,12 @@ async fn run(
         // and `x-goog-api-key` for Gemini, the spelling both AI Studio and
         // Vertex accept (issue #494). Gemini also names its model in the path,
         // so the upstream name is encoded as path data rather than interpolated.
-        let upstream_name = routes
+        let upstream_name = candidate
             .upstream_model
             .as_deref()
             .unwrap_or(routes.model.as_str());
         let policy = oxsum_core::ProviderDestinationPolicy::from_settings(&candidate.settings);
-        let segments = surface.upstream_segments(upstream_name);
+        let segments = wire.upstream_segments(upstream_name);
         let segments: Vec<_> = segments.iter().map(String::as_str).collect();
         let call = match policy {
             Ok(policy) => {
@@ -1671,7 +1708,7 @@ async fn run(
             call = call.query(&[("alt", "sse")]);
         }
         let prepared = if state.config.rig_wire {
-            super::rig::prepare(surface, &forwarded, &credential.api_key, headers)
+            super::rig::prepare(wire, &forwarded, &credential.api_key, headers)
         } else {
             None
         };
@@ -1682,7 +1719,7 @@ async fn run(
             }
             None => {
                 let call = call.json(&forwarded);
-                match surface {
+                match wire {
                     Surface::OpenAi
                     | Surface::Embeddings
                     | Surface::Rerank
@@ -1928,9 +1965,16 @@ async fn run(
         turn.reroute(
             &served.ordered[served_route_index],
             &served.model,
-            served.upstream_model.clone(),
+            served.ordered[served_route_index].upstream_model.clone(),
         );
     }
+
+    let winning = &model_routes[served_model_index].ordered[served_route_index];
+    let wire = wire_surface(surface, &winning.protocol);
+    let adapter = oxsum_core::adapter_for_endpoint(wire.protocol(), wire.upstream_path())
+        .ok_or(GatewayError::Internal)?;
+    turn.note_adapter(adapter);
+    let bridge_model = (wire != surface).then_some(requested_model.clone());
 
     let response = match upstream {
         Err((error, kind)) => {
@@ -1951,7 +1995,11 @@ async fn run(
                 // StreamBody rather than from_stream: the items are Frames, so the turn's
                 // settled charge can ride the end of the stream as an HTTP trailer.
                 turn.note_response_status(StatusCode::OK);
-                let mut response = sse(Body::new(StreamBody::new(relay::stream(turn, response))));
+                let mut response = sse(Body::new(StreamBody::new(relay::stream_with_bridge(
+                    turn,
+                    response,
+                    bridge_model,
+                ))));
                 cost.stamp(&mut response);
                 response
             } else {
@@ -2068,6 +2116,28 @@ async fn run(
                             }
                         }
 
+                        let value = if bridge_model.is_some() {
+                            match super::chat_bridge::response(&value, &requested_model) {
+                                Ok(value) => value,
+                                Err(reason) => {
+                                    let (kind, charge) = turn.closing();
+                                    let charged = turn.settle(kind, charge, Some(reason)).await;
+                                    let mut response = error_response(
+                                        GatewayError::upstream(
+                                            StatusCode::BAD_GATEWAY,
+                                            reason.into(),
+                                            None,
+                                        ),
+                                        surface,
+                                    );
+                                    cost.stamp(&mut response);
+                                    stamp_charged(&mut response, charged.charge());
+                                    return Ok(response);
+                                }
+                            }
+                        } else {
+                            value
+                        };
                         let (kind, charge) = turn.closing();
                         // The cache write needs the provider's own counts —
                         // what a later hit reprices — so they are lifted out
@@ -2453,4 +2523,18 @@ fn with_request_id(mut response: Response, request_id: &str) -> Response {
         response.headers_mut().insert(REQUEST_ID, value);
     }
     response
+}
+
+/// Resolve the actual supplier dialect independently of the client surface.
+fn wire_surface(surface: Surface, protocol: &str) -> Surface {
+    if surface == Surface::OpenAi && protocol == oxsum_core::ANTHROPIC {
+        Surface::Anthropic
+    } else {
+        surface
+    }
+}
+
+fn accepts_protocol(surface: Surface, protocol: &str, relay: bool) -> bool {
+    protocol == surface.protocol()
+        || (relay && surface == Surface::OpenAi && protocol == oxsum_core::ANTHROPIC)
 }

@@ -242,7 +242,7 @@ async fn submit_inner(
             "the caller cannot access this task model".into(),
         ));
     }
-    if upstream_model.is_some() {
+    if upstream_model.is_some() || servings.iter().any(|route| route.upstream_model.is_some()) {
         return Err(GatewayError::Invalid {
             message: "task aliases are not supported; use a permitted direct task model".into(),
             param: Some("model"),
