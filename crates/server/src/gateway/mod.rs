@@ -22,6 +22,7 @@ mod reported_stream;
 mod request;
 mod rerank;
 mod responses;
+mod rig;
 mod settlement;
 mod success_tail;
 

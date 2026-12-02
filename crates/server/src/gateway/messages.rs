@@ -12,15 +12,17 @@ use crate::gateway::request::Surface;
 
 /// One messages turn: freeze, relay, settle — Anthropic's surface.
 pub(super) async fn messages(
-    state: State<AppState>,
+    State(mut state): State<AppState>,
+    dispatch: Option<Extension<crate::processor::Dispatch>>,
     organization: Extension<Organization>,
     key: Extension<ActingKey>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    state.external_dispatch = dispatch.map(|ext| ext.0);
     pipeline::gateway(
         Surface::Anthropic,
-        state,
+        State(state),
         organization,
         key,
         headers,

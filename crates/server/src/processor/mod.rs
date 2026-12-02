@@ -1,4 +1,4 @@
-//! Authenticated, loopback-only external billing processor for a fixed Agentgateway route.
+//! Authenticated, loopback-only external billing processor for Agentgateway supplier routes.
 mod exchange;
 mod session;
 mod wire;
@@ -23,12 +23,13 @@ use tonic::{Request, Response, Status, Streaming};
 
 pub(crate) use exchange::Dispatch;
 
-/// Startup configuration for the optional fixed-supplier processor.
+/// Startup configuration for the optional supplier processor.
 #[derive(Clone)]
 pub struct Processor {
     listener: SocketAddr,
     supplier: SocketAddr,
     token: Arc<str>,
+    relay_routes: bool,
 }
 
 impl Processor {
@@ -48,17 +49,27 @@ impl Processor {
             listener,
             supplier,
             token: Arc::from(token),
+            relay_routes: false,
         })
     }
 
-    /// Read the three opt-in settings together.
+    /// Use the complete public route profile with an operator-pinned supplier relay.
+    #[must_use]
+    pub fn with_relay_routes(mut self) -> Self {
+        self.relay_routes = true;
+        self
+    }
+
+    /// Read the processor settings together.
     pub fn from_env() -> io::Result<Option<Self>> {
         let names = [
             "OXSUM_PROCESSOR_ADDR",
             "OXSUM_PROCESSOR_SUPPLIER",
             "OXSUM_PROCESSOR_TOKEN",
         ];
-        if names.iter().all(|name| std::env::var_os(name).is_none()) {
+        if names.iter().all(|name| std::env::var_os(name).is_none())
+            && std::env::var_os("OXSUM_PROCESSOR_PROFILE").is_none()
+        {
             return Ok(None);
         }
         let get =
@@ -68,7 +79,12 @@ impl Processor {
                 .parse()
                 .map_err(|_| io::Error::other(format!("invalid {name}")))
         };
-        Self::try_new(address(names[0])?, address(names[1])?, &get(names[2])?).map(Some)
+        let config = Self::try_new(address(names[0])?, address(names[1])?, &get(names[2])?)?;
+        match std::env::var("OXSUM_PROCESSOR_PROFILE").as_deref() {
+            Err(std::env::VarError::NotPresent) | Ok("fixed-chat") => Ok(Some(config)),
+            Ok("relay-routes") => Ok(Some(config.with_relay_routes())),
+            _ => Err(io::Error::other("invalid OXSUM_PROCESSOR_PROFILE")),
+        }
     }
 
     /// Bind the configured gRPC listener.
@@ -114,10 +130,11 @@ impl ExternalProcessor for Service {
         let (tx, mut rx) = mpsc::channel(1);
         let app = self.app.clone();
         let supplier = self.config.supplier;
+        let relay_routes = self.config.relay_routes;
         let mut worker = tokio::spawn(async move {
             tokio::select! {
                 () = tx.closed() => Err(Status::cancelled("proxy disconnected")),
-                result = tokio::time::timeout(Duration::from_secs(300), session::run(app, supplier, request.into_inner(), &tx)) =>
+                result = tokio::time::timeout(Duration::from_secs(300), session::run(app, supplier, relay_routes, request.into_inner(), &tx)) =>
                     result.map_err(|_| Status::deadline_exceeded("processing deadline"))?,
             }
         });

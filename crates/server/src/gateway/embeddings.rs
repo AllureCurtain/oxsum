@@ -13,15 +13,17 @@ use crate::gateway::request::Surface;
 /// One embeddings call: freeze the input bound, relay, settle — the first of
 /// the input-only surfaces (issue #170).
 pub(super) async fn embeddings(
-    state: State<AppState>,
+    State(mut state): State<AppState>,
+    dispatch: Option<Extension<crate::processor::Dispatch>>,
     organization: Extension<Organization>,
     key: Extension<ActingKey>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    state.external_dispatch = dispatch.map(|ext| ext.0);
     pipeline::gateway(
         Surface::Embeddings,
-        state,
+        State(state),
         organization,
         key,
         headers,

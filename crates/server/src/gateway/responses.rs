@@ -14,15 +14,17 @@ use crate::gateway::request::Surface;
 /// #495). The same `openai` channels serve it; upstream is called at
 /// `responses` rather than `chat/completions`.
 pub(super) async fn responses(
-    state: State<AppState>,
+    State(mut state): State<AppState>,
+    dispatch: Option<Extension<crate::processor::Dispatch>>,
     organization: Extension<Organization>,
     key: Extension<ActingKey>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    state.external_dispatch = dispatch.map(|ext| ext.0);
     pipeline::gateway(
         Surface::Responses,
-        state,
+        State(state),
         organization,
         key,
         headers,
