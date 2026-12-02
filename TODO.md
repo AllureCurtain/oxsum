@@ -10,7 +10,6 @@ Open GitHub issues are the queue. This file is only the index. One row per open 
 
 | Issue | Title |
 | --- | --- |
-| [#1300](https://github.com/AllureCurtain/oxsum/issues/1300) | feat: compare complete Agentgateway and Rig integration on an evaluation branch |
 | [#1232](https://github.com/AllureCurtain/oxsum/issues/1232) | refactor: migrate the Solana browser stack to the Kit line (web3.js 3.x, spl-token, wallet adapters) |
 | [#1117](https://github.com/AllureCurtain/oxsum/issues/1117) | direction: crypto top-up rail first, full on-chain vault later (Solana) |
 | [#1048](https://github.com/AllureCurtain/oxsum/issues/1048) | Self-hosted Hyperswitch on the 82.* server — feasibility and deployment |
