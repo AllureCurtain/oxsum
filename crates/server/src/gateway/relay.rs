@@ -467,7 +467,6 @@ impl Turn {
         }
     }
 
-    /// How many upstream calls the turn made — recorded on the settlement
     /// Select the winning supplier's usage parser before consuming response bytes.
     pub(super) fn note_adapter(&mut self, adapter: &'static dyn UsageAdapter) {
         if let Some(plan) = self.plan.as_mut() {
@@ -475,6 +474,7 @@ impl Turn {
         }
     }
 
+    /// How many upstream calls the turn made, recorded on the settlement
     /// description and the usage row.
     pub fn note_attempts(&mut self, attempts: i64) {
         if let Some(plan) = self.plan.as_mut() {

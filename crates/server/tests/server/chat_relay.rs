@@ -359,6 +359,48 @@ fn request_id(response: &reqwest::Response) -> String {
         .into()
 }
 
+#[tokio::test]
+async fn sale_excluded_messages_fallback_does_not_restrict_native_chat() {
+    let world = world("native").await;
+    let fallback = world
+        .db
+        .list_aliases(&world.channels[1])
+        .await
+        .unwrap()
+        .unwrap()[0]
+        .upstream_model
+        .clone();
+    assert!(
+        world
+            .db
+            .delete_alias(&world.channels[1], &world.model)
+            .await
+            .unwrap()
+    );
+    world
+        .db
+        .set_fallbacks(&world.model, &[fallback])
+        .await
+        .unwrap();
+
+    // The sale covers only the public model. Its native route can accept
+    // options outside the Chat-to-Messages subset because the other model
+    // cannot be selected under these terms.
+    let mut body = world.body();
+    body["logprobs"] = json!(false);
+    let response = world.post(&body, "sale-excludes-translated-fallback").await;
+    let status = response.status();
+    let id = request_id(&response);
+    let text = response.text().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_chat_stream(&text, false);
+    world.receipt(&id, Some(14)).await;
+    let seen = world.supplier.seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert!(!seen[0].0);
+    assert_eq!(seen[0].1["logprobs"], false);
+}
+
 fn assert_chat_stream(text: &str, tools: bool) {
     let chunks: Vec<Value> = text
         .lines()

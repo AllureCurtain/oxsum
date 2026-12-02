@@ -937,40 +937,6 @@ async fn run(
             ordered: route_order_stats(ordered, rand::random::<f64>(), Some(route_stats)),
         });
     }
-    let primary = &model_routes[0].ordered[0];
-    request.upstream_model = primary.upstream_model.clone();
-    let supplier_surface = wire_surface(surface, &primary.protocol);
-    let adapter = oxsum_core::adapter_for_endpoint(
-        supplier_surface.protocol(),
-        supplier_surface.upstream_path(),
-    )
-    .ok_or(GatewayError::Internal)?;
-    let translated = model_routes
-        .iter()
-        .flat_map(|routes| &routes.ordered)
-        .any(|route| wire_surface(surface, &route.protocol) != surface);
-    if translated {
-        // Check every option before taking a hold, even if a native route leads.
-        super::chat_bridge::request(&request.forwarded(request.max_tokens.unwrap_or(1)))?;
-        // Chat's text estimator already includes system, user and tool-result
-        // text. Add structured tool definitions and prior calls once.
-        let original = request.cache_body();
-        if let Some(tools) = original.get("tools") {
-            request.texts.push(tools.to_string());
-        }
-        if let Some(messages) = original["messages"].as_array() {
-            for message in messages {
-                if let Some(calls) = message.get("tool_calls") {
-                    request.texts.push(calls.to_string());
-                }
-            }
-        }
-    }
-    // The discount was resolved above, beside the servings: the
-    // turn settles under the percent in force when it started, whatever the
-    // rows do later — the snapshot the settlement description writes
-    // (issue #158).
-    let texts: Vec<&str> = request.texts.iter().map(String::as_str).collect();
     // The customer sale terms this turn prices under (issue #600, wired by
     // #603): when a sale book's schedule names this customer and model, the
     // resolved `SalePriceSnapshot` *replaces* the wholesale channel catalog —
@@ -1020,6 +986,40 @@ async fn run(
     if sale.is_some() && model_routes.len() > 1 {
         model_routes.truncate(1);
     }
+    let primary = &model_routes[0].ordered[0];
+    request.upstream_model = primary.upstream_model.clone();
+    let supplier_surface = wire_surface(surface, &primary.protocol);
+    let adapter = oxsum_core::adapter_for_endpoint(
+        supplier_surface.protocol(),
+        supplier_surface.upstream_path(),
+    )
+    .ok_or(GatewayError::Internal)?;
+    let translated = model_routes
+        .iter()
+        .flat_map(|routes| &routes.ordered)
+        .any(|route| wire_surface(surface, &route.protocol) != surface);
+    if translated {
+        // Validate only routes still eligible under the sale before taking a hold.
+        super::chat_bridge::request(&request.forwarded(request.max_tokens.unwrap_or(1)))?;
+        // Chat's text estimator already includes system, user and tool-result
+        // text. Add structured tool definitions and prior calls once.
+        let original = request.cache_body();
+        if let Some(tools) = original.get("tools") {
+            request.texts.push(tools.to_string());
+        }
+        if let Some(messages) = original["messages"].as_array() {
+            for message in messages {
+                if let Some(calls) = message.get("tool_calls") {
+                    request.texts.push(calls.to_string());
+                }
+            }
+        }
+    }
+    // The discount was resolved above, beside the servings: the
+    // turn settles under the percent in force when it started, whatever the
+    // rows do later — the snapshot the settlement description writes
+    // (issue #158).
+    let texts: Vec<&str> = request.texts.iter().map(String::as_str).collect();
     // The freeze is the conservative bound across every route a failover could
     // land on: the dearest candidate's upper bound, and `max_tokens` forwards
     // at the tightest ceiling so no route can bill what its own price would

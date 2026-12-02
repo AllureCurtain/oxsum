@@ -1,10 +1,10 @@
 # One Chat model across OpenAI and Anthropic channels
 
-Issue #1302 extends the evaluation branch from draft PR #1301 at
-`4c8452a077b5e46c9536f20ae076af82fbdada3b`. The PR is stacked on
-`feat/gateway-adapter-comparison`; that branch and the native deployment remain
-available. Main was `66b0b1f1` when this work began. This is an opt-in evaluation,
-not a release candidate or a request to merge either branch.
+Issue #1302 extends the comparison implemented in PR #1301, originally based on
+`4c8452a077b5e46c9536f20ae076af82fbdada3b`. The original
+`feat/gateway-adapter-comparison` branch and the native deployment remain
+available. The relay is opt-in and defaults to disabled. These development
+results do not certify a release candidate or real providers.
 
 ## Journey and implementation
 
@@ -66,6 +66,8 @@ back to the separate control database.
    The fixture sets both token rates to 1,000,000 minor units per million tokens
    and `discountPercent=0`, so 11 input + 3 output tokens cost 14 minor units.
    Customer sale terms replace the supplier-side rates for the customer's bill.
+   Sale terms exclude fallbacks to different public models before protocol
+   validation; an excluded Messages fallback cannot restrict a native Chat call.
 4. Give the customer a funded account. In **API keys**, create a consumption key
    with a spend limit and an allowlist containing `public-chat` **and both actual
    supplier model names**. Customer tier grants and any signed mandate must also
