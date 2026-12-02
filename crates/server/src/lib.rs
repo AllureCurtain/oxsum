@@ -18,6 +18,7 @@ pub mod jobs;
 mod merchant_payments;
 mod metering;
 mod metrics;
+pub mod processor;
 mod routes;
 mod spa;
 mod tasks;
@@ -60,6 +61,7 @@ pub(crate) struct AppState {
     pub(crate) tenants: Tenants,
     pub(crate) config: Config,
     pub(crate) http: reqwest::Client,
+    pub(crate) external_dispatch: Option<processor::Dispatch>,
     pub(crate) provider_http: oxsum_integrations::provider_http::ProviderHttp,
     /// Where the gateway publishes [`BillingEvent`]s: the `/ws/billing` route forwards
     /// them to the dashboard. Process-wide and in-memory — a missed event is a missed
@@ -148,6 +150,7 @@ pub fn app_with_billing(
         }
     };
     let state = AppState {
+        external_dispatch: None,
         tenants: Tenants::for_database(&db),
         db,
         config,

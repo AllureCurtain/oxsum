@@ -43,6 +43,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // same parse startup runs, so a bad value fails here with the same named
     // variable it would fail boot with, before a deployment ever opens the
     // database. stdout stays JSON so the compose `config` gate can parse it.
+    let processor = oxsum_server::processor::Processor::from_env()?;
     if std::env::args().nth(1).as_deref() == Some("--check-config") {
         required_env("DATABASE_URL")?;
         let config = Config::from_env()?;
@@ -208,6 +209,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         jobs_shutdown.clone(),
     );
+    let processor_app = app.clone();
+    let processor = async move {
+        if let Some(processor) = processor {
+            let listener = processor.bind().await?;
+            tracing::info!(addr = %listener.local_addr()?, "billing processor listening");
+            processor
+                .serve(listener, processor_app, shutdown_signal())
+                .await?;
+        }
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(%addr, "oxsum listening");
     // The signal starts the drain; the deadline bounds it. A connection the client
@@ -215,8 +227,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // requester — must not keep the process alive past the supervisor's patience
     // (issue #179): after the grace window the process leaves anyway, and the
     // sweeper settles what the exit left.
+    let http = async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(shutdown_signal())
+            .await?;
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
     tokio::select! {
-        result = axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()) => result?,
+        result = async { tokio::try_join!(http, processor) } => { result?; },
         () = drain_deadline() => tracing::warn!(
             secs = SHUTDOWN_GRACE.as_secs(),
             "shutdown drain timed out; exiting with connections still open"

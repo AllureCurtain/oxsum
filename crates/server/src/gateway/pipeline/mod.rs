@@ -1277,6 +1277,17 @@ async fn run(
         })
         .collect();
 
+    if let Some(dispatch) = &state.external_dispatch
+        && (!billing_terms.provider_reported()
+            || model_routes.len() != 1
+            || model_routes[0].ordered.len() != 1
+            || !dispatch.matches_base(&primary.base_url))
+    {
+        return Err(GatewayError::Forbidden(
+            "external chat requires provider-reported billing and the configured fixed supplier"
+                .into(),
+        ));
+    }
     if billing_terms.provider_reported() {
         attempts_list.truncate(1);
     }
@@ -1671,7 +1682,14 @@ async fn run(
             request_id,
             attempt_id.as_ref().map(uuid::Uuid::to_string).as_deref(),
         );
-        match call.send().await {
+        let response = match &state.external_dispatch {
+            Some(dispatch) => dispatch.send(call).await,
+            None => call
+                .send()
+                .await
+                .map_err(|error| error.without_url().to_string()),
+        };
+        match response {
             Ok(response) if response.status().is_success() => {
                 crate::baseline::record("upstream_headers", request_id, None);
                 crate::metrics::upstream_response(
@@ -1833,7 +1851,7 @@ async fn run(
                 // An unreachable upstream is the channel's problem, not the
                 // credential's: the key never got to refuse, so nothing cools.
                 if index + 1 < attempts_list.len() {
-                    tracing::warn!(channel = %candidate.channel, error = %error.without_url(),
+                    tracing::warn!(channel = %candidate.channel, error = %error,
                         "upstream is unreachable; failing over");
                     index += 1;
                     continue;
