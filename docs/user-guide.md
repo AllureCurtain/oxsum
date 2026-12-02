@@ -2339,3 +2339,7 @@ Verify every page at the same head to recompute balances, including funding and
 grants. Checking a seal without the covered history verifies an attestation only.
 Zero-cost/quota-covered calls still have evidence events with no money legs.
 For exact claims and limitations see [proofs](proofs.md).
+
+## External Agentgateway chat
+
+For a business that supplies an Agentgateway URL, point the chat client at its /v1 base, select the published model and use your usual consumption key. Look up the resulting charge using the oxsum request ID. See the [processor configuration and run instructions](../examples/agentgateway/PROCESSOR.md).
