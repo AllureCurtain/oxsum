@@ -19,3 +19,12 @@ Keep the trusted route configuration, supplier socket and credentials under oper
 The processor and supplier listeners use loopback HTTP. Stop new admissions and drain open operations before changing either socket. To roll back, direct new clients to the ordinary oxsum gateway and let already admitted calls close on their original route.
 
 The external stream exposes the confirmed terminal events and request ID. Agentgateway v1.8.0 can mutate only trailers originating at the supplier. Use the receipt for the settled stream charge.
+
+## Call the proxy with Rig
+
+Follow the [Rig chat example](../rig-chat/README.md) with
+`OXSUM_BASE_URL=http://127.0.0.1:18080/v1`, your customer key and your published
+model. Use the ordinary oxsum HTTP listener to look up charge receipts.
+To include the Rig executable in the real-proxy conformance suite, pass its
+path to `python3 scripts/agentgateway.py test --rig-binary /path/to/oxsum-rig-chat`
+with the same explicit `DATABASE_URL` as the [relay tests](README.md).

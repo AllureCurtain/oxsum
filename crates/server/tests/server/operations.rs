@@ -2768,10 +2768,18 @@ mod agentgateway;
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires the locked examples/rig-chat consumer and PostgreSQL"]
 async fn rig_client_charges_whole_and_stream_once_each() {
-    let binary = std::env::var_os("OXSUM_RIG_BIN").expect("set OXSUM_RIG_BIN to the built example");
     let url = oxsum_testkit::suite_db_url("rig_client").expect("requires DATABASE_URL");
     let world = world(&url, 10_000).await;
     enable_provider_stream_policy(&world).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let server = tokio::spawn(axum::serve(listener, world.app.clone()).into_future());
+    assert_rig_billed_calls(&world, &endpoint).await;
+    server.abort();
+}
+
+async fn assert_rig_billed_calls(world: &World, endpoint: &str) {
+    let binary = std::env::var_os("OXSUM_RIG_BIN").expect("set OXSUM_RIG_BIN to the built example");
     *world.script.chat.lock().unwrap() = Some((
         200,
         json!({
@@ -2782,9 +2790,6 @@ async fn rig_client_charges_whole_and_stream_once_each() {
     ));
     *world.script.admission_probe.lock().unwrap() =
         Some((world.pool.clone(), world.organization_id));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
-    let server = tokio::spawn(axum::serve(listener, world.app.clone()).into_future());
     for (mode, valid) in [("whole", true), ("stream", true), ("whole", false)] {
         if mode == "stream" {
             *world.script.chat_stream.lock().unwrap() = Some(StreamAnswer {
@@ -2796,7 +2801,7 @@ async fn rig_client_charges_whole_and_stream_once_each() {
         command
             .args([mode, "hello"])
             .env("OXSUM_MODEL", "chat-model")
-            .env("OXSUM_BASE_URL", &endpoint)
+            .env("OXSUM_BASE_URL", endpoint)
             .env(
                 "OXSUM_API_KEY",
                 if valid { world.key.as_str() } else { "invalid" },
@@ -2827,7 +2832,7 @@ async fn rig_client_charges_whole_and_stream_once_each() {
     .unwrap();
     assert_eq!(ids.len(), 2);
     for id in ids {
-        closed_stream_receipt(&world, id, 18).await;
+        closed_stream_receipt(world, id, 18).await;
     }
     assert_eq!(
         world
@@ -2836,5 +2841,4 @@ async fn rig_client_charges_whole_and_stream_once_each() {
             .load(std::sync::atomic::Ordering::SeqCst),
         2
     );
-    server.abort();
 }
