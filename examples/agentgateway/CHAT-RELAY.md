@@ -207,7 +207,41 @@ five calls and measures twenty more. First-content time ends when `Hello` arrive
 not at HTTP headers or the assistant-role chunk. End-to-end time ends at response
 EOF after confirmed settlement. Percentiles use nearest rank over 20 samples.
 
-Results and validation are recorded below after the final implementation checks.
+Measured on December 2, 2026 at `8e22c3cd`, using debug test binaries on the
+local macOS arm64 host and PostgreSQL. Both profiles finished every measured call
+with exactly one usage row, the expected charge and no outstanding hold.
+
+| Profile | First content p50 / p95 | End-to-end p50 / p95 | Errors / calls | Expected / charged minor units |
+| --- | ---: | ---: | ---: | ---: |
+| Native | 64.438 / 74.362 ms | 137.626 / 152.558 ms | 0 / 20 | 280 / 280 |
+| Combined | 60.452 / 72.006 ms | 134.789 / 148.966 ms | 0 / 20 | 280 / 280 |
+
+## Validation evidence
+
+- One complete `cargo nextest run --workspace --no-fail-fast`: **2,731 passed**,
+  **33 skipped** in 595.975 seconds. The source matches `8e22c3cd`'s production
+  code; the subsequent change extended the conformance test with policy refusal.
+- Final focused native/combined relay checks: **6 passed**, including three
+  translator unit tests, disabled-switch behavior, and both operator-to-bill
+  conformance profiles. These include shared-alias grants, owner/support receipt
+  boundaries and explicit refusal of provider-reported text policy.
+- Targeted core/receipt checks: **19 passed**, including every funding-preview
+  case and the real combined conformance. The earlier channel/permission/provider
+  run passed **23** cases; all are also included in the workspace result.
+- `scripts/fmt-check.sh`, strict Clippy for core/server with all targets, and
+  core/server doctest commands passed (both crates currently contain zero doctests).
+- Frontend contract/code generation: **16 checks passed**; TypeScript/Vite build
+  passed. Generated distribution assets and local dependencies are not committed.
+- The inherited **47 native-protocol conformance scenarios** also passed again
+  through the actual combined profile at `8e22c3cd`; the JSON report lists them.
+- Final matched latency harness: **1 passed**, covering 50 calls including
+  warmups. The report records the measured revision and individual samples.
+- Browser receipt/proof walkthrough passed against the actual combined fixture.
+  Combined acceptance is also selected by `scripts/agentgateway.py test`, so the
+  existing process-test CI entry point exercises it with the pinned proxy.
+
+These are local implementation checks. Remote CI and independent adoption review
+remain separate from the passing local evidence; no release promotion is implied.
 
 This small, serial, loopback debug-binary workload does not establish real-provider
 compatibility, production throughput or a speedup. Native and combined run in
