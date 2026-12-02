@@ -402,3 +402,13 @@ impl Drop for FixtureChild {
         let _ = self.0.wait();
     }
 }
+
+/// Exercise the same Rig client assertions through the actual external proxy.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires the pinned proxy, built Rig client and PostgreSQL"]
+async fn rig_client_through_external_processor() {
+    let world = world(10_000).await;
+    let external = External::start(&world, true).await;
+    let endpoint = format!("{}/v1", external.relay.base_url);
+    operations::assert_rig_billed_calls(&world, &endpoint).await;
+}

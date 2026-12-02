@@ -698,7 +698,7 @@ jobs:
           chmod +x rig-bin/oxsum-rig-chat
           OXSUM_RIG_BIN="$PWD/rig-bin/oxsum-rig-chat" cargo nextest run --archive-file nextest-archive.tar.zst --run-ignored only -E 'test(=operations::rig_client_charges_whole_and_stream_once_each)'
       - name: Run Agentgateway billing conformance
-        run: python3 scripts/agentgateway.py test --archive nextest-archive.tar.zst
+        run: python3 scripts/agentgateway.py test --archive nextest-archive.tar.zst --rig-binary rig-bin/oxsum-rig-chat
       # Doctests already run in the `test` job — no need to pay for a fresh
       # compile here.
       # doubleentry's Postgres conformance suite spins up testcontainers for several
