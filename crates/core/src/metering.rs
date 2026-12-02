@@ -534,6 +534,7 @@ impl Db {
                 last_error: None,
                 dead_at: None,
             },
+            None,
         )
         .await?;
         let description = hold_description(&request_id, &event.billable_code, freeze)?;
@@ -920,6 +921,7 @@ impl Db {
                 last_error: None,
                 dead_at: None,
             },
+            None,
         )
         .await?;
         let hold_description = hold_description(&request_id, &event.billable_code, charged)?;

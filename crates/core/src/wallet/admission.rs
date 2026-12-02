@@ -107,7 +107,9 @@ impl Wallet {
             on,
         )?;
         self.append_in(&mut tx, intent).await?;
-        if !db.note_open_hold_in(&mut tx, watch).await?
+        if !db
+            .note_open_hold_in(&mut tx, watch, Some(watch.freeze_minor))
+            .await?
             || !db
                 .bind_hold_in(&mut tx, parent.operation_id, &watch.hold_key, lease_owner)
                 .await?
@@ -116,11 +118,6 @@ impl Wallet {
                 "task reservation source already exists".into(),
             ));
         }
-        sqlx::query("UPDATE oxsum.open_holds SET wallet_minor=$2 WHERE hold_key=$1")
-            .bind(&watch.hold_key)
-            .bind(watch.freeze_minor)
-            .execute(tx.connection())
-            .await?;
         let parent = db
             .operation_in(&mut tx, operation.organization_id, parent.operation_id)
             .await?
@@ -337,16 +334,14 @@ impl Wallet {
             self.append_in(&mut tx, draft).await?;
         }
         let watch_start = Instant::now();
-        if !db.note_open_hold_in(&mut tx, watch).await? {
+        if !db
+            .note_open_hold_in(&mut tx, watch, Some(wallet_minor))
+            .await?
+        {
             return Err(WalletError::Conflict(
                 "the reservation watch already exists".into(),
             ));
         }
-        sqlx::query("UPDATE oxsum.open_holds SET wallet_minor=$2 WHERE hold_key=$1")
-            .bind(&watch.hold_key)
-            .bind(wallet_minor)
-            .execute(tx.connection())
-            .await?;
         let watch_end = Instant::now();
         if !db
             .bind_hold_in(&mut tx, parent.operation_id, &watch.hold_key, lease_owner)
