@@ -20,10 +20,10 @@ use super::{StreamAnswer, StreamEnd, World};
 
 const CONFIG: &str = include_str!("../../../../examples/agentgateway/config.json");
 
-struct Relay {
+pub(crate) struct Relay {
     child: Child,
     directory: PathBuf,
-    base_url: String,
+    pub(crate) base_url: String,
 }
 
 impl Relay {
@@ -50,6 +50,12 @@ impl Relay {
     }
 
     async fn start(world: &World, mut config: Value) -> Self {
+        config["routes"][0]["backends"][0]["host"] =
+            json!(world.upstream_base.strip_prefix("http://").unwrap());
+        Self::configured(config).await
+    }
+
+    pub(crate) async fn configured(mut config: Value) -> Self {
         let binary = std::env::var_os("OXSUM_AGENTGATEWAY_BIN")
             .expect("run python3 scripts/agentgateway.py test with DATABASE_URL set");
         let directory = std::env::temp_dir().join(format!("oxsum-agentgateway-{}", Uuid::new_v4()));
@@ -60,8 +66,6 @@ impl Relay {
         for name in ["adminAddr", "statsAddr", "readinessAddr"] {
             config["config"][name] = json!("127.0.0.1:0");
         }
-        config["routes"][0]["backends"][0]["host"] =
-            json!(world.upstream_base.strip_prefix("http://").unwrap());
         let config_path = directory.join("config.json");
         fs::write(&config_path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
         let log = fs::File::create(directory.join("agentgateway.log")).unwrap();

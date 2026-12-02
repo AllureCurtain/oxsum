@@ -1365,3 +1365,7 @@ SQLx dependency. Wallet now uses this adapter for all monetary paths. Pure
 doubleentry canonical/Merkle/signature helpers remain; its PostgreSQL engine is
 test-only. The integration branch stays nondeployable until the separately
 reported correctness, screening and review gates finish.
+
+## Agentgateway and Rig evaluation
+
+The evaluation branch places Agentgateway on customer ingress and on a loopback supplier relay. The external processor uses the authenticated gateway router. Each allowed retry uses the selected channel and a new durable attempt. The task worker keeps its pinned supplier endpoint. Rig can encode synchronous provider requests within the existing checked transport. See [gateway comparison](../examples/agentgateway/COMPARISON.md).

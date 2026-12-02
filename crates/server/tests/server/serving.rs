@@ -512,6 +512,8 @@ async fn world(database_url: &str, top_up: i64, protocol: &str) -> World {
     let secret = SecretKey::from_bytes([7; 32]);
     let script = Script::default();
     let base_url = start_upstream(script.clone()).await;
+    let comparison = crate::comparison::Comparison::new(&base_url, None);
+    let base_url = comparison.supplier(false);
     db.set_channel_pool_policy(
         &channel,
         &base_url,
@@ -529,11 +531,13 @@ async fn world(database_url: &str, top_up: i64, protocol: &str) -> World {
     let config = Config::new(Signup::Open, None)
         .with_secret(secret)
         .with_admin_token(TOKEN);
+    let config = comparison.config(config);
     oxsum_server::prepare(&db, &config)
         .await
         .expect("the deployment is prepared");
     let app = crate::support::app(db.clone(), config);
 
+    let app = comparison.ingress(app).await;
     let email = format!("srv_{suffix}@example.com");
     let (status, body) = call(
         &app,

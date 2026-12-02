@@ -87,6 +87,8 @@ async fn gateway_capacity_and_accounting() {
     };
     let stub = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let stub_url = format!("http://{}/v1", stub.local_addr().unwrap());
+    let comparison = crate::comparison::Comparison::new(&stub_url, None);
+    let stub_url = comparison.supplier(false);
     let stub_app = Router::new()
         .route("/v1/chat/completions", post(stream))
         .with_state(upstream.clone());
@@ -197,13 +199,9 @@ async fn gateway_capacity_and_accounting() {
         .unwrap();
     assert_eq!(key_count, (customers * keys_each) as i64);
     let provisioning_seconds = preparation.elapsed().as_secs_f64();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!(
-        "http://{}/v1/chat/completions",
-        listener.local_addr().unwrap()
-    );
-    let app = oxsum_server::app(db.clone(), config);
-    let server_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let app = oxsum_server::app(db.clone(), comparison.config(config));
+    let (base, server) = comparison.listen(app).await;
+    let endpoint = format!("{base}/v1/chat/completions");
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(90))
@@ -309,7 +307,7 @@ async fn gateway_capacity_and_accounting() {
     if let Ok(path) = std::env::var("SOAK_REPORT") {
         std::fs::write(path, serde_json::to_string_pretty(&report).unwrap()).unwrap();
     }
-    server_task.abort();
+    drop(server);
     stub_task.abort();
     assert_eq!(failures, 0, "unexpected response or incomplete stream");
     assert_eq!(operations.get::<i64, _>("n"), submitted as i64);

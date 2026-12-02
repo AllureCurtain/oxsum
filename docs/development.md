@@ -1938,3 +1938,7 @@ for topology, ports and channel setup. The runner sets the test-only
 ## External Agentgateway chat
 
 The pinned Agentgateway conformance runner also exercises the external processor against a real proxy, a local supplier and PostgreSQL. Set OXSUM_PROCESSOR_ADDR, OXSUM_PROCESSOR_SUPPLIER and OXSUM_PROCESSOR_TOKEN together to enable the processor on a development server. See the [processor configuration and run instructions](../examples/agentgateway/PROCESSOR.md).
+
+## Agentgateway and Rig evaluation
+
+Use `python3 scripts/gateway-comparison.py all --output /tmp/oxsum-gateway-comparison` with the development `DATABASE_URL`. The runner verifies the pinned binary and retains conformance logs, per-request latency samples and the capacity accounting report. Separate phases are `conformance`, `latency` and `capacity`. See [gateway comparison](../examples/agentgateway/COMPARISON.md) for `OXSUM_PROVIDER_ADAPTER` and `OXSUM_PROCESSOR_PROFILE`.

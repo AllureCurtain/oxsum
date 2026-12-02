@@ -699,6 +699,7 @@ fn price_list(suffix: &str) -> String {
 
 /// An app wired to a scripted upstream, one funded organization, and the handles to check it.
 struct World {
+    comparison_backup: Option<(String, Script)>,
     app: Router,
     tenants: Tenants,
     tenant_id: String,
@@ -859,6 +860,15 @@ async fn world_on_pool(url: &str, top_up: i64, protocol: &str, connections: u32)
     let secret = oxsum_core::SecretKey::from_bytes([7; 32]);
     let script = Script::default();
     let base_url = start_upstream(script.clone()).await;
+    let backup_script = Script::default();
+    let backup = if std::env::var_os("OXSUM_COMPARISON_CASE").is_some() {
+        Some(start_upstream(backup_script.clone()).await)
+    } else {
+        None
+    };
+    let comparison = crate::comparison::Comparison::new(&base_url, backup.as_deref());
+    let comparison_backup = backup.map(|_| (comparison.supplier(true), backup_script));
+    let base_url = comparison.supplier(false);
     let book = oxsum_core::PriceBook::from_json(&channel, &price_list(&suffix))
         .expect("the test's own prices parse");
     // The channel and its prices are rows, the way an operator's would be: the gateway reads the
@@ -886,10 +896,12 @@ async fn world_on_pool(url: &str, top_up: i64, protocol: &str, connections: u32)
     let config = Config::new(Signup::Open, None)
         .with_secret(secret)
         .with_admin_token(OPERATOR_TOKEN);
+    let config = comparison.config(config);
     oxsum_server::prepare(&db, &config)
         .await
         .expect("the deployment is prepared");
     let (app, billing, _metrics) = crate::support::app_with_billing(db, config);
+    let app = comparison.ingress(app).await;
     let tenants = Tenants::new(pool.clone());
 
     let (registration, key) = register(&app).await;
@@ -922,6 +934,7 @@ async fn world_on_pool(url: &str, top_up: i64, protocol: &str, connections: u32)
         .await;
     }
     World {
+        comparison_backup,
         app,
         tenants,
         tenant_id,
@@ -1162,8 +1175,12 @@ async fn aux_route(
     let db = Db::from_pool(world.pool.clone());
     let secret = oxsum_core::SecretKey::from_bytes([7; 32]);
     let channel = format!("aux-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
-    let script = Script::default();
-    let base_url = start_upstream(script.clone()).await;
+    let (base_url, script) = if let Some(backup) = &world.comparison_backup {
+        backup.clone()
+    } else {
+        let script = Script::default();
+        (start_upstream(script.clone()).await, script)
+    };
     db.set_channel_pool_policy(
         &channel,
         &base_url,
@@ -3829,16 +3846,10 @@ async fn a_streamed_answer_reports_its_charge_in_a_trailer() {
         },
     );
 
-    let response = chat(
-        &world.app,
-        &world.key,
-        json!({
-            "model": world.model("stream"),
-            "messages": [{"role": "user", "content": "hi"}],
-            "stream": true,
-        }),
-    )
-    .await;
+    let response = world.app.clone().oneshot(Request::post("/v1/chat/completions")
+        .header("authorization", format!("Bearer {}", world.key))
+        .header("content-type","application/json").header("te","trailers")
+        .body(Body::from(json!({"model":world.model("stream"),"messages":[{"role":"user","content":"hi"}],"stream":true}).to_string())).unwrap()).await.unwrap();
     let freeze = expected_freeze(None);
     assert_eq!(
         response
@@ -4606,8 +4617,12 @@ async fn second_route(world: &World, model: &str, protocol: &str, weight: i64) -
     let db = Db::from_pool(world.pool.clone());
     let secret = oxsum_core::SecretKey::from_bytes([7; 32]);
     let channel = format!("backup-{}", world.suffix);
-    let script = Script::default();
-    let base_url = start_upstream(script.clone()).await;
+    let (base_url, script) = if let Some(backup) = &world.comparison_backup {
+        backup.clone()
+    } else {
+        let script = Script::default();
+        (start_upstream(script.clone()).await, script)
+    };
     db.set_channel_pool_policy(
         &channel,
         &base_url,
@@ -5692,4 +5707,60 @@ async fn the_seal_check_covers_every_credential_in_the_pool() {
         matches!(error, oxsum_core::WalletError::Misconfigured(_)),
         "got {error:?}"
     );
+}
+
+/// Warm, serial HTTP completion latency with a per-customer financial oracle.
+#[tokio::test]
+#[ignore = "run through scripts/agentgateway.py compare"]
+async fn comparison_latency() {
+    assert!(std::env::var_os("OXSUM_COMPARISON_CASE").is_some());
+    let url = oxsum_testkit::suite_url!().expect("comparison needs PostgreSQL");
+    let world = world_for(&url, 1_000_000, "openai").await;
+    world.answers(
+        "ok",
+        Answer::Completion {
+            usage: Some((10, 2)),
+        },
+    );
+    world.answers(
+        "stream",
+        Answer::Stream {
+            usage: true,
+            terminated: true,
+        },
+    );
+    for stream in [false, true] {
+        let mut samples = Vec::new();
+        let model = world.model(if stream { "stream" } else { "ok" });
+        let mut body = simple(&model);
+        body["stream"] = json!(stream);
+        for i in 0..15 {
+            let start = std::time::Instant::now();
+            let response = chat(&world.app, &world.key, body.clone()).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let id = request_id(&response);
+            let reply = text_of(response).await;
+            let elapsed = start.elapsed().as_micros();
+            if stream {
+                assert_eq!(reply.matches("[DONE]").count(), 1);
+            } else {
+                assert_eq!(
+                    serde_json::from_str::<Value>(&reply).unwrap()["choices"][0]["message"]["content"],
+                    "Hello there"
+                );
+            }
+            assert_eq!(world.settlement(&id).await.unwrap()["charged"], 12);
+            if i >= 5 {
+                samples.push(elapsed);
+            }
+        }
+        eprintln!(
+            "comparison_samples {}",
+            json!({"stream":stream,"us":samples})
+        );
+    }
+    assert_eq!(world.script.seen().len(), 30);
+    let wallet = world.wallet().await;
+    assert_eq!(wallet.reserved().await.unwrap(), 0);
+    assert_eq!(wallet.settled().await.unwrap(), 1_000_000 - 30 * 12);
 }

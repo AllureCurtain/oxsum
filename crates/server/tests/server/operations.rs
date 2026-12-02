@@ -242,6 +242,8 @@ async fn world(url: &str, top_up: i64) -> World {
     let secret = SecretKey::from_bytes([7; 32]);
     let script = Script::default();
     let base_url = start_upstream(script.clone()).await;
+    let comparison = crate::comparison::Comparison::new(&base_url, None);
+    let base_url = comparison.supplier(false);
     let chat_channel = format!("chat-{suffix}");
     for (channel, protocol, model, price) in [
         (
@@ -305,10 +307,12 @@ async fn world(url: &str, top_up: i64) -> World {
         .with_secret(secret)
         .with_admin_token(OPERATOR_TOKEN)
         .with_head_signing_seed([8; 32]);
+    let config = comparison.config(config);
     oxsum_server::prepare(&db, &config)
         .await
         .expect("the deployment is prepared");
     let (app, billing, _metrics) = crate::support::app_with_billing(db.clone(), config);
+    let app = comparison.ingress(app).await;
     let (registration, key) = register(&app).await;
     let session = crate::support::login(
         &app,
@@ -2762,7 +2766,7 @@ async fn legacy_whole_and_stream_withhold_success_when_settlement_rolls_back() {
 }
 
 #[path = "operations_agentgateway.rs"]
-mod agentgateway;
+pub(crate) mod agentgateway;
 
 /// A separately built Rig application uses customer credentials against a real HTTP listener.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
