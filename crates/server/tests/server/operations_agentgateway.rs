@@ -28,13 +28,34 @@ struct Relay {
 
 impl Relay {
     async fn attach(world: &World) -> Self {
+        let relay = Self::start(world, serde_json::from_str(CONFIG).unwrap()).await;
+        world
+            .db
+            .set_channel_pool_policy(
+                &world.chat_channel,
+                &relay.base_url,
+                Some(&["upstream-secret".to_owned()]),
+                "openai",
+                &SecretKey::from_bytes([7; 32]),
+                Some(&ProviderDestinationPolicy {
+                    network: ProviderNetwork::Internal,
+                    allowed_ips: vec![std::net::Ipv4Addr::LOCALHOST.into()],
+                }),
+            )
+            .await
+            .unwrap();
+        *world.script.admission_probe.lock().unwrap() =
+            Some((world.pool.clone(), world.organization_id));
+        relay
+    }
+
+    async fn start(world: &World, mut config: Value) -> Self {
         let binary = std::env::var_os("OXSUM_AGENTGATEWAY_BIN")
             .expect("run python3 scripts/agentgateway.py test with DATABASE_URL set");
         let directory = std::env::temp_dir().join(format!("oxsum-agentgateway-{}", Uuid::new_v4()));
         fs::create_dir(&directory).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let mut config: Value = serde_json::from_str(CONFIG).unwrap();
         config["gateways"]["default"]["port"] = json!(port);
         for name in ["adminAddr", "statsAddr", "readinessAddr"] {
             config["config"][name] = json!("127.0.0.1:0");
@@ -87,23 +108,6 @@ impl Relay {
         })
         .await
         .unwrap_or_else(|_| panic!("Agentgateway did not start: {}", relay.log()));
-        world
-            .db
-            .set_channel_pool_policy(
-                &world.chat_channel,
-                &relay.base_url,
-                Some(&["upstream-secret".to_owned()]),
-                "openai",
-                &SecretKey::from_bytes([7; 32]),
-                Some(&ProviderDestinationPolicy {
-                    network: ProviderNetwork::Internal,
-                    allowed_ips: vec![std::net::Ipv4Addr::LOCALHOST.into()],
-                }),
-            )
-            .await
-            .unwrap();
-        *world.script.admission_probe.lock().unwrap() =
-            Some((world.pool.clone(), world.organization_id));
         relay
     }
 
@@ -448,3 +452,6 @@ async fn whole_success_waits_for_settlement_and_failed_closure_recovers() {
 async fn sse_success_waits_for_settlement_and_failed_closure_recovers() {
     settlement_failure(true).await;
 }
+
+#[path = "operations_processor.rs"]
+mod processor;
