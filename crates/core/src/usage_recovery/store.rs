@@ -96,7 +96,7 @@ impl Db {
             return Err(conflict());
         }
         let attempt = Uuid::new_v4();
-        sqlx::query("INSERT INTO oxsum.request_attempts(attempt_id,operation_id,channel,credential_id) VALUES($1,$2,$3,$4)").bind(attempt).bind(operation).bind(&route.channel).bind(dispatch.credential_id).execute(tx.connection()).await?;
+        sqlx::query("INSERT INTO oxsum.request_attempts(attempt_id,operation_id,channel,credential_id,upstream_model,protocol) VALUES($1,$2,$3,$4,$5,$6)").bind(attempt).bind(operation).bind(&route.channel).bind(dispatch.credential_id).bind(route.upstream_model.as_deref().unwrap_or(&route.model)).bind(&dispatch.serving.protocol).execute(tx.connection()).await?;
         let lookup = dispatch.stored
             && dispatch.serving.base_url.trim_end_matches('/') == "https://api.openai.com/v1";
         sqlx::query("INSERT INTO oxsum.usage_recovery_attempts(attempt_id,operation_id,route_index,channel_id,credential_id,base_url,configuration_updated_at,credential_configuration,destination_policy,supplier_price,lookup_supported,experiment) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)").bind(attempt).bind(operation).bind(dispatch.route_index as i64).bind(route.channel_id).bind(dispatch.credential_id).bind(&dispatch.serving.base_url).bind(dispatch.serving.configuration_updated_at).bind(&dispatch.serving.credential_configuration).bind(serde_json::to_value(policy).map_err(crate::error::invalid)?).bind(serde_json::to_value(&dispatch.serving.price).map_err(crate::error::invalid)?).bind(lookup).bind(dispatch.experiment.map(serde_json::to_value).transpose().map_err(crate::error::invalid)?).execute(tx.connection()).await?;

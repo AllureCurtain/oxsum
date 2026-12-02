@@ -1944,3 +1944,9 @@ The pinned Agentgateway conformance runner also exercises the external processor
 ## Agentgateway and Rig evaluation
 
 Use `python3 scripts/gateway-comparison.py all --output /tmp/oxsum-gateway-comparison` with the development `DATABASE_URL`. The runner verifies the pinned binary and retains conformance logs, per-request latency samples and the capacity accounting report. Separate phases are `conformance`, `latency` and `capacity`. See [gateway comparison](../examples/agentgateway/COMPARISON.md) for `OXSUM_PROVIDER_ADAPTER` and `OXSUM_PROCESSOR_PROFILE`.
+
+## Chat relay evaluation (#1302)
+
+`OXSUM_CHAT_RELAY` is `false` by default; set it to `true` for Chat-to-Messages translation under legacy billing terms. Apply migration 0151 through `--migrate-only` before starting the new binary. The new alias key is `(alias, channel_id)`; a database with shared aliases cannot be used by an older binary without first removing all but one mapping per public name. Use a separate evaluation database for comparison branches.
+
+Run `cargo nextest run -p oxsum-server --test server -E 'test(/^chat_relay::native/)'` against the development PostgreSQL cluster. Install the pinned proxy with `python3 scripts/agentgateway.py install`, set `OXSUM_AGENTGATEWAY_BIN` to its reported path, then run the ignored combined test with `--run-ignored only -E 'test(/^chat_relay::combined/)'`. The ignored `chat_relay::matched_stream_latency` test writes its measured JSON to `OXSUM_RELAY_REPORT` when set.

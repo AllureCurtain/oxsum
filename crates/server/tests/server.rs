@@ -78,6 +78,8 @@ mod cache;
 mod capacity;
 #[path = "server/chat_flow.rs"]
 mod chat_flow;
+#[path = "server/chat_relay.rs"]
+mod chat_relay;
 #[path = "server/checkout_routes.rs"]
 mod checkout_routes;
 #[path = "server/comparison.rs"]

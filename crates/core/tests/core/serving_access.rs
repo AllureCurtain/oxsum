@@ -219,3 +219,86 @@ async fn revoked_foreign_expired_and_missing_keys_fail_closed() {
         Err(WalletError::Unauthenticated)
     ));
 }
+
+#[tokio::test]
+async fn shared_alias_filters_each_target_before_opening_credentials() {
+    let Some(db) = fixture().await else {
+        return;
+    };
+    let customer = customer(&db).await;
+    let secret = SecretKey::from_bytes([1; 32]);
+    let suffix = Uuid::new_v4().simple().to_string()[..12].to_owned();
+    let public = format!("public-{suffix}");
+    let target = format!("allowed-{suffix}");
+    let denied = format!("denied-{suffix}");
+    for (name, model, key) in [
+        (&target, &target, secret.clone()),
+        (&denied, &denied, SecretKey::from_bytes([2; 32])),
+    ] {
+        db.set_channel(
+            name,
+            "https://provider.example/v1",
+            "fixture-key",
+            "openai",
+            &key,
+        )
+        .await
+        .unwrap();
+        db.append_price(name, model, price(), 100).await.unwrap();
+        db.create_alias(name, &public, model).await.unwrap();
+    }
+    let key = db
+        .create_key(
+            customer.organization.id,
+            None,
+            None,
+            None,
+            KeyConstraints {
+                model_allowlist: Some(vec![public.clone(), target.clone()]),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let access = db
+        .serving_access(customer.organization.id, Some(key.key.id))
+        .await
+        .unwrap();
+    let (routes, summary) = db
+        .servings_named_for_access(&public, &secret, &access)
+        .await
+        .unwrap();
+    assert!(summary.is_none());
+    assert_eq!(routes.len(), 1);
+    assert_eq!(routes[0].upstream_model.as_deref(), Some(target.as_str()));
+    let catalog = db.catalog_for_access(&access).await.unwrap();
+    assert_eq!(
+        catalog.iter().filter(|route| route.model == public).count(),
+        1
+    );
+    // A key granted only the public name cannot acquire either hidden target.
+    let key = db
+        .create_key(
+            customer.organization.id,
+            None,
+            None,
+            None,
+            KeyConstraints {
+                model_allowlist: Some(vec![public.clone()]),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let access = db
+        .serving_access(customer.organization.id, Some(key.key.id))
+        .await
+        .unwrap();
+    assert!(
+        db.servings_named_for_access(&public, &secret, &access)
+            .await
+            .unwrap()
+            .0
+            .is_empty()
+    );
+}

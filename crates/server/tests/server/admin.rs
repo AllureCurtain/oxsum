@@ -2859,8 +2859,8 @@ async fn an_alias_renames_a_channels_upstream_model() {
     assert_eq!(listed[0]["alias"], alias.as_str());
     assert_eq!(listed[0]["upstreamModel"], upstream.as_str());
 
-    // One name, one route set: the same alias on the other channel conflicts,
-    // and so does a name another channel serves directly.
+    // Another channel in this Business may share the public name.
+    // Direct-name collisions remain conflicts.
     let (status, body) = call(
         &app,
         "POST",
@@ -2868,7 +2868,15 @@ async fn an_alias_renames_a_channels_upstream_model() {
         Some(json!({"alias": alias, "upstreamModel": upstream})),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, _) = call(
+        &app,
+        "DELETE",
+        &format!("/api/v1/admin/channels/{other}/aliases/{alias}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
     let (status, body) = call(
         &app,
         "POST",

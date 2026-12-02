@@ -197,8 +197,9 @@ Each conditional rule replaces the complete set, including supplier costs;
 the server refuses equally specific overlapping matches. Switching a mode
 requires reviewing its output price and maximum for every set.
 
-**Add alias** binds a unique public name to a non-event model already served
-on that channel. Changing the mapping requires explicit removal and addition;
+**Add alias** binds a public name to a non-event model already served
+on that channel. The same Business can map the public name on several channels,
+with one supplier target per channel. Changing the mapping requires explicit removal and addition;
 the removal confirmation names the affected alias. **Fallback order** loads
 its existing chain before editing. Enter up to sixteen distinct model or alias
 names, one per line in order, or leave empty to clear. Saving requires business
@@ -2343,3 +2344,7 @@ For exact claims and limitations see [proofs](proofs.md).
 ## External Agentgateway chat
 
 For a business that supplies an Agentgateway URL, point the chat client at its /v1 base, select the published model and use your usual consumption key. Look up the resulting charge using the oxsum request ID. See the [processor configuration and run instructions](../examples/agentgateway/PROCESSOR.md).
+
+## Offer one Chat model through OpenAI and Anthropic (#1302)
+
+On an evaluation deployment with `OXSUM_CHAT_RELAY=true`, open Business → Channels, configure both channels, add each supplier model and map the same public alias on both. Publish the alias's retail terms in Prices and assign the book to the customer. Grant the key the alias and both supplier model names; use its channel group to restrict eligible suppliers. The customer uses a single OpenAI Chat base URL and the public alias, then checks Requests and Bills. The owner opens Business → Customers and searches the exact request ID in Charge receipt to inspect the actual channels, upstream models, protocols, attempts and original usage. The customer-safe receipt shows the pinned sale terms and charge arithmetic; supplier diagnostics stay outside its readable export. The [walkthrough](../examples/agentgateway/CHAT-RELAY.md) covers channel selection, reproductions and unsupported options.

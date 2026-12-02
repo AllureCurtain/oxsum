@@ -276,6 +276,10 @@ pub struct OperationAttempt {
     pub operation_id: Uuid,
     /// The channel's name, denormalized.
     pub channel: String,
+    /// Supplier model pinned before gateway dispatch; absent on older attempts.
+    pub upstream_model: Option<String>,
+    /// Supplier protocol pinned before gateway dispatch.
+    pub protocol: Option<String>,
     /// The credential the routing layer picked inside the channel's pool.
     pub credential_id: Option<Uuid>,
     /// Upstream's own request/task id, when it gave one back.
@@ -337,6 +341,8 @@ fn operation_from_row(row: &sqlx::postgres::PgRow) -> Result<RequestOperation, W
 
 fn attempt_from_row(row: &sqlx::postgres::PgRow) -> Result<OperationAttempt, WalletError> {
     Ok(OperationAttempt {
+        upstream_model: row.try_get("upstream_model")?,
+        protocol: row.try_get("protocol")?,
         attempt_id: row.try_get("attempt_id")?,
         operation_id: row.try_get("operation_id")?,
         channel: row.try_get("channel")?,
@@ -688,6 +694,35 @@ impl Db {
         .map_err(Into::into)
     }
 
+    /// Records a gateway attempt and its immutable supplier identity before dispatch.
+    ///
+    /// # Errors
+    ///
+    /// Storage failures surface as [`WalletError`]; callers must not dispatch
+    /// without the audit row.
+    pub async fn record_gateway_attempt(
+        &self,
+        operation_id: Uuid,
+        channel: &str,
+        credential_id: Uuid,
+        upstream_model: &str,
+        protocol: &str,
+    ) -> Result<Uuid, WalletError> {
+        sqlx::query_scalar(
+            "INSERT INTO oxsum.request_attempts \
+             (operation_id, channel, credential_id, upstream_model, protocol) \
+             VALUES ($1, $2, $3, $4, $5) RETURNING attempt_id",
+        )
+        .bind(operation_id)
+        .bind(channel)
+        .bind(credential_id)
+        .bind(upstream_model)
+        .bind(protocol)
+        .fetch_one(self.pool())
+        .await
+        .map_err(Into::into)
+    }
+
     /// Completes an attempt: the terminal status, the usage it reported when
     /// it answered, or the refusal's message when it did not. The winning
     /// attempt's `usage_json` is what the settle prices from; a refused
@@ -783,7 +818,7 @@ impl Db {
     ) -> Result<Vec<OperationAttempt>, WalletError> {
         let rows = sqlx::query(
             "SELECT attempt_id, operation_id, channel, credential_id, external_id, \
-                    status, usage_json, error, started_at, completed_at \
+                    upstream_model, protocol, status, usage_json, error, started_at, completed_at \
              FROM oxsum.request_attempts \
              WHERE operation_id = $1 ORDER BY started_at",
         )

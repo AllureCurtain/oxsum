@@ -15,7 +15,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
 PIN = json.loads((ROOT / "examples/agentgateway/version.json").read_text())
-FILTER = "test(/^operations::agentgateway::/)"
+FILTER = "(test(/^operations::agentgateway::/) or test(=chat_relay::combined_operator_to_bill_cross_protocol_conformance))"
 RIG_TEST = "test(=operations::agentgateway::processor::rig_client_through_external_processor)"
 
 

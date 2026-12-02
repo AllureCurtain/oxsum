@@ -855,7 +855,7 @@ async fn apply_channel_change(
                     "weight must be between 1 and 1000".into(),
                 ));
             }
-            let claimed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.model_aliases WHERE alias=$1 AND channel_id<>$2)").bind(model).bind(id).fetch_one(tx.connection()).await?;
+            let claimed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.model_aliases WHERE alias=$1 AND channel_id<>$2) AND NOT EXISTS(SELECT 1 FROM oxsum.model_aliases WHERE alias=$1 AND channel_id=$2)").bind(model).bind(id).fetch_one(tx.connection()).await?;
             if claimed {
                 return Err(WalletError::Conflict(
                     "model name is already an alias on another channel".into(),
@@ -875,12 +875,7 @@ async fn apply_channel_change(
                     "alias target must be served on this channel".into(),
                 ));
             }
-            let claimed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.model_aliases WHERE alias=$1) OR EXISTS(SELECT 1 FROM oxsum.channel_prices WHERE model=$1 AND channel_id<>$2)").bind(alias).bind(id).fetch_one(tx.connection()).await?;
-            if claimed {
-                return Err(WalletError::Conflict(
-                    "alias name is already claimed".into(),
-                ));
-            }
+            Db::check_alias_available(tx.connection(), id, alias).await?;
             sqlx::query(
                 "INSERT INTO oxsum.model_aliases(alias,channel_id,upstream_model) VALUES($1,$2,$3)",
             )

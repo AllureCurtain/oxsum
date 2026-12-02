@@ -2318,7 +2318,7 @@
       "removeAlias": "删除别名",
       "aliasName": "公开别名",
       "aliasTarget": "上游模型",
-      "aliasHelp": "选择当前渠道已提供的非 event 模型。名称必须唯一；修改映射需要明确删除后重新添加别名。",
+      "aliasHelp": "Choose a non-event model already served by this channel. Reuse a public alias on other channels in this Business to offer one model through multiple providers. Changing this channel's mapping requires removing and adding it.",
       "removeHelp": "从 {{channel}} 删除 {{alias}}？后续使用该别名的请求可能失败，已受理请求仍使用其固定路由。",
       "noAliases": "该渠道尚无别名。",
       "fallbacks": "备用顺序",

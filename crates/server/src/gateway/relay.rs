@@ -467,7 +467,14 @@ impl Turn {
         }
     }
 
-    /// How many upstream calls the turn made — recorded on the settlement
+    /// Select the winning supplier's usage parser before consuming response bytes.
+    pub(super) fn note_adapter(&mut self, adapter: &'static dyn UsageAdapter) {
+        if let Some(plan) = self.plan.as_mut() {
+            plan.adapter = adapter;
+        }
+    }
+
+    /// How many upstream calls the turn made, recorded on the settlement
     /// description and the usage row.
     pub fn note_attempts(&mut self, attempts: i64) {
         if let Some(plan) = self.plan.as_mut() {
@@ -1565,14 +1572,11 @@ impl Plan {
 /// a quarter of the lease itself, so one missed tick never lapses it.
 const HEARTBEAT_SECS: u64 = 15;
 
-/// Relays `upstream` to the client and settles the turn when the stream ends.
-///
-/// The items are `Frame`s rather than bare bytes so the settlement can ride the wire as an
-/// HTTP trailer: the response head went out before the turn's cost was known, and the
-/// trailer is the one channel left that does not touch the OpenAI stream's own format.
-pub fn stream(
+/// Translate output when requested while metering only original supplier events.
+pub(super) fn stream_with_bridge(
     mut turn: Turn,
     mut upstream: reqwest::Response,
+    bridge_model: Option<String>,
 ) -> impl Stream<Item = Result<Frame<Bytes>, std::io::Error>> + Send + 'static {
     // The heartbeat starts with the stream and runs until the settle CAS ends
     // it — `heartbeat` returns `false` on a terminal or lost lease, which is
@@ -1587,6 +1591,7 @@ pub fn stream(
             return;
         }
         let Some(adapter) = turn.plan.as_ref().map(|plan| plan.adapter) else { return; };
+        let mut bridge = bridge_model.as_deref().map(super::chat_bridge::Stream::new);
         let mut events = super::success_tail::Events::default();
         let mut tail = super::success_tail::Tail::default();
         let mut terminated = false;
@@ -1601,9 +1606,29 @@ pub fn stream(
                             Ok(None) => continue,
                             Err(reason) => { failure = Some(reason); break 'read; }
                         };
-                        terminated |= turn.observe(&event);
-                        match tail.forward(&event, super::success_tail::success(&event, adapter)) {
-                            Ok(true) => yield Ok(Frame::data(event)),
+                        let success = super::success_tail::success(&event, adapter);
+                        let output = if let Some(bridge) = bridge.as_mut() {
+                            match bridge.event(&event) {
+                                Ok(output) => output,
+                                Err(reason) => { failure = Some(reason); break 'read; }
+                            }
+                        } else { event.clone() };
+                        if bridge.is_some() {
+                            let payload = String::from_utf8_lossy(&event).lines()
+                                .filter_map(|line| line.strip_prefix("data:").map(str::trim))
+                                .collect::<Vec<_>>().join("\n");
+                            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&payload) {
+                                terminated |= turn.observe(format!("data: {value}\n\n").as_bytes());
+                                if let Some(id) = value.pointer("/message/id").and_then(serde_json::Value::as_str) {
+                                    turn.note_attempt_external(id.to_owned());
+                                }
+                            }
+                        } else {
+                            terminated |= turn.observe(&event);
+                        }
+                        match tail.forward(&output, success) {
+                            Ok(true) if !output.is_empty() => yield Ok(Frame::data(output)),
+                            Ok(true) => {},
                             Ok(false) => {},
                             Err(reason) => { failure = Some(reason); break 'read; }
                         }
@@ -1620,6 +1645,9 @@ pub fn stream(
             }
         }
         drop(upstream);
+        if bridge.as_ref().is_some_and(|bridge| !bridge.complete()) && failure.is_none() {
+            failure = Some("anthropic_stream_incomplete");
+        }
         if failure.is_none() { turn.note_upstream_end(); }
         turn.evaluate_response_guardrails().await;
         let closing_frame = turn.closing_frame();

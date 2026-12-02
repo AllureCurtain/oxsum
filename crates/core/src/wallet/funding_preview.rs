@@ -93,15 +93,12 @@ impl Wallet {
         let access = db
             .serving_access_in(tx, organization.id, Some(key_id))
             .await?;
-        let alias =
-            sqlx::query("SELECT channel_id,upstream_model FROM oxsum.model_aliases WHERE alias=$1")
-                .bind(model)
-                .fetch_optional(tx.connection())
-                .await?;
-        let upstream = alias
-            .as_ref()
-            .map(|row| row.try_get::<String, _>("upstream_model"))
-            .transpose()?;
+        let aliases: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT channel_id,upstream_model FROM oxsum.model_aliases WHERE alias=$1",
+        )
+        .bind(model)
+        .fetch_all(tx.connection())
+        .await?;
         let mut result = GatewayFundingPreview {
             allowed: false,
             reason: None,
@@ -110,17 +107,30 @@ impl Wallet {
             wallet_minor: bound_minor,
             quota_state: "none",
         };
-        if !access.allows_path(model, upstream.as_deref())
-            || alias
-                .as_ref()
-                .is_some_and(|row| !access.allows_channel(row.get("channel_id")))
-        {
+        let candidates = if aliases.is_empty() {
+            if access.allows_path(model, None) {
+                vec![(None, None)]
+            } else {
+                Vec::new()
+            }
+        } else {
+            aliases
+                .into_iter()
+                .filter(|(channel, upstream)| {
+                    access.allows_channel(*channel) && access.allows_path(model, Some(upstream))
+                })
+                .map(|(channel, upstream)| (Some(channel), Some(upstream)))
+                .collect()
+        };
+        if candidates.is_empty() {
             result.reason = Some("modelNotAllowed");
             return Ok(result);
         }
-        // An alias uses its own price when present, otherwise its target price.
-        // Only a configured permitted route counts; provider health is not probed.
-        let route: bool = sqlx::query_scalar(
+        // Any permitted alias target may fund this request. Inspect every
+        // mapping without opening credentials; each alias price shadows its target.
+        let mut route = false;
+        for (channel, upstream) in candidates {
+            let available: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM oxsum.channel_prices p JOIN oxsum.channels c USING(channel_id) \
              WHERE c.business_id=$1 AND c.channel_id=ANY($2) \
              AND ($3::uuid IS NULL OR c.channel_id=$3) AND p.model=ANY($4) \
@@ -128,10 +138,15 @@ impl Wallet {
              AND ($3 IS NULL OR p.model=$5 OR NOT EXISTS(SELECT 1 FROM oxsum.channel_prices own WHERE own.channel_id=p.channel_id AND own.model=$5)) \
              AND p.version=(SELECT MAX(v.version) FROM oxsum.channel_prices v WHERE v.channel_id=p.channel_id AND v.model=p.model))",
         ).bind(access.business_id).bind(access.channel_ids())
-            .bind(alias.as_ref().map(|row| row.get::<Uuid,_>("channel_id")))
+            .bind(channel)
             .bind([Some(model),upstream.as_deref()].into_iter().flatten().collect::<Vec<_>>())
             .bind(model)
             .fetch_one(tx.connection()).await?;
+            if available {
+                route = true;
+                break;
+            }
+        }
         if !route {
             result.reason = Some("modelUnavailable");
             return Ok(result);

@@ -7224,7 +7224,7 @@ export interface paths {
         };
         /**
          * Find a charge across the Business's customers by exact ID
-         * @description Requires CustomersRead. Searches durable operation and ledger identities within the Business. Reused provider IDs refuse with 409; no current prices or request analytics are needed.
+         * @description Requires CustomersRead. Searches durable operation and ledger identities within the Business. Reused provider IDs refuse with 409; no current prices or request analytics are needed. Owners additionally receive supplierAttempts with pinned route identities and original usage observations, separate from the customer-safe receipt.
          */
         get: {
             parameters: {
@@ -7249,6 +7249,8 @@ export interface paths {
                                 organizationId: string;
                                 customerName: string;
                                 receipt: components["schemas"]["ChargeReceipt"];
+                                /** @description Owner-only supplier audit, absent for other staff roles and customer reads. */
+                                supplierAttempts?: components["schemas"]["BusinessSupplierAttempt"][];
                             };
                         };
                     };
@@ -14469,12 +14471,13 @@ export interface paths {
         /**
          * Claim an alias for a channel
          * @description Callers write `alias` on every surface the channel speaks; the gateway
-         *     forwards `upstreamModel` instead (issue #286). An alias is a rename, not
-         *     a routing layer — the name resolves to this one channel.
+         *     forwards `upstreamModel` instead (issue #286). Each alias mapping pins
+         *     one supplier target. The same Business may publish the alias on multiple
+         *     channels, each with its own upstream model. Each selected target must
+         *     be allowed by the customer's and key's model grants and any mandate.
          *
-         *     One name answers one route set: a name already claimed as an alias on
-         *     any channel, or spelled as a direct model name on a different channel,
-         *     is a `409`. The alias's own price row wins over the upstream model's on
+         *     A duplicate mapping on this channel, an alias owned by a different
+         *     Business, or a direct model on an unrelated channel is a `409`. The alias's own price row wins over the upstream model's on
          *     this channel, so a public name can be priced differently; an alias with
          *     no price of its own bills at the upstream model's.
          */
@@ -18273,6 +18276,17 @@ export interface paths {
          *     cannot return more than the freeze was computed for and its usage arrives in the final chunk.
          *     The request settles against that usage, capped at the freeze.
          *
+         *     With OXSUM_CHAT_RELAY=true, this endpoint also serves authorized Anthropic
+         *     channels under legacy billing terms. oxsum translates text, system messages,
+         *     function tools, tool results, temperature, top_p, stop and output limits.
+         *     Unsupported options are refused with 400 before reservation or dispatch when
+         *     an eligible route needs translation. Each supplier call is one attempt in
+         *     the same operation. Original Anthropic usage remains billing evidence;
+         *     translated Chat usage is a client representation. Success requires
+         *     message_stop and confirmed settlement. Interruption emits an error without
+         *     [DONE]. Provider-reported text policies and semantic caching are not enabled
+         *     for translated calls. Protocol-native endpoints remain available.
+         *
          *     A complete synchronous success requires confirmed durable financial closure,
          *     including a valid zero charge. If closure is pending or cannot be confirmed,
          *     the gateway returns 503 SETTLEMENT_UNCONFIRMED with the same request ID.
@@ -21472,7 +21486,7 @@ export interface components {
         };
         /** @description an alias claim (issue #286): the public name callers write, and the upstream model the channel relays it as */
         AliasRequest: {
-            /** @description the public name; unique across channels — a name another channel serves directly is a conflict */
+            /** @description the public name; unique per channel, shareable across channels of the same Business; direct-name collisions remain conflicts */
             alias: string;
             /** @description the model the channel actually serves, forwarded upstream in place of the alias */
             upstreamModel: string;
@@ -22673,12 +22687,28 @@ export interface components {
             actorId: string;
             createdAt: string;
         };
+        BusinessSupplierAttempt: {
+            /** Format: uuid */
+            attemptId: string;
+            channel: string;
+            /** @description Supplier model pinned before dispatch; null for historical attempts. */
+            upstreamModel: string | null;
+            /** @description Supplier wire pinned before dispatch; null for historical attempts. */
+            protocol: string | null;
+            status: string;
+            /** @description Original supplier usage observations or explicit estimate evidence; never translated Chat counters. */
+            usageJson: Record<string, never> | null;
+        };
         /** @description One upstream try inside an operation (issue #601): a failover or fallback makes several — one `answered` attempt carries the usage the settlement charged, the `refused`/`unreachable` ones are the audit of what was tried first. */
         OperationAttempt: {
             /** Format: uuid */
             attemptId: string;
             /** @description the channel this try went to */
             channel: string;
+            /** @description Supplier model pinned before gateway dispatch; absent on historical or non-gateway attempts. */
+            upstreamModel?: string;
+            /** @description Supplier wire protocol pinned before gateway dispatch; independent of later channel edits. */
+            protocol?: string;
             /**
              * Format: uuid
              * @description the upstream credential the try spent

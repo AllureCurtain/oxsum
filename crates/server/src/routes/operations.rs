@@ -117,6 +117,10 @@ impl OperationRes {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct OperationAttemptRes {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    upstream_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    protocol: Option<String>,
     attempt_id: Uuid,
     channel: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -156,6 +160,8 @@ pub(crate) struct OperationDetailRes {
 
 fn attempt_res(attempt: &oxsum_core::OperationAttempt) -> OperationAttemptRes {
     OperationAttemptRes {
+        upstream_model: attempt.upstream_model.clone(),
+        protocol: attempt.protocol.clone(),
         attempt_id: attempt.attempt_id,
         channel: attempt.channel.clone(),
         credential_id: attempt.credential_id,

@@ -1369,3 +1369,9 @@ reported correctness, screening and review gates finish.
 ## Agentgateway and Rig evaluation
 
 The evaluation branch places Agentgateway on customer ingress and on a loopback supplier relay. The external processor uses the authenticated gateway router. Each allowed retry uses the selected channel and a new durable attempt. The task worker keeps its pinned supplier endpoint. Rig can encode synchronous provider requests within the existing checked transport. See [gateway comparison](../examples/agentgateway/COMPARISON.md).
+
+## Optional cross-protocol Chat relay (#1302)
+
+Channel aliases now resolve to a set of `Serving` records with independent pinned upstream models. Credential opening follows customer/key/channel/target filtering; mandates narrow the same candidates. The HTTP gateway owns the bounded Chat-to-Messages mapping in `gateway/chat_bridge.rs`. The selected supplier dialect controls path, authentication, optional Rig encoding and raw usage parsing. The relay feeds original SSE events to the supplier adapter, then translates only client output. Agentgateway remains transport-only. Retail price snapshots, reservation, attempts, settlement and recovery retain their existing owners. Translated responses bypass semantic cache and explicitly accepted provider-reported text terms are rejected before dispatch.
+
+Gateway attempts pin `upstreamModel` and `protocol` before dispatch. The Business-wide charge lookup additionally returns owner-only `supplierAttempts`, separate from the customer-safe financial receipt and its export. Historical attempts may lack these fields. Shared-alias funding previews consider all authorized targets.

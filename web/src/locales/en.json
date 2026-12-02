@@ -2318,7 +2318,7 @@
       "removeAlias": "Remove alias",
       "aliasName": "Public alias",
       "aliasTarget": "Upstream model",
-      "aliasHelp": "Choose a non-event model already served by this channel. Names must be unique; changing a mapping requires explicitly removing and adding the alias.",
+      "aliasHelp": "Choose a non-event model already served by this channel. Reuse a public alias on other channels in this Business to offer one model through multiple providers. Changing this channel's mapping requires removing and adding it.",
       "removeHelp": "Remove {{alias}} from {{channel}}? New calls using it may fail. Existing admitted calls retain their pinned route.",
       "noAliases": "No aliases on this channel.",
       "fallbacks": "Fallback order",
