@@ -22,14 +22,14 @@ static QUEUES: LazyLock<Mutex<QueueMap>> = LazyLock::new(Mutex::default);
 const QUEUE_CAPACITY: usize = 256;
 const QUEUE_WAIT: Duration = Duration::from_secs(5);
 
-pub(super) struct CustomerPermit {
+pub(crate) struct CustomerPermit {
     pub(super) customer: Uuid,
     _queue: Arc<Queue>,
     _capacity: OwnedSemaphorePermit,
     _serial: OwnedSemaphorePermit,
 }
 
-pub(super) async fn acquire(pool: &PgPool, customer: Uuid) -> Result<CustomerPermit, sqlx::Error> {
+pub(crate) async fn acquire(pool: &PgPool, customer: Uuid) -> Result<CustomerPermit, sqlx::Error> {
     let queue = queue(pool, customer);
     let capacity = queue
         .capacity

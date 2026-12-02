@@ -1486,11 +1486,8 @@ impl Plan {
         };
         if settled {
             crate::baseline::record("settled", &self.request, None);
-            // The request-log row (issue #505): the operational record a
-            // billing dispute reads. Post-settlement and non-blocking — a
-            // logging failure is traced and dropped, never a failed
-            // request, so it rides beside the settle but outside its
-            // transaction.
+            // Await the operational log after financial commit so a dispute
+            // lookup can see it immediately. A logging error is best-effort.
             let log_row = oxsum_core::RequestLogRow {
                 request_id: self.request.clone(),
                 tenant_id: self.tenant_id.clone(),
@@ -1526,7 +1523,11 @@ impl Plan {
                     .map(|status| i64::from(status.as_u16())),
                 created_at: time::OffsetDateTime::now_utc(),
             };
-            if let Err(error) = self.db.record_request_log(&log_row).await {
+            let log_start = Instant::now();
+            let result = self.db.record_request_log(&log_row).await;
+            tracing::debug!(target: "oxsum_gateway_timing", request = %self.request,
+                log_write_us = log_start.elapsed().as_micros() as u64, written = result.is_ok(), "request_log");
+            if let Err(error) = result {
                 tracing::warn!(%error, request = %self.request,
                     "the settled turn's request-log row did not write");
             }

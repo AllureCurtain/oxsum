@@ -1,5 +1,7 @@
 //! Current-key authority and atomic gateway reservations, including no-money turns.
 
+use std::time::Instant;
+
 use doubleentry::Provenance;
 use sqlx::Row;
 use time::{Date, OffsetDateTime};
@@ -233,8 +235,14 @@ impl Wallet {
                 "inconsistent gateway reservation".into(),
             ));
         }
+        let start = Instant::now();
         let _queue = self.key_queue_wait(&key.key_id).await?;
-        let mut tx = crate::FinancialOp::for_customer(db.pool(), self.store.scope.customer).await?;
+        let key_ready = Instant::now();
+        let permit =
+            crate::accounting::queue::acquire(db.pool(), self.store.scope.customer).await?;
+        let customer_ready = Instant::now();
+        let mut tx = crate::FinancialOp::begin_queued(db.pool(), permit).await?;
+        let tx_ready = Instant::now();
         // All acquisition precedes row locks. Subscription lifecycle may own a
         // plan/journal/ledger, so it runs before the shared key guard's rows.
         self.lock_key_admission_in(&mut tx, key.key_id).await?;
@@ -245,6 +253,7 @@ impl Wallet {
             return Err(WalletError::Unauthenticated);
         }
         self.lock_append_in(&mut tx).await?;
+        let guarded = Instant::now();
         let subscription = db
             .admit_subscription_draw_in(
                 &mut tx,
@@ -327,6 +336,7 @@ impl Wallet {
             )?;
             self.append_in(&mut tx, draft).await?;
         }
+        let watch_start = Instant::now();
         if !db.note_open_hold_in(&mut tx, watch).await? {
             return Err(WalletError::Conflict(
                 "the reservation watch already exists".into(),
@@ -337,6 +347,7 @@ impl Wallet {
             .bind(wallet_minor)
             .execute(tx.connection())
             .await?;
+        let watch_end = Instant::now();
         if !db
             .bind_hold_in(&mut tx, parent.operation_id, &watch.hold_key, lease_owner)
             .await?
@@ -349,7 +360,19 @@ impl Wallet {
             .operation_in(&mut tx, operation.organization_id, parent.operation_id)
             .await?
             .ok_or_else(|| WalletError::Conflict("the reserved operation disappeared".into()))?;
+        let commit_start = Instant::now();
         tx.commit().await?;
+        let committed = Instant::now();
+        tracing::debug!(target: "oxsum_gateway_timing", request = %operation.operation_id,
+            key_queue_us = (key_ready - start).as_micros() as u64,
+            customer_queue_us = (customer_ready - key_ready).as_micros() as u64,
+            pool_begin_setup_us = (tx_ready - customer_ready).as_micros() as u64,
+            guards_and_ownership_us = (guarded - tx_ready).as_micros() as u64,
+            reserve_us = (watch_start - guarded).as_micros() as u64,
+            watch_us = (watch_end - watch_start).as_micros() as u64,
+            bind_reload_us = (commit_start - watch_end).as_micros() as u64,
+            commit_us = (committed - commit_start).as_micros() as u64,
+            admission_us = (committed - start).as_micros() as u64, "admission");
         Ok(GatewayAdmission {
             operation: parent,
             subscription,

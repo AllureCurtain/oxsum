@@ -67,6 +67,12 @@ async fn stream(
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit sustained capacity measurement; scripts/soak.sh provisions an isolated database"]
 async fn gateway_capacity_and_accounting() {
+    if let Ok(filter) = std::env::var("RUST_LOG") {
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_ansi(false)
+            .init();
+    }
     let customers = knob("SOAK_CUSTOMERS", 10, 10_000);
     let keys_each = knob("SOAK_KEYS_PER_CUSTOMER", 2, 100);
     let concurrency = knob("SOAK_CONCURRENCY", 5, 1_000);
