@@ -8,7 +8,7 @@ This Rust client uses rig-core 0.47.1 to send one Chat Completions request. Set 
     cargo run --locked --manifest-path examples/rig-chat/Cargo.toml -- whole 'Hello'
     cargo run --locked --manifest-path examples/rig-chat/Cargo.toml -- stream 'Hello'
 
-Each invocation makes a separate billable request with an output ceiling of 64 tokens. The stream example collects the completed stream before printing the text and reported usage as JSON. Omitted usage fields appear as null. Oxsum's charge receipt supplies the authoritative debit. Rig runs in the caller and the server owns supplier conversion and settlement.
+Each invocation makes a separate billable request with an output ceiling of 64 tokens. The stream example collects the completed stream before printing the text and Rig’s normalized token counts as JSON. Rig can derive a component from totals. Counts unavailable to the SDK appear as null. Oxsum's charge receipt supplies the authoritative debit. Rig runs in the caller and the server owns supplier conversion and settlement.
 
 ## Run the real HTTP and database check
 
