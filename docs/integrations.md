@@ -16,6 +16,10 @@ non-streaming DeepSeek call does not certify streaming, other protocols/models,
 or a newly changed build. HEAD reachability is not an inference result.
 
 
+## Rust clients using Rig
+
+The [Rig chat example](../examples/rig-chat/README.md) runs whole and streaming Chat Completions through a business gateway using its customer consumption key.
+
 ## Optional Agentgateway relay
 
 The [pinned Agentgateway example](../examples/agentgateway/README.md) connects one

@@ -2763,3 +2763,78 @@ async fn legacy_whole_and_stream_withhold_success_when_settlement_rolls_back() {
 
 #[path = "operations_agentgateway.rs"]
 mod agentgateway;
+
+/// A separately built Rig application uses customer credentials against a real HTTP listener.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires the locked examples/rig-chat consumer and PostgreSQL"]
+async fn rig_client_charges_whole_and_stream_once_each() {
+    let binary = std::env::var_os("OXSUM_RIG_BIN").expect("set OXSUM_RIG_BIN to the built example");
+    let url = oxsum_testkit::suite_db_url("rig_client").expect("requires DATABASE_URL");
+    let world = world(&url, 10_000).await;
+    enable_provider_stream_policy(&world).await;
+    *world.script.chat.lock().unwrap() = Some((
+        200,
+        json!({
+            "id":"chatcmpl-rig","object":"chat.completion","model":"chat-model","created":1,
+            "choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
+            "usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}
+        }),
+    ));
+    *world.script.admission_probe.lock().unwrap() =
+        Some((world.pool.clone(), world.organization_id));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let server = tokio::spawn(axum::serve(listener, world.app.clone()).into_future());
+    for (mode, valid) in [("whole", true), ("stream", true), ("whole", false)] {
+        if mode == "stream" {
+            *world.script.chat_stream.lock().unwrap() = Some(StreamAnswer {
+                chunks: provider_sse_frames(Some(provider_final_usage()), true),
+                end: StreamEnd::Eof,
+            });
+        }
+        let mut command = std::process::Command::new(&binary);
+        command
+            .args([mode, "hello"])
+            .env("OXSUM_MODEL", "chat-model")
+            .env("OXSUM_BASE_URL", &endpoint)
+            .env(
+                "OXSUM_API_KEY",
+                if valid { world.key.as_str() } else { "invalid" },
+            );
+        let output = tokio::task::spawn_blocking(move || command.output())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            output.status.success(),
+            valid,
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if valid {
+            let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(result["inputTokens"], 11);
+            assert_eq!(result["outputTokens"], 7);
+            assert_eq!(result["text"], if mode == "whole" { "ok" } else { "你好" });
+        }
+    }
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT operation_id FROM oxsum.request_operations WHERE organization_id=$1",
+    )
+    .bind(world.organization_id)
+    .fetch_all(&world.pool)
+    .await
+    .unwrap();
+    assert_eq!(ids.len(), 2);
+    for id in ids {
+        closed_stream_receipt(&world, id, 18).await;
+    }
+    assert_eq!(
+        world
+            .script
+            .chat_calls
+            .load(std::sync::atomic::Ordering::SeqCst),
+        2
+    );
+    server.abort();
+}
