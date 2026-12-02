@@ -1,0 +1,361 @@
+{
+  "profile": "combined",
+  "run_order": [
+    "beforeA",
+    "afterA",
+    "afterB",
+    "beforeB",
+    "beforeC",
+    "afterC"
+  ],
+  "reference_before_sql": "6dd65c4b",
+  "reference_after_sql": "88c144bc",
+  "before": {
+    "requests": 900,
+    "timings_us": {
+      "admission_us": {
+        "p50": 13160,
+        "p95": 18467,
+        "p99": 26951
+      },
+      "bind_reload_us": {
+        "p50": 375,
+        "p95": 644,
+        "p99": 1261
+      },
+      "commit_us": {
+        "p50": 618,
+        "p95": 932,
+        "p99": 1333
+      },
+      "customer_queue_us": {
+        "p50": 5,
+        "p95": 7,
+        "p99": 11
+      },
+      "guards_and_ownership_us": {
+        "p50": 801,
+        "p95": 1321,
+        "p99": 1898
+      },
+      "key_queue_us": {
+        "p50": 6,
+        "p95": 10,
+        "p99": 15
+      },
+      "log_write_us": {
+        "p50": 663,
+        "p95": 1009,
+        "p99": 1484
+      },
+      "pool_begin_setup_us": {
+        "p50": 604,
+        "p95": 807,
+        "p99": 1140
+      },
+      "reserve_us": {
+        "p50": 10400,
+        "p95": 14508,
+        "p99": 20970
+      },
+      "watch_us": {
+        "p50": 345,
+        "p95": 621,
+        "p99": 1044
+      }
+    },
+    "runs": [
+      {
+        "accounting": {
+          "absolute_balance_drift_minor": 0,
+          "charged_minor": 2100,
+          "correct_operations": 300,
+          "expected_minor": 2100,
+          "open_holds": 0,
+          "operations": 300,
+          "reserved_minor": 0,
+          "usage_charged_minor": 2100,
+          "usage_rows": 300
+        },
+        "admission_seconds": 15.001019125,
+        "admitted_per_second": 19.9986412589818,
+        "completed_per_second": 19.743947003560706,
+        "concurrency_limit": 12,
+        "configured_rate": 20,
+        "configured_seconds": 15,
+        "customer_accounts": 10,
+        "customer_wallets": 10,
+        "elapsed_seconds_including_drain": 15.19453025,
+        "failures": 0,
+        "keys": 20,
+        "latency_us": {
+          "overhead_upper_bound_p95": 56106,
+          "total_p50": 243542,
+          "total_p95": 256106,
+          "total_p99": 284911,
+          "ttft_p50": 22971,
+          "ttft_p95": 33649,
+          "ttft_p99": 51039
+        },
+        "ledger_schemas": 0,
+        "peak_upstream_streams": 6,
+        "pool_connections": 30,
+        "requests": 300,
+        "stub_stream_ms": 200,
+        "wallet_and_key_provisioning_seconds": 0.242556875
+      },
+      {
+        "accounting": {
+          "absolute_balance_drift_minor": 0,
+          "charged_minor": 2100,
+          "correct_operations": 300,
+          "expected_minor": 2100,
+          "open_holds": 0,
+          "operations": 300,
+          "reserved_minor": 0,
+          "usage_charged_minor": 2100,
+          "usage_rows": 300
+        },
+        "admission_seconds": 15.000479334,
+        "admitted_per_second": 19.999360908422556,
+        "completed_per_second": 19.743114873432965,
+        "concurrency_limit": 12,
+        "configured_rate": 20,
+        "configured_seconds": 15,
+        "customer_accounts": 10,
+        "customer_wallets": 10,
+        "elapsed_seconds_including_drain": 15.195170667,
+        "failures": 0,
+        "keys": 20,
+        "latency_us": {
+          "overhead_upper_bound_p95": 60966,
+          "total_p50": 243898,
+          "total_p95": 260966,
+          "total_p99": 291908,
+          "ttft_p50": 22954,
+          "ttft_p95": 32150,
+          "ttft_p99": 69879
+        },
+        "ledger_schemas": 0,
+        "peak_upstream_streams": 7,
+        "pool_connections": 30,
+        "requests": 300,
+        "stub_stream_ms": 200,
+        "wallet_and_key_provisioning_seconds": 0.247451875
+      },
+      {
+        "accounting": {
+          "absolute_balance_drift_minor": 0,
+          "charged_minor": 2100,
+          "correct_operations": 300,
+          "expected_minor": 2100,
+          "open_holds": 0,
+          "operations": 300,
+          "reserved_minor": 0,
+          "usage_charged_minor": 2100,
+          "usage_rows": 300
+        },
+        "admission_seconds": 15.001252334,
+        "admitted_per_second": 19.998330360729735,
+        "completed_per_second": 19.7422126040356,
+        "concurrency_limit": 12,
+        "configured_rate": 20,
+        "configured_seconds": 15,
+        "customer_accounts": 10,
+        "customer_wallets": 10,
+        "elapsed_seconds_including_drain": 15.195865125,
+        "failures": 0,
+        "keys": 20,
+        "latency_us": {
+          "overhead_upper_bound_p95": 61016,
+          "total_p50": 244467,
+          "total_p95": 261016,
+          "total_p99": 293736,
+          "ttft_p50": 23363,
+          "ttft_p95": 33214,
+          "ttft_p99": 60218
+        },
+        "ledger_schemas": 0,
+        "peak_upstream_streams": 6,
+        "pool_connections": 30,
+        "requests": 300,
+        "stub_stream_ms": 200,
+        "wallet_and_key_provisioning_seconds": 0.233460958
+      }
+    ]
+  },
+  "after": {
+    "requests": 900,
+    "timings_us": {
+      "admission_us": {
+        "p50": 13067,
+        "p95": 17674,
+        "p99": 29110
+      },
+      "bind_reload_us": {
+        "p50": 386,
+        "p95": 666,
+        "p99": 1187
+      },
+      "commit_us": {
+        "p50": 621,
+        "p95": 991,
+        "p99": 1838
+      },
+      "customer_queue_us": {
+        "p50": 6,
+        "p95": 7,
+        "p99": 10
+      },
+      "guards_and_ownership_us": {
+        "p50": 802,
+        "p95": 1217,
+        "p99": 2001
+      },
+      "key_queue_us": {
+        "p50": 7,
+        "p95": 10,
+        "p99": 13
+      },
+      "log_write_us": {
+        "p50": 664,
+        "p95": 1043,
+        "p99": 1591
+      },
+      "pool_begin_setup_us": {
+        "p50": 605,
+        "p95": 820,
+        "p99": 1081
+      },
+      "reserve_us": {
+        "p50": 10413,
+        "p95": 13667,
+        "p99": 22713
+      },
+      "watch_us": {
+        "p50": 179,
+        "p95": 308,
+        "p99": 567
+      }
+    },
+    "runs": [
+      {
+        "accounting": {
+          "absolute_balance_drift_minor": 0,
+          "charged_minor": 2100,
+          "correct_operations": 300,
+          "expected_minor": 2100,
+          "open_holds": 0,
+          "operations": 300,
+          "reserved_minor": 0,
+          "usage_charged_minor": 2100,
+          "usage_rows": 300
+        },
+        "admission_seconds": 15.000474916,
+        "admitted_per_second": 19.999366798714494,
+        "completed_per_second": 19.736003055061698,
+        "concurrency_limit": 12,
+        "configured_rate": 20,
+        "configured_seconds": 15,
+        "customer_accounts": 10,
+        "customer_wallets": 10,
+        "elapsed_seconds_including_drain": 15.200646208,
+        "failures": 0,
+        "keys": 20,
+        "latency_us": {
+          "overhead_upper_bound_p95": 57649,
+          "total_p50": 243597,
+          "total_p95": 257649,
+          "total_p99": 281777,
+          "ttft_p50": 22798,
+          "ttft_p95": 31677,
+          "ttft_p99": 52182
+        },
+        "ledger_schemas": 0,
+        "peak_upstream_streams": 6,
+        "pool_connections": 30,
+        "requests": 300,
+        "stub_stream_ms": 200,
+        "wallet_and_key_provisioning_seconds": 0.240232
+      },
+      {
+        "accounting": {
+          "absolute_balance_drift_minor": 0,
+          "charged_minor": 2100,
+          "correct_operations": 300,
+          "expected_minor": 2100,
+          "open_holds": 0,
+          "operations": 300,
+          "reserved_minor": 0,
+          "usage_charged_minor": 2100,
+          "usage_rows": 300
+        },
+        "admission_seconds": 15.002019417,
+        "admitted_per_second": 19.997307806444095,
+        "completed_per_second": 19.74540521335466,
+        "concurrency_limit": 12,
+        "configured_rate": 20,
+        "configured_seconds": 15,
+        "customer_accounts": 10,
+        "customer_wallets": 10,
+        "elapsed_seconds_including_drain": 15.193408125,
+        "failures": 0,
+        "keys": 20,
+        "latency_us": {
+          "overhead_upper_bound_p95": 59030,
+          "total_p50": 243910,
+          "total_p95": 259030,
+          "total_p99": 283845,
+          "ttft_p50": 22901,
+          "ttft_p95": 32501,
+          "ttft_p99": 53927
+        },
+        "ledger_schemas": 0,
+        "peak_upstream_streams": 6,
+        "pool_connections": 30,
+        "requests": 300,
+        "stub_stream_ms": 200,
+        "wallet_and_key_provisioning_seconds": 0.240883083
+      },
+      {
+        "accounting": {
+          "absolute_balance_drift_minor": 0,
+          "charged_minor": 2100,
+          "correct_operations": 300,
+          "expected_minor": 2100,
+          "open_holds": 0,
+          "operations": 300,
+          "reserved_minor": 0,
+          "usage_charged_minor": 2100,
+          "usage_rows": 300
+        },
+        "admission_seconds": 15.001858083,
+        "admitted_per_second": 19.997522862848427,
+        "completed_per_second": 19.739833544572168,
+        "concurrency_limit": 12,
+        "configured_rate": 20,
+        "configured_seconds": 15,
+        "customer_accounts": 10,
+        "customer_wallets": 10,
+        "elapsed_seconds_including_drain": 15.197696542,
+        "failures": 0,
+        "keys": 20,
+        "latency_us": {
+          "overhead_upper_bound_p95": 57732,
+          "total_p50": 244093,
+          "total_p95": 257732,
+          "total_p99": 284967,
+          "ttft_p50": 22897,
+          "ttft_p95": 31866,
+          "ttft_p99": 56272
+        },
+        "ledger_schemas": 0,
+        "peak_upstream_streams": 6,
+        "pool_connections": 30,
+        "requests": 300,
+        "stub_stream_ms": 200,
+        "wallet_and_key_provisioning_seconds": 0.254535333
+      }
+    ]
+  }
+}

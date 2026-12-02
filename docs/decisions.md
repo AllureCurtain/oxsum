@@ -5596,3 +5596,7 @@ Use the Envoy v3 bidirectional processing service with Agentgateway v1.8.0 full-
 ## 2026-12-02 — Compare Agentgateway and Rig on a dedicated branch (#1300)
 
 Use separate switches for the financial ingress profile and the Rig provider wire. Send each policy-permitted retry through the same operator-mapped relay as the first attempt. Keep raw supplier observations as the settlement input. Route negotiated HTTP trailers, catalog reads and async task operations to their existing authenticated handlers. Retain the worktree and remote evaluation branch until the operator reviews the measurements. See [gateway comparison](../examples/agentgateway/COMPARISON.md).
+
+## 2026-12-02 — Bound idle and total time separately on the gateway evaluation branch (#1300)
+
+Use one absolute and one activity-based deadline per authenticated processor exchange, including its eligible retries. A checked HTTP supplier attempt under provider-reported billing uses matching request and read limits. Keep the existing lease heartbeats and confirmation of financial closure. Admission now writes the wallet share with the hold watch inside the original transaction. Retain the awaited post-settlement operational log for immediate lookup. Its local p95 measured 1.043 ms across 900 combined-profile calls after the change. See the [comparative timings and reproduction instructions](../examples/agentgateway/COMPARISON.md#admission-and-operational-log-timings).

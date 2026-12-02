@@ -55,6 +55,39 @@ Every successful request produced one settled operation and one usage record. Bo
 
 These measurements used debug test binaries, PostgreSQL 17.12 and deterministic loopback suppliers on one 12-core, 24 GiB Apple M6. Conformance and capacity ran at `45c72e58`. The rotating latency rounds ran at `df8beb43`. The only intervening change corrected the capacity fixture's shared-wallet assertion. Reference-host capacity (4 vCPU, 8 GiB Linux), eight-hour endurance and real-provider interoperability remain open.
 
+### Admission and operational log timings
+
+Three pairs of 15-second local runs used the combined profile at 20 requests/s with 10 customers, 20 keys, a 12-request concurrency limit and a 200 ms streaming supplier. The run order was before/after, after/before, before/after. Each side completed 900/900 requests and charged exactly 6,300 minor units with zero open holds, reserved balance and absolute per-customer drift. The table uses nearest-rank percentiles over individual observations. The [per-run accounting and timing results](admission-timings.json) include all six run summaries.
+
+| Interval (ms) | Before p50 / p95 | After p50 / p95 |
+| --- | ---: | ---: |
+| Local key queue | 0.006 / 0.010 | 0.007 / 0.010 |
+| Local customer queue | 0.005 / 0.007 | 0.006 / 0.007 |
+| Pool checkout, begin and transaction setup | 0.604 / 0.807 | 0.605 / 0.820 |
+| Initial guard SQL and key ownership lookup | 0.801 / 1.321 | 0.802 / 1.217 |
+| Subscription, authority rechecks, terms and financial posting | 10.400 / 14.508 | 10.413 / 13.667 |
+| Write the hold watch and wallet share | 0.345 / 0.621 | 0.179 / 0.308 |
+| Bind hold and reload parent | 0.375 / 0.644 | 0.386 / 0.666 |
+| Commit and hooks | 0.618 / 0.932 | 0.621 / 0.991 |
+| Admission through commit | 13.160 / 18.467 | 13.067 / 17.674 |
+| Post-settlement operational log write | 0.663 / 1.009 | 0.664 / 1.043 |
+
+Each interval includes the elapsed time of its SQL calls and any waiting within them. Subsequent authority rechecks take additional row locks in the reservation interval. Re-entering the same customer append lock uses the scope cached on the transaction. Writing the known wallet amount during the hold insert removes one SQL round trip and one row update. The operational log measurement times the awaited database write after legacy settlement and excludes row construction and financial commit. At this cost the branch keeps its immediate availability for request lookup. Whole-request p95 varied from 256.106 to 261.016 ms before and 257.649 to 259.030 ms after. The ranges overlap.
+
+To reproduce, use `6dd65c4b` for the two-write version and `88c144bc` for the single insert. The measured binaries share the production changes at those revisions. Some regression-test additions were still being finalized when the first binary was built. The command below produces a request-matched summary at either revision using the summary script from the current evaluation branch. A new output directory keeps prior measurements intact.
+
+```sh
+export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres
+export OXSUM_AGENTGATEWAY_BIN=/absolute/path/to/verified/agentgateway
+export OXSUM_COMPARISON_CASE=combined RUST_LOG=oxsum_gateway_timing=debug
+export SOAK_RATE=20 SOAK_SECONDS=15 SOAK_CONCURRENCY=12 SOAK_STREAM_MS=200
+out=$(mktemp -d)
+SOAK_REPORT="$out/run.json" bash scripts/soak.sh >"$out/run.log" 2>&1
+python3 scripts/gateway-phase-summary.py "$out/run.log"
+```
+
+The real-proxy suite also runs one individual Chat stream for over 310 seconds using the combined profile. It checks all 60 content frames, one success terminator, one supplier call, an 18-minor-unit receipt and release of the hold. Shorter tests verify stalls, an absolute deadline under continuous progress, cancellation after usage has been saved, and a paced whole-response retry that outlives the idle budget under a single reservation.
+
 ## Run the comparison
 
 With PostgreSQL running, build and execute the profiles from this branch. The harness creates its own scratch databases, supplies test-only credentials and starts the verified proxy on ephemeral loopback ports.
