@@ -1934,3 +1934,7 @@ CI's `test-extras` runs the same cases from the existing nextest archive.
 nextest archive. Python 3.11+ is required. See the [example](../examples/agentgateway/README.md)
 for topology, ports and channel setup. The runner sets the test-only
 `OXSUM_AGENTGATEWAY_BIN` process variable; it is not a server deployment option.
+
+## External Agentgateway chat
+
+The pinned Agentgateway conformance runner also exercises the external processor against a real proxy, a local supplier and PostgreSQL. Set OXSUM_PROCESSOR_ADDR, OXSUM_PROCESSOR_SUPPLIER and OXSUM_PROCESSOR_TOKEN together to enable the processor on a development server. See the [processor configuration and run instructions](../examples/agentgateway/PROCESSOR.md).

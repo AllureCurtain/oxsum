@@ -20,16 +20,18 @@ or a newly changed build. HEAD reachability is not an inference result.
 
 The [Rig chat example](../examples/rig-chat/README.md) runs whole and streaming Chat Completions through a business gateway using its customer consumption key.
 
-## Optional Agentgateway relay
+## Optional Agentgateway routes
 
 The [pinned Agentgateway example](../examples/agentgateway/README.md) connects one
 OpenAI chat channel through a fixed, loopback HTTP relay. oxsum retains admission,
 credentials, usage interpretation, settlement and SSE terminal-success gating;
 the relay performs no retry or normalization. Run its real-process conformance
-suite before changing that mapping. This is the intermediate
-`client -> oxsum -> Agentgateway -> supplier` topology, not an external public
-gateway replacement. The direct external data plane needs a separate financial
-lifecycle connector. Rig remains conditional on a concrete provider need.
+suite before changing that mapping. In this topology clients connect to oxsum.
+
+Clients can also connect directly to Agentgateway for a single fixed supplier.
+An authenticated external processor admits each request and confirms financial
+closure before terminal success. See the [processor configuration and run
+instructions](../examples/agentgateway/PROCESSOR.md).
 
 ## LLM gateway
 

@@ -5588,3 +5588,7 @@ Loopback prevents public access but is not local-process authentication. oxsum
 validates the relay destination; Agentgateway's static reviewed configuration owns
 the second hop. This fixture uses a local provider and does not certify TLS,
 provider protocol conversion, dynamic routing or real credentials.
+
+## 2026-12-02 — Host the fixed-route Agentgateway processor in oxsum (#1296)
+
+Use the Envoy v3 bidirectional processing service with Agentgateway v1.8.0 full-duplex request and response bodies. The processor feeds one synthetic HTTP request through the ordinary authenticated chat router. Its per-request transport sends the prepared supplier request through the trusted proxy after durable dispatch. Supplier response bytes return to the existing usage decoder and settlement logic. The processor releases only output produced by that logic, including immediate idempotent replay. Dedicated loopback sockets, gRPC metadata authentication, a bounded input and one fixed supplier define the same-host development contract.

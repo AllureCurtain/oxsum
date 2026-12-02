@@ -85,7 +85,12 @@ code owns usage checkpoints and confirmed financial closure. SSE content remains
 streamed through oxsum, with terminal success withheld until settlement confirms.
 There is no second accounting writer or external billing API. Destination policy
 checks the first hop; the second hop is trusted, explicitly configured relay
-egress. Public clients must continue to enter through oxsum.
+egress. Clients enter through oxsum on this relay route.
+
+On the [external processor route](../examples/agentgateway/PROCESSOR.md), the
+client connects to Agentgateway, which owns the supplier connection. A per-request
+transport in the normal oxsum chat pipeline passes the admitted request to the
+processor and feeds the raw response back into oxsum settlement.
 
 ## Overview
 

@@ -89,8 +89,4 @@ it is not a replacement of the public gateway data plane, a speedup claim, or a
 new financial API. Public request/response fields and customer billing rules remain
 unchanged. Other protocols are outside this bounded configuration.
 
-The later topology `client -> Agentgateway <-> oxsum billing` still needs an
-authenticated, durable admission/attempt/observation/finalization contract,
-including SSE terminal acknowledgement and process-loss recovery. Standard
-ExtAuthz/ExtProc availability does not by itself prove those guarantees. Rig is
-separate and conditional on a concrete provider capability or maintenance benefit.
+See [the external processor](PROCESSOR.md) for the separately configured direct-client topology and its billing contract.

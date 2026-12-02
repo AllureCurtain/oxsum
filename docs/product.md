@@ -1232,3 +1232,7 @@ explicit version. Account-wide exports include funding and complete periods;
 selected bill inclusion remains a narrower claim. This candidate uses a fresh
 isolated database and does not migrate the old financial history. Existing
 artifact verification is preserved through the separate legacy decoder.
+
+## External Agentgateway chat
+
+A business can enable a fixed-supplier Agentgateway entry point for provider-reported text chat. It uses the existing customer key, agreed terms and charge receipt. See the [processor configuration and run instructions](../examples/agentgateway/PROCESSOR.md).

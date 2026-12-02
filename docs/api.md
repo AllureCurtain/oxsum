@@ -1401,3 +1401,7 @@ The complete-history routes require account-wide evidence authority and refuse
 application-scoped enumeration. Signed head and witness routes retain their
 existing configuration requirements. Unknown proof protocols are unsupported;
 legacy decoder support does not imply database migration or history continuity.
+
+## External Agentgateway chat
+
+A configured external Agentgateway listener accepts the existing customer Chat Completions HTTP contract. Its internal Envoy v3 processing listener authenticates the proxy using gRPC metadata and takes its supplier mapping from operator configuration. See the [processor configuration and run instructions](../examples/agentgateway/PROCESSOR.md).
