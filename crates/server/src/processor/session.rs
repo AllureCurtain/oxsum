@@ -1,4 +1,4 @@
-//! Drive one proxy exchange through the authenticated chat route.
+//! Drive one proxy exchange through the authenticated gateway route.
 use std::net::SocketAddr;
 
 use axum::Router;
@@ -14,19 +14,25 @@ use tokio::sync::mpsc::Sender;
 use tonic::{Status, Streaming};
 use tower::ServiceExt;
 
-use super::{Dispatch, wire};
+use super::{Activity, Dispatch, wire};
 
 const MAX_INPUT: usize = 2 * 1024 * 1024;
 type InputStream = Streaming<proto::ProcessingRequest>;
-type Sink = Sender<proto::ProcessingResponse>;
+struct Sink<'a> {
+    tx: &'a Sender<proto::ProcessingResponse>,
+    activity: &'a Activity,
+}
 
-async fn send(out: &Sink, response: Output) -> Result<(), Status> {
-    out.send(proto::ProcessingResponse {
-        response: Some(response),
-        ..Default::default()
-    })
-    .await
-    .map_err(|_| Status::cancelled("proxy disconnected"))
+async fn send(out: &Sink<'_>, response: Output) -> Result<(), Status> {
+    out.tx
+        .send(proto::ProcessingResponse {
+            response: Some(response),
+            ..Default::default()
+        })
+        .await
+        .map_err(|_| Status::cancelled("proxy disconnected"))?;
+    out.activity.touch();
+    Ok(())
 }
 
 async fn next(input: &mut InputStream) -> Result<Input, Status> {
@@ -37,7 +43,7 @@ async fn next(input: &mut InputStream) -> Result<Input, Status> {
         .ok_or_else(|| Status::cancelled("proxy stream ended"))
 }
 
-async fn immediate(response: Response, out: &Sink) -> Result<(), Status> {
+async fn immediate(response: Response, out: &Sink<'_>) -> Result<(), Status> {
     let (head, body) = response.into_parts();
     let headers = proto::HeaderMutation {
         set_headers: head
@@ -67,9 +73,12 @@ async fn immediate(response: Response, out: &Sink) -> Result<(), Status> {
 pub(super) async fn run(
     app: Router,
     supplier: SocketAddr,
+    relay_routes: bool,
     mut input: InputStream,
-    out: &Sink,
+    tx: &Sender<proto::ProcessingResponse>,
+    activity: &Activity,
 ) -> Result<(), Status> {
+    let out = &Sink { tx, activity };
     let first = input
         .message()
         .await?
@@ -86,35 +95,50 @@ pub(super) async fn run(
     let Some(Input::RequestHeaders(head)) = first.request else {
         return Err(Status::invalid_argument("expected request headers"));
     };
-    if head.end_of_stream {
-        return Err(Status::invalid_argument("missing chat body"));
-    }
+    activity.touch();
+    let empty = head.end_of_stream;
     let original = wire::Headers::read(head)?;
+    let uri = original
+        .pseudo
+        .get(":path")
+        .and_then(|path| path.parse::<axum::http::Uri>().ok())
+        .filter(|uri| uri.scheme().is_none() && uri.authority().is_none())
+        .ok_or_else(|| Status::invalid_argument("invalid gateway path"))?;
+    let supported = matches!(
+        uri.path(),
+        "/v1/chat/completions" | "/v1/responses" | "/v1/messages" | "/v1/embeddings" | "/v1/rerank"
+    ) || uri.path().starts_with("/v1beta/models/");
     if original.pseudo.get(":method").map(String::as_str) != Some("POST")
-        || original.pseudo.get(":path").map(String::as_str) != Some("/v1/chat/completions")
+        || !supported
+        || (!relay_routes && uri.path() != "/v1/chat/completions")
     {
         return Err(Status::invalid_argument("unsupported route"));
     }
     let mut body = Vec::new();
-    loop {
-        let Input::RequestBody(chunk) = next(&mut input).await? else {
-            return Err(Status::invalid_argument("expected request body"));
-        };
-        if chunk.body.len() > MAX_INPUT - body.len() {
-            let mut response = Response::new(Body::empty());
-            *response.status_mut() = StatusCode::PAYLOAD_TOO_LARGE;
-            return immediate(response, out).await;
-        }
-        body.extend_from_slice(&chunk.body);
-        if chunk.end_of_stream {
-            break;
+    if !empty {
+        loop {
+            let Input::RequestBody(chunk) = next(&mut input).await? else {
+                return Err(Status::invalid_argument("expected request body"));
+            };
+            if chunk.body.len() > MAX_INPUT - body.len() {
+                let mut response = Response::new(Body::empty());
+                *response.status_mut() = StatusCode::PAYLOAD_TOO_LARGE;
+                return immediate(response, out).await;
+            }
+            if !chunk.body.is_empty() {
+                activity.touch();
+            }
+            body.extend_from_slice(&chunk.body);
+            if chunk.end_of_stream {
+                break;
+            }
         }
     }
-    let (dispatch, mut pending) = Dispatch::channel(supplier);
-    let mut request = Request::post("/v1/chat/completions")
+    let (dispatch, mut pending) = Dispatch::channel(supplier, relay_routes, activity.clone());
+    let mut request = Request::post(uri)
         .extension(dispatch)
         .body(Body::from(body))
-        .map_err(|_| Status::internal("invalid chat request"))?;
+        .map_err(|_| Status::internal("invalid gateway request"))?;
     *request.headers_mut() = original.fields.clone();
     let answer = app.oneshot(request);
     tokio::pin!(answer);
@@ -129,9 +153,14 @@ pub(super) async fn run(
         .and_then(reqwest::Body::as_bytes)
         .ok_or_else(|| Status::internal("missing admitted body"))?;
     let mut mutation = original.replace(call.request.headers());
+    let target = call.request.url();
+    let path = match target.query() {
+        Some(query) => format!("{}?{query}", target.path()),
+        None => target.path().to_owned(),
+    };
     mutation
         .set_headers
-        .push(wire::field(":path", call.request.url().path().as_bytes()));
+        .push(wire::field(":path", path.as_bytes()));
     mutation
         .set_headers
         .push(wire::field(":authority", supplier.to_string().as_bytes()));
@@ -148,12 +177,14 @@ pub(super) async fn run(
         .get(":status")
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| Status::invalid_argument("missing supplier status"))?;
+    activity.touch();
+    let incoming = activity.clone();
     let stream = async_stream::stream! {
         if !empty {
             loop {
                 match next(&mut input).await {
                     Ok(Input::ResponseBody(chunk)) => {
-                        if !chunk.body.is_empty() { yield Ok(Bytes::from(chunk.body)); }
+                        if !chunk.body.is_empty() { incoming.touch(); yield Ok(Bytes::from(chunk.body)); }
                         if chunk.end_of_stream { break; }
                     }
                     Ok(Input::ResponseTrailers(_)) => break,
@@ -168,7 +199,7 @@ pub(super) async fn run(
     *response.headers_mut() = upstream.fields.clone();
     call.response
         .send(response.into())
-        .map_err(|_| Status::cancelled("chat stopped"))?;
+        .map_err(|_| Status::cancelled("gateway request stopped"))?;
     let Ok(response) = answer.await;
     if empty || !response.status().is_success() {
         return immediate(response, out).await;

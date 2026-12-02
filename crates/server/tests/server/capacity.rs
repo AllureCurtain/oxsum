@@ -67,6 +67,12 @@ async fn stream(
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit sustained capacity measurement; scripts/soak.sh provisions an isolated database"]
 async fn gateway_capacity_and_accounting() {
+    if let Ok(filter) = std::env::var("RUST_LOG") {
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_ansi(false)
+            .init();
+    }
     let customers = knob("SOAK_CUSTOMERS", 10, 10_000);
     let keys_each = knob("SOAK_KEYS_PER_CUSTOMER", 2, 100);
     let concurrency = knob("SOAK_CONCURRENCY", 5, 1_000);
@@ -87,6 +93,8 @@ async fn gateway_capacity_and_accounting() {
     };
     let stub = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let stub_url = format!("http://{}/v1", stub.local_addr().unwrap());
+    let comparison = crate::comparison::Comparison::new(&stub_url, None);
+    let stub_url = comparison.supplier(false);
     let stub_app = Router::new()
         .route("/v1/chat/completions", post(stream))
         .with_state(upstream.clone());
@@ -190,20 +198,22 @@ async fn gateway_capacity_and_accounting() {
             .fetch_one(db.pool())
             .await
             .unwrap();
-    assert_eq!(schema_count, customers as i64);
+    assert_eq!(
+        schema_count, 0,
+        "customer provisioning uses shared Cala tables"
+    );
+    let wallet_count: i64 = sqlx::query_scalar("SELECT count(*) FROM oxsum.accounting_accounts WHERE purpose='Liabilities:Wallet' AND customer_id = ANY($1)")
+        .bind(wallets.keys().copied().collect::<Vec<_>>()).fetch_one(db.pool()).await.unwrap();
+    assert_eq!(wallet_count, customers as i64);
     let key_count: i64 = sqlx::query_scalar("SELECT count(*) FROM oxsum.api_keys")
         .fetch_one(db.pool())
         .await
         .unwrap();
     assert_eq!(key_count, (customers * keys_each) as i64);
     let provisioning_seconds = preparation.elapsed().as_secs_f64();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!(
-        "http://{}/v1/chat/completions",
-        listener.local_addr().unwrap()
-    );
-    let app = oxsum_server::app(db.clone(), config);
-    let server_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let app = oxsum_server::app(db.clone(), comparison.config(config));
+    let (base, server) = comparison.listen(app).await;
+    let endpoint = format!("{base}/v1/chat/completions");
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(90))
@@ -289,7 +299,7 @@ async fn gateway_capacity_and_accounting() {
         .map(|v| v.saturating_sub(stream_ms as u64 * 1_000))
         .collect();
     overhead.sort_unstable();
-    let report = json!({"customer_accounts":customers,"keys":key_count,"ledger_schemas":schema_count,
+    let report = json!({"customer_accounts":customers,"keys":key_count,"ledger_schemas":schema_count,"customer_wallets":wallet_count,
         "concurrency_limit":concurrency,"peak_upstream_streams":upstream.peak.load(Ordering::SeqCst),
         "pool_connections":pool_size,"configured_rate":rate,"configured_seconds":seconds,"stub_stream_ms":stream_ms,
         "wallet_and_key_provisioning_seconds":provisioning_seconds,
@@ -309,7 +319,7 @@ async fn gateway_capacity_and_accounting() {
     if let Ok(path) = std::env::var("SOAK_REPORT") {
         std::fs::write(path, serde_json::to_string_pretty(&report).unwrap()).unwrap();
     }
-    server_task.abort();
+    drop(server);
     stub_task.abort();
     assert_eq!(failures, 0, "unexpected response or incomplete stream");
     assert_eq!(operations.get::<i64, _>("n"), submitted as i64);

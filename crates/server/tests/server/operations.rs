@@ -66,6 +66,8 @@ struct Script {
     chat: Arc<Mutex<Option<(u16, Value)>>>,
     chat_stream: Arc<Mutex<Option<StreamAnswer>>>,
     chat_calls: Arc<std::sync::atomic::AtomicUsize>,
+    refuse_next: Arc<std::sync::atomic::AtomicBool>,
+    frame_delay_ms: Arc<std::sync::atomic::AtomicU64>,
     chat_delay_ms: Arc<std::sync::atomic::AtomicU64>,
     chat_requests: Arc<Mutex<Vec<Value>>>,
     chat_headers: Arc<Mutex<Vec<HeaderMap>>>,
@@ -168,12 +170,28 @@ async fn chat_upstream(
             .load(std::sync::atomic::Ordering::SeqCst),
     ))
     .await;
+    if script
+        .refuse_next
+        .swap(false, std::sync::atomic::Ordering::Relaxed)
+    {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            [("retry-after", "0")],
+            "retry",
+        )
+            .into_response();
+    }
     let stream_answer = script.chat_stream.lock().unwrap().clone();
     if let Some(answer) = stream_answer {
+        let delay = Duration::from_millis(
+            script
+                .frame_delay_ms
+                .load(std::sync::atomic::Ordering::Relaxed),
+        );
         let stream = async_stream::stream! {
             for chunk in answer.chunks {
                 yield Ok::<Bytes, std::io::Error>(Bytes::from(chunk));
-                tokio::task::yield_now().await;
+                if delay.is_zero() { tokio::task::yield_now().await; } else { tokio::time::sleep(delay).await; }
             }
             match answer.end {
                 StreamEnd::Eof => {}
@@ -242,6 +260,8 @@ async fn world(url: &str, top_up: i64) -> World {
     let secret = SecretKey::from_bytes([7; 32]);
     let script = Script::default();
     let base_url = start_upstream(script.clone()).await;
+    let comparison = crate::comparison::Comparison::new(&base_url, None);
+    let base_url = comparison.supplier(false);
     let chat_channel = format!("chat-{suffix}");
     for (channel, protocol, model, price) in [
         (
@@ -305,10 +325,12 @@ async fn world(url: &str, top_up: i64) -> World {
         .with_secret(secret)
         .with_admin_token(OPERATOR_TOKEN)
         .with_head_signing_seed([8; 32]);
+    let config = comparison.config(config);
     oxsum_server::prepare(&db, &config)
         .await
         .expect("the deployment is prepared");
     let (app, billing, _metrics) = crate::support::app_with_billing(db.clone(), config);
+    let app = comparison.ingress(app).await;
     let (registration, key) = register(&app).await;
     let session = crate::support::login(
         &app,
@@ -2762,7 +2784,7 @@ async fn legacy_whole_and_stream_withhold_success_when_settlement_rolls_back() {
 }
 
 #[path = "operations_agentgateway.rs"]
-mod agentgateway;
+pub(crate) mod agentgateway;
 
 /// A separately built Rig application uses customer credentials against a real HTTP listener.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -518,3 +518,7 @@ installs it in a clean consumer and exercises offline verification/tamper cases.
 Account-wide accounting history is an owner/admin surface; scoped application
 credentials keep their narrower `evidenceRead` grant. The integration does not
 expand authority, prove provider token truth or attest external payment finality.
+
+## Agentgateway and Rig evaluation
+
+The branch includes four selectable configurations for all synchronous protocols, the model catalog and the task lifecycle. The reproducible comparison also exercises credential rotation, model fallback, streaming terminal events, scoped receipts and negotiated charge trailers. See [gateway comparison](../examples/agentgateway/COMPARISON.md).

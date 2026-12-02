@@ -1,5 +1,7 @@
 # Agentgateway billing relay
 
+The evaluation branch also includes the [complete public-route comparison](COMPARISON.md) with server-side Rig and matched native controls.
+
 This development integration runs `client -> oxsum -> Agentgateway -> supplier`.
 Use Agentgateway **v1.8.0**, pinned by commit and platform SHA256 in `version.json`.
 `config.json` is the exact configuration template used by the conformance tests.

@@ -291,6 +291,8 @@ fn var(name: &str) -> Option<String> {
 pub struct Config {
     signup: Signup,
     gateway: Option<Gateway>,
+    pub(crate) rig_wire: bool,
+    pub(crate) gateway_limits: crate::processor::Limits,
     secret: Option<SecretKey>,
     admin_token: Option<String>,
     head_signing_seed: Option<[u8; 32]>,
@@ -415,6 +417,8 @@ impl Config {
             hyperswitch: None,
             merchant_bootstraps: Vec::new(),
             public_url: None,
+            rig_wire: false,
+            gateway_limits: crate::processor::Limits::default(),
             rate_limit_backend: RateLimitBackend::default(),
             retention: oxsum_core::Retention::default(),
             upstream_price_sync: false,
@@ -465,6 +469,13 @@ impl Config {
     #[must_use]
     pub fn with_secret(mut self, secret: SecretKey) -> Self {
         self.secret = Some(secret);
+        self
+    }
+
+    /// Use the Rig wire encoder for provider requests in this deployment.
+    #[must_use]
+    pub fn with_rig_adapter(mut self) -> Self {
+        self.rig_wire = true;
         self
     }
 
@@ -597,6 +608,12 @@ impl Config {
         Ok(Self {
             signup,
             gateway: Gateway::from_env()?,
+            gateway_limits: crate::processor::Limits::from_env().map_err(|e| e.to_string())?,
+            rig_wire: match var("OXSUM_PROVIDER_ADAPTER").as_deref() {
+                None | Some("native") => false,
+                Some("rig") => true,
+                Some(_) => return Err("OXSUM_PROVIDER_ADAPTER must be native or rig".into()),
+            },
             secret,
             admin_token,
             head_signing_seed,

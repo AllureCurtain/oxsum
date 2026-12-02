@@ -18,7 +18,7 @@ mod markers;
 mod operation;
 mod periods;
 mod projection;
-mod queue;
+pub(crate) mod queue;
 mod reads;
 mod reservations;
 mod runtime;

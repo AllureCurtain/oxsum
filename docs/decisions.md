@@ -5592,3 +5592,11 @@ provider protocol conversion, dynamic routing or real credentials.
 ## 2026-12-02 — Host the fixed-route Agentgateway processor in oxsum (#1296)
 
 Use the Envoy v3 bidirectional processing service with Agentgateway v1.8.0 full-duplex request and response bodies. The processor feeds one synthetic HTTP request through the ordinary authenticated chat router. Its per-request transport sends the prepared supplier request through the trusted proxy after durable dispatch. Supplier response bytes return to the existing usage decoder and settlement logic. The processor releases only output produced by that logic, including immediate idempotent replay. Dedicated loopback sockets, gRPC metadata authentication, a bounded input and one fixed supplier define the same-host development contract.
+
+## 2026-12-02 — Compare Agentgateway and Rig on a dedicated branch (#1300)
+
+Use separate switches for the financial ingress profile and the Rig provider wire. Send each policy-permitted retry through the same operator-mapped relay as the first attempt. Keep raw supplier observations as the settlement input. Route negotiated HTTP trailers, catalog reads and async task operations to their existing authenticated handlers. Retain the worktree and remote evaluation branch until the operator reviews the measurements. See [gateway comparison](../examples/agentgateway/COMPARISON.md).
+
+## 2026-12-02 — Bound idle and total time separately on the gateway evaluation branch (#1300)
+
+Use one absolute and one activity-based deadline per authenticated processor exchange, including its eligible retries. A checked HTTP supplier attempt under provider-reported billing uses matching request and read limits. Keep the existing lease heartbeats and confirmation of financial closure. Admission now writes the wallet share with the hold watch inside the original transaction. Retain the awaited post-settlement operational log for immediate lookup. Its local p95 measured 1.043 ms across 900 combined-profile calls after the change. See the [comparative timings and reproduction instructions](../examples/agentgateway/COMPARISON.md#admission-and-operational-log-timings).

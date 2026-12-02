@@ -251,6 +251,264 @@ async fn whole_failures_and_unknown_usage_preserve_charge_facts() {
     assert_eq!(calls(&world), 2);
 }
 
+async fn combined(
+    world: &World,
+    limits: Option<(Duration, Duration)>,
+) -> (String, crate::comparison::Running) {
+    use oxsum_core::{ProviderDestinationPolicy, ProviderNetwork, SecretKey};
+    use oxsum_server::{Config, Signup};
+    let comparison = crate::comparison::Comparison::with_profile(
+        &world.upstream_base,
+        None,
+        "combined".to_owned(),
+    );
+    let secret = SecretKey::from_bytes([7; 32]);
+    world
+        .db
+        .set_channel_pool_policy(
+            &world.chat_channel,
+            &comparison.supplier(false),
+            Some(&["upstream-secret".to_owned()]),
+            "openai",
+            &secret,
+            Some(&ProviderDestinationPolicy {
+                network: ProviderNetwork::Internal,
+                allowed_ips: vec![std::net::Ipv4Addr::LOCALHOST.into()],
+            }),
+        )
+        .await
+        .unwrap();
+    *world.script.admission_probe.lock().unwrap() =
+        Some((world.pool.clone(), world.organization_id));
+    let config = comparison.config(Config::new(Signup::Open, None).with_secret(secret));
+    comparison
+        .listen_with_deadlines(oxsum_server::app(world.db.clone(), config), limits)
+        .await
+}
+
+async fn deadline_stream(
+    frames: usize,
+    gap: Duration,
+    limits: Option<(Duration, Duration)>,
+    success: bool,
+) {
+    let world = world(10_000).await;
+    let (base, _guard) = combined(&world, limits).await;
+    let mut chunks = vec![operations::provider_sse_frames(None, false)[0].clone(); frames];
+    chunks.extend(operations::provider_sse_frames(
+        Some(operations::provider_final_usage()),
+        true,
+    ));
+    world
+        .script
+        .frame_delay_ms
+        .store(gap.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+    *world.script.chat_stream.lock().unwrap() = Some(StreamAnswer {
+        chunks,
+        end: StreamEnd::Pending,
+    });
+    let start = std::time::Instant::now();
+    let mut response = reqwest::Client::new()
+        .post(format!("{base}/v1/chat/completions"))
+        .bearer_auth(&world.key)
+        .header("idempotency-key", "deadlines")
+        .timeout(if success {
+            Duration::from_secs(350)
+        } else {
+            Duration::from_secs(10)
+        })
+        .json(&operations::provider_stream_body())
+        .send()
+        .await
+        .unwrap();
+    let id = request_id(response.headers());
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut text = Vec::new();
+    loop {
+        match response.chunk().await {
+            Ok(Some(data)) => text.extend_from_slice(&data),
+            Ok(None) => break,
+            Err(error) => {
+                assert!(!success && !error.is_timeout(), "{error}");
+                break;
+            }
+        }
+    }
+    let text = String::from_utf8(text).unwrap();
+    let elapsed = start.elapsed();
+    if success {
+        assert!(elapsed > Duration::from_secs(300));
+        assert_eq!(text.matches("你好").count(), frames + 1);
+        assert_eq!(text.matches("[DONE]").count(), 1);
+    } else {
+        let (idle, total) = limits.unwrap();
+        let expected = if gap > idle { idle } else { total };
+        assert!(
+            elapsed >= expected && elapsed < expected + Duration::from_secs(2),
+            "{elapsed:?}"
+        );
+        assert!(
+            text.contains("你好")
+                && !text.contains("[DONE]")
+                && !text.contains("\"finish_reason\":\"stop\""),
+            "{text}"
+        );
+        if gap < idle {
+            assert!(text.matches("你好").count() >= 3);
+        }
+    }
+    operations::closed_stream_receipt(&world, id, if success { 18 } else { 0 }).await;
+    assert_eq!(calls(&world), 1);
+}
+
+#[tokio::test]
+#[ignore = "real-time regression for the former 300-second limit, requires pinned Agentgateway"]
+async fn an_active_stream_crosses_five_minutes() {
+    deadline_stream(59, Duration::from_secs(5), None, true).await;
+}
+
+#[tokio::test]
+#[ignore = "requires pinned Agentgateway"]
+async fn stalled_supplier_hits_idle_before_total() {
+    deadline_stream(
+        10,
+        Duration::from_secs(5),
+        Some((Duration::from_secs(1), Duration::from_secs(6))),
+        false,
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "requires pinned Agentgateway"]
+async fn active_supplier_stops_at_total_deadline() {
+    deadline_stream(
+        100,
+        Duration::from_millis(150),
+        Some((Duration::from_secs(1), Duration::from_secs(3))),
+        false,
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "requires pinned Agentgateway"]
+async fn paced_whole_retry_extends_idle_under_one_hold() {
+    let url = oxsum_testkit::suite_db_url("paced_retry").unwrap();
+    let world = operations::world(&url, 10_000).await;
+    let (base, _guard) = combined(
+        &world,
+        Some((Duration::from_secs(1), Duration::from_secs(10))),
+    )
+    .await;
+    world
+        .script
+        .refuse_next
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    world
+        .script
+        .frame_delay_ms
+        .store(150, std::sync::atomic::Ordering::Relaxed);
+    let whole = json!({"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}});
+    *world.script.chat_stream.lock().unwrap() = Some(StreamAnswer {
+        chunks: whole
+            .to_string()
+            .as_bytes()
+            .chunks(12)
+            .map(<[u8]>::to_vec)
+            .collect(),
+        end: StreamEnd::Eof,
+    });
+    let start = std::time::Instant::now();
+    let response = reqwest::Client::new()
+        .post(format!("{base}/v1/chat/completions"))
+        .bearer_auth(&world.key)
+        .timeout(Duration::from_secs(12))
+        .json(&whole_body())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["x-oxsum-charged-minor"], "18");
+    let id = request_id(response.headers());
+    assert_eq!(
+        response.json::<Value>().await.unwrap()["usage"]["total_tokens"],
+        18
+    );
+    assert!(start.elapsed() > Duration::from_secs(1));
+    assert_eq!(calls(&world), 2);
+    let attempts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM oxsum.request_attempts WHERE operation_id=$1")
+            .bind(id)
+            .fetch_one(&world.pool)
+            .await
+            .unwrap();
+    assert_eq!(attempts, 2);
+    let (rows, charged): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), sum(charged_minor)::bigint FROM oxsum.usage_records WHERE request_id=$1",
+    )
+    .bind(id.to_string())
+    .fetch_one(&world.pool)
+    .await
+    .unwrap();
+    assert_eq!((rows, charged), (1, 18));
+    assert_eq!(world.db.open_hold_count().await.unwrap(), 0);
+}
+
+#[tokio::test]
+#[ignore = "waits through a real operation lease with pinned Agentgateway"]
+async fn slow_retry_keeps_its_hold_during_a_recovery_pass() {
+    let url = oxsum_testkit::suite_db_url("leased_retry").unwrap();
+    let world = operations::world(&url, 10_000).await;
+    let (base, _guard) = combined(&world, None).await;
+    world
+        .script
+        .refuse_next
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    world
+        .script
+        .chat_delay_ms
+        .store(38_000, std::sync::atomic::Ordering::Relaxed);
+    let request = reqwest::Client::new()
+        .post(format!("{base}/v1/chat/completions"))
+        .bearer_auth(&world.key)
+        .timeout(Duration::from_secs(100))
+        .json(&whole_body());
+    let pending = tokio::spawn(request.send());
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while calls(&world) == 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_secs(62)).await;
+    assert_eq!(calls(&world), 2);
+    let now = time::OffsetDateTime::now_utc();
+    let pass = oxsum_core::sweep_stale_holds(
+        &world.db,
+        &oxsum_core::Tenants::new(world.pool.clone()),
+        now - time::Duration::minutes(30),
+        now.date(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        pass.resolved, 0,
+        "the live retry still owns the original hold"
+    );
+    assert_eq!(world.db.open_hold_count().await.unwrap(), 1);
+    let response = pending.await.unwrap().unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["x-oxsum-charged-minor"], "18");
+    assert_eq!(
+        response.json::<Value>().await.unwrap()["usage"]["total_tokens"],
+        18
+    );
+    assert_eq!(calls(&world), 2);
+    assert_eq!(world.db.open_hold_count().await.unwrap(), 0);
+}
+
 async fn closure_fault(stream: bool) {
     let world = operations::settlement_fault_world(
         if stream {

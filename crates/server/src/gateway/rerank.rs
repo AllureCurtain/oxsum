@@ -13,15 +13,17 @@ use crate::gateway::request::Surface;
 /// One rerank call: freeze the input bound, relay, settle — the second
 /// input-only surface, in the Jina/Cohere shape (issue #170).
 pub(super) async fn rerank(
-    state: State<AppState>,
+    State(mut state): State<AppState>,
+    dispatch: Option<Extension<crate::processor::Dispatch>>,
     organization: Extension<Organization>,
     key: Extension<ActingKey>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    state.external_dispatch = dispatch.map(|ext| ext.0);
     pipeline::gateway(
         Surface::Rerank,
-        state,
+        State(state),
         organization,
         key,
         headers,

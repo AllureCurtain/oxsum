@@ -227,6 +227,8 @@ async fn world(url: &str, top_up: i64) -> World {
     let secret = SecretKey::from_bytes([7; 32]);
     let script = Script::default();
     let base_url = start_upstream(script.clone()).await;
+    let comparison = crate::comparison::Comparison::new(&base_url, None);
+    let base_url = comparison.supplier(false);
     // One channel under the `tasks` protocol, priced flat at 500 minor per
     // request — a task's bound is a declared amount, not a token estimate.
     db.set_channel_pool_policy(
@@ -265,10 +267,12 @@ async fn world(url: &str, top_up: i64) -> World {
     let config = Config::new(Signup::Open, None)
         .with_secret(secret)
         .with_admin_token(OPERATOR_TOKEN);
+    let config = comparison.config(config);
     oxsum_server::prepare(&db, &config)
         .await
         .expect("the deployment is prepared");
     let (app, billing, _metrics) = crate::support::app_with_billing(db.clone(), config);
+    let app = comparison.ingress(app).await;
     let tenants = Tenants::new(pool.clone());
 
     let (registration, key) = register(&app).await;

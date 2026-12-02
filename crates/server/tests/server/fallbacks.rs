@@ -242,6 +242,8 @@ async fn world_for(url: &str, top_up: i64) -> World {
     let secret = oxsum_core::SecretKey::from_bytes([7; 32]);
     let script = Script::default();
     let base_url = start_upstream(script.clone()).await;
+    let comparison = crate::comparison::Comparison::new(&base_url, None);
+    let base_url = comparison.supplier(false);
     let book = oxsum_core::PriceBook::from_json(&channel, &price_list(&suffix))
         .expect("the test's own prices parse");
     db.set_channel_pool_policy(
@@ -265,10 +267,12 @@ async fn world_for(url: &str, top_up: i64) -> World {
     let config = Config::new(Signup::Open, None)
         .with_secret(secret)
         .with_admin_token(OPERATOR_TOKEN);
+    let config = comparison.config(config);
     oxsum_server::prepare(&db, &config)
         .await
         .expect("the deployment is prepared");
     let (app, billing, _metrics) = crate::support::app_with_billing(db, config);
+    let app = comparison.ingress(app).await;
     let tenants = Tenants::new(pool.clone());
 
     let (registration, key) = register(&app).await;

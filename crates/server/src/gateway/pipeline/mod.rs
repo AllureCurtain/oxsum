@@ -137,13 +137,15 @@ const IDEMPOTENT_REPLAYED: &str = "idempotent-replayed";
 /// in `models/gemini-2.5-flash:generateContent` — and the first `:` is the
 /// split: a model name never carries one.
 pub(super) async fn gemini_generate(
-    state: State<AppState>,
+    State(mut state): State<AppState>,
+    dispatch: Option<Extension<crate::processor::Dispatch>>,
     organization: Extension<Organization>,
     key: Extension<ActingKey>,
     Path(target): Path<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    state.external_dispatch = dispatch.map(|ext| ext.0);
     let Some((model, action)) = target.split_once(':') else {
         let error = GatewayError::Invalid {
             message: "a Gemini turn is POST /v1beta/models/{model}:generateContent or \
@@ -176,7 +178,7 @@ pub(super) async fn gemini_generate(
     }
     gateway(
         Surface::Gemini { streamed },
-        state,
+        State(state),
         organization,
         key,
         headers,
@@ -1278,14 +1280,17 @@ async fn run(
         .collect();
 
     if let Some(dispatch) = &state.external_dispatch
-        && (!billing_terms.provider_reported()
-            || model_routes.len() != 1
-            || model_routes[0].ordered.len() != 1
-            || !dispatch.matches_base(&primary.base_url))
+        && ((!dispatch.relay_routes
+            && (!billing_terms.provider_reported()
+                || model_routes.len() != 1
+                || model_routes[0].ordered.len() != 1))
+            || model_routes
+                .iter()
+                .flat_map(|routes| &routes.ordered)
+                .any(|route| !dispatch.matches_base(&route.base_url)))
     {
         return Err(GatewayError::Forbidden(
-            "external chat requires provider-reported billing and the configured fixed supplier"
-                .into(),
+            "external route does not match the configured supplier or billing profile".into(),
         ));
     }
     if billing_terms.provider_reported() {
@@ -1474,6 +1479,10 @@ async fn run(
     );
     if billing_terms.provider_reported() {
         turn.enable_provider_recovery(billing_terms.provider_stream());
+    } else if state.external_dispatch.is_some() {
+        // Retain the legacy reservation while waiting for headers or retrying.
+        // Starting only at SSE body handoff leaves these phases unleased.
+        turn.start_heartbeat();
     }
     turn.note_requested_model(&requested_model);
     turn.note_input_count(request.counted_input);
@@ -1630,18 +1639,20 @@ async fn run(
             Ok(policy) => {
                 state
                     .provider_http
-                    .request(
+                    .request_with_read_timeout(
                         reqwest::Method::POST,
                         &candidate.base_url,
                         &policy,
                         &segments,
+                        (billing_terms.provider_reported() && state.external_dispatch.is_none())
+                            .then_some(state.config.gateway_limits.idle),
                     )
                     .await
             }
             Err(_) => Err(oxsum_integrations::provider_http::ProviderHttpError::Blocked),
         };
         let mut call = match call {
-            Ok(call) => call.json(&forwarded),
+            Ok(call) => call,
             Err(error) => {
                 if index + 1 < attempts_list.len() {
                     index += 1;
@@ -1659,23 +1670,38 @@ async fn run(
         if matches!(surface, Surface::Gemini { streamed: true }) {
             call = call.query(&[("alt", "sse")]);
         }
-        call = match surface {
-            Surface::OpenAi | Surface::Embeddings | Surface::Rerank | Surface::Responses => {
-                call.bearer_auth(&credential.api_key)
+        let prepared = if state.config.rig_wire {
+            super::rig::prepare(surface, &forwarded, &credential.api_key, headers)
+        } else {
+            None
+        };
+        call = match prepared {
+            Some((fields, body)) => {
+                crate::baseline::record("rig_wire", request_id, None);
+                call.headers(fields).json(&body)
             }
-            Surface::Anthropic => {
-                let call = call
-                    .header("x-api-key", &credential.api_key)
-                    .header("anthropic-version", anthropic_version(headers));
-                match headers.get("anthropic-beta").and_then(|v| v.to_str().ok()) {
-                    Some(beta) => call.header("anthropic-beta", beta),
-                    None => call,
+            None => {
+                let call = call.json(&forwarded);
+                match surface {
+                    Surface::OpenAi
+                    | Surface::Embeddings
+                    | Surface::Rerank
+                    | Surface::Responses => call.bearer_auth(&credential.api_key),
+                    Surface::Anthropic => {
+                        let call = call
+                            .header("x-api-key", &credential.api_key)
+                            .header("anthropic-version", anthropic_version(headers));
+                        match headers.get("anthropic-beta").and_then(|v| v.to_str().ok()) {
+                            Some(beta) => call.header("anthropic-beta", beta),
+                            None => call,
+                        }
+                    }
+                    Surface::Gemini { .. } => call.header("x-goog-api-key", &credential.api_key),
                 }
             }
-            Surface::Gemini { .. } => call.header("x-goog-api-key", &credential.api_key),
         };
-        if billing_terms.provider_reported() {
-            call = call.timeout(Duration::from_secs(300));
+        if billing_terms.provider_reported() && state.external_dispatch.is_none() {
+            call = call.timeout(state.config.gateway_limits.total);
         }
         crate::baseline::record(
             "dispatched",

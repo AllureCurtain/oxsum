@@ -91,7 +91,7 @@ impl Db {
     /// than taking a hold nobody watches.
     pub async fn note_open_hold(&self, hold: &OpenHold) -> Result<(), WalletError> {
         let mut tx = crate::FinancialOp::begin(self.pool()).await?;
-        self.note_open_hold_in(&mut tx, hold).await?;
+        self.note_open_hold_in(&mut tx, hold, None).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -102,12 +102,13 @@ impl Db {
         &self,
         tx: &mut crate::FinancialOp,
         hold: &OpenHold,
+        wallet_minor: Option<i64>,
     ) -> Result<bool, WalletError> {
         let inserted = sqlx::query(
             "INSERT INTO oxsum.open_holds \
              (hold_key, tenant_id, request_id, model, channel, price_version, \
-              input_price, output_price, freeze_minor, key_id, mandate_id, end_user, service_tier, tags) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
+              input_price, output_price, freeze_minor, key_id, mandate_id, end_user, service_tier, tags, wallet_minor) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) \
              ON CONFLICT (hold_key) DO NOTHING",
         )
         .bind(&hold.hold_key)
@@ -124,6 +125,7 @@ impl Db {
         .bind(&hold.end_user)
         .bind(&hold.service_tier)
         .bind(serde_json::to_value(&hold.tags).unwrap_or_default())
+        .bind(wallet_minor)
         .execute(tx.connection())
         .await?;
         Ok(inserted.rows_affected() == 1)

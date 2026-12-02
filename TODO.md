@@ -1,6 +1,6 @@
 # TODO
 
-Updated: 2026-12-01
+Updated: 2026-12-02
 
 Open GitHub issues are the queue. This file is only the index. One row per open issue, title copied from the issue. Do not append test transcripts, evidence paths, or a second row for the same issue. The narrative log that used to grow here is frozen at [docs/history/TODO-log.md](docs/history/TODO-log.md).
 

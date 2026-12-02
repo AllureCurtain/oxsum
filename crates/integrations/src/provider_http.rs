@@ -83,6 +83,7 @@ impl ProviderResolver for SystemResolver {
 struct Destination {
     host: String,
     addresses: Vec<SocketAddr>,
+    read_timeout: Option<Duration>,
 }
 type Clients = Arc<Mutex<VecDeque<(Destination, Client)>>>;
 
@@ -119,6 +120,19 @@ impl ProviderHttp {
         policy: &ProviderDestinationPolicy,
         segments: &[&str],
     ) -> Result<RequestBuilder, ProviderHttpError> {
+        self.request_with_read_timeout(method, base, policy, segments, None)
+            .await
+    }
+
+    /// Use a pooled destination client with the selected per-read deadline.
+    pub async fn request_with_read_timeout(
+        &self,
+        method: Method,
+        base: &str,
+        policy: &ProviderDestinationPolicy,
+        segments: &[&str],
+        read_timeout: Option<Duration>,
+    ) -> Result<RequestBuilder, ProviderHttpError> {
         let mut url = policy
             .endpoint(base)
             .map_err(|_| ProviderHttpError::Blocked)?;
@@ -153,7 +167,11 @@ impl ProviderHttp {
         addresses.sort();
         addresses.dedup();
         let host = url.host_str().ok_or(ProviderHttpError::Blocked)?.to_owned();
-        let destination = Destination { host, addresses };
+        let destination = Destination {
+            host,
+            addresses,
+            read_timeout,
+        };
         let client = self.client(destination)?;
         Ok(client.request(method, url))
     }
@@ -185,6 +203,9 @@ impl ProviderHttp {
             .connect_timeout(Duration::from_secs(10))
             .dns_resolver(Arc::new(NoUnvalidatedDns))
             .resolve_to_addrs(&destination.host, &destination.addresses);
+        if let Some(idle) = destination.read_timeout {
+            builder = builder.read_timeout(idle);
+        }
         if let Some(version) = tls_cap(&destination.host) {
             builder = builder.max_tls_version(version);
         }
@@ -233,6 +254,36 @@ mod tests {
         });
         (base, handle)
     }
+    #[tokio::test]
+    async fn per_read_deadline_is_isolated_on_a_shared_destination() {
+        let (url, task) = server(Router::new().route(
+            "/slow",
+            any(|| async {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                StatusCode::OK
+            }),
+        ))
+        .await;
+        let client = ProviderHttp::default();
+        let timed = client
+            .request_with_read_timeout(
+                Method::GET,
+                &url,
+                &internal(),
+                &["slow"],
+                Some(Duration::from_millis(50)),
+            )
+            .await
+            .unwrap();
+        assert!(timed.send().await.unwrap_err().is_timeout());
+        let normal = client
+            .request(Method::GET, &url, &internal(), &["slow"])
+            .await
+            .unwrap();
+        assert_eq!(normal.send().await.unwrap().status(), StatusCode::OK);
+        task.abort();
+    }
+
     #[tokio::test]
     async fn validated_dns_is_pinned_and_later_rebinding_is_refused() {
         let seen: Seen = Arc::default();
@@ -360,6 +411,7 @@ mod tests {
         // the client is constructed.
         let destination = Destination {
             host: "api-demo.airwallex.com".to_owned(),
+            read_timeout: None,
             addresses: vec![std::net::SocketAddr::new(
                 std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
                 443,

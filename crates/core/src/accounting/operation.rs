@@ -54,6 +54,13 @@ impl FinancialOp {
         customer: uuid::Uuid,
     ) -> Result<Self, sqlx::Error> {
         let permit = super::queue::acquire(pool, customer).await?;
+        Self::begin_queued(pool, permit).await
+    }
+
+    pub(crate) async fn begin_queued(
+        pool: &PgPool,
+        permit: super::queue::CustomerPermit,
+    ) -> Result<Self, sqlx::Error> {
         let mut operation = Self::begin(pool).await?;
         operation._customer_permit = Some(permit);
         Ok(operation)
@@ -67,9 +74,7 @@ impl FinancialOp {
         let Some(permit) = super::queue::try_acquire(pool, customer) else {
             return Ok(None);
         };
-        let mut operation = Self::begin(pool).await?;
-        operation._customer_permit = Some(permit);
-        Ok(Some(operation))
+        Self::begin_queued(pool, permit).await.map(Some)
     }
 
     /// Workers skip a financial guard held by another process before source rows.

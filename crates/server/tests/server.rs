@@ -80,6 +80,8 @@ mod capacity;
 mod chat_flow;
 #[path = "server/checkout_routes.rs"]
 mod checkout_routes;
+#[path = "server/comparison.rs"]
+mod comparison;
 #[path = "server/consumption_scope.rs"]
 mod consumption_scope;
 #[path = "server/coordinated.rs"]
