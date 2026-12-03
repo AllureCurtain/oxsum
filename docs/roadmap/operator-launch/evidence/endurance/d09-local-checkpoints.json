@@ -1,0 +1,2525 @@
+{
+  "source": {
+    "accounting": {
+      "absolute_balance_drift_minor": 0,
+      "bad_operations": 0,
+      "charged_minor": 0,
+      "checkpoint_ms": 49,
+      "correct_operations": 0,
+      "database": {
+        "connections": 17,
+        "database_bytes": 76625587,
+        "deadlocks": 0,
+        "temp_bytes": 0,
+        "waiting_connections": 0,
+        "waiting_locks": 0,
+        "xact_commit": 17798,
+        "xact_rollback": 2
+      },
+      "job_failures": 0,
+      "jobs": [
+        {
+          "errors": 0,
+          "kind": "sweep-holds",
+          "max_attempts": 0,
+          "runs": 1,
+          "status": "pending"
+        }
+      ],
+      "open_holds": 0,
+      "operation_usage_mismatches": 0,
+      "operations": 0,
+      "pool_connections": 16,
+      "pool_idle": 12,
+      "process_rss_bytes": 94748672,
+      "reserved_minor": 0,
+      "usage_rows": 0,
+      "valid": true
+    },
+    "arch": "aarch64",
+    "checkpoint_seconds": 30,
+    "concurrency": 100,
+    "customers": 1000,
+    "event": "started",
+    "keys": 10000,
+    "logical_cpus": 12,
+    "os": "macos",
+    "rate": 20,
+    "seconds": 300,
+    "source": {
+      "build_revision": "7a9c524aa1ef2f3687b7445e98326e84a40f97c9",
+      "checkout_revision": "8663f9f50d558a25b28763c0f58087a98444b3e7",
+      "checkout_status": "M docs/roadmap/operator-launch/EXECUTION.md\n?? docs/roadmap/operator-launch/evidence/endurance/",
+      "profile": "native"
+    },
+    "stream_ms": 5000
+  },
+  "raw_events_sha256": "283cbc9a9b7e10826d884dfb9f4fd3fddf815383d22e432ff43be04b02491a3d",
+  "checkpoints": [
+    {
+      "elapsed_seconds": 30.021698708,
+      "progress": {
+        "completed": 489,
+        "failures": 0,
+        "offered": 601,
+        "skipped_capacity": 12,
+        "skipped_scheduler": 0,
+        "submitted": 589
+      },
+      "accounting": {
+        "absolute_balance_drift_minor": 0,
+        "bad_operations": 0,
+        "charged_minor": 3423,
+        "checkpoint_ms": 20,
+        "correct_operations": 489,
+        "database": {
+          "connections": 18,
+          "database_bytes": 102957583,
+          "deadlocks": 0,
+          "temp_bytes": 0,
+          "waiting_connections": 0,
+          "waiting_locks": 0,
+          "xact_commit": 45648,
+          "xact_rollback": 2719
+        },
+        "job_failures": 0,
+        "jobs": [
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "running"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "running"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "running"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "running"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "running"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          }
+        ],
+        "open_holds": 99,
+        "operation_usage_mismatches": 0,
+        "operations": 588,
+        "pool_connections": 16,
+        "pool_idle": 9,
+        "process_rss_bytes": 136675328,
+        "reserved_minor": 3366,
+        "usage_rows": 489,
+        "valid": true
+      }
+    },
+    {
+      "elapsed_seconds": 60.130755625,
+      "progress": {
+        "completed": 1077,
+        "failures": 0,
+        "offered": 1203,
+        "skipped_capacity": 27,
+        "skipped_scheduler": 1,
+        "submitted": 1175
+      },
+      "accounting": {
+        "absolute_balance_drift_minor": 0,
+        "bad_operations": 0,
+        "charged_minor": 7532,
+        "checkpoint_ms": 28,
+        "correct_operations": 1076,
+        "database": {
+          "connections": 17,
+          "database_bytes": 129589775,
+          "deadlocks": 0,
+          "temp_bytes": 0,
+          "waiting_connections": 0,
+          "waiting_locks": 0,
+          "xact_commit": 57495,
+          "xact_rollback": 4508
+        },
+        "job_failures": 0,
+        "jobs": [
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 5,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          }
+        ],
+        "open_holds": 98,
+        "operation_usage_mismatches": 0,
+        "operations": 1174,
+        "pool_connections": 16,
+        "pool_idle": 12,
+        "process_rss_bytes": 111050752,
+        "reserved_minor": 3430,
+        "usage_rows": 1076,
+        "valid": true
+      }
+    },
+    {
+      "elapsed_seconds": 90.255641208,
+      "progress": {
+        "completed": 1665,
+        "failures": 0,
+        "offered": 1806,
+        "skipped_capacity": 39,
+        "skipped_scheduler": 2,
+        "submitted": 1765
+      },
+      "accounting": {
+        "absolute_balance_drift_minor": 0,
+        "bad_operations": 0,
+        "charged_minor": 11655,
+        "checkpoint_ms": 20,
+        "correct_operations": 1665,
+        "database": {
+          "connections": 18,
+          "database_bytes": 154329615,
+          "deadlocks": 0,
+          "temp_bytes": 0,
+          "waiting_connections": 0,
+          "waiting_locks": 0,
+          "xact_commit": 67633,
+          "xact_rollback": 6254
+        },
+        "job_failures": 0,
+        "jobs": [
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 2,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 2,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 11,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 2,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 2,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 2,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 2,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 2,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          }
+        ],
+        "open_holds": 99,
+        "operation_usage_mismatches": 0,
+        "operations": 1764,
+        "pool_connections": 16,
+        "pool_idle": 11,
+        "process_rss_bytes": 123666432,
+        "reserved_minor": 3465,
+        "usage_rows": 1665,
+        "valid": true
+      }
+    },
+    {
+      "elapsed_seconds": 120.358004208,
+      "progress": {
+        "completed": 2257,
+        "failures": 0,
+        "offered": 2408,
+        "skipped_capacity": 50,
+        "skipped_scheduler": 2,
+        "submitted": 2356
+      },
+      "accounting": {
+        "absolute_balance_drift_minor": 0,
+        "bad_operations": 0,
+        "charged_minor": 15792,
+        "checkpoint_ms": 25,
+        "correct_operations": 2256,
+        "database": {
+          "connections": 17,
+          "database_bytes": 178823695,
+          "deadlocks": 0,
+          "temp_bytes": 0,
+          "waiting_connections": 0,
+          "waiting_locks": 0,
+          "xact_commit": 78096,
+          "xact_rollback": 8047
+        },
+        "job_failures": 0,
+        "jobs": [
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 3,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 2,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 17,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 3,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 3,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 3,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 2,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 2,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          }
+        ],
+        "open_holds": 99,
+        "operation_usage_mismatches": 0,
+        "operations": 2355,
+        "pool_connections": 16,
+        "pool_idle": 12,
+        "process_rss_bytes": 124567552,
+        "reserved_minor": 3465,
+        "usage_rows": 2256,
+        "valid": true
+      }
+    },
+    {
+      "elapsed_seconds": 150.46813475,
+      "progress": {
+        "completed": 2848,
+        "failures": 0,
+        "offered": 3010,
+        "skipped_capacity": 61,
+        "skipped_scheduler": 2,
+        "submitted": 2947
+      },
+      "accounting": {
+        "absolute_balance_drift_minor": 0,
+        "bad_operations": 0,
+        "charged_minor": 19929,
+        "checkpoint_ms": 22,
+        "correct_operations": 2847,
+        "database": {
+          "connections": 18,
+          "database_bytes": 202957327,
+          "deadlocks": 0,
+          "temp_bytes": 0,
+          "waiting_connections": 0,
+          "waiting_locks": 0,
+          "xact_commit": 88418,
+          "xact_rollback": 9820
+        },
+        "job_failures": 0,
+        "jobs": [
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 4,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 3,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 23,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 4,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 4,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 4,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 3,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 3,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          }
+        ],
+        "open_holds": 99,
+        "operation_usage_mismatches": 0,
+        "operations": 2946,
+        "pool_connections": 16,
+        "pool_idle": 12,
+        "process_rss_bytes": 126976000,
+        "reserved_minor": 3465,
+        "usage_rows": 2847,
+        "valid": true
+      }
+    },
+    {
+      "elapsed_seconds": 180.585030125,
+      "progress": {
+        "completed": 3437,
+        "failures": 0,
+        "offered": 3612,
+        "skipped_capacity": 74,
+        "skipped_scheduler": 2,
+        "submitted": 3536
+      },
+      "accounting": {
+        "absolute_balance_drift_minor": 0,
+        "bad_operations": 0,
+        "charged_minor": 24052,
+        "checkpoint_ms": 38,
+        "correct_operations": 3436,
+        "database": {
+          "connections": 17,
+          "database_bytes": 227344911,
+          "deadlocks": 0,
+          "temp_bytes": 0,
+          "waiting_connections": 0,
+          "waiting_locks": 0,
+          "xact_commit": 98664,
+          "xact_rollback": 11579
+        },
+        "job_failures": 0,
+        "jobs": [
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 5,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 3,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 29,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 5,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 5,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 5,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 3,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 3,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          }
+        ],
+        "open_holds": 99,
+        "operation_usage_mismatches": 0,
+        "operations": 3535,
+        "pool_connections": 16,
+        "pool_idle": 11,
+        "process_rss_bytes": 126517248,
+        "reserved_minor": 3465,
+        "usage_rows": 3436,
+        "valid": true
+      }
+    },
+    {
+      "elapsed_seconds": 210.734531375,
+      "progress": {
+        "completed": 4027,
+        "failures": 0,
+        "offered": 4215,
+        "skipped_capacity": 86,
+        "skipped_scheduler": 3,
+        "submitted": 4126
+      },
+      "accounting": {
+        "absolute_balance_drift_minor": 0,
+        "bad_operations": 0,
+        "charged_minor": 28182,
+        "checkpoint_ms": 40,
+        "correct_operations": 4026,
+        "database": {
+          "connections": 18,
+          "database_bytes": 253286067,
+          "deadlocks": 0,
+          "temp_bytes": 0,
+          "waiting_connections": 0,
+          "waiting_locks": 0,
+          "xact_commit": 109007,
+          "xact_rollback": 13359
+        },
+        "job_failures": 0,
+        "jobs": [
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 6,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 4,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 35,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 6,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 6,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 6,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 4,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 4,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          }
+        ],
+        "open_holds": 99,
+        "operation_usage_mismatches": 0,
+        "operations": 4125,
+        "pool_connections": 16,
+        "pool_idle": 11,
+        "process_rss_bytes": 126304256,
+        "reserved_minor": 3465,
+        "usage_rows": 4026,
+        "valid": true
+      }
+    },
+    {
+      "elapsed_seconds": 240.872739333,
+      "progress": {
+        "completed": 4618,
+        "failures": 0,
+        "offered": 4818,
+        "skipped_capacity": 97,
+        "skipped_scheduler": 4,
+        "submitted": 4717
+      },
+      "accounting": {
+        "absolute_balance_drift_minor": 0,
+        "bad_operations": 0,
+        "charged_minor": 32319,
+        "checkpoint_ms": 30,
+        "correct_operations": 4617,
+        "database": {
+          "connections": 17,
+          "database_bytes": 277018291,
+          "deadlocks": 0,
+          "temp_bytes": 0,
+          "waiting_connections": 0,
+          "waiting_locks": 0,
+          "xact_commit": 119308,
+          "xact_rollback": 15122
+        },
+        "job_failures": 0,
+        "jobs": [
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 7,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 4,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 41,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 7,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 7,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 7,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 4,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 4,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          }
+        ],
+        "open_holds": 99,
+        "operation_usage_mismatches": 0,
+        "operations": 4716,
+        "pool_connections": 16,
+        "pool_idle": 12,
+        "process_rss_bytes": 127533056,
+        "reserved_minor": 3465,
+        "usage_rows": 4617,
+        "valid": true
+      }
+    },
+    {
+      "elapsed_seconds": 271.003774667,
+      "progress": {
+        "completed": 5208,
+        "failures": 0,
+        "offered": 5420,
+        "skipped_capacity": 108,
+        "skipped_scheduler": 5,
+        "submitted": 5307
+      },
+      "accounting": {
+        "absolute_balance_drift_minor": 0,
+        "bad_operations": 0,
+        "charged_minor": 36456,
+        "checkpoint_ms": 28,
+        "correct_operations": 5208,
+        "database": {
+          "connections": 18,
+          "database_bytes": 301523471,
+          "deadlocks": 0,
+          "temp_bytes": 0,
+          "waiting_connections": 0,
+          "waiting_locks": 0,
+          "xact_commit": 129660,
+          "xact_rollback": 16905
+        },
+        "job_failures": 0,
+        "jobs": [
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 8,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 5,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 47,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 8,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 8,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 8,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 5,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 5,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          }
+        ],
+        "open_holds": 99,
+        "operation_usage_mismatches": 0,
+        "operations": 5307,
+        "pool_connections": 16,
+        "pool_idle": 9,
+        "process_rss_bytes": 120651776,
+        "reserved_minor": 3465,
+        "usage_rows": 5208,
+        "valid": true
+      }
+    },
+    {
+      "elapsed_seconds": 301.144506708,
+      "progress": {
+        "completed": 5799,
+        "failures": 0,
+        "offered": 6000,
+        "skipped_capacity": 118,
+        "skipped_scheduler": 7,
+        "submitted": 5875
+      },
+      "accounting": {
+        "absolute_balance_drift_minor": 0,
+        "bad_operations": 0,
+        "charged_minor": 40593,
+        "checkpoint_ms": 32,
+        "correct_operations": 5799,
+        "database": {
+          "connections": 17,
+          "database_bytes": 325083663,
+          "deadlocks": 0,
+          "temp_bytes": 0,
+          "waiting_connections": 0,
+          "waiting_locks": 0,
+          "xact_commit": 139795,
+          "xact_rollback": 18627
+        },
+        "job_failures": 0,
+        "jobs": [
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 9,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "deliver-webhooks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 5,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "expire-lots",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 53,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "payment-fulfillment",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "plan-recognition",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 9,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "poll-tasks",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "reconcile-financial",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 9,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "recover-deposit-credits",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 9,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "refund-retries",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "retention",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 5,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statement-past-due",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "statements",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "subscription-rollovers",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 5,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "sweep-holds",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "done"
+          },
+          {
+            "errors": 0,
+            "kind": "usage-anchors",
+            "max_attempts": 0,
+            "runs": 1,
+            "status": "pending"
+          }
+        ],
+        "open_holds": 76,
+        "operation_usage_mismatches": 0,
+        "operations": 5875,
+        "pool_connections": 16,
+        "pool_idle": 12,
+        "process_rss_bytes": 124960768,
+        "reserved_minor": 2660,
+        "usage_rows": 5799,
+        "valid": true
+      }
+    }
+  ]
+}
