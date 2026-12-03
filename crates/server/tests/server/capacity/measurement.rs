@@ -165,7 +165,11 @@ pub(super) async fn run(
     let mut submitted = 0;
     while offered < load.seconds * load.rate {
         tokio::time::sleep_until(
-            (started + Duration::from_secs_f64(offered as f64 / load.rate as f64)).into(),
+            (started
+                + Duration::from_nanos(
+                    (offered as u64 * 1_000_000_000).div_ceil(load.rate as u64),
+                ))
+            .into(),
         )
         .await;
         let due = slots_due(started.elapsed(), load.rate, load.seconds * load.rate);

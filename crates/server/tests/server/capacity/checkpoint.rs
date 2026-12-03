@@ -18,6 +18,10 @@ pub(super) async fn capture(db: &Db, customers: &[Uuid], funding: i64, charge: i
         .execute(&mut *tx)
         .await
         .unwrap();
+    sqlx::query("SET LOCAL statement_timeout='30s'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     // Read the authoritative Cala wallet plus usage and watch rows in one MVCC
     // snapshot. Only the wallet pool is funded in this fixture; no credit/bonus.
     let rows = sqlx::query(r#"
@@ -91,8 +95,10 @@ pub(super) async fn capture(db: &Db, customers: &[Uuid], funding: i64, charge: i
         r#"
         SELECT count(*) FROM oxsum.request_operations p
         FULL JOIN oxsum.usage_records u ON u.request_id=p.operation_id::text
+        LEFT JOIN oxsum.organizations o ON o.organization_id=p.organization_id
         WHERE (p.completed_at IS NOT NULL OR u.request_id IS NOT NULL)
         AND (p.state IS DISTINCT FROM 'succeeded' OR u.request_id IS NULL
+            OR u.tenant_id IS DISTINCT FROM o.tenant_id OR u.key_id IS DISTINCT FROM p.key_id
             OR u.charged_minor IS DISTINCT FROM p.charged_minor
             OR u.charged_minor IS DISTINCT FROM $1)
     "#,
