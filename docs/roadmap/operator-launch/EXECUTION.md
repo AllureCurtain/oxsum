@@ -737,3 +737,13 @@ three proof bundles (old, restored-old, restored) verified offline via
 the candidate SDK with 0 network fetches and tampered inputs rejected.
 Native binaries constitute development-artifact evidence, not
 final-candidate provenance.
+
+### 2026-12-03 — Deterministic required Compose inputs (#1305)
+
+Full CI 46927201952 on `7a9c524a` stopped in the candidate deployment tests:
+the negative fixture omitted both the image reference and runtime login but
+assumed Compose would report the image first. Each missing/empty input is now
+checked with all other required inputs present, and inherited operator values
+are excluded. The complete deployment script suite (16 tests), pinned format
+check and whitespace check pass. This repairs the test fixture; it does not
+replace an executed full CI run or a new candidate artifact.
