@@ -1,0 +1,8 @@
+{
+  "status": "passed",
+  "checks": 10,
+  "sourceSha": "822127369a5cf019317b8e4315bc3678824b828a",
+  "candidateRun": 47026649386,
+  "sdkSha256": "2cce51d827c928115030c32d1046c57e598b45d3aa9e80b8472c5f4b0a2e2fb2",
+  "scope": "Packed candidate SDK and matching standalone embedded consumer on retained legacy/Cala fixtures; not candidate-image export"
+}

@@ -1,0 +1,255 @@
+{
+  "formatVersion": 2,
+  "sourceSha": "822127369a5cf019317b8e4315bc3678824b828a",
+  "repository": "AllureCurtain/oxsum",
+  "workflow": {
+    "runId": "47026649386",
+    "attempt": 1,
+    "workflowSha": "822127369a5cf019317b8e4315bc3678824b828a",
+    "url": "https://github.com/AllureCurtain/oxsum/actions/runs/47026649386"
+  },
+  "gatedAt": "2026-12-03T03:44:13.335540Z",
+  "gates": {
+    "clippy": "passed",
+    "consumer": "passed",
+    "examples": "passed",
+    "fmt": "passed",
+    "frontend": "passed",
+    "image": "passed",
+    "libDocTests": "passed",
+    "smoke": "passed",
+    "wasm": "passed"
+  },
+  "image": {
+    "archive": "artifacts/candidate-image/candidate-image.tar.gz",
+    "configId": "sha256:f264c1cd8bd2626fbace85a9a37dc23564f1c6de1643fb54f9cfb0d0d472bd9a",
+    "platform": "linux/amd64",
+    "sourceSha": "822127369a5cf019317b8e4315bc3678824b828a"
+  },
+  "sdk": {
+    "tarball": "artifacts/verify-oxsum-bill-tarball/verify-oxsum-bill-0.1.0.tgz",
+    "name": "verify-oxsum-bill",
+    "version": "0.1.0",
+    "integrity": "sha512-/0YLMzCUl3ZosqGF3Be2/hblWiXJFjr45rJc58UE9oXU4jEINwKEu37UpGPwI85Pje/axD5ivSZiMyVArjlVDA=="
+  },
+  "evidence": {
+    "fullCi": "artifacts/candidate-full-ci/candidate-ci.json",
+    "smokeLog": "artifacts/candidate-smoke/candidate-smoke.log",
+    "consumerLog": "artifacts/verify-consumer-log/consumer.log",
+    "runtimeVersion": "artifacts/candidate-smoke/candidate-runtime-version.json"
+  },
+  "artifacts": {
+    "RELEASE-NOTES-DRAFT.md": {
+      "sha256": "bd78c4ac64376b77c00b3b86eae3c3b37d56a615f32f4e8cc053feba82d2e279",
+      "size": 800
+    },
+    "artifacts/AllureCurtain~oxsum~ATFG0G.dockerbuild/AllureCurtain~oxsum~ATFG0G.dockerbuild": {
+      "sha256": "f91783a41a0a085279671a882b752236787a7f777a4582aa95f456194e3e78c8",
+      "size": 125820
+    },
+    "artifacts/candidate-full-ci/candidate-ci.json": {
+      "sha256": "221e1b50a0c1f8f48d1d42220ab088ba26db0e099d56cea079e3edccb24e0670",
+      "size": 1437
+    },
+    "artifacts/candidate-image/candidate-image.tar.gz": {
+      "sha256": "1ba2197577ed237871f8d58a6fb2f219ed458c7aa5e1b0c4132ab19cc8523f04",
+      "size": 58544371
+    },
+    "artifacts/candidate-smoke/candidate-runtime-version.json": {
+      "sha256": "ca45bdbd60835f7fc43f5cd9a6de943d7b1097c82fd75195d7dbcf3638324816",
+      "size": 126
+    },
+    "artifacts/candidate-smoke/candidate-smoke.log": {
+      "sha256": "ec6467b858757601ab1d04a2795b9e6ecf8d191b2b44bbf23fc881d2c9bfafb5",
+      "size": 1878
+    },
+    "artifacts/verify-consumer-log/consumer.log": {
+      "sha256": "19b90a0eb137eb76f48e81b52352955f0cc6083dc19876ec80a5f706953aaa89",
+      "size": 9370
+    },
+    "artifacts/verify-oxsum-bill-tarball/verify-oxsum-bill-0.1.0.tgz": {
+      "sha256": "2cce51d827c928115030c32d1046c57e598b45d3aa9e80b8472c5f4b0a2e2fb2",
+      "size": 312657
+    },
+    "artifacts/verify-wasm/verify_wasm.d.ts": {
+      "sha256": "a2e8e388aafe70319c736f7af894cd0c860d3db334118a96abd3340fd46ba30a",
+      "size": 10604
+    },
+    "artifacts/verify-wasm/verify_wasm.js": {
+      "sha256": "7508b0f037141a7013e76d1b9d7de262948ff1e314b4e108c7a779fb6cffdd24",
+      "size": 35848
+    },
+    "artifacts/verify-wasm/verify_wasm_bg.wasm": {
+      "sha256": "9290b9c65fdc5288ab9e82296fe6f5090e430e34129a350a101a11ccb880f6f1",
+      "size": 747118
+    },
+    "artifacts/verify-wasm/verify_wasm_bg.wasm.d.ts": {
+      "sha256": "8f9d7fab3dc51b8be29d0eeeb77a24108608ab013126524c3e0784cfc0eb5c45",
+      "size": 2356
+    },
+    "artifacts/web-dist/assets/Admin-CPsWMDjd.js": {
+      "sha256": "41d4a3affc6e8adb0de559d7377c1dbbeba68b8a3fdf4b2caa61aaa767a19ac7",
+      "size": 84905
+    },
+    "artifacts/web-dist/assets/Billing-nFWmhnd-.js": {
+      "sha256": "b2ecdf89b001c707090f276c1e7cf429b9dd7d8cdbcd7894048d581582286155",
+      "size": 10662
+    },
+    "artifacts/web-dist/assets/BillingPolicies-B2sH4WMY.js": {
+      "sha256": "1cffb23576ee771b252ac0039d86c3dc5456ebaef6602d597b2e1a9e85aa469e",
+      "size": 6432
+    },
+    "artifacts/web-dist/assets/Bills-DQvqrGYI.js": {
+      "sha256": "aef152ff29f456c99889833a4d83ee5c54353f1ddbffe2dc493f38a211de851c",
+      "size": 8314
+    },
+    "artifacts/web-dist/assets/Business-DY5NFyjx.js": {
+      "sha256": "4e0b5b1115fd504b6ff33e1645c3323260fbc6b3008d716ad70e63428cf1ea5c",
+      "size": 238334
+    },
+    "artifacts/web-dist/assets/ChargeReceipt-CG7oB1ol.js": {
+      "sha256": "2718368dfc1c29c68c624ea76c996f2996b860b26c9217bfec3425c0e8b5e351",
+      "size": 15530
+    },
+    "artifacts/web-dist/assets/Chat-DYL6c_eu.js": {
+      "sha256": "9a56f7436c1e0650ec23e7edda7d063abd3d79fd4fc96d44f50849a0afbec7fc",
+      "size": 8714
+    },
+    "artifacts/web-dist/assets/Evidence-BTztDmh_.js": {
+      "sha256": "1172651bede77b4b392a967d46733b4239452af3d5c92698137357add4294aae",
+      "size": 9898
+    },
+    "artifacts/web-dist/assets/GettingStarted-CpRBEfk5.js": {
+      "sha256": "abc112e4ce2073172e501ec56f2536a036a0ecdedc73d3655b5f2b035b592535",
+      "size": 5781
+    },
+    "artifacts/web-dist/assets/Keys-BkwaWdUQ.js": {
+      "sha256": "da721c8b526938cadbcd647b59879bdf73ee166b952a8ac0674091bd325ad693",
+      "size": 8915
+    },
+    "artifacts/web-dist/assets/Log-B0g9qsON.js": {
+      "sha256": "32ccf2144c19b979eed775933993c4fb50930b616f8aadfcfd11398c26b5a2be",
+      "size": 2806
+    },
+    "artifacts/web-dist/assets/Members-DEdP4pCD.js": {
+      "sha256": "fd37d7b6ce9231a638daf23f878b99baf1d66aee18ba7b86d7b1883e31ab8740",
+      "size": 6423
+    },
+    "artifacts/web-dist/assets/Orders-B-fqvHO_.js": {
+      "sha256": "b01a063be7e49d7ce2d53eb6c185f015ccff400414adfb2b9b3978c356933dbb",
+      "size": 19894
+    },
+    "artifacts/web-dist/assets/Plans-yRvqki-s.js": {
+      "sha256": "3da1bc1f66f46259906f86e8c8e2115415d2aef51948541b0e2979c9ad6a9b94",
+      "size": 11659
+    },
+    "artifacts/web-dist/assets/Pricing-lJLhZOnp.js": {
+      "sha256": "f13c2e743d68f62df823bf1c128bd61330f839aa208a83d0c655760d6e0e5714",
+      "size": 6367
+    },
+    "artifacts/web-dist/assets/Reports-DolMy7Xn.js": {
+      "sha256": "3391bac7f0b9335103e89e6e88475d199f73dd8fdb363cd3ab07e2294b376cf8",
+      "size": 9398
+    },
+    "artifacts/web-dist/assets/Requests-C5ezO9qo.js": {
+      "sha256": "a176b3ffbfc00c60aad74286dfa666a13caa8a9e5fa446a23a550b8dacd550b7",
+      "size": 9673
+    },
+    "artifacts/web-dist/assets/Settings-Ds4CYTcg.js": {
+      "sha256": "00f2acf019631c5aef79b6bf7b2786a8c00c3c33d2b7063fdca1ee3460f7a54f",
+      "size": 10029
+    },
+    "artifacts/web-dist/assets/SolanaWalletPay-5yjjjAMc.js": {
+      "sha256": "c40fe223aaf7f4f004bf1265155163352d93f5d6ca201b5b12686cb73df78db0",
+      "size": 299287
+    },
+    "artifacts/web-dist/assets/Statements-C8GAL-oo.js": {
+      "sha256": "6f91c0695c1143ae9550331754ec78c5016b338f563186b2f9232780004d0999",
+      "size": 5835
+    },
+    "artifacts/web-dist/assets/Topup-BV1XhVnX.js": {
+      "sha256": "97dc96f1b3e08f1f4699d5d31e02616c89eae78e448aee1b001e4f1ffe10a23f",
+      "size": 37152
+    },
+    "artifacts/web-dist/assets/Trans-Bp2BudJP.js": {
+      "sha256": "c6bfe5483fa8819c99f512477a1477fc882c8fd2ab8076564ccb58e898ab88fa",
+      "size": 11757
+    },
+    "artifacts/web-dist/assets/Usage-DgudNKMS.js": {
+      "sha256": "d034da4b3264de3467be0b42fe6ac9833fbb1e423528c09653c1527391a40261",
+      "size": 5027
+    },
+    "artifacts/web-dist/assets/Webhooks-DQTNERNl.js": {
+      "sha256": "30e01e4d652ccc6787d6faa186b4ef00904d32a78f13339ce2560e7a72295d6b",
+      "size": 6102
+    },
+    "artifacts/web-dist/assets/bundles-DwJGELLA.js": {
+      "sha256": "b16d0e117e63200449f11ea1ec9e9b92ca34a6f9acf8f4c3a92b07c00602b027",
+      "size": 1098
+    },
+    "artifacts/web-dist/assets/checkout-choice-C2ioqsxa.js": {
+      "sha256": "915df11280cc05053d9479acb1cb3ec8a826332de6f6611f5e2d37a966e18bf9",
+      "size": 1939
+    },
+    "artifacts/web-dist/assets/client-BRmy9Rc5.js": {
+      "sha256": "74974bed0e13ebe4f58683c8f7adbce6944b3307deee29ea159c5c3aba060107",
+      "size": 482
+    },
+    "artifacts/web-dist/assets/hooks-DeUOz3zM.js": {
+      "sha256": "ad55d7ec1b7eb951032853b92dd6924e59b1db4337aa0e16f7f961888373758d",
+      "size": 5314
+    },
+    "artifacts/web-dist/assets/index-sk7oZbyX.css": {
+      "sha256": "46a4f267213ca492a391de0ec4e4cb2a6dbc8207fe9520f6141b81f443391cd4",
+      "size": 59173
+    },
+    "artifacts/web-dist/assets/index-tLk64leD.js": {
+      "sha256": "1b16a70a11f6ef69203a21dcd5d5a59246b9659d43d2322075724e86e87f5050",
+      "size": 402007
+    },
+    "artifacts/web-dist/assets/kinds-BRXL2Y4b.js": {
+      "sha256": "2171523e99a3332f0d06827375d9ea77469fafeac87c6bd2268936c75e1e0fc6",
+      "size": 865
+    },
+    "artifacts/web-dist/assets/money-DLO4zu2I.js": {
+      "sha256": "0328b5e228344185fb60e065698837eafb1a0c3a827331cfe0588f7b0fc4a434",
+      "size": 256
+    },
+    "artifacts/web-dist/assets/motion-DD0BUBFt.js": {
+      "sha256": "31ab500225421df9dc13133546085fb4e4b27772906c68b06cc731d3c21d22cc",
+      "size": 138349
+    },
+    "artifacts/web-dist/assets/plan-standing-notices-Ck79EEHn.js": {
+      "sha256": "38f0a4acf3a17656f2dcba7928259508faaf03888b7e31c1bd5412f7715608e6",
+      "size": 2454
+    },
+    "artifacts/web-dist/assets/react-vendor-dGr8ObFJ.js": {
+      "sha256": "9cd5a6807873f0e5d95af7b5fcd248d0c347492324f2120a5e15013984d5f6e0",
+      "size": 250332
+    },
+    "artifacts/web-dist/assets/readiness-CY91rXiy.js": {
+      "sha256": "1b6186d86755ece436df7b1151c074f1a4dd6023ff9cb69ac078c1b29ec1a18f",
+      "size": 458
+    },
+    "artifacts/web-dist/assets/retained-head-NRFHlAsL.js": {
+      "sha256": "3ad3bc0305ea193b5066dfa9fea568644ed952ef6b0512e06c34f2d7879a4a24",
+      "size": 3137
+    },
+    "artifacts/web-dist/assets/rolldown-runtime-DoHqwKmD.js": {
+      "sha256": "41f7d67d3a6837560a02be89f68059e528c7bcdefbc35559fc26b4faf8e4f3b3",
+      "size": 964
+    },
+    "artifacts/web-dist/assets/ui-3YHKNhgs.js": {
+      "sha256": "ca57985983e96163efc22a71ea64002ff552a24354b2ab49f3db1d30e6742bcb",
+      "size": 144605
+    },
+    "artifacts/web-dist/assets/ui-vendor-BD7gSdou.js": {
+      "sha256": "2ef36370e966990b2a28f447c90269166f265be490d432db4e14e0249b05893f",
+      "size": 136857
+    },
+    "artifacts/web-dist/index.html": {
+      "sha256": "24aed883047a7317ddba4a03a903332b1d3c47cbc86934b62f11b8ef4970477b",
+      "size": 1063
+    }
+  }
+}

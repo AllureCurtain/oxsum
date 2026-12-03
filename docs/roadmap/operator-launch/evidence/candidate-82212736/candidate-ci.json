@@ -1,0 +1,59 @@
+{
+  "sha": "822127369a5cf019317b8e4315bc3678824b828a",
+  "run_id": 47023517483,
+  "run_url": "https://github.com/AllureCurtain/oxsum/actions/runs/47023517483",
+  "attempt": 1,
+  "conclusion": "success",
+  "jobs": {
+    "frontend": "success",
+    "wasm": "success",
+    "fmt": "success",
+    "clippy": "success",
+    "build-tests": "success",
+    "test": "success",
+    "test-extras": "success",
+    "test-shard (3/4)": "success",
+    "test-shard (4/4)": "success",
+    "test-shard (1/4)": "success",
+    "test-shard (2/4)": "success"
+  },
+  "postgres_conformance": "success",
+  "process_shared": "success",
+  "executed_steps": {
+    "fmt": [
+      "Check pinned formatting"
+    ],
+    "clippy": [
+      "Run strict Clippy"
+    ],
+    "test": [
+      "Run documentation tests",
+      "Run library tests"
+    ],
+    "wasm": [
+      "Build the WASM stage"
+    ],
+    "frontend": [
+      "Build the frontend stage"
+    ],
+    "build-tests": [
+      "Archive the test binaries"
+    ],
+    "test-extras": [
+      "Run doubleentry's Postgres conformance suite",
+      "Run the process-shared suites"
+    ],
+    "test-shard (1/4)": [
+      "Run the workspace test suites (shard 1/4)"
+    ],
+    "test-shard (2/4)": [
+      "Run the workspace test suites (shard 2/4)"
+    ],
+    "test-shard (3/4)": [
+      "Run the workspace test suites (shard 3/4)"
+    ],
+    "test-shard (4/4)": [
+      "Run the workspace test suites (shard 4/4)"
+    ]
+  }
+}

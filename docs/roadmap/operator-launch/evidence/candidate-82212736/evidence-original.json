@@ -1,0 +1,41 @@
+{
+  "status": "passed",
+  "checks": [
+    "Configured signing key matches retained public key",
+    "Owner supplier route identity matches actual call",
+    "Customer receipt omits supplier diagnostics",
+    "Five original entry proofs exported"
+  ],
+  "records": [
+    {
+      "requestId": "2551ef2f-6853-41cf-b64d-7c5aa2ddb33d",
+      "entryId": "37f421cf-30d4-527e-a91c-2adce5984d72",
+      "hash": "79c188afe776841c66643495864bc82faa2c081e21243f35fea7337c845d4bcb",
+      "protocol": "openai"
+    },
+    {
+      "requestId": "9959ba43-4b0f-4f2b-8dab-c3967599d5f0",
+      "entryId": "a5d3dba5-9897-56c4-a1ee-0626a28df853",
+      "hash": "f22c421abb8e09615751bdc8fce13084ffaf2fe60c02528d807ebf20eede3d14",
+      "protocol": "openai"
+    },
+    {
+      "requestId": "22c2928b-88f3-4c8b-b65f-b832a1a13d18",
+      "entryId": "5411c184-0601-5a50-b185-a6e236d93534",
+      "hash": "7ee63193bc035e7ebb75b5bb3e87212a57f57fded40e236cd782ec6fb4e410b2",
+      "protocol": "anthropic"
+    },
+    {
+      "requestId": "75dc47a6-6f4d-416e-a962-bca05a64d509",
+      "entryId": "d99ec7be-0d26-56d4-9d68-23a582af4bfa",
+      "hash": "0f1bf7caa760fec86c534d333c3b17232f28f111094e42b2ffc3d3f8d07e64fb",
+      "protocol": "anthropic"
+    },
+    {
+      "requestId": "43837795-6ad9-47f9-86c0-06d64f7b877e",
+      "entryId": "85429620-7ca7-5769-8273-fc7ca3aebd35",
+      "hash": "ad08d1ccdce77eb29a0f0f738f5bf8a01102a9042e9fd35d1919bd4884cac1c6",
+      "protocol": "anthropic"
+    }
+  ]
+}
