@@ -1,0 +1,54 @@
+{
+  "sourceSha": "822127369a5cf019317b8e4315bc3678824b828a",
+  "tier": "candidate image; local provider fixture; API setup after browser owner registration",
+  "checks": [
+    "Customer consent and spent invitation refusal",
+    "Manual fixture funding applied exactly once",
+    "openai whole and exact replay",
+    "openai SSE and exact replay",
+    "anthropic whole and exact replay",
+    "anthropic SSE and exact replay",
+    "anthropic SSE tool and exact replay",
+    "Five settlements total 70 minor, zero reserved, no replay charge",
+    "Unsupported translated input refused without balance effects"
+  ],
+  "results": [
+    {
+      "protocol": "openai",
+      "stream": false,
+      "tools": false,
+      "requestId": "2551ef2f-6853-41cf-b64d-7c5aa2ddb33d"
+    },
+    {
+      "protocol": "openai",
+      "stream": true,
+      "tools": false,
+      "requestId": "9959ba43-4b0f-4f2b-8dab-c3967599d5f0"
+    },
+    {
+      "protocol": "anthropic",
+      "stream": false,
+      "tools": false,
+      "requestId": "22c2928b-88f3-4c8b-b65f-b832a1a13d18"
+    },
+    {
+      "protocol": "anthropic",
+      "stream": true,
+      "tools": false,
+      "requestId": "75dc47a6-6f4d-416e-a962-bca05a64d509"
+    },
+    {
+      "protocol": "anthropic",
+      "stream": true,
+      "tools": true,
+      "requestId": "43837795-6ad9-47f9-86c0-06d64f7b877e"
+    }
+  ],
+  "balance": {
+    "availableMinor": 99930,
+    "creditLimitMinor": 0,
+    "creditUsedMinor": 0,
+    "reservedMinor": 0,
+    "spentThisMonthMinor": 70
+  }
+}

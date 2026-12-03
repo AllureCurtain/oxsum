@@ -1,0 +1,14 @@
+{
+  "sourceSha": "822127369a5cf019317b8e4315bc3678824b828a",
+  "status": "passed",
+  "tier": "candidate image with local merchant/provider fixtures; actual external Python consumer",
+  "organizationId": "16d22548-a857-47d6-88fe-f64dabef2841",
+  "requestId": "56859286-029b-4264-b924-60b86dfb7689",
+  "checks": [
+    "Scoped application signup and exact retry",
+    "Pending payment refuses inference; checkout retry retains one order",
+    "Signed local payment replay fulfills once; external ask retry retains one answer",
+    "External app retains customer-bound receipt and original proof bytes",
+    "Revoked application credential refuses current reads"
+  ]
+}

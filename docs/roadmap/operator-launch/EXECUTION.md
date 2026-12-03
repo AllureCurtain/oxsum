@@ -2,32 +2,47 @@
 
 ## Current checkpoint (2026-12-03)
 
-PRs #1301 and #1303 are merged (`7a9c524a`): native/Rig/Agentgateway
-comparison and opt-in shared Chat aliases across OpenAI and Anthropic.
-`OXSUM_CHAT_RELAY=true` enables the documented text/tool subset under legacy
-terms; local fixtures do not certify real OpenAI/Anthropic interoperability.
+PRs #1301, #1303, #1306, #1307 and #1309 are merged. The relay includes
+native/Rig/Agentgateway comparison and opt-in shared Chat aliases across OpenAI
+and Anthropic. `OXSUM_CHAT_RELAY=true` enables the documented text/tool subset
+under legacy terms; local fixtures do not certify real-provider interoperability.
 
-Full CI 46927201952 failed in a Compose negative-test fixture. PR #1306
-repairs that fixture and is merged at `14c3ade2`; its main CI is still running
-at this checkpoint. A candidate still needs fully executed green CI on its
-own merged SHA, including engine conformance. The last successful candidate
-remains `8dface36` (2026-11-15), which does not cover the new relay or Cala layout.
+The frozen candidate is `822127369a5cf019317b8e4315bc3678824b828a` (#1309).
+Full CI 47023517483 passed on that exact SHA, including engine conformance and
+all heavy integration stages. Candidate workflow 47026649386 passed all nine
+gates; the complete bundle validated offline and online. The loaded amd64 image
+config ID is `sha256:f264c1cd8bd2626fbace85a9a37dc23564f1c6de1643fb54f9cfb0d0d472bd9a`,
+SDK `verify-oxsum-bill@0.1.0`, runtime schema `0151_channel_model_aliases`.
+This supersedes the pre-Cala November candidate and the preliminary `14c3ade2`
+candidate. #1309 repaired the separate embedded acceptance command's stale test
+target and legacy-only consumer helper; the complete command now passes.
 
-#1304 supplies the missing eight-hour harness, open-loop load counts, running
-production jobs and durable per-customer checkpoints. Short native/full-population
-and combined-profile runs pass; local D09 completed 5,875/5,875 at 19.262/s
-(including drain), below the 20/s target; [evidence](evidence/endurance/README.md). This
-closes tooling scope only. #742 still needs qualifying Linux hardware and actual
-eight-hour/fairness certification; the current Mac plus 3.8-GiB Docker VM is not
-that environment. The optional Windows/WSL host was unreachable on this check.
+[Candidate evidence](evidence/candidate-82212736-acceptance.md) records actual
+frontend owner setup, shared-alias whole/SSE/tool calls, exactly-once charges,
+external scoped wallet consumption with a local signed payment event, offline
+SDK/browser proof checks and fresh Cala backup/restore. The five original calls
+charged 70 minor total with no replay charge or remaining holds. Restored entry
+bytes/hashes matched; new calls settled normally. This is scoped candidate-image
+acceptance, not completion of all J01–J18 journeys. API configuration does not
+count as the full UI setup journey; plan/refund/team and full localization
+acceptance remain. Current Cala installations require a fresh database; November
+recovery evidence cannot certify conversion from legacy history.
 
-The durable DeepSeek ledger is **5/5 attempts used**, last used 2026-11-20
+#1307 closes #1304's tooling: an eight-hour profile, open-loop load counts,
+production workers and durable per-customer checkpoints. The local D09 run
+offered 6,000 calls and completed 5,875, with 118 capacity skips and seven scheduler
+skips, zero request failures and zero final drift. Its 19.262/s completion rate
+(including drain) misses 20/s; [evidence](evidence/endurance/README.md). #742
+still needs native Linux 4-vCPU/8-GiB hardware and actual eight-hour/fairness
+certification. The current Mac and 3.8-GiB Docker VM do not qualify; the optional
+Windows/WSL host was unreachable on this check.
+
+DeepSeek's durable ledger is **5/5 attempts used**, last used 2026-11-20
 07:47 CST (2026-11-19 23:47 UTC); earlier 4/5 statements below are historical.
-No further real-provider attempt was made. #740 real-provider rows, #741 complete
-payment certification, #744 exact-artifact journeys, #745 independent pilots and
-#746 publication/deployment remain open. The pre-Cala candidate recovery evidence
-cannot certify migration from legacy history: current Cala deployments require
-a fresh database, as documented in the upgrade runbook.
+No further provider call was made. #740 real-provider certification, #741 full
+payment certification, #744 remaining candidate journeys, #745 independent
+pilots and #746 publication/deployment remain open. Next actions and precise
+limits are retained in the candidate evidence; no launch-complete claim follows.
 
 ## Previous checkpoint (2026-11-15)
 

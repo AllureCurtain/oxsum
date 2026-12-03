@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "protocol": "anthropic",
+  "translatedFunction": "weather",
+  "arguments": {
+    "city": "Paris"
+  },
+  "finishReason": "tool_calls",
+  "terminator": "[DONE]",
+  "chargedMinor": 14,
+  "replayAdditionalChargeMinor": 0,
+  "balance": {
+    "availableMinor": 99902,
+    "creditLimitMinor": 0,
+    "creditUsedMinor": 0,
+    "reservedMinor": 0,
+    "spentThisMonthMinor": 98
+  }
+}

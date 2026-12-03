@@ -1,0 +1,6 @@
+{
+  "status": "passed",
+  "checks": 100,
+  "networkFetches": 0,
+  "scope": "Original and restored receipts: genuine, wrong entry/customer/origin/hash, changed facts, unknown protocol, missing sale and missing key"
+}

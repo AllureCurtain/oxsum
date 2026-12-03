@@ -1,0 +1,18 @@
+{
+  "status": "passed for the recorded subset",
+  "sourceSha": "822127369a5cf019317b8e4315bc3678824b828a",
+  "checks": [
+    "Actual frontend owner setup with explicit consent, then login and business-context selection",
+    "Channel list/details in English and Chinese; keyboard Enter opens the selected channel",
+    "Channel list reload retains the section; selected detail returns to the list",
+    "390px viewport: document scrollWidth equals viewport width in both locales",
+    "Restored customer login, original tool-call receipt lookup and readable export",
+    "Loaded browser WASM verifies the genuine receipt with CDP offline enabled",
+    "Loaded browser WASM refuses a changed expected hash with CDP offline enabled"
+  ],
+  "limitations": [
+    "Owner setup used the UI; channel, sale, invitation and merchant setup used APIs",
+    "Charge receipt component remains English in the Chinese locale; this is not complete bilingual journey certification",
+    "No email delivery verification, hosted payment UI, plan/statement cycle, refund or team journey in this candidate-image subset"
+  ]
+}

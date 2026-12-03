@@ -1,0 +1,44 @@
+{
+  "status": "passed",
+  "checks": [
+    {
+      "protocol": "openai",
+      "stream": false,
+      "tools": false,
+      "replayed": true
+    },
+    {
+      "protocol": "openai",
+      "stream": true,
+      "tools": false,
+      "replayed": true
+    },
+    {
+      "protocol": "anthropic",
+      "stream": false,
+      "tools": false,
+      "replayed": true
+    },
+    {
+      "protocol": "anthropic",
+      "stream": true,
+      "tools": false,
+      "replayed": true
+    },
+    {
+      "protocol": "anthropic",
+      "stream": true,
+      "tools": true,
+      "replayed": true
+    }
+  ],
+  "balance": {
+    "availableMinor": 99916,
+    "creditLimitMinor": 0,
+    "creditUsedMinor": 0,
+    "reservedMinor": 0,
+    "spentThisMonthMinor": 84
+  },
+  "streamReplay": "stored JSON receipt",
+  "additionalChargeMinor": 0
+}

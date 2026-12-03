@@ -1,0 +1,83 @@
+{
+  "sourceSha": "822127369a5cf019317b8e4315bc3678824b828a",
+  "status": "passed",
+  "manifestFormat": 3,
+  "restoreReceipt": {
+    "formatVersion": 1,
+    "operation": "restore",
+    "status": "success",
+    "targetDatabase": "oxsum_relay_restored",
+    "artifactSha256": "07f594a86f98a90c2961f8a3c6e7957495eb70b7c80c519f0438e48e46c1d044",
+    "restoreDurationMs": 421,
+    "counts": {
+      "jobs": 2,
+      "effects": 14,
+      "balances": 6,
+      "deposits": 1,
+      "jobEvents": 8,
+      "openHolds": 0,
+      "operations": 6,
+      "statements": 0,
+      "periodSeals": 0,
+      "outboxEvents": 113,
+      "usageRecords": 8,
+      "effectEntries": 40,
+      "engineEntries": 40,
+      "evidenceFacts": 16,
+      "evidenceNodes": 29,
+      "jobExecutions": 2,
+      "ledgerSchemas": 0,
+      "organizations": 3,
+      "paymentOrders": 1,
+      "balanceHistory": 40,
+      "accountBindings": 28,
+      "evidenceRecords": 16,
+      "evidenceStreams": 2,
+      "taskSubmissions": 0,
+      "velocityHistory": 20,
+      "outboxCheckpoints": 0,
+      "engineTransactions": 14,
+      "settlementAttempts": 0
+    },
+    "accounting": {
+      "layout": "cala/0.37.0/shared-v1",
+      "runtimeSha256": "83a77df62f5eca5ab6eb1c1d83bab94f559dcf2997bb1787641e3856fa6e3343",
+      "sourcesSha256": "a6e825eeb463a7e2ba2b16f66b5e42d3c3e22bdf207622cab01af63d7844d1d7",
+      "balancesSha256": "594921efaf1c690b3db8972b2bb636b77ddf391132afb47c9863651d493e8be6",
+      "periodSealsSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pendingHoldsSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "evidenceRootsSha256": "f2bbcbe43917c5058ed8032c0a017d58141dca13b9ff3e0d2231c4656a411217",
+      "evidenceRecordsSha256": "6def7a644b10cc8dd09e2aa761d34958cb65987103dfadc11c5052f95f0a186a",
+      "operationStatesSha256": "9a6d4eb78654639cc6a20ece438a99b6319388236ffab80a7efc7b27eba9c1b3"
+    },
+    "observations": {
+      "maxConnections": 100,
+      "databaseSizeBytes": 21001907,
+      "sharedBuffersBytes": 134217728,
+      "maxLocksPerTransaction": 1024,
+      "maxPredLocksPerTransaction": 64
+    },
+    "schemaVersion": "0151_channel_model_aliases",
+    "postgresVersionNum": 170012
+  },
+  "existingTargetRefused": true,
+  "originalReplayDidNotCharge": true,
+  "before": {
+    "availableMinor": 99930,
+    "creditLimitMinor": 0,
+    "creditUsedMinor": 0,
+    "reservedMinor": 0,
+    "spentThisMonthMinor": 70
+  },
+  "after": {
+    "availableMinor": 99916,
+    "creditLimitMinor": 0,
+    "creditUsedMinor": 0,
+    "reservedMinor": 0,
+    "spentThisMonthMinor": 84
+  },
+  "limitations": [
+    "local Docker amd64 emulation",
+    "fresh Cala backup/restore; no legacy conversion or old-binary upgrade"
+  ]
+}
