@@ -1427,19 +1427,47 @@ accounts, 10,000 keys, 100 concurrent five-second stub streams and 20 scheduled
 admissions/second for five minutes. No existing customer database or real
 provider is used. The script requires a database and fails rather than skipping.
 
-Override `SOAK_CUSTOMERS`, `SOAK_KEYS_PER_CUSTOMER`, `SOAK_CONCURRENCY`,
-`SOAK_RATE`, `SOAK_SECONDS`, `SOAK_STREAM_MS`, or `SOAK_POOL` as needed; record
-every override and host/DB resources with the result. `SOAK_REPORT` saves JSON.
-Serialize heavy builds and other load tests while measuring. The harness checks
-every operation, usage charge and wallet balance against seven minor units per
-request, and requires zero open holds and reservations without running a cleanup
-sweeper. Percentiles use nearest rank. Total latency minus the scripted upstream
-delay is an overhead upper bound, not a pure gateway CPU measurement.
+`scripts/soak.sh --endurance` selects the same 1,000-account / 10,000-key /
+100-slot population, five-second streams and **10 offered calls/second for eight
+hours**. Both profiles are local-fixture workloads. Reference capacity still
+requires the declared 4-vCPU / 8-GiB Linux host; D09 retains the 20 completed
+calls/second and less-than-100-ms p95 overhead targets. Passing the accounting
+assertions does not certify throughput, hardware, real providers or a candidate.
 
-See [the measured D09 result](roadmap/self-hosted-v1/evidence/closeout-capacity.md)
-for performance limits and the distinction between admitted rate and throughput
-including the final stream drain. Background job retry/failure coverage remains
-in `faults.rs`; this test does not run a job worker.
+Override `SOAK_CUSTOMERS`, `SOAK_KEYS_PER_CUSTOMER`, `SOAK_CONCURRENCY`,
+`SOAK_RATE`, `SOAK_SECONDS` (1–28,800), `SOAK_STREAM_MS`, or `SOAK_POOL` as needed.
+`SOAK_BASELINE_SECONDS` (default 10, maximum 300) measures the identical scripted
+upstream directly before starting gateway measurement. `SOAK_CHECKPOINT_SECONDS`
+(default 60, maximum 3,600) sets periodic observation spacing. Record all
+overrides and host/DB resource limits, including container limits, with evidence.
+Serialize heavy builds and other load tests while measuring.
+
+`SOAK_REPORT` must name a new `.json` file; its sibling `.jsonl` retains flushed
+startup, baseline, periodic checkpoints and the final report. The script creates
+a unique directory under ignored `local-notes/capacity/` when no path is given.
+Existing evidence is never overwritten. An interrupted run has no successful
+final report and cannot pass endurance. Offered, submitted, completed, failed,
+scheduler-skipped and capacity-skipped work are distinct. Missed slots are not
+backfilled; completion rate includes the final stream drain. Live progress
+counters are observational; final counters are read after all requests join.
+
+The normal production jobs worker runs against the isolated fixture database,
+including hold recovery, financial reconciliation and local payment queues.
+No external webhook, payment, witness, Solana or bill-sync destinations are
+configured; upstream price sync is disabled. Each periodic checkpoint uses one
+read-only repeatable-read snapshot for Cala wallet balances, usage, operations
+and holds. It compares every customer's settled funds to funding minus usage,
+and reservations to watch rows, and checks individual operation/usage identities.
+Failed jobs, incorrect charges or conservation errors fail the run. Process RSS,
+database size/connections/lock waits/deadlocks, pool usage and per-kind job runs
+are retained. Final checks additionally require each submitted call to succeed
+at seven minor units, its exact per-customer balance, and zero holds/reservations;
+a sweeper closing a leaked hold for zero cannot hide a fault.
+
+Percentiles use nearest rank. Total latency minus the scripted upstream delay
+is an overhead upper bound, not a pure gateway CPU measurement. See
+[the historical D09 result](roadmap/self-hosted-v1/evidence/closeout-capacity.md)
+and [the native/combined comparison](../examples/agentgateway/COMPARISON.md).
 
 The `payment-fulfillment` periodic job drains accepted payment events and up to
 100 paid orders every five seconds, under a per-kind leader lock. A worker's

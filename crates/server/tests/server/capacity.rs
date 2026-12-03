@@ -1,5 +1,10 @@
 //! Reproducible D09 load on a real listener and scratch PostgreSQL (#685).
 //! Explicitly ignored: run via scripts/soak.sh, never on every PR.
+#[path = "capacity/checkpoint.rs"]
+mod checkpoint;
+#[path = "capacity/measurement.rs"]
+mod measurement;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,8 +17,9 @@ use axum::{Json, Router};
 use oxsum_core::{Db, KeyConstraints, NewUser, Price, SecretKey, Tenants};
 use oxsum_server::{Config, Signup};
 use serde_json::{Value, json};
-use sqlx::Row;
+use tokio::sync::Mutex;
 use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
 
 const FUNDING: i64 = 1_000_000;
 const CHARGE: i64 = 7;
@@ -25,21 +31,6 @@ fn knob(name: &str, default: usize, maximum: usize) -> usize {
         "{name} outside 1..={maximum}"
     );
     value
-}
-
-fn percentile(sorted: &[u64], percent: usize) -> u64 {
-    assert!(!sorted.is_empty() && (1..=100).contains(&percent));
-    sorted[(sorted.len() * percent).div_ceil(100) - 1]
-}
-
-#[test]
-fn latency_percentiles_use_nearest_rank() {
-    let values: Vec<_> = (1..=100).collect();
-    assert_eq!(percentile(&values, 50), 50);
-    assert_eq!(percentile(&values, 95), 95);
-    assert_eq!(percentile(&values, 99), 99);
-    assert_eq!(percentile(&[7], 99), 7);
-    assert_eq!(percentile(&[2, 4, 9], 50), 4);
 }
 
 #[derive(Clone)]
@@ -76,7 +67,10 @@ async fn gateway_capacity_and_accounting() {
     let customers = knob("SOAK_CUSTOMERS", 10, 10_000);
     let keys_each = knob("SOAK_KEYS_PER_CUSTOMER", 2, 100);
     let concurrency = knob("SOAK_CONCURRENCY", 5, 1_000);
-    let seconds = knob("SOAK_SECONDS", 10, 3_600);
+    let seconds = knob("SOAK_SECONDS", 10, 28_800);
+    let checkpoint_seconds = knob("SOAK_CHECKPOINT_SECONDS", 60, 3_600);
+    let baseline_seconds = knob("SOAK_BASELINE_SECONDS", 10, 300);
+    let evidence = Arc::new(Mutex::new(measurement::Evidence::new()));
     let rate = knob("SOAK_RATE", 10, 10_000);
     let stream_ms = knob("SOAK_STREAM_MS", 100, 30_000);
     let pool_size = knob("SOAK_POOL", 30, 80);
@@ -93,6 +87,7 @@ async fn gateway_capacity_and_accounting() {
     };
     let stub = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let stub_url = format!("http://{}/v1", stub.local_addr().unwrap());
+    let direct_endpoint = format!("{stub_url}/chat/completions");
     let comparison = crate::comparison::Comparison::new(&stub_url, None);
     let stub_url = comparison.supplier(false);
     let stub_app = Router::new()
@@ -211,124 +206,171 @@ async fn gateway_capacity_and_accounting() {
         .unwrap();
     assert_eq!(key_count, (customers * keys_each) as i64);
     let provisioning_seconds = preparation.elapsed().as_secs_f64();
-    let app = oxsum_server::app(db.clone(), comparison.config(config));
+    let load = measurement::Load {
+        seconds,
+        rate,
+        concurrency,
+        customers,
+        keys_each,
+    };
+    let baseline_progress = Arc::new(measurement::Progress::default());
+    let baseline = measurement::run(
+        &direct_endpoint,
+        &[(uuid::Uuid::nil(), "isolated-stub-key".into())],
+        measurement::Load {
+            seconds: baseline_seconds,
+            customers: 1,
+            keys_each: 1,
+            ..load
+        },
+        baseline_progress.clone(),
+    )
+    .await;
+    let baseline_report = json!({"seconds":baseline_seconds,"progress":baseline_progress.snapshot(),
+        "latency_us":measurement::latency(&baseline.samples,stream_ms),
+        "admission_seconds":baseline.admission_seconds,"elapsed_seconds_including_drain":baseline.elapsed_seconds});
+    evidence
+        .lock()
+        .await
+        .append(&json!({"event":"baseline","report":baseline_report}));
+    assert!(
+        baseline.samples.iter().all(measurement::Sample::succeeded),
+        "direct upstream fixture failed"
+    );
+    upstream.peak.store(0, Ordering::SeqCst);
+    let config = comparison.config(config);
+    let (app, _events, metrics) = oxsum_server::app_with_billing(db.clone(), config.clone());
     let (base, server) = comparison.listen(app).await;
-    let endpoint = format!("{base}/v1/chat/completions");
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(90))
-        .build()
-        .unwrap();
-    let credentials = Arc::new(credentials);
-    let started = Instant::now();
-    let mut tasks = JoinSet::new();
-    let mut samples = Vec::new();
-    let mut expected = HashMap::<uuid::Uuid, usize>::new();
-    let mut submitted = 0usize;
-    let mut tick = tokio::time::interval(Duration::from_nanos(1_000_000_000 / rate as u64));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    while started.elapsed() < Duration::from_secs(seconds as u64) {
-        tick.tick().await;
-        if started.elapsed() >= Duration::from_secs(seconds as u64) {
-            break;
-        }
-        if tasks.len() >= concurrency {
-            samples.push(tasks.join_next().await.unwrap().unwrap());
-        }
-        let index = submitted;
-        let (org, key) =
-            credentials[(index % customers) * keys_each + (index / customers) % keys_each].clone();
-        *expected.entry(org).or_default() += 1;
-        submitted += 1;
-        let endpoint = endpoint.clone();
-        let client = client.clone();
-        tasks.spawn(async move {
-            let start = Instant::now();
-            let mut response = client.post(endpoint).bearer_auth(key)
-                .header("idempotency-key", format!("capacity-{index}"))
-                .json(&json!({"model":"capacity-chat","messages":[{"role":"user","content":format!("Say OK {index}")}],"max_tokens":8,"stream":true}))
-                .send().await.unwrap();
-            let status = response.status().as_u16();
-            let mut bytes = Vec::new();
-            let mut first = None;
-            while let Some(chunk) = response.chunk().await.unwrap() {
-                first.get_or_insert(start.elapsed().as_micros() as u64);
-                bytes.extend_from_slice(&chunk);
+    let shutdown = CancellationToken::new();
+    let worker = oxsum_server::jobs::spawn_worker_with_shutdown(
+        db.clone(),
+        oxsum_server::jobs::JobContext {
+            hold_timeout: config.hold_timeout(),
+            metrics,
+            webhook: Some((
+                oxsum_server::jobs::http_client(),
+                config.secret().unwrap().clone(),
+            )),
+            retention: config.retention(),
+            upstream_price_sync: false,
+            witness: None,
+            bill_provider: None,
+            solana: None,
+        },
+        shutdown.clone(),
+    );
+    let customer_ids: Vec<_> = wallets.keys().copied().collect();
+    let initial = checkpoint::capture(&db, &customer_ids, FUNDING, CHARGE).await;
+    evidence.lock().await.append(&json!({"event":"started","os":std::env::consts::OS,
+        "arch":std::env::consts::ARCH,"logical_cpus":std::thread::available_parallelism().unwrap().get(),
+        "source":measurement::source(),"seconds":seconds,"rate":rate,
+        "customers":customers,"keys":key_count,"concurrency":concurrency,
+        "stream_ms":stream_ms,"checkpoint_seconds":checkpoint_seconds,"accounting":initial}));
+    assert_eq!(initial["valid"], true);
+    let progress = Arc::new(measurement::Progress::default());
+    let monitor_shutdown = CancellationToken::new();
+    let monitor = {
+        let db = db.clone();
+        let customer_ids = customer_ids.clone();
+        let evidence = evidence.clone();
+        let progress = progress.clone();
+        let stop = monitor_shutdown.clone();
+        tokio::spawn(async move {
+            let started = Instant::now();
+            loop {
+                tokio::select! {
+                    () = stop.cancelled() => break,
+                    () = tokio::time::sleep(Duration::from_secs(checkpoint_seconds as u64)) => {},
+                }
+                let accounting = checkpoint::capture(&db, &customer_ids, FUNDING, CHARGE).await;
+                let valid = accounting["valid"] == true;
+                evidence.lock().await.append(
+                    &json!({"event":"checkpoint","elapsed_seconds":started.elapsed().as_secs_f64(),
+                    "progress":progress.snapshot(),"accounting":accounting}),
+                );
+                assert!(
+                    valid,
+                    "periodic accounting or job failure; see durable checkpoint"
+                );
             }
-            (status, first.unwrap_or(0), start.elapsed().as_micros() as u64, bytes.ends_with(b"data: [DONE]\n\n"))
-        });
-    }
-    let admitted_seconds = started.elapsed().as_secs_f64();
-    while let Some(result) = tasks.join_next().await {
-        samples.push(result.unwrap());
-    }
-    let elapsed_seconds = started.elapsed().as_secs_f64();
-    let failures = samples
-        .iter()
-        .filter(|(status, _, _, done)| *status != 200 || !done)
-        .count();
-    // Wait only for the gateway's final settlement task; do not run a sweeper
-    // that could conceal a leaked hold by forcibly settling it at zero.
+        })
+    };
+    let mut monitor = monitor;
+    let endpoint = format!("{base}/v1/chat/completions");
+    let run = tokio::select! {
+        result = measurement::run(&endpoint, &credentials, load, progress.clone()) => result,
+        result = &mut monitor => panic!("capacity monitor stopped unexpectedly: {result:?}"),
+    };
+    monitor_shutdown.cancel();
+    monitor.await.unwrap();
+    // Keep the production sweeper running. A swept zero-charge closure cannot
+    // pass: every submitted request must finish succeeded at exactly CHARGE.
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        let open: i64 = sqlx::query_scalar("SELECT count(*) FROM oxsum.request_operations WHERE state NOT IN ('succeeded','failed','cancelled','timed_out')").fetch_one(db.pool()).await.unwrap();
+        let open: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM oxsum.request_operations WHERE completed_at IS NULL",
+        )
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
         if open == 0 || Instant::now() >= deadline {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let operations = sqlx::query("SELECT count(*) AS n, count(*) FILTER (WHERE state='succeeded' AND charged_minor=7) AS correct, COALESCE(sum(charged_minor),0)::bigint AS charged FROM oxsum.request_operations").fetch_one(db.pool()).await.unwrap();
-    let usage = sqlx::query("SELECT count(*) AS n, COALESCE(sum(charged_minor),0)::bigint AS charged FROM oxsum.usage_records").fetch_one(db.pool()).await.unwrap();
-    let holds: i64 = sqlx::query_scalar("SELECT count(*) FROM oxsum.open_holds")
-        .fetch_one(db.pool())
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(30), worker)
         .await
+        .unwrap()
         .unwrap();
-    let mut balance_drift = 0;
-    let mut reserved = 0;
-    for (org, wallet) in wallets {
-        let spent = *expected.get(&org).unwrap_or(&0) as i64 * CHARGE;
-        balance_drift += (wallet.available().await.unwrap() - (FUNDING - spent)).abs();
-        reserved += wallet.reserved().await.unwrap();
+    let accounting = checkpoint::capture(&db, &customer_ids, FUNDING, CHARGE).await;
+    let submitted = run.samples.len();
+    let failures = run.samples.iter().filter(|s| !s.succeeded()).count();
+    let mut expected_balance_drift = 0;
+    for (org, wallet) in &wallets {
+        let expected = *run.expected.get(org).unwrap_or(&0) as i64 * CHARGE;
+        expected_balance_drift += (wallet.available().await.unwrap() - (FUNDING - expected)).abs();
     }
-    let mut first: Vec<_> = samples.iter().map(|s| s.1).collect();
-    first.sort_unstable();
-    let mut total: Vec<_> = samples.iter().map(|s| s.2).collect();
-    total.sort_unstable();
-    let mut overhead: Vec<_> = total
+    let jobs_ran = ["sweep-holds", "reconcile-financial", "payment-fulfillment"]
         .iter()
-        .map(|v| v.saturating_sub(stream_ms as u64 * 1_000))
-        .collect();
-    overhead.sort_unstable();
-    let report = json!({"customer_accounts":customers,"keys":key_count,"ledger_schemas":schema_count,"customer_wallets":wallet_count,
+        .all(|kind| {
+            accounting["jobs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|job| job["kind"] == *kind && job["status"] == "done")
+        });
+    let accounting_passed = jobs_ran
+        && failures == 0
+        && accounting["valid"] == true
+        && accounting["operations"] == submitted
+        && accounting["correct_operations"] == submitted
+        && accounting["usage_rows"] == submitted
+        && accounting["open_holds"] == 0
+        && accounting["reserved_minor"] == 0
+        && expected_balance_drift == 0;
+    let report = json!({"accounting_passed":accounting_passed,"customer_accounts":customers,"keys":key_count,"ledger_schemas":schema_count,"customer_wallets":wallet_count,
         "concurrency_limit":concurrency,"peak_upstream_streams":upstream.peak.load(Ordering::SeqCst),
         "pool_connections":pool_size,"configured_rate":rate,"configured_seconds":seconds,"stub_stream_ms":stream_ms,
         "wallet_and_key_provisioning_seconds":provisioning_seconds,
-        "admission_seconds":admitted_seconds,"elapsed_seconds_including_drain":elapsed_seconds,
-        "requests":submitted,"failures":failures,"admitted_per_second":submitted as f64 / admitted_seconds,
-        "completed_per_second":submitted as f64 / elapsed_seconds,
-        "latency_us":{"ttft_p50":percentile(&first,50),"ttft_p95":percentile(&first,95),"ttft_p99":percentile(&first,99),
-            "total_p50":percentile(&total,50),"total_p95":percentile(&total,95),"total_p99":percentile(&total,99),
-            "overhead_upper_bound_p95":percentile(&overhead,95)},
-        "accounting":{"operations":operations.get::<i64,_>("n"),"correct_operations":operations.get::<i64,_>("correct"),
-            "charged_minor":operations.get::<i64,_>("charged"),"usage_rows":usage.get::<i64,_>("n"),"usage_charged_minor":usage.get::<i64,_>("charged"),
-            "expected_minor":submitted as i64 * CHARGE,"open_holds":holds,"reserved_minor":reserved,"absolute_balance_drift_minor":balance_drift}});
-    println!(
-        "CAPACITY_REPORT {}",
-        serde_json::to_string(&report).unwrap()
-    );
-    if let Ok(path) = std::env::var("SOAK_REPORT") {
-        std::fs::write(path, serde_json::to_string_pretty(&report).unwrap()).unwrap();
-    }
+        "admission_seconds":run.admission_seconds,"elapsed_seconds_including_drain":run.elapsed_seconds,
+        "requests":submitted,"failures":failures,"admitted_per_second":submitted as f64 / run.admission_seconds,
+        "completed_per_second":(submitted-failures) as f64 / run.elapsed_seconds,
+        "progress":progress.snapshot(),"baseline":baseline_report,
+        "latency_us":measurement::latency(&run.samples,stream_ms),
+        "expected_minor":submitted as i64 * CHARGE,"expected_balance_drift_minor":expected_balance_drift,
+        "accounting":accounting});
+    evidence.lock().await.finish(&report);
+    println!("CAPACITY_REPORT {report}");
     drop(server);
     stub_task.abort();
+    assert!(jobs_ran, "production jobs did not complete");
     assert_eq!(failures, 0, "unexpected response or incomplete stream");
-    assert_eq!(operations.get::<i64, _>("n"), submitted as i64);
-    assert_eq!(operations.get::<i64, _>("correct"), submitted as i64);
-    assert_eq!(usage.get::<i64, _>("n"), submitted as i64);
-    assert_eq!(
-        operations.get::<i64, _>("charged"),
-        submitted as i64 * CHARGE
-    );
-    assert_eq!(usage.get::<i64, _>("charged"), submitted as i64 * CHARGE);
-    assert_eq!((holds, reserved, balance_drift), (0, 0, 0));
+    assert_eq!(accounting["valid"], true);
+    assert_eq!(accounting["operations"], submitted);
+    assert_eq!(accounting["correct_operations"], submitted);
+    assert_eq!(accounting["usage_rows"], submitted);
+    assert_eq!(accounting["open_holds"], 0);
+    assert_eq!(accounting["reserved_minor"], 0);
+    assert_eq!(expected_balance_drift, 0);
 }
