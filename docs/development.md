@@ -1820,9 +1820,10 @@ for the explicit loopback destination and example-only environment variables.
 
 Run `scripts/check-embedded-application.sh` for the separate Python/SQLite consumer
 against an actual isolated oxsum listener. It builds the verifier WASM/tarball,
-installs a clean consumer, runs Python durability/signature checks and the
-`embedded_application` server test with real offline export verification and nine
-negative trust/scope/tamper checks. This takes the shared heavy Cargo slot; serialize
+installs a clean consumer, runs legacy/Cala scope checks and Python
+durability/signature checks, then selects the `embedded_application` module in
+the aggregate `server` test binary. That listener test verifies real offline
+exports and nine negative trust/scope/tamper cases. This takes the shared heavy Cargo slot; serialize
 it with other worktrees. PostgreSQL, Python 3.11+, Node 20.16+, the wasm target and
 matching wasm-bindgen are required. No external payment/model call runs.
 

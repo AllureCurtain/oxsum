@@ -230,8 +230,12 @@ scripts/check-embedded-application.sh
 ```
 
 The script builds WASM, packs the verifier, installs it into a clean temporary
-consumer, and runs Python checks plus the real-listener Rust fixture. The fixture
-starts oxsum and owned model/merchant HTTP stubs, then invokes separate Python
+consumer, and runs Python checks plus the real-listener Rust fixture. It also
+checks the standalone scope verifier against retained legacy and Cala
+exports. Explicit Cala envelopes use the committed event identity and facts,
+with customer and origin bound to separately retained trust inputs; unknown
+protocols are refused. Original JSON number tokens are preserved.
+The listener fixture starts oxsum and owned model/merchant HTTP stubs, then invokes separate Python
 processes against one app SQLite store. It tests signup/mapping, wrong customer/
 namespace/scope, pending-payment denial, verified local event/fulfillment, lost
 inference response/replay with one charge, original receipt and paid-plan statement
