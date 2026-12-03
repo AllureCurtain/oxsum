@@ -5,6 +5,7 @@ import copy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -285,20 +286,36 @@ class DeploymentTests(unittest.TestCase):
         compose_root = self.work / "compose"
         compose_root.mkdir()
         shutil.copyfile(source, compose_root / "compose.yml")
-        (compose_root / ".env").write_text("POSTGRES_PASSWORD=fixture\nOXSUM_RUNTIME_DATABASE_URL=postgres://oxsum_runtime:fixture@postgres/oxsum\nOXSUM_IMAGE_REF=" + REF + "\n")
+        values = {"POSTGRES_PASSWORD": "fixture",
+                  "OXSUM_RUNTIME_DATABASE_URL": "postgres://oxsum_runtime:fixture@postgres/oxsum",
+                  "OXSUM_IMAGE_REF": REF}
+        # Shell variables override --env-file; keep operator settings out of the fixture.
+        environment = {key: value for key, value in os.environ.items()
+                       if key not in values}
+        def write_environment(settings):
+            (compose_root / ".env").write_text("".join(f"{key}={value}\n" for key, value in settings.items()))
+        write_environment(values)
         command = ["docker", "compose", "--project-directory", str(compose_root), "--env-file", str(compose_root / ".env"),
                    "-f", str(compose_root / "compose.yml"), "config", "--format", "json"]
         # Compose config renders locally and never contacts the Docker daemon.
-        value = json.loads(subprocess.check_output(command, text=True))
+        value = json.loads(subprocess.check_output(command, text=True, env=environment))
         self.assertEqual(value["services"]["oxsum"]["image"], REF)
         self.assertEqual(value["services"]["oxsum-migrate"]["image"], REF)
         self.assertEqual(value["services"]["oxsum"]["environment"]["POSTGRES_PASSWORD"], "")
         self.assertIn("oxsum_runtime:", value["services"]["oxsum"]["environment"]["DATABASE_URL"])
         self.assertIn("postgres:fixture@", value["services"]["oxsum-migrate"]["environment"]["DATABASE_URL"])
-        (compose_root / ".env").write_text("POSTGRES_PASSWORD=fixture\n")
-        result = subprocess.run(command, capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("OXSUM_IMAGE_REF", result.stderr)
+        for required in ("OXSUM_IMAGE_REF", "OXSUM_RUNTIME_DATABASE_URL"):
+            for empty in (False, True):
+                with self.subTest(required=required, empty=empty):
+                    settings = values.copy()
+                    if empty:
+                        settings[required] = ""
+                    else:
+                        del settings[required]
+                    write_environment(settings)
+                    result = subprocess.run(command, capture_output=True, text=True, env=environment)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(required, result.stderr)
 
 
 if __name__ == "__main__":
