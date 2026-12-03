@@ -501,6 +501,9 @@ owned model/merchant stubs and separate consumer processes with a clean installe
 verifier tarball. Local verified-event fixtures remain distinct from PSP/provider
 certification, browser acceptance and exact-candidate J18. No new runtime billing
 or owner authority is implied by the example.
+The command also applies the shared legacy/Cala trust cases to the embedded
+example's standalone verifier, including retained customer/origin and unknown
+protocol rejection.
 
 ## Cala evidence consumer compatibility
 
