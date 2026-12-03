@@ -776,3 +776,20 @@ checked with all other required inputs present, and inherited operator values
 are excluded. The complete deployment script suite (16 tests), pinned format
 check and whitespace check pass. This repairs the test fixture; it does not
 replace an executed full CI run or a new candidate artifact.
+
+### 2026-12-03 — Embedded offline acceptance command restored (#1308)
+
+The documented command still targeted a test binary removed by #998. After
+selecting the aggregate server module, the real packed consumer exposed a second
+failure: the embedded scope helper expected legacy `entry.id`/`description` and
+omitted the independently retained origin for Cala period evidence. Its
+standalone helper now uses the maintained explicit protocol dispatch, retained
+customer/origin checks and format-aware tamper mutation.
+
+The complete command passed against real PostgreSQL: ten packed-SDK legacy/Cala
+trust cases, thirteen Python durability/signature cases and the real-listener
+application workflow, including receipt/statement verification and nine negative
+trust/scope/tamper checks. The scratch database was removed. Pinned formatting,
+shell syntax and whitespace checks passed. This is development evidence, not an
+exact candidate-image J18 pass. The earlier frozen `14c3ade2` still contains the
+broken example command; a later candidate must include this consumer repair.
