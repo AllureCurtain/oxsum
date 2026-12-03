@@ -1,6 +1,35 @@
 # Operator launch execution ledger
 
-## Current checkpoint (2026-11-15)
+## Current checkpoint (2026-12-03)
+
+PRs #1301 and #1303 are merged (`7a9c524a`): native/Rig/Agentgateway
+comparison and opt-in shared Chat aliases across OpenAI and Anthropic.
+`OXSUM_CHAT_RELAY=true` enables the documented text/tool subset under legacy
+terms; local fixtures do not certify real OpenAI/Anthropic interoperability.
+
+Full CI 46927201952 failed in a Compose negative-test fixture. PR #1306
+repairs that fixture and is merged at `14c3ade2`; its main CI is still running
+at this checkpoint. A candidate still needs fully executed green CI on its
+own merged SHA, including engine conformance. The last successful candidate
+remains `8dface36` (2026-11-15), which does not cover the new relay or Cala layout.
+
+#1304 supplies the missing eight-hour harness, open-loop load counts, running
+production jobs and durable per-customer checkpoints. Short native/full-population
+and combined-profile runs pass; local D09 completed 5,875/5,875 at 19.262/s
+(including drain), below the 20/s target; [evidence](evidence/endurance/README.md). This
+closes tooling scope only. #742 still needs qualifying Linux hardware and actual
+eight-hour/fairness certification; the current Mac plus 3.8-GiB Docker VM is not
+that environment. The optional Windows/WSL host was unreachable on this check.
+
+The durable DeepSeek ledger is **5/5 attempts used**, last used 2026-11-20
+07:47 CST (2026-11-19 23:47 UTC); earlier 4/5 statements below are historical.
+No further real-provider attempt was made. #740 real-provider rows, #741 complete
+payment certification, #744 exact-artifact journeys, #745 independent pilots and
+#746 publication/deployment remain open. The pre-Cala candidate recovery evidence
+cannot certify migration from legacy history: current Cala deployments require
+a fresh database, as documented in the upgrade runbook.
+
+## Previous checkpoint (2026-11-15)
 
 Main is [`8cca80a2`](https://github.com/AllureCurtain/oxsum/commit/8cca80a2efcbfd9f2b5ad809a7d0f536dbc0fd9a) (merge of [#1219](https://github.com/AllureCurtain/oxsum/pull/1219), 2026-11-14). This supersedes the 2026-11-12 checkpoint below, which recorded main at `d4232c7d`.
 
