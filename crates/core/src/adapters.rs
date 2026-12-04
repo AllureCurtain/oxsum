@@ -97,12 +97,52 @@ pub fn adapter_for_endpoint(protocol: &str, endpoint: &str) -> Option<&'static d
     match (protocol, endpoint) {
         (OPENAI, "chat/completions") => Some(&OpenAiChat),
         (OPENAI, "responses") => Some(&OpenAiResponses),
+        (OPENAI, "images/generations" | "audio/transcriptions") => Some(&OpenAiMedia),
         (OPENAI, "embeddings") => Some(&OpenAiEmbeddings),
         (OPENAI, "rerank") => Some(&OpenAiRerank),
         (ANTHROPIC, "messages") => Some(&AnthropicMessages),
         (GEMINI, "generateContent") => Some(&GeminiGenerate),
         (TASKS, "tasks") => Some(&TaskUsage),
         _ => None,
+    }
+}
+
+/// Native media requires complete token totals; per-second and binary responses are not token reports.
+struct OpenAiMedia;
+impl UsageAdapter for OpenAiMedia {
+    fn protocol(&self) -> &'static str {
+        OPENAI
+    }
+    fn upstream_path(&self) -> &'static str {
+        "images/generations"
+    }
+    fn usage(&self, body: &Value) -> Option<UsageRecord> {
+        let usage = body.get("usage")?;
+        let input = usage.get("input_tokens")?.as_i64()?;
+        let output = usage.get("output_tokens")?.as_i64()?;
+        if !(0..=1_000_000_000).contains(&input) || !(0..=1_000_000_000).contains(&output) {
+            return None;
+        }
+        if let Some(total) = usage.get("total_tokens")
+            && total.as_i64()? != input.checked_add(output)?
+        {
+            return None;
+        }
+        let record = OpenAiResponses.usage(body)?;
+        record.validate().ok()?;
+        Some(record)
+    }
+    fn answer_text(&self, body: &Value) -> String {
+        body.get("text")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    }
+    fn ends_stream(&self, _: &str) -> bool {
+        false
+    }
+    fn closing_frame(&self) -> &'static [u8] {
+        b""
     }
 }
 

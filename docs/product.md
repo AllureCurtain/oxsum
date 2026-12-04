@@ -1242,3 +1242,20 @@ A business can enable a fixed-supplier Agentgateway entry point for provider-rep
 `OXSUM_CHAT_RELAY=true` lets an OpenAI Chat client use authorized Anthropic Messages channels through one public model alias. oxsum maps text, tools, tool results and supported generation controls, retaining the original supplier usage for billing. Unmapped options fail before reservation or dispatch. Legacy billing terms govern cancellation and missing usage; provider-reported text policies are refused for translated routes. Each operation reserves once and records every actual supplier attempt. Eligible HTTP refusals before response content may fail over; an accepted response body is never replayed. Success markers wait for both provider completion and financial closure. See the [relay walkthrough](../examples/agentgateway/CHAT-RELAY.md).
 
 Gateway attempts pin `upstreamModel` and `protocol` before dispatch. The Business-wide charge lookup additionally returns owner-only `supplierAttempts`, separate from the customer-safe financial receipt and its export. Historical attempts may lack these fields. Shared-alias funding previews consider all authorized targets.
+
+## Agentgateway media and retry terms
+
+On the Agentgateway data plane, image/audio/document requests require published
+media pricing. These terms include modality tokens in the displayed total
+input/output token rates and declare the model's hard input context ceiling.
+Admission reserves that whole input ceiling plus bounded output, then refunds
+unused credit from reported usage. A missing price returns 400 and insufficient
+available funds return 402 before the supplier is called. Image generation is
+limited to one JSON result; audio transcription requires JSON token usage.
+
+A paid request is sent once. If the supplier fails or a stream is interrupted,
+passive eviction may select another channel for a subsequent independent request.
+An idempotency replay returns the saved outcome without another supplier call.
+A terminal success follows confirmed financial closure; receipts expose pending
+recovery when closure is not yet confirmed. Supported protocol pairs and cache
+aggregation limits are listed in `docs/unsupported.md`.

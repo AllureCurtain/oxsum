@@ -13,7 +13,7 @@ use crate::gateway::request::Surface;
 /// One messages turn: freeze, relay, settle — Anthropic's surface.
 pub(super) async fn messages(
     State(mut state): State<AppState>,
-    dispatch: Option<Extension<crate::processor::Dispatch>>,
+    dispatch: Option<Extension<crate::gateway::legacy_processor::Dispatch>>,
     organization: Extension<Organization>,
     key: Extension<ActingKey>,
     headers: HeaderMap,

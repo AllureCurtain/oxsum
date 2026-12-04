@@ -12,3 +12,5 @@ pub use worker::GatewayConfigWorker;
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) use compiler::route_grant;

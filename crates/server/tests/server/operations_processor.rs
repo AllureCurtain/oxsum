@@ -2,7 +2,8 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use oxsum_server::processor::Processor;
+#[allow(deprecated)]
+use oxsum_server::legacy_processor::Processor;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;

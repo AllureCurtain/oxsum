@@ -15,7 +15,7 @@ use crate::gateway::request::Surface;
 /// `responses` rather than `chat/completions`.
 pub(super) async fn responses(
     State(mut state): State<AppState>,
-    dispatch: Option<Extension<crate::processor::Dispatch>>,
+    dispatch: Option<Extension<crate::gateway::legacy_processor::Dispatch>>,
     organization: Extension<Organization>,
     key: Extension<ActingKey>,
     headers: HeaderMap,

@@ -200,6 +200,7 @@ async fn world_with_funding(database_url: &str, funded: bool) -> World {
                 cost_per_request: Some(200),
                 ..Default::default()
             }),
+            media: None,
             mode: oxsum_core::BillingMode::Chat,
             rules: vec![],
         },

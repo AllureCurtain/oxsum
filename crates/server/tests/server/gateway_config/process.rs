@@ -32,6 +32,7 @@ use super::{PrivateDirectory, TOKEN};
 
 #[derive(Clone, Default)]
 struct Probe {
+    db: Option<oxsum_core::Db>,
     calls: Arc<AtomicUsize>,
     headers: Arc<Mutex<Vec<String>>>,
     bodies: Arc<Mutex<Vec<Value>>>,
@@ -80,7 +81,38 @@ impl ExternalProcessor for Probe {
                             .unwrap()
                             .push(serde_json::from_slice(&body.body).unwrap());
                         Output::RequestBody(proto::BodyResponse {
-                            response: Some(proto::CommonResponse::default()),
+                            response: Some(proto::CommonResponse {
+                                header_mutation: if let Some(db) = &probe.db {
+                                    let snapshot = db.gateway_config_snapshot().await.unwrap();
+                                    let config: Value = serde_json::from_slice(
+                                        super::default_compiler()
+                                            .compile(&snapshot)
+                                            .unwrap()
+                                            .as_bytes(),
+                                    )
+                                    .unwrap();
+                                    let grants: String = config["llm"]["models"]
+                                        .as_array()
+                                        .unwrap()
+                                        .iter()
+                                        .map(|m| {
+                                            m["authorization"]["rules"][0]["allow"]
+                                                .as_str()
+                                                .unwrap()
+                                                .split('\'')
+                                                .nth(3)
+                                                .unwrap()
+                                                .to_owned()
+                                        })
+                                        .collect();
+                                    Some(proto::HeaderMutation { set_headers: vec![envoy_types::pb::envoy::config::core::v3::HeaderValueOption {
+                                        header: Some(envoy_types::pb::envoy::config::core::v3::HeaderValue { key: "x-oxsum-admitted-routes".into(), raw_value: grants.into_bytes(), ..Default::default() }), ..Default::default()
+                                    }], ..Default::default() })
+                                } else {
+                                    None
+                                },
+                                ..Default::default()
+                            }),
                         })
                     }
                     Input::ResponseHeaders(headers) => {
@@ -211,14 +243,14 @@ async fn supply(
             .unwrap()
     }
 }
-struct Proxy(Child);
+pub(super) struct Proxy(Child);
 impl Drop for Proxy {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
 }
-async fn proxy(directory: &PrivateDirectory) -> Proxy {
+pub(super) async fn proxy(directory: &PrivateDirectory) -> Proxy {
     let log = fs::File::create(directory.0.join("agentgateway.log")).unwrap();
     Proxy(
         Command::new(super::binary())
@@ -232,21 +264,21 @@ async fn proxy(directory: &PrivateDirectory) -> Proxy {
             .unwrap(),
     )
 }
-async fn spare() -> SocketAddr {
+pub(super) async fn spare() -> SocketAddr {
     TcpListener::bind("127.0.0.1:0")
         .await
         .unwrap()
         .local_addr()
         .unwrap()
 }
-fn client() -> reqwest::Client {
+pub(super) fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(25))
         .build()
         .unwrap()
 }
-async fn ready(
+pub(super) async fn ready(
     client: &reqwest::Client,
     url: &str,
     proxy: &mut Proxy,
@@ -297,7 +329,10 @@ async fn atomic_db_reload_preserves_inflight_sse_and_strips_attribution() {
     });
     let grpc = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let processor_addr = grpc.local_addr().unwrap();
-    let probe = Probe::default();
+    let probe = Probe {
+        db: Some(db.clone()),
+        ..Probe::default()
+    };
     let service = probe.clone();
     let grpc_task = tokio::spawn(async move {
         tonic::transport::Server::builder()
@@ -559,7 +594,10 @@ async fn pre_header_refusal_evicts_without_replaying_paid_post() {
         .id;
     let grpc = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let grpc_addr = grpc.local_addr().unwrap();
-    let probe = Probe::default();
+    let probe = Probe {
+        db: Some(db.clone()),
+        ..Probe::default()
+    };
     let service = probe.clone();
     let grpc_task = tokio::spawn(async move {
         tonic::transport::Server::builder()
@@ -677,7 +715,10 @@ async fn consumed_post_with_lost_response_is_not_replayed() {
     .await;
     let grpc = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let processor_addr = grpc.local_addr().unwrap();
-    let probe = Probe::default();
+    let probe = Probe {
+        db: Some(db.clone()),
+        ..Probe::default()
+    };
     let service = probe.clone();
     let grpc_task = tokio::spawn(async move {
         tonic::transport::Server::builder()

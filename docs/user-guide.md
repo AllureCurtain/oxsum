@@ -2348,3 +2348,20 @@ For a business that supplies an Agentgateway URL, point the chat client at its /
 ## Offer one Chat model through OpenAI and Anthropic (#1302)
 
 On an evaluation deployment with `OXSUM_CHAT_RELAY=true`, open Business → Channels, configure both channels, add each supplier model and map the same public alias on both. Publish the alias's retail terms in Prices and assign the book to the customer. Grant the key the alias and both supplier model names; use its channel group to restrict eligible suppliers. The customer uses a single OpenAI Chat base URL and the public alias, then checks Requests and Bills. The owner opens Business → Customers and searches the exact request ID in Charge receipt to inspect the actual channels, upstream models, protocols, attempts and original usage. The customer-safe receipt shows the pinned sale terms and charge arithmetic; supplier diagnostics stay outside its readable export. The [walkthrough](../examples/agentgateway/CHAT-RELAY.md) covers channel selection, reproductions and unsupported options.
+
+## Agentgateway media and retry terms
+
+On the Agentgateway data plane, image/audio/document requests require published
+media pricing. These terms include modality tokens in the displayed total
+input/output token rates and declare the model's hard input context ceiling.
+Admission reserves that whole input ceiling plus bounded output, then refunds
+unused credit from reported usage. A missing price returns 400 and insufficient
+available funds return 402 before the supplier is called. Image generation is
+limited to one JSON result; audio transcription requires JSON token usage.
+
+A paid request is sent once. If the supplier fails or a stream is interrupted,
+passive eviction may select another channel for a subsequent independent request.
+An idempotency replay returns the saved outcome without another supplier call.
+A terminal success follows confirmed financial closure; receipts expose pending
+recovery when closure is not yet confirmed. Supported protocol pairs and cache
+aggregation limits are listed in `docs/unsupported.md`.

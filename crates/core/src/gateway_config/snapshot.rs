@@ -30,10 +30,10 @@ impl Db {
                         AND p.model=a.alias) THEN a.alias ELSE a.upstream_model END \
                 FROM oxsum.model_aliases a) \
              SELECT c.channel_id,c.protocol,c.base_url,c.settings,n.public_model, \
-                n.upstream_model,p.weight,cr.api_key_sealed \
+                n.upstream_model,p.weight,cr.api_key_sealed,cr.credential_id \
              FROM names n JOIN latest p ON p.channel_id=n.channel_id AND p.model=n.price_model \
              JOIN oxsum.channels c ON c.channel_id=n.channel_id \
-             JOIN LATERAL (SELECT api_key_sealed FROM oxsum.channel_credentials \
+             JOIN LATERAL (SELECT api_key_sealed,credential_id FROM oxsum.channel_credentials \
                 WHERE channel_id=c.channel_id AND status='active' \
                 AND (cooldown_until IS NULL OR cooldown_until<=CURRENT_TIMESTAMP) \
                 ORDER BY position,credential_id LIMIT 1) cr ON true \
@@ -50,6 +50,7 @@ impl Db {
                     public_model: row.try_get("public_model")?,
                     upstream_model: row.try_get("upstream_model")?,
                     channel_id: row.try_get("channel_id")?,
+                    credential_id: row.try_get("credential_id")?,
                     protocol: row.try_get("protocol")?,
                     base_url: row.try_get("base_url")?,
                     api_key_sealed: row.try_get("api_key_sealed")?,

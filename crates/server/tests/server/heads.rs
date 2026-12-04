@@ -427,6 +427,7 @@ async fn price_one(db: &Db, channel: &str, model: &str, input: i64) -> i64 {
             reasoning_price_per_million: None,
             cost_per_request: None,
             upstream: None,
+            media: None,
             mode: Default::default(),
             rules: Vec::new(),
         },

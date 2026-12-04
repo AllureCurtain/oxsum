@@ -21,7 +21,7 @@ impl Default for Limits {
 }
 
 impl Limits {
-    pub(super) fn try_new(idle: Duration, total: Duration) -> io::Result<Self> {
+    pub(crate) fn try_new(idle: Duration, total: Duration) -> io::Result<Self> {
         if idle.is_zero() || total < idle || Instant::now().checked_add(total).is_none() {
             return Err(io::Error::other(
                 "gateway deadlines require 0 < idle <= total and a representable deadline",
@@ -50,16 +50,16 @@ impl Limits {
 /// Read the last activity only when the current timer expires. Fast streams
 /// do not wake a second task or allocate a timer per frame.
 #[derive(Clone)]
-pub(super) struct Activity(watch::Sender<Instant>);
+pub(crate) struct Activity(watch::Sender<Instant>);
 
 impl Activity {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(watch::Sender::new(Instant::now()))
     }
-    pub(super) fn touch(&self) {
+    pub(crate) fn touch(&self) {
         self.0.send_modify(|last| *last = Instant::now());
     }
-    pub(super) async fn idle(&self, limit: Duration) {
+    pub(crate) async fn idle(&self, limit: Duration) {
         loop {
             let deadline = *self.0.borrow() + limit;
             if deadline <= Instant::now() {

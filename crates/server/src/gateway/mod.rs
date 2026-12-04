@@ -10,27 +10,34 @@
 //! Gemini's, or input-only embeddings/rerank shapes. The optional Chat relay also
 //! translates authorized Anthropic routes while metering their original evidence.
 
+#![allow(deprecated)]
+pub(crate) mod billing;
 mod chat;
+#[deprecated(note = "Agentgateway owns protocol translation")]
 mod chat_bridge;
 mod embeddings;
 pub(crate) mod error;
-mod evidence;
+pub(crate) mod evidence;
+pub mod legacy_processor;
 mod messages;
-mod models;
+pub(crate) mod models;
+#[deprecated(note = "Agentgateway and ExtProc v2 replace HTTP forwarding")]
 mod pipeline;
+#[deprecated(note = "Agentgateway owns response forwarding")]
 mod relay;
 mod reported_stream;
 mod request;
 mod rerank;
 mod responses;
-mod rig;
-mod settlement;
+
 mod success_tail;
 
 use axum::routing::{get, post};
 use axum::{Router, middleware};
 
-pub(crate) use pipeline::{MANDATE_HEADER, client};
+pub(crate) const MANDATE_HEADER: &str = "x-oxsum-mandate";
+mod transport;
+pub(crate) use transport::client;
 
 use crate::AppState;
 

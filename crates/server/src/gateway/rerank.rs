@@ -14,7 +14,7 @@ use crate::gateway::request::Surface;
 /// input-only surface, in the Jina/Cohere shape (issue #170).
 pub(super) async fn rerank(
     State(mut state): State<AppState>,
-    dispatch: Option<Extension<crate::processor::Dispatch>>,
+    dispatch: Option<Extension<crate::gateway::legacy_processor::Dispatch>>,
     organization: Extension<Organization>,
     key: Extension<ActingKey>,
     headers: HeaderMap,

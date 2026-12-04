@@ -30,12 +30,6 @@ use crate::gateway::request::{GatewayRequest, Surface};
 
 mod cache;
 
-/// How long the connection to upstream may take to establish.
-///
-/// There is deliberately no read timeout: the gaps between stream chunks are upstream's guarantee,
-/// and the hold timeout is the backstop (docs/decisions.md, "gateway HTTP client").
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-
 /// The longest `Retry-After` the gateway holds a request for (issue #168): a
 /// 429 that names a shorter wait gets one delayed retry on the last route —
 /// failover first, a bounded wait last. A longer wait is answered as a
@@ -48,16 +42,6 @@ const RETRY_AFTER_MAX: Duration = Duration::from_secs(3);
 /// spend more attempts than there are distinct models.
 const MAX_FALLBACK_CHAIN: usize = 8;
 
-/// The HTTP client every gateway request shares, so connections are pooled and the timeout is set
-/// once. A client that cannot be built would have no TLS backend at all; the default is the same
-/// client without the timeout, which is better than refusing to serve the wallet.
-pub(crate) fn client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .connect_timeout(CONNECT_TIMEOUT)
-        .build()
-        .unwrap_or_default()
-}
-
 /// The header a retry carries to claim the same turn, Stripe-shaped.
 const IDEMPOTENCY_KEY: &str = "idempotency-key";
 
@@ -65,7 +49,7 @@ const IDEMPOTENCY_KEY: &str = "idempotency-key";
 /// #262): `X-Oxsum-Mandate: <base64url(canonical body + sig)>`, minted by
 /// `POST /api/v1/org/keys/{keyId}/mandates` and verified against the key's
 /// public half.
-pub(crate) const MANDATE_HEADER: &str = "x-oxsum-mandate";
+use super::MANDATE_HEADER;
 
 /// The header a request opts into an experiment with (issue #509):
 /// `X-Oxsum-Experiment: <name>` — the open experiment whose weighted variant
@@ -138,7 +122,7 @@ const IDEMPOTENT_REPLAYED: &str = "idempotent-replayed";
 /// split: a model name never carries one.
 pub(super) async fn gemini_generate(
     State(mut state): State<AppState>,
-    dispatch: Option<Extension<crate::processor::Dispatch>>,
+    dispatch: Option<Extension<crate::gateway::legacy_processor::Dispatch>>,
     organization: Extension<Organization>,
     key: Extension<ActingKey>,
     Path(target): Path<String>,
@@ -438,6 +422,8 @@ async fn record_refusal(
 fn error_response(error: GatewayError, surface: Surface) -> Response {
     match surface {
         Surface::OpenAi
+        | Surface::Images
+        | Surface::Audio
         | Surface::Embeddings
         | Surface::Rerank
         | Surface::Gemini { .. }
@@ -1707,34 +1693,25 @@ async fn run(
         if matches!(surface, Surface::Gemini { streamed: true }) {
             call = call.query(&[("alt", "sse")]);
         }
-        let prepared = if state.config.rig_wire {
-            super::rig::prepare(wire, &forwarded, &credential.api_key, headers)
-        } else {
-            None
-        };
-        call = match prepared {
-            Some((fields, body)) => {
-                crate::baseline::record("rig_wire", request_id, None);
-                call.headers(fields).json(&body)
-            }
-            None => {
-                let call = call.json(&forwarded);
-                match wire {
-                    Surface::OpenAi
-                    | Surface::Embeddings
-                    | Surface::Rerank
-                    | Surface::Responses => call.bearer_auth(&credential.api_key),
-                    Surface::Anthropic => {
-                        let call = call
-                            .header("x-api-key", &credential.api_key)
-                            .header("anthropic-version", anthropic_version(headers));
-                        match headers.get("anthropic-beta").and_then(|v| v.to_str().ok()) {
-                            Some(beta) => call.header("anthropic-beta", beta),
-                            None => call,
-                        }
+        call = {
+            let call = call.json(&forwarded);
+            match wire {
+                Surface::OpenAi
+                | Surface::Embeddings
+                | Surface::Rerank
+                | Surface::Responses
+                | Surface::Images
+                | Surface::Audio => call.bearer_auth(&credential.api_key),
+                Surface::Anthropic => {
+                    let call = call
+                        .header("x-api-key", &credential.api_key)
+                        .header("anthropic-version", anthropic_version(headers));
+                    match headers.get("anthropic-beta").and_then(|v| v.to_str().ok()) {
+                        Some(beta) => call.header("anthropic-beta", beta),
+                        None => call,
                     }
-                    Surface::Gemini { .. } => call.header("x-goog-api-key", &credential.api_key),
                 }
+                Surface::Gemini { .. } => call.header("x-goog-api-key", &credential.api_key),
             }
         };
         if billing_terms.provider_reported() && state.external_dispatch.is_none() {

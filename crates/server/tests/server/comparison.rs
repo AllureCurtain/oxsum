@@ -8,7 +8,8 @@ use axum::body::Body;
 use axum::extract::Request;
 use axum::middleware::{self, Next};
 use oxsum_server::Config;
-use oxsum_server::processor::Processor;
+#[allow(deprecated)]
+use oxsum_server::legacy_processor::Processor;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
@@ -49,11 +50,7 @@ impl Comparison {
     }
 
     pub(super) fn config(&self, config: Config) -> Config {
-        if matches!(self.profile.as_str(), "rig" | "combined") {
-            config.with_rig_adapter()
-        } else {
-            config
-        }
+        config
     }
 
     pub(super) fn supplier(&self, secondary: bool) -> String {

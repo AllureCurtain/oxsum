@@ -14,7 +14,7 @@ use crate::gateway::request::Surface;
 /// the input-only surfaces (issue #170).
 pub(super) async fn embeddings(
     State(mut state): State<AppState>,
-    dispatch: Option<Extension<crate::processor::Dispatch>>,
+    dispatch: Option<Extension<crate::gateway::legacy_processor::Dispatch>>,
     organization: Extension<Organization>,
     key: Extension<ActingKey>,
     headers: HeaderMap,

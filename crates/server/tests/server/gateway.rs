@@ -2825,6 +2825,7 @@ async fn the_model_list_leaves_out_event_mode_prices() {
             reasoning_price_per_million: None,
             cost_per_request: None,
             upstream: None,
+            media: None,
             mode: oxsum_core::BillingMode::Event,
             rules: vec![],
         },

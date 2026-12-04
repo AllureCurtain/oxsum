@@ -25,6 +25,7 @@ impl CompiledGatewayConfig {
 pub struct GatewayConfigCompiler {
     listener: SocketAddr,
     processor: SocketAddr,
+    internal: SocketAddr,
     processor_token: String,
     secret: SecretKey,
 }
@@ -37,24 +38,47 @@ impl GatewayConfigCompiler {
         token: &str,
         secret: SecretKey,
     ) -> io::Result<Self> {
-        if !listener.ip().is_loopback()
-            || !processor.ip().is_loopback()
+        if !processor.ip().is_loopback()
             || listener.port() == 0
             || processor.port() == 0
-            || listener == processor
+            || listener.port() == processor.port()
             || token.len() < 32
             || !token.bytes().all(|b| b.is_ascii_alphanumeric())
         {
             return Err(io::Error::other(
-                "gateway compiler requires distinct loopback sockets and a dedicated token of at least 32 alphanumeric characters",
+                "gateway compiler requires a private processor and distinct sockets and a dedicated token of at least 32 alphanumeric characters",
             ));
         }
+        let internal_port = [
+            listener.port().checked_add(1),
+            listener.port().checked_sub(1),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|port| *port != 0 && *port != processor.port())
+        .ok_or_else(|| invalid("no distinct private listener port"))?;
         Ok(Self {
             listener,
             processor,
+            internal: SocketAddr::new(std::net::Ipv4Addr::LOCALHOST.into(), internal_port),
             processor_token: token.to_owned(),
             secret,
         })
+    }
+
+    /// Configure the private LLM hop, which makes proxy-generated errors observable to ExtProc.
+    pub fn with_internal_listener(mut self, address: SocketAddr) -> io::Result<Self> {
+        if !address.ip().is_loopback()
+            || address.port() == 0
+            || address.port() == self.listener.port()
+            || address.port() == self.processor.port()
+        {
+            return Err(invalid(
+                "internal LLM listener must be private and distinct",
+            ));
+        }
+        self.internal = address;
+        Ok(self)
     }
 
     /// Compile a private configuration without provider I/O or financial writes.
@@ -87,8 +111,9 @@ impl GatewayConfigCompiler {
                     "name": name, "visibility": "internal", "provider": provider,
                     "params": {"model": route.upstream_model, "baseUrl": route.base_url},
                     "auth": {"key": key},
-                    "requestHeaders": {"remove": ["x-oxsum-backend", "x-oxsum-processor-token"]},
-                    "responseHeaders": {"set": {"x-oxsum-backend": route.channel_id.to_string()}},
+                    "authorization": {"rules": [{"allow": format!("request.headers['x-oxsum-admitted-routes'].contains('|{}|')", route_grant(route))}]},
+                    "requestHeaders": {"remove": ["x-oxsum-backend", "x-oxsum-processor-token", "x-oxsum-admitted-routes", "x-oxsum-route"]},
+                    "responseHeaders": {"set": {"x-oxsum-backend": route.channel_id.to_string(), "x-oxsum-route":route_grant(route)}},
                     "health": {"unhealthyExpression": "response.code in [429, 502, 503, 504]",
                         "eviction": {"consecutiveFailures": snapshot.policy.consecutive_failures,
                             "duration": format!("{}s", snapshot.policy.eviction_seconds)}}
@@ -164,25 +189,25 @@ impl GatewayConfigCompiler {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
+        let retry = json!({"attempts":1,"backoff":"100ms","codes":[429,502,503,504], "precondition":"request.method == 'GET' || request.method == 'HEAD'"});
+        let ext_proc = json!({
+            "host":self.processor.to_string(),"failureMode":"failClosed",
+            "metadataContext":{"agentgateway.dev.grpc_initial_metadata":{
+                "x-oxsum-processor-token":format!("'{}'",self.processor_token)}},
+            "processingOptions":{"requestHeaderMode":"send","responseHeaderMode":"send",
+                "requestBodyMode":"buffered","responseBodyMode":"fullDuplexStreamed", "allowModeOverride":false}
+        });
         let config = json!({
-            "config":{"adminAddr":"off","statsAddr":"127.0.0.1:0","readinessAddr":"127.0.0.1:0",
-                "session":{"key":session_key}},
-            "gateways":{"default":{"port":self.listener.port(),"bindAddress":self.listener.ip().to_string()}},
-            "llm": {"models": models.into_values().collect::<Vec<_>>(), "virtualModels": virtual_models,
-                "policies": {
-                    "localRateLimit":limits,
-                    "retry":{"attempts":1,"backoff":"100ms","codes":[429,502,503,504],
-                        "precondition":"request.method == 'GET' || request.method == 'HEAD'"},
-                    "extProc": {
-                        "host":self.processor.to_string(),"failureMode":"failClosed",
-                        "metadataContext":{"agentgateway.dev.grpc_initial_metadata":{
-                            "x-oxsum-processor-token":format!("'{}'",self.processor_token)}},
-                        "processingOptions":{"requestHeaderMode":"send","responseHeaderMode":"send",
-                            "requestBodyMode":"buffered","responseBodyMode":"fullDuplexStreamed",
-                            "allowModeOverride":false}
-                    }
-                }
-            }
+            "config":{"adminAddr":"off","statsAddr":"127.0.0.1:0","readinessAddr":"127.0.0.1:0", "session":{"key":session_key}},
+            "gateways":{
+                "default":{"port":self.listener.port(),"bindAddress":self.listener.ip().to_string()},
+                "models":{"port":self.internal.port(),"bindAddress":self.internal.ip().to_string()}
+            },
+            "routes":[{"name":"financial-ingress", "gateways":["default"],
+                "backends":[{"host":self.internal.to_string()}],
+                "policies":{"extProc":ext_proc,"retry":retry}}],
+            "llm": {"gateways":["models"], "models": models.into_values().collect::<Vec<_>>(), "virtualModels": virtual_models,
+                "policies": {"localRateLimit":limits, "retry":retry}}
         });
         serde_json::to_vec_pretty(&config)
             .map(CompiledGatewayConfig)
@@ -212,7 +237,15 @@ fn validate_route(route: &GatewayRoute) -> io::Result<()> {
 fn backend_name(route: &GatewayRoute) -> String {
     format!(
         "oxsum-{}",
-        Uuid::new_v5(&route.channel_id, route.upstream_model.as_bytes()).simple()
+        Uuid::new_v5(
+            &route.channel_id,
+            format!(
+                "{}/{}/{}",
+                route.public_model, route.upstream_model, route.credential_id
+            )
+            .as_bytes()
+        )
+        .simple()
     )
 }
 
@@ -237,4 +270,23 @@ fn expand(
     }
     visiting.remove(name);
     Ok(())
+}
+
+/// Bind admission to the exact current destination, credential and model configuration.
+pub(crate) fn route_grant(route: &GatewayRoute) -> String {
+    let bytes = json!([
+        route.channel_id,
+        route.credential_id,
+        route.public_model,
+        route.upstream_model,
+        route.protocol,
+        route.base_url,
+        route.api_key_sealed,
+        route.settings
+    ])
+    .to_string();
+    let mut hash = Sha256::new();
+    hash.update(b"oxsum/agentgateway/route-grant/v1\0");
+    hash.update(bytes.as_bytes());
+    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }

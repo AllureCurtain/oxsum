@@ -55,6 +55,8 @@ pub struct GatewayRoute {
     pub upstream_model: String,
     /// Stable supplier channel identity used by the financial hook.
     pub channel_id: Uuid,
+    /// Credential selected by this compiled route.
+    pub credential_id: Uuid,
     /// Supplier protocol registered by the control plane.
     pub protocol: String,
     /// Supplier base URL, including its API version prefix.

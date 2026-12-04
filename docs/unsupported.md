@@ -17,7 +17,8 @@ request schema means an unrecognized field is a rejection, never ignored.
 | `POST /api/v1/business/integration-credentials` with an unknown scope, wildcard customer, nonempty application `customerIds`, or legacy lifecycle scope | `400` — scopes are `customersRead`, `meteringWrite`, `customersProvision`, `billingRead`, application-only `customersLifecycleWrite`; legacy grants need 1–1000 UUIDs except provision-only may start empty | application grants reach only their provisioned accounts; neither grant admits a wildcard (`openapi.yaml` `IntegrationCredentialRequest`) |
 | `POST /api/v1/orders` with a `purpose` of `planPeriod`/`invoiceRepayment` and no `purposeRef` | `400` | the arm needs the receivable or plan it settles (`crates/core/src/payment_orders.rs`) |
 | `stream: true` on `POST /v1/embeddings` or `/v1/rerank` | `400` — "this surface does not stream" | input-only surfaces price the request, not a stream (`crates/server/src/gateway/request.rs`) |
-| A media content part — `input_image`/`input_file`/`input_audio` on `/v1/responses`, an `image`/`document`/`audio`/`video` block on `/v1/messages`, `inlineData`/`fileData` on a Gemini call | `400` — the part "has no computable input bound, so it cannot be frozen" | a hold must name a figure before upstream is contacted; an unbounded input cannot be frozen honestly |
+| Image/audio/document input without explicit published `media` terms, unsupported video or unknown MIME type | `400` before reservation/dispatch | operators must publish aggregate token rates and a hard model input context ceiling; the entire ceiling is reserved for admitted media |
+| Streaming/binary image or audio output, image batches (`n != 1`), speech generation, image edits, audio translation | `400` before reservation/dispatch | this rollout admits JSON image generations and multipart audio transcriptions with complete token usage only |
 | `POST /api/v1/admin/organizations/{id}/manual-receipts` with `amountMinor` ≤ 0 or a reused `reference` | `400` / `409` | receipt terms are validated; `reference` is deployment-wide unique |
 
 ## Authority refusals — 401/403/404 as designed
@@ -109,3 +110,35 @@ completion IDs, oversized events and unsupported frame structure terminate with
 read the SSE body and the durable charge receipt. Optional `stream_options` other
 than exact `{"include_usage":true}` refuse with 400 before admission. v1 and
 unaccepted/legacy streams retain their existing behavior.
+
+## Agentgateway v1.8.0 data-plane boundary
+
+The direct ExtProc service supports the following tested client/provider pairs
+for whole and SSE responses. Unsupported pairs return 400 before a Hold or
+supplier call. Native provider behavior remains subject to the published model.
+
+| Client | OpenAI provider | Anthropic provider | Gemini provider |
+| --- | --- | --- | --- |
+| Chat Completions | Yes | Yes | Yes |
+| Anthropic Messages | Yes (Responses upstream) | Yes | Yes |
+| Responses | Yes | No | Yes |
+| Gemini GenerateContent | No | No | Yes |
+
+No paid POST is retried inside the same request, including a connection loss
+before headers. Agentgateway v1.8.0 cannot distinguish a consumed POST from a
+safe retry in that case. Passive eviction can choose another supplier on the
+next independent request. An idempotency key never authorizes a second dispatch.
+Unknown/missing usage cannot finish a successful response: confirmed zero-charge
+closure or the durable recovery state remains observable in the receipt. Partial
+content is never used to invent a token charge on the new data plane.
+
+`/v1/images/generations` accepts one non-streamed image result; multipart
+`/v1/audio/transcriptions` accepts JSON/verbose JSON. Both require native OpenAI
+routes and complete input/output token counts; duration-only or binary output
+cannot settle as successful billed usage. Aggregate media prices explicitly
+include modality tokens within the ordinary input/output totals. Counts outside
+those totals stay unpriced. No image/audio/document URL is fetched by oxsum.
+Cross-provider cache-write TTL details can be aggregated by Agentgateway; a
+customer must not interpret aggregate cache-write tokens as a preserved 1-hour
+TTL breakdown. Separate provider-reported recovery policies retain their narrow
+native OpenAI text scope and explicit customer acceptance.

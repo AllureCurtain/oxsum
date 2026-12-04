@@ -7,6 +7,8 @@
 //! the freeze. Nothing on this path is floating point.
 
 mod evidence;
+mod media;
+pub use media::MediaPricing;
 
 pub use evidence::{
     GATEWAY_SETTLEMENT_JSON_BYTES, INLINE_REASON_JSON_BYTES, retain_reason_evidence,
@@ -517,6 +519,9 @@ pub struct Price {
     /// price the input side only (issue #170).
     #[serde(default)]
     pub mode: BillingMode,
+    /// Explicit modality consent and the provider's conservative input context bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<MediaPricing>,
     /// The conditional price sets, resolved most-specific-wins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<PriceRule>,
@@ -640,6 +645,9 @@ impl Price {
     /// fit the mode, a rule is malformed, or two rules overlap ambiguously.
     pub fn validate(&self) -> Result<(), String> {
         self.set().validate()?;
+        if let Some(media) = &self.media {
+            media.validate()?;
+        }
         for rule in &self.rules {
             rule.cond.validate()?;
             rule.price.validate()?;
@@ -864,6 +872,14 @@ impl Price {
     #[must_use]
     pub fn unpriced_dimensions(&self, usage: &UsageRecord) -> Vec<&'static str> {
         let mut unpriced = Vec::new();
+        let media_input_in_total = usage
+            .image_input_tokens
+            .checked_add(usage.audio_input_tokens)
+            .is_some_and(|count| count <= usage.input_tokens);
+        let media_output_in_total = usage
+            .image_output_tokens
+            .checked_add(usage.audio_output_tokens)
+            .is_some_and(|count| count <= usage.output_tokens);
         for (name, count) in [
             ("toolCalls", usage.tool_calls),
             ("imageInputTokens", usage.image_input_tokens),
@@ -872,7 +888,12 @@ impl Price {
             ("imageOutputTokens", usage.image_output_tokens),
             ("audioOutputTokens", usage.audio_output_tokens),
         ] {
-            if count > 0 {
+            let included = match name {
+                "imageInputTokens" | "audioInputTokens" => media_input_in_total,
+                "imageOutputTokens" | "audioOutputTokens" => media_output_in_total,
+                _ => false,
+            };
+            if count > 0 && !(included && self.media.as_ref().is_some_and(|m| m.prices(name))) {
                 unpriced.push(name);
             }
         }
@@ -2086,6 +2107,7 @@ mod tests {
             reasoning_price_per_million: None,
             cost_per_request: None,
             upstream: None,
+            media: None,
             mode: BillingMode::Chat,
             rules: Vec::new(),
         }
@@ -2258,6 +2280,37 @@ mod tests {
     }
 
     /// The fail-closed check names every metered dimension the book cannot
+    #[test]
+    fn aggregate_media_terms_require_counts_inside_totals() {
+        let mut price = price();
+        price.media = Some(super::MediaPricing {
+            input_context_tokens: 4096,
+            image_input: true,
+            audio_input: true,
+            document_input: true,
+            image_output: true,
+            audio_output: true,
+        });
+        let mut usage = UsageRecord::tokens(100, 50).unwrap();
+        usage.image_input_tokens = 40;
+        usage.audio_input_tokens = 60;
+        usage.image_output_tokens = 50;
+        assert!(price.unpriced_dimensions(&usage).is_empty());
+        usage.audio_input_tokens = 61;
+        usage.audio_output_tokens = 1;
+        assert_eq!(
+            price.unpriced_dimensions(&usage),
+            vec![
+                "imageInputTokens",
+                "audioInputTokens",
+                "imageOutputTokens",
+                "audioOutputTokens"
+            ]
+        );
+        usage.audio_input_tokens = i64::MAX;
+        assert!(!price.unpriced_dimensions(&usage).is_empty());
+    }
+
     /// cover, and only those (issue #110).
     #[test]
     fn unpriced_dimensions_are_named_never_billed_silently() {
@@ -3004,6 +3057,7 @@ mod tests {
             reasoning_price_per_million: None,
             cost_per_request: None,
             upstream: None,
+            media: None,
             mode: BillingMode::Embeddings,
             rules: Vec::new(),
         }
@@ -3017,6 +3071,7 @@ mod tests {
         assert!(embeddings_price().validate().is_ok());
         assert!(
             Price {
+                media: None,
                 mode: BillingMode::Rerank,
                 ..embeddings_price()
             }
@@ -3035,6 +3090,7 @@ mod tests {
                 ..embeddings_price()
             },
             Price {
+                media: None,
                 mode: BillingMode::Rerank,
                 max_output_tokens: 8,
                 ..embeddings_price()

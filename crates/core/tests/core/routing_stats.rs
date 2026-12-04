@@ -23,6 +23,7 @@ fn serving(channel: &str, weight: i64, input_price: i64) -> Serving {
         price: Price {
             input_price_per_million: input_price,
             output_price_per_million: 2 * input_price,
+            media: None,
             max_output_tokens: 1_000,
             cache_read_price_per_million: None,
             cache_write_5m_price_per_million: None,

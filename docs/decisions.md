@@ -5658,3 +5658,36 @@ for `stream_options` into a non-streaming OpenAI request in a real-process test.
 Remove both unconditional settings. The Phase 2 processor will inject streaming
 usage only for streaming Chat requests. Until that hook exists, synthetic Phase 1
 streaming fixtures explicitly request usage; they are not financial certification.
+
+## 2026-12-04 — Direct financial ExtProc and bounded media pricing (#1311)
+
+Agentgateway v1.8.0 owns protocol conversion and supplier dispatch. The private,
+authenticated ExtProc service calls core admission directly, binds immutable
+billing terms and reserves Cala funds before releasing the request. It reads
+client-protocol whole/SSE usage, validates concrete channel/credential route
+fingerprints, settles through the existing atomic evidence path and withholds
+terminal success until financial closure is confirmed. A dropped or timed-out
+exchange uses the existing durable recovery path. No local usage estimate or
+same-request paid POST retry is introduced. Rig is removed; the old Axum
+forwarder is deprecated for deletion after replacement coverage is accepted.
+
+Use a public outer HTTP listener and a private loopback LLM listener within the
+same Agentgateway process. The pinned proxy skips response ExtProc for its own
+locally generated errors, even when concrete-model response headers have been
+attached. Sending those errors through the outer hop makes them upstream
+responses to the financial hook, enabling cleanup and header stripping. The
+inner listener requires a request-specific admitted-route fingerprint; changes
+to credential, protocol, URL or model invalidate stale grants. The processor and
+inner listener remain private, and both hops forbid POST retry. This is one
+supplier dispatch and one financial admission, not an additional protocol bridge.
+
+Media terms are an explicit opt-in to aggregate input/output token rates. A
+published hard model input-context ceiling is the conservative input Hold bound
+for image/audio/document requests, combined with a bounded output limit. This
+avoids trusting caller-supplied media dimensions or fetching media. Subcounts
+must fit the corresponding totals to count as priced; existing unsupported
+billing dimensions remain flagged. The new nullable price field preserves old
+canonical JSON when absent and is included in new immutable price/sale snapshots.
+Image generations and audio transcriptions require complete token reports;
+duration/binary-only pricing and video are refused. The pinned conversion matrix
+and cache TTL aggregation limits are disclosed in `docs/unsupported.md`.

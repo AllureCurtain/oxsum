@@ -79,7 +79,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    let processor = oxsum_server::processor::Processor::from_env()?;
+    let processor = if std::env::args().nth(1).as_deref() == Some("--migrate-only") {
+        None
+    } else {
+        oxsum_server::processor::Processor::from_env()?
+    };
     if std::env::args().nth(1).as_deref() == Some("--check-config") {
         required_env("DATABASE_URL")?;
         let config = Config::from_env()?;
@@ -196,7 +200,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     oxsum_server::prepare(&db, &config).await?;
     // The app's own metrics registry comes back out so the jobs worker can count its passes into
     // the same registry `/metrics` renders.
-    let (app, _events, metrics) = oxsum_server::app_with_billing(db.clone(), config.clone());
+    let runtime = oxsum_server::FinancialRuntime::new(db.clone(), config.clone());
+    let app = oxsum_server::app_with_runtime(runtime.clone());
+    let metrics = runtime.metrics();
     // The app's own registry also takes the metrics facade's global slot, so
     // facade-level emissions — the Solana rail's per-endpoint RPC series in
     // oxsum-integrations (issue #1145) — render on /metrics beside the
@@ -268,14 +274,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Ok::<(), Box<dyn std::error::Error>>(())
     };
-    let processor_app = app.clone();
+
     let processor_shutdown = service_shutdown.clone();
     let processor = async move {
         if let Some(processor) = processor {
             let listener = processor.bind().await?;
             tracing::info!(addr = %listener.local_addr()?, "billing processor listening");
             processor
-                .serve(listener, processor_app, processor_shutdown.cancelled())
+                .serve_with_runtime(listener, runtime, processor_shutdown.cancelled())
                 .await?;
         }
         Ok::<(), Box<dyn std::error::Error>>(())

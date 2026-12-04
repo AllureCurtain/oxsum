@@ -36,22 +36,6 @@ impl Headers {
         }
         Ok(Self { fields, pseudo })
     }
-
-    pub fn replace(&self, headers: &HeaderMap) -> proto::HeaderMutation {
-        proto::HeaderMutation {
-            remove_headers: self.fields.keys().map(ToString::to_string).collect(),
-            set_headers: headers
-                .iter()
-                .filter(|(name, _)| {
-                    !matches!(
-                        name.as_str(),
-                        "transfer-encoding" | "connection" | "content-length"
-                    )
-                })
-                .map(|(k, v)| field(k.as_str(), v.as_bytes()))
-                .collect(),
-        }
-    }
 }
 
 pub(super) fn field(key: &str, raw: &[u8]) -> core::HeaderValueOption {

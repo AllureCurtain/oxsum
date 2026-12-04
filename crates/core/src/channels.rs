@@ -747,7 +747,7 @@ impl Db {
                     p.input_price_per_million, p.output_price_per_million, p.max_output_tokens, \
                     p.cache_read_price_per_million, p.cache_write_5m_price_per_million, \
                     p.cache_write_1h_price_per_million, p.reasoning_price_per_million, \
-                    p.cost_per_request, p.mode, p.upstream_prices, p.rules \
+                    p.cost_per_request, p.mode, p.upstream_prices, p.media_terms, p.rules \
              FROM (SELECT p.*, row_number() OVER (PARTITION BY channel_id ORDER BY version DESC) \
                        AS rank \
                    FROM oxsum.channel_prices p WHERE p.model = $1) p \
@@ -795,7 +795,7 @@ impl Db {
                     p.input_price_per_million, p.output_price_per_million, p.max_output_tokens, \
                     p.cache_read_price_per_million, p.cache_write_5m_price_per_million, \
                     p.cache_write_1h_price_per_million, p.reasoning_price_per_million, \
-                    p.cost_per_request, p.mode, p.upstream_prices, p.rules, p.created_at \
+                    p.cost_per_request, p.mode, p.upstream_prices, p.media_terms, p.rules, p.created_at \
              FROM (SELECT p.*, row_number() OVER (PARTITION BY channel_id ORDER BY version DESC) \
                        AS rank \
                    FROM oxsum.channel_prices p WHERE p.model = $1) p \
@@ -832,7 +832,7 @@ impl Db {
                  p.input_price_per_million,p.output_price_per_million,p.max_output_tokens, \
                  p.cache_read_price_per_million,p.cache_write_5m_price_per_million, \
                  p.cache_write_1h_price_per_million,p.reasoning_price_per_million, \
-                 p.cost_per_request,p.mode,p.upstream_prices,p.rules,p.created_at \
+                 p.cost_per_request,p.mode,p.upstream_prices,p.media_terms,p.rules,p.created_at \
              FROM names n JOIN latest p ON p.channel_id=n.channel_id AND p.model=n.price_model \
              JOIN oxsum.channels c ON c.channel_id=n.channel_id \
              WHERE c.business_id=$1 AND c.channel_id=ANY($2) \
@@ -865,7 +865,7 @@ impl Db {
                     p.input_price_per_million, p.output_price_per_million, p.max_output_tokens, \
                     p.cache_read_price_per_million, p.cache_write_5m_price_per_million, \
                     p.cache_write_1h_price_per_million, p.reasoning_price_per_million, \
-                    p.cost_per_request, p.mode, p.upstream_prices, p.rules, p.created_at \
+                    p.cost_per_request, p.mode, p.upstream_prices, p.media_terms, p.rules, p.created_at \
              FROM (SELECT p.*, row_number() OVER (PARTITION BY channel_id, model \
                        ORDER BY version DESC) AS rank \
                    FROM oxsum.channel_prices p) p \
@@ -1255,7 +1255,7 @@ impl Db {
                     p.input_price_per_million, p.output_price_per_million, p.max_output_tokens, \
                     p.cache_read_price_per_million, p.cache_write_5m_price_per_million, \
                     p.cache_write_1h_price_per_million, p.reasoning_price_per_million, \
-                    p.cost_per_request, p.mode, p.upstream_prices, p.rules \
+                    p.cost_per_request, p.mode, p.upstream_prices, p.media_terms, p.rules \
              FROM (SELECT p.*, row_number() OVER (ORDER BY version DESC) AS rank \
                    FROM oxsum.channel_prices p \
                    JOIN oxsum.channels c0 USING (channel_id) \
@@ -1489,8 +1489,8 @@ impl Db {
                      (channel_id, model, version, input_price_per_million, output_price_per_million, \
                       max_output_tokens, cache_read_price_per_million, \
                       cache_write_5m_price_per_million, cache_write_1h_price_per_million, \
-                      reasoning_price_per_million, cost_per_request, mode, upstream_prices, rules) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+                      reasoning_price_per_million, cost_per_request, mode, upstream_prices, rules, media_terms) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
             )
             .bind(channel_id)
             .bind(model_name(model)?)
@@ -1521,6 +1521,7 @@ impl Db {
                     WalletError::InvalidInput(format!("price rules: {error}"))
                 })?)
             })
+            .bind(price.media.as_ref().map(serde_json::to_value).transpose().map_err(crate::error::invalid)?)
             .execute(tx.connection())
             .await?;
         }
@@ -1645,7 +1646,7 @@ pub(crate) async fn event_price(
                 p.output_price_per_million, p.max_output_tokens, \
                 p.cache_read_price_per_million, p.cache_write_5m_price_per_million, \
                 p.cache_write_1h_price_per_million, p.reasoning_price_per_million, \
-                p.cost_per_request, p.mode, p.upstream_prices, p.rules, p.created_at \
+                p.cost_per_request, p.mode, p.upstream_prices, p.media_terms, p.rules, p.created_at \
          FROM oxsum.channel_prices p JOIN oxsum.channels c USING (channel_id) \
          WHERE c.name = $1 AND p.model = $2 AND p.mode = 'event' AND c.business_id = $4 \
            AND ($3::int IS NULL OR p.version = $3) \
@@ -1691,7 +1692,7 @@ pub async fn price_row(
                 p.output_price_per_million, p.max_output_tokens, \
                 p.cache_read_price_per_million, p.cache_write_5m_price_per_million, \
                 p.cache_write_1h_price_per_million, p.reasoning_price_per_million, \
-                p.cost_per_request, p.mode, p.upstream_prices, p.rules, p.created_at \
+                p.cost_per_request, p.mode, p.upstream_prices, p.media_terms, p.rules, p.created_at \
          FROM oxsum.channel_prices p JOIN oxsum.channels c USING (channel_id) \
          WHERE c.name = $1 AND p.model = $2 \
            AND ($3::int IS NULL OR p.version = $3) \
@@ -1728,9 +1729,9 @@ pub(crate) async fn append_price_in(
                   max_output_tokens, cache_read_price_per_million, \
                   cache_write_5m_price_per_million, cache_write_1h_price_per_million, \
                   reasoning_price_per_million, cost_per_request, mode, upstream_prices, rules, \
-                  weight) \
+                  weight, media_terms) \
              SELECT $1, $2, COALESCE(max(version), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, \
-                    $12, $13, $14 \
+                    $12, $13, $14, $15 \
              FROM oxsum.channel_prices WHERE channel_id = $1 AND model = $2 \
              RETURNING version",
     )
@@ -1762,6 +1763,14 @@ pub(crate) async fn append_price_in(
         )
     })
     .bind(weight)
+    .bind(
+        price
+            .media
+            .as_ref()
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(crate::error::invalid)?,
+    )
     .fetch_one(&mut *connection)
     .await?;
     Ok(i64::from(version))
@@ -1784,7 +1793,7 @@ pub(crate) async fn prices_in(
         "SELECT model, version, weight, input_price_per_million, output_price_per_million, \
                 max_output_tokens, cache_read_price_per_million, \
                 cache_write_5m_price_per_million, cache_write_1h_price_per_million, \
-                reasoning_price_per_million, cost_per_request, mode, upstream_prices, rules, \
+                reasoning_price_per_million, cost_per_request, mode, upstream_prices, media_terms, rules, \
                 created_at \
          FROM (SELECT p.*, row_number() OVER (PARTITION BY model ORDER BY version DESC) AS rank \
                FROM oxsum.channel_prices p WHERE p.channel_id = $1) ranked \
@@ -1832,6 +1841,11 @@ pub(crate) fn price_from_row(row: &sqlx::postgres::PgRow) -> Result<Price, Walle
             .map_err(|error| {
                 WalletError::Misconfigured(format!("stored upstream prices: {error}"))
             })?,
+        media: row
+            .try_get::<Option<serde_json::Value>, _>("media_terms")?
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(crate::error::invalid)?,
         mode: BillingMode::parse(&mode).ok_or_else(|| {
             WalletError::Misconfigured(format!("a stored price has unknown mode {mode:?}"))
         })?,

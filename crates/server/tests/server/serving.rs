@@ -612,6 +612,7 @@ async fn price_model(
         reasoning_price_per_million: None,
         cost_per_request: None,
         upstream: upstream_block,
+        media: None,
         mode,
         rules: vec![],
     };
@@ -1141,6 +1142,7 @@ async fn a_metered_event_marks_its_operation() {
             upstream: Some(
                 serde_json::from_value(json!({"inputPricePerMillion": 500_000})).unwrap(),
             ),
+            media: None,
             mode: BillingMode::Event,
             rules: vec![],
         },

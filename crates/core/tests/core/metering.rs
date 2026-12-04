@@ -51,6 +51,7 @@ fn event_price(input_per_million: i64) -> Price {
         reasoning_price_per_million: None,
         cost_per_request: None,
         upstream: None,
+        media: None,
         mode: BillingMode::Event,
         rules: vec![],
     }
@@ -695,6 +696,7 @@ async fn a_non_event_price_does_not_resolve() {
         reasoning_price_per_million: None,
         cost_per_request: None,
         upstream: None,
+        media: None,
         mode: BillingMode::Chat,
         rules: vec![],
     };

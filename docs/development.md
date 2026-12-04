@@ -2006,8 +2006,9 @@ meanings. Do not set the legacy `OXSUM_PROCESSOR_ADDR` alongside this group.
 | --- | --- |
 | `OXSUM_GATEWAY_CONFIG_FILE` | Absolute generated JSON path; its existing parent must have mode 0700. |
 | `OXSUM_GATEWAY_CONFIG_BIN` | Absolute checksum-verified Agentgateway v1.8.0 executable used for validation. |
-| `OXSUM_GATEWAY_CONFIG_LISTENER` | Distinct loopback data-plane socket, such as `127.0.0.1:18080`. |
-| `OXSUM_GATEWAY_CONFIG_PROCESSOR_ADDR` | Separate loopback ExtProc v2 socket, such as `127.0.0.1:18095`; absent in Phase 1. |
+| `OXSUM_GATEWAY_CONFIG_LISTENER` | Public financial ingress; may bind `0.0.0.0:18080`. |
+| `OXSUM_GATEWAY_CONFIG_INTERNAL_ADDR` | Private loopback LLM hop in the same proxy. Defaults to `127.0.0.1` on the ingress port plus one. Must differ from ingress and processor. |
+| `OXSUM_GATEWAY_CONFIG_PROCESSOR_ADDR` | Separate loopback ExtProc v2 socket, such as `127.0.0.1:18095`. |
 | `OXSUM_GATEWAY_CONFIG_PROCESSOR_TOKEN` | Dedicated random alphanumeric gRPC token, at least 32 characters. |
 
 `oxsum --gateway-config-sync` runs only configuration synchronization against an
@@ -2019,3 +2020,20 @@ verifies the binary checksum, and executes the library and aggregate integration
 cases including the real-process tests. Test-only `OXSUM_GATEWAY_CONFIG_SAMPLE`
 optionally writes a synthetic generated sample to an absolute path. Never use a
 live configuration path for that test output.
+
+## Direct financial conformance
+
+With an explicit disposable PostgreSQL `DATABASE_URL`, run
+`python3 scripts/agentgateway.py test` for the real-process direct ExtProc suite.
+`test-config` runs the same tests plus library publication validation; set
+`OXSUM_GATEWAY_CONFIG_SAMPLE` to regenerate the synthetic configuration example.
+Both commands verify the pinned binary checksum. The old Rig runner flag is
+retired. Filtered tests are reported separately from executed process tests.
+
+The compiler can bind a public ingress such as `0.0.0.0:18080`. The authenticated
+processor and inner LLM listener remain loopback-only. Set
+`OXSUM_GATEWAY_CONFIG_INTERNAL_ADDR` explicitly for deployment; its default uses
+a distinct adjacent ingress port. Network egress policy remains the operator's
+responsibility: Agentgateway owns supplier connections and oxsum's legacy DNS
+pinning transport is not on this path. See `docs/unsupported.md` for the tested
+protocol matrix and refusal boundaries.

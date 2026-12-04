@@ -2,6 +2,8 @@
 
 #[path = "gateway_config/process.rs"]
 mod process;
+#[path = "gateway_config/v2.rs"]
+mod v2;
 
 use std::fs;
 use std::net::SocketAddr;
@@ -27,7 +29,14 @@ fn secret() -> SecretKey {
     SecretKey::from_bytes([19; 32])
 }
 fn compiler(listener: SocketAddr, processor: SocketAddr) -> GatewayConfigCompiler {
-    GatewayConfigCompiler::try_new(listener, processor, TOKEN, secret()).unwrap()
+    let internal = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    GatewayConfigCompiler::try_new(listener, processor, TOKEN, secret())
+        .unwrap()
+        .with_internal_listener(internal)
+        .unwrap()
 }
 fn default_compiler() -> GatewayConfigCompiler {
     compiler(
@@ -40,6 +49,7 @@ fn route(name: &str, channel: Uuid, protocol: &str) -> GatewayRoute {
         public_model: name.into(),
         upstream_model: format!("supplier-{name}"),
         channel_id: channel,
+        credential_id: Uuid::new_v5(&channel, b"fixture-credential"),
         protocol: protocol.into(),
         base_url: "https://provider.example/v1".into(),
         api_key_sealed: secret().seal("synthetic-upstream-secret").unwrap(),
@@ -102,7 +112,7 @@ fn compiler_preserves_protocol_identity_weights_and_financial_hook_constraints()
         800
     );
     assert_eq!(
-        value["llm"]["policies"]["extProc"]["failureMode"],
+        value["routes"][0]["policies"]["extProc"]["failureMode"],
         "failClosed"
     );
     assert_eq!(
@@ -162,8 +172,8 @@ fn invalid_inputs_cannot_compile_or_leak_credentials() {
     assert!(default_compiler().compile(&input).is_err());
     assert!(
         GatewayConfigCompiler::try_new(
-            "0.0.0.0:18080".parse().unwrap(),
-            "127.0.0.1:18095".parse().unwrap(),
+            "127.0.0.1:18080".parse().unwrap(),
+            "0.0.0.0:18095".parse().unwrap(),
             TOKEN,
             secret()
         )
@@ -332,7 +342,7 @@ async fn db_mutations_reconcile_valid_configs_and_repair_missed_notifications() 
     let shutdown = CancellationToken::new();
     let task = tokio::spawn(worker.run(shutdown.clone()));
     let config = until_config(&directory.config(), |v| {
-        v["llm"]["models"].as_array().unwrap().len() == 1
+        v["llm"]["models"].as_array().unwrap().len() == 2
     })
     .await;
     assert_eq!(
@@ -347,7 +357,7 @@ async fn db_mutations_reconcile_valid_configs_and_repair_missed_notifications() 
     )
     .await;
     until_config(&directory.config(), |v| {
-        v["llm"]["models"].as_array().unwrap().len() == 2
+        v["llm"]["models"].as_array().unwrap().len() == 4
     })
     .await;
     db.append_price("primary", "supplier-model", price(), 777)
@@ -424,7 +434,7 @@ async fn db_mutations_reconcile_valid_configs_and_repair_missed_notifications() 
     })
     .await;
     until_config(&directory.config(), |v| {
-        v["llm"]["models"].as_array().unwrap().len() == 2
+        v["llm"]["models"].as_array().unwrap().len() == 5
     })
     .await;
     // Invalid snapshots retain the last valid bytes and heal when the source is corrected.

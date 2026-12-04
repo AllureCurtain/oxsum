@@ -15,7 +15,6 @@ name = "oxsum"
 path = "src/main.rs"
 
 [dependencies]
-rig-core = { version = "=0.47.1", default-features = false }
 envoy-types = "=0.7.7"
 tonic = "0.14"
 tokio-stream = { version = "0.1", features = ["net"] }
@@ -56,6 +55,7 @@ async-stream.workspace = true
 futures-core.workspace = true
 # `StreamExt::next` for the capped upstream-body read (`read_body_limited`).
 futures-util.workspace = true
+multer = "3.1"
 # The upstream HTTP client, built once in lib.rs and shared through AppState.
 reqwest.workspace = true
 # Buffering a finished response body for the idempotency record.

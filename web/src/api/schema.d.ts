@@ -21052,6 +21052,7 @@ export interface components {
         };
         /** @description Existing whole-set conditional rating. Chat requires positive maxOutputTokens; embeddings/rerank require zero output and maximum; event requires zero maximum. */
         SalePrice: {
+            media?: components["schemas"]["MediaPricing"];
             /** Format: int64 */
             inputPricePerMillion: number;
             /** Format: int64 */
@@ -21363,6 +21364,21 @@ export interface components {
             /** Format: int64 */
             chargeMinor: number;
         };
+        /** @description Explicit aggregate-token pricing for media. Enabled modality tokens are subsets of the provider's total input/output counts and use the same published input/output rates, including conditional rules. The operator must declare the supplier model's hard input context ceiling. Admission reserves that entire ceiling for any media request; output uses maxOutputTokens. Missing or invalid usage is waived, never inferred from the media payload. Omitted modalities are unpriced and refused before dispatch. These terms do not authorize binary, duration-only or per-image-unit billing without token usage. */
+        MediaPricing: {
+            /** Format: int64 */
+            inputContextTokens: number;
+            /** @default false */
+            imageInput: boolean;
+            /** @default false */
+            audioInput: boolean;
+            /** @default false */
+            documentInput: boolean;
+            /** @default false */
+            imageOutput: boolean;
+            /** @default false */
+            audioOutput: boolean;
+        };
         /** @description the rates one request bills at under one mode. `outputPricePerMillion` and `maxOutputTokens` are required on a `chat` price and absent or zero on the input-only modes (`embeddings`, `rerank`) — there is no output side to price. */
         PriceSet: {
             /**
@@ -21445,6 +21461,7 @@ export interface components {
             price: components["schemas"]["PriceSet"];
         };
         ModelPrice: components["schemas"]["PriceSet"] & {
+            media?: components["schemas"]["MediaPricing"];
             model: string;
             /** @description counted per model from 1; a settlement names the version that priced it */
             version: number;
@@ -21464,6 +21481,7 @@ export interface components {
             createdAt: string;
         };
         PriceRequest: components["schemas"]["PriceSet"] & {
+            media?: components["schemas"]["MediaPricing"];
             model: string;
             /**
              * @description the route's relative preference for leading a request; absent means 100

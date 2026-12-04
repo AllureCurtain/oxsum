@@ -13,7 +13,7 @@ use crate::gateway::request::Surface;
 /// One chat completion: freeze, relay, settle — OpenAI's surface.
 pub(super) async fn chat(
     State(mut state): State<AppState>,
-    dispatch: Option<Extension<crate::processor::Dispatch>>,
+    dispatch: Option<Extension<crate::gateway::legacy_processor::Dispatch>>,
     organization: Extension<Organization>,
     key: Extension<ActingKey>,
     headers: HeaderMap,

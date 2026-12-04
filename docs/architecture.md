@@ -1391,11 +1391,37 @@ mounts preserve rename visibility across the Kiri/Compose boundary.
 Concrete models are internal, carry the exact supplier model and channel UUID
 response attribution, and are addressed by public weighted/failover virtual
 models. The compiler preserves each requested model's own fallback list without
-expanding other models' lists. Per-model streaming defaults/overrides request
-usage, but the future financial hook must parse terminal client-protocol usage
-and remove attribution. Phase 1 wires a separate authenticated fail-closed hook
-address; it does not implement that hook or change financial admission. Automatic
+expanding other models' lists. ExtProc conditionally requests usage for streamed
+Chat only and strips internal attribution. Phase 1 introduced the authenticated
+hook address; the direct financial implementation follows below. Automatic
 paid POST retries stay disabled because the pinned proxy also retries ambiguous
 transport errors. Passive health eviction still changes subsequent route picks.
-The existing relay, Rig and accounting implementations remain until their
-specified phases. See [Phase 1 operation](roadmap/agentgateway-dataplane/PHASE-1.md).
+The historical Phase 1 delivery retained the relay and Rig; Phase 2 removes Rig
+and deprecates forwarding. See [Phase 1 operation](roadmap/agentgateway-dataplane/PHASE-1.md).
+
+## Direct Agentgateway data plane (Phase 2)
+
+`processor/` now owns authenticated admission and response accounting directly
+against core. `gateway/billing/` holds reusable request classification, bounded
+SSE parsing, pinned financial turns and settlement confirmation. It does not
+forward HTTP requests. HTTP management and ExtProc share `FinancialRuntime` for
+billing events, metrics and customer rate windows. The legacy HTTP transport
+is deprecated during this branch transition.
+
+The flow is customer → public Agentgateway HTTP listener → private Agentgateway
+LLM listener → supplier. The public listener invokes ExtProc exactly once. The
+inner hop ensures locally generated translation/authorization failures are also
+observed and cleaned by the financial hook. Header grants bind admitted routes
+to current credentials and settings; the response fingerprint identifies the
+actual credential, model and channel. Both proxy hops exclude POST retries.
+Candidate billing terms are durable before dispatch. For ordinary policy calls,
+the concrete attempt is recorded when the attributed response arrives; a lost
+response does not establish a guessed winning supplier. Accepted native OpenAI
+provider-reported policies retain their pre-dispatch recovery attempt.
+
+Whole responses and success SSE suffixes wait for confirmed settlement. Missing
+usage, interrupted streams and dropped clients follow zero-charge closure or
+durable pending recovery; no success marker implies an outstanding Hold. Usage
+is taken from client-protocol bodies, never only from ExtProc metadata. Published
+media terms reserve the full model input context plus bounded output. See the
+explicit support matrix and aggregate-pricing limits in `unsupported.md`.

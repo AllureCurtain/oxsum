@@ -278,6 +278,7 @@ async fn world(url: &str, top_up: i64) -> World {
                 reasoning_price_per_million: None,
                 cost_per_request: Some(500),
                 upstream: None,
+                media: None,
                 mode: oxsum_core::BillingMode::Event,
                 rules: Vec::new(),
             },
@@ -299,6 +300,7 @@ async fn world(url: &str, top_up: i64) -> World {
                     input_price_per_million: Some(777777),
                     ..Default::default()
                 }),
+                media: None,
                 mode: oxsum_core::BillingMode::Chat,
                 rules: Vec::new(),
             },

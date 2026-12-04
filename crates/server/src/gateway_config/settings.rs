@@ -16,6 +16,7 @@ pub struct GatewayConfigSettings {
     pub binary: PathBuf,
     listener: SocketAddr,
     processor: SocketAddr,
+    internal: Option<SocketAddr>,
     token: String,
 }
 
@@ -28,6 +29,7 @@ impl GatewayConfigSettings {
             "OXSUM_GATEWAY_CONFIG_LISTENER",
             "OXSUM_GATEWAY_CONFIG_PROCESSOR_ADDR",
             "OXSUM_GATEWAY_CONFIG_PROCESSOR_TOKEN",
+            "OXSUM_GATEWAY_CONFIG_INTERNAL_ADDR",
         ];
         if names.iter().all(|name| std::env::var_os(name).is_none()) {
             return Ok(None);
@@ -49,6 +51,9 @@ impl GatewayConfigSettings {
             binary: get(names[1])?.into(),
             listener: address(names[2])?,
             processor: address(names[3])?,
+            internal: std::env::var_os(names[5])
+                .map(|_| address(names[5]))
+                .transpose()?,
             token: get(names[4])?,
         };
         if !settings.path.is_absolute() || !settings.binary.is_absolute() {
@@ -62,6 +67,11 @@ impl GatewayConfigSettings {
 
     /// Build the compiler with the deployment's credential sealing key.
     pub fn compiler(&self, secret: SecretKey) -> io::Result<GatewayConfigCompiler> {
-        GatewayConfigCompiler::try_new(self.listener, self.processor, &self.token, secret)
+        let compiler =
+            GatewayConfigCompiler::try_new(self.listener, self.processor, &self.token, secret)?;
+        match self.internal {
+            Some(address) => compiler.with_internal_listener(address),
+            None => Ok(compiler),
+        }
     }
 }

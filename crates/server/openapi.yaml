@@ -1,6 +1,6 @@
 openapi: 3.1.0
 x-oxsum-agentgateway-control-plane:
-  phase: 1
+  phase: 2
   version: v1.8.0
   description: >-
     Internal deployment contract only; no new public HTTP operation. A consistent
@@ -9,7 +9,12 @@ x-oxsum-agentgateway-control-plane:
     supplies instance-wide protection limits and passive eviction settings.
     Customer grants, key limits, prices and financial admission remain ExtProc
     responsibilities. The compiled ingress requires a separate authenticated,
-    fail-closed ExtProc v2 endpoint; Phase 1 does not enable paid traffic.
+    fail-closed ExtProc v2 endpoint. Admission commits Cala reservations directly;
+    the processor never reinjects requests into HTTP routes. One Agentgateway process
+    has a public financial ingress forwarding to its private loopback LLM listener.
+    This ensures locally generated translation failures also cross the outer response
+    hook: v1.8.0 skips response ExtProc for its own direct errors. Both hops forbid
+    paid POST retries. The inner listener requires unforgeable private route grants.
   policy:
     type: object
     additionalProperties: false
@@ -27,15 +32,35 @@ x-oxsum-agentgateway-control-plane:
       and removes it before releasing client headers. Concrete models are
       internal; customers request virtual model names only.
   streamingUsage: >-
-    Per-model defaults and overrides compile to the AI policy stream_options
-    include_usage setting. ExtProc must parse terminal client-protocol usage;
-    metadataContext alone is insufficient.
+    ExtProc sets stream_options.include_usage only on streaming Chat requests.
+    Non-streaming requests omit stream_options. ExtProc parses the translated
+    client response body and terminal SSE usage; metadataContext is not evidence.
   retrySafety: >-
-    Phase 1 restricts automatic retries to GET and HEAD. Pinned v1.8.0 also
+    Automatic retries are restricted to GET and HEAD. Pinned v1.8.0 also
     retries ambiguous transport failures when a retry policy is enabled;
     response codes alone cannot fence paid POST replay. Ordered failover and
     passive eviction select backends for subsequent client requests. Safe
-    same-request paid failover remains a Phase 2 review requirement.
+    same-request paid failover is disabled; a failed request is never replayed.
+  admission:
+    description: >-
+      A dedicated processor credential authenticates the proxy on a loopback gRPC
+      listener. Customer credentials are checked against current database state.
+      Before dispatch, the hook locks sale terms, applies customer/key/mandate
+      constraints, reserves the conservative bound and supplies private route
+      grants. Concrete-model authorization validates a configuration fingerprint
+      per allowed route; stale or unauthorized targets fail before supplier I/O.
+      Private grants, customer credentials and backend attribution are removed.
+      Successful completion markers are withheld until financial closure.
+    privateRequestHeader: x-oxsum-admitted-routes
+    refusedStatuses: [400, 401, 402, 403, 409, 429]
+    multimodal: >-
+      Media inputs require explicitly configured bounds; unpriced media and
+      images/audio operations are rejected with 400 before dispatch. Bounds and
+      prices are pinned at admission, never supplied as trusted client claims.
+    cancellation: >-
+      Idle/total deadlines, disconnects and invalid frames close the operation
+      through the shared durable settlement and recovery engine. Missing usage is
+      recorded explicitly and does not turn transport EOF into billable success.
   reload: >-
     Commit-time notifications plus periodic snapshot reconciliation; validate
     private candidates with the pinned binary before same-directory rename.
@@ -15546,6 +15571,7 @@ components:
       description: Existing whole-set conditional rating. Chat requires positive maxOutputTokens; embeddings/rerank require zero output and maximum; event requires zero maximum.
       required: [inputPricePerMillion]
       properties:
+        media: { $ref: "#/components/schemas/MediaPricing" }
         inputPricePerMillion: { type: integer, format: int64, minimum: 0 }
         outputPricePerMillion: { type: integer, format: int64, minimum: 0 }
         maxOutputTokens: { type: integer, format: int64, minimum: 0 }
@@ -15826,6 +15852,25 @@ components:
         matchedRule: { anyOf: [{ $ref: "#/components/schemas/SalePriceMatch" }, { type: "null" }] }
         undiscountedMinor: { type: integer, format: int64, minimum: 0 }
         chargeMinor: { type: integer, format: int64, minimum: 0 }
+    MediaPricing:
+      type: object
+      additionalProperties: false
+      required: [inputContextTokens]
+      description: >-
+        Explicit aggregate-token pricing for media. Enabled modality tokens are subsets of the
+        provider's total input/output counts and use the same published input/output rates, including
+        conditional rules. The operator must declare the supplier model's hard input context ceiling.
+        Admission reserves that entire ceiling for any media request; output uses maxOutputTokens.
+        Missing or invalid usage is waived, never inferred from the media payload. Omitted modalities
+        are unpriced and refused before dispatch. These terms do not authorize binary, duration-only
+        or per-image-unit billing without token usage.
+      properties:
+        inputContextTokens: { type: integer, format: int64, minimum: 1, maximum: 1000000000 }
+        imageInput: { type: boolean, default: false }
+        audioInput: { type: boolean, default: false }
+        documentInput: { type: boolean, default: false }
+        imageOutput: { type: boolean, default: false }
+        audioOutput: { type: boolean, default: false }
     PriceSet:
       type: object
       required: [inputPricePerMillion]
@@ -15871,6 +15916,7 @@ components:
         - type: object
           required: [model, version, weight, createdAt]
           properties:
+            media: { $ref: "#/components/schemas/MediaPricing" }
             model: { type: string }
             version: { type: integer, minimum: 1, description: "counted per model from 1; a settlement names the version that priced it" }
             weight:
@@ -15891,6 +15937,7 @@ components:
           additionalProperties: false
           required: [model]
           properties:
+            media: { $ref: "#/components/schemas/MediaPricing" }
             model: { type: string, minLength: 1, maxLength: 200 }
             weight:
               type: integer

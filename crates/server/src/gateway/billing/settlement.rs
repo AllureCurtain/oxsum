@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 /// Financial closure is distinct from protocol success and from an unknown write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Outcome {
+pub(crate) enum Outcome {
     Settled(i64),
     Pending,
     Failed(i64),
@@ -47,7 +47,7 @@ fn classify(operation: RequestOperation) -> Outcome {
 /// Read the operation committed atomically with its financial outcome. A lost
 /// write acknowledgement and a raced recovery are resolved by this same read.
 /// No write, inference retry, or guess based on the proposed charge occurs here.
-pub(super) async fn confirm(db: &Db, organization: Uuid, operation: Option<Uuid>) -> Outcome {
+pub(crate) async fn confirm(db: &Db, organization: Uuid, operation: Option<Uuid>) -> Outcome {
     let Some(operation) = operation else {
         return Outcome::Unknown;
     };

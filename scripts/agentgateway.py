@@ -15,8 +15,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
 PIN = json.loads((ROOT / "examples/agentgateway/version.json").read_text())
-FILTER = "(test(/^operations::agentgateway::/) or test(=chat_relay::combined_operator_to_bill_cross_protocol_conformance))"
-RIG_TEST = "test(=operations::agentgateway::processor::rig_client_through_external_processor)"
+FILTER = "test(/^gateway_config::/)"
 
 
 def platform_key():
@@ -59,7 +58,6 @@ def main():
     parser.add_argument("command", choices=["install", "test", "test-config"])
     parser.add_argument("--binary", type=Path, help="existing pinned binary or installation path")
     parser.add_argument("--archive", type=Path, help="prebuilt nextest archive for CI")
-    parser.add_argument("--rig-binary", type=Path, help="also exercise the built Rig client through the proxy")
     parser.add_argument("--platform", choices=sorted(PIN["sha256"]), help="install for a container or another supported platform")
     args = parser.parse_args()
     if args.platform and args.command != "install":
@@ -78,14 +76,7 @@ def main():
         return
     env = os.environ.copy()
     env["OXSUM_AGENTGATEWAY_BIN"] = str(binary)
-    selection = "test(/^gateway_config::/)" if args.command == "test-config" else FILTER
-    if args.rig_binary:
-        rig = args.rig_binary.resolve()
-        if not rig.is_file() or not os.access(rig, os.X_OK):
-            parser.error("--rig-binary requires an executable Rig example")
-        env["OXSUM_RIG_BIN"] = str(rig)
-    else:
-        selection += f" and not {RIG_TEST}"
+    selection = FILTER
     command = ["cargo", "nextest", "run"]
     if args.archive:
         command += ["--archive-file", str(args.archive.resolve())]
@@ -93,7 +84,7 @@ def main():
         command += ["--locked", "-p", "oxsum-server"]
         if args.command != "test-config":
             command += ["--test", "server"]
-    command += ["--run-ignored", "all" if args.command == "test-config" else "only", "--test-threads", "1", "-E", selection]
+    command += ["--run-ignored", "all", "--test-threads", "1", "-E", selection]
     if args.command == "test-config":
         command += ["--success-output", "immediate"]
     subprocess.run(command, cwd=ROOT, env=env, check=True)

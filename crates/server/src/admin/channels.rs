@@ -61,6 +61,7 @@ pub(crate) struct PriceReq {
     cost_per_request: Option<i64>,
     upstream: Option<oxsum_core::UpstreamPrices>,
     mode: Option<oxsum_core::BillingMode>,
+    media: Option<oxsum_core::MediaPricing>,
     /// The route's relative preference for leading a request; absent means 100
     /// (issue #168). The bound is validated in core.
     weight: Option<i64>,
@@ -200,6 +201,7 @@ pub(crate) async fn append(
         cost_per_request: request.cost_per_request,
         upstream: request.upstream,
         mode: request.mode.unwrap_or_default(),
+        media: request.media,
         rules: request.rules,
     };
     let version = state
