@@ -51,6 +51,7 @@ mod experiments;
 mod financial_evidence;
 mod financial_facts;
 mod financial_reconciliation;
+pub mod gateway_config;
 mod groups;
 mod guardrail;
 mod heads;
