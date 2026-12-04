@@ -2365,3 +2365,19 @@ An idempotency replay returns the saved outcome without another supplier call.
 A terminal success follows confirmed financial closure; receipts expose pending
 recovery when closure is not yet confirmed. Supported protocol pairs and cache
 aggregation limits are listed in `docs/unsupported.md`.
+
+### Agentgateway connectivity and protection
+
+The operator Channels page includes Gateway health. Test a configured supplier
+model or the bounded channel batch to measure authenticated catalog connectivity.
+The result reports catalog response time, not generation speed. The background
+worker shares the same rate limit. A quarantined key needs operator review and
+explicit reactivation; other available pool keys can serve later requests.
+Protection policy controls instance request/token rates and passive eviction.
+Health also shows bounded aggregated proxy metrics, without raw labels or keys.
+
+Pricing discloses the aggregate media context ceiling and routing policy. Paid
+requests are never automatically replayed after ambiguous transport failure;
+configured fallback and key isolation protect subsequent independent requests.
+Plans and API-key controls show quota/renewal choices and per-key budgets. A
+published price alone does not promise every protocol conversion or media format.

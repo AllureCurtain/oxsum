@@ -134,3 +134,12 @@ test("monthly repayments require personal staff and exact verified references", 
   assert.deepEqual(schema.required, ["amountMinor", "reference", "reason", "idempotencyKey"]);
   assert.equal(schema.properties.amountMinor.maximum, Number.MAX_SAFE_INTEGER);
 });
+
+
+test("gateway operations require operator authority and disclose paid replay exclusion", () => {
+  for (const [method, path] of [["get", "/gateway/health"], ["get", "/gateway/policy"], ["put", "/gateway/policy"], ["post", "/channels/{name}/probe"]]) {
+    assert.deepEqual(api.paths["/api/v1/admin" + path][method].security, [{ adminToken: [] }]);
+  }
+  assert.equal(api.components.schemas.GatewayRoutingDisclosure.properties.paidPostReplay.const, false);
+  assert.equal(api.components.schemas.GatewayRoutingDisclosure.properties.mode.const, "passiveEvictionNextRequest");
+});

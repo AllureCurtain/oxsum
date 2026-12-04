@@ -2,7 +2,7 @@
 
 This report records executed evidence on `refactor/agentgateway-dataplane`.
 Work continues in the designated worktree; no main merge is authorized.
-Phase 2 validation is recorded below. Phases 3 and 4 are not yet completed.
+Phase 2 and Phase 3 validation are recorded below. Phase 4 is in progress.
 
 ## Step 0
 
@@ -75,7 +75,40 @@ replay, stale credentials, no-header POST ambiguity, passive 503 eviction,
 midstream interruption, client disconnect, idle expiry, post-call guardrail
 refund, conditional `stream_options` and unpriced/insufficient media refusal.
 
-## Remaining phases
+## Phase 3 implementation and validation
 
-Phase 3 governance/observability/UI and Phase 4 deletion/modularization/final
-workspace checks remain to be recorded. This draft is not a release certificate.
+- Persisted per-credential isolation (401/402/403), durable sanitized alerts,
+  429 cooldown and 5xx/network exponential backoff. Explicit reactivation clears
+  alerts; stale endpoint/key outcomes cannot mutate current configuration.
+- Compile all eligible pool keys while preserving channel-level weights.
+  No paid POST replay. Cooled primary models retain authorized fallback admission,
+  with the initial operation model matching the pinned available route.
+- Bounded catalog probe worker and authenticated manual channel/model endpoint,
+  shared database leases/spacing, private label-free proxy metrics aggregation.
+- Contract-first admin health/policy/probe interfaces, generated frontend types,
+  Channels operations panel, media price controls, pricing/routing and plan/key
+  limit disclosures. Public container ingress with private internal listeners.
+
+| Command / log | Actual result |
+| --- | --- |
+| `scripts/fmt-check.sh` / `phase3-fmt.log` | exit 0 |
+| Strict core/server all-target Clippy / `phase3-clippy3.log` | exit 0, zero warnings, 15.00 s |
+| `python3 scripts/agentgateway.py test-config` / `phase3-process6.log` | 27 passed, 0 failed, 945 skipped, 50.485 s |
+| Channels, migration inventory and metrics selection / `phase3-core.log` | 19 passed, 0 failed, 2049 skipped, 4.284 s |
+| Frontend codegen / `phase3-codegen-final.log` | exit 0 |
+| Frontend build / `phase3-web-final.log` | exit 0 |
+| Frontend contract / `phase3-contract-final.log` | 17 passed, 0 failed, 0 skipped |
+| Kiri Compose graph / `phase3-compose.log` | exit 0 |
+
+The earlier process4 run was 22 passed / 2 failed / 945 skipped: a bad test
+expected 422 instead of contracted 400, and cooled-model fallback exposed an
+admission identity mismatch. Both were corrected. Process5 was 25 passed /
+1 failed / 945 skipped: the new worker fixture asserted a funded balance without
+funding it. Process6 is the reconciled complete result. Worker tests prove catalog
+GET only and zero holds; actual request limiting proves the second request causes
+no supplier dispatch. No browser screenshot review was executed in this phase.
+
+## Remaining phase
+
+Phase 4 deletion/modularization/final workspace checks remain to be recorded.
+This draft is not a release certificate.

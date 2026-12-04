@@ -1259,3 +1259,8 @@ An idempotency replay returns the saved outcome without another supplier call.
 A terminal success follows confirmed financial closure; receipts expose pending
 recovery when closure is not yet confirmed. Supported protocol pairs and cache
 aggregation limits are listed in `docs/unsupported.md`.
+
+The operator gateway panel exposes catalog connectivity and latency, isolated
+credential alerts, proxy health and instance protection limits. Customers see
+published media Hold bounds, routing disclosures, quota/renewal controls and API
+key budgets. Probe latency is not advertised as inference or first-token latency.

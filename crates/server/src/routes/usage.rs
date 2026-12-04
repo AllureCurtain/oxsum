@@ -350,6 +350,7 @@ pub(crate) async fn pricing(
         )
         .await?;
     ok(PricingRes {
+        routing: crate::gateway_ops::disclosure(),
         models: state.db.catalog_for_access(&access).await?,
     })
 }
@@ -357,5 +358,6 @@ pub(crate) async fn pricing(
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PricingRes {
+    routing: serde_json::Value,
     models: Vec<oxsum_core::CatalogModel>,
 }

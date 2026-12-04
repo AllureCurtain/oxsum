@@ -46,7 +46,7 @@ impl GatewayConfigPolicy {
     }
 }
 
-/// One priced route, with its first available credential still sealed at rest.
+/// One priced route for one available credential, still sealed at rest.
 #[derive(Clone)]
 pub struct GatewayRoute {
     /// Public virtual model requested by clients.

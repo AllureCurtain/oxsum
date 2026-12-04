@@ -1425,3 +1425,13 @@ durable pending recovery; no success marker implies an outstanding Hold. Usage
 is taken from client-protocol bodies, never only from ExtProc metadata. Published
 media terms reserve the full model input context plus bounded output. See the
 explicit support matrix and aggregate-pricing limits in `unsupported.md`.
+
+### Gateway operational observations
+
+ExtProc records attributed outcomes against the current credential and endpoint.
+Credential quarantine, cooldown and backoff are database state consumed by the
+compiler. `gateway_probes` holds catalog observations; `gateway_alerts` holds
+bounded bad-key reasons. Neither participates in money or proof construction.
+The probe worker uses database leases, bounded concurrency and checked HTTP GET;
+manual probes share that path. Admin health aggregates private proxy counters
+and stored observations. Adding a pool key does not multiply channel weight.

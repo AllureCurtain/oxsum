@@ -35,6 +35,7 @@ mod channels;
 mod credentials;
 mod diagnostics;
 mod fallbacks;
+mod gateway;
 mod groups;
 mod guardrails;
 mod ops;
@@ -52,6 +53,12 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/business/customers/{organization_id}",
             get(business::customer),
         )
+        .route("/gateway/health", get(gateway::health))
+        .route(
+            "/gateway/policy",
+            get(gateway::policy).put(gateway::set_policy),
+        )
+        .route("/channels/{name}/probe", post(gateway::probe))
         .route("/channels", get(channels::list).post(channels::set))
         .route(
             "/channels/{name}/prices",

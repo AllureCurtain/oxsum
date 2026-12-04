@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::{Supplier, World, supply};
 
 impl World {
-    async fn reload(&self) {
+    pub(super) async fn reload(&self) {
         let sync =
             FileGatewayConfigSync::try_new(&super::super::binary(), &self.directory.config())
                 .await
@@ -29,7 +29,7 @@ impl World {
         .unwrap();
         tokio::time::sleep(Duration::from_millis(350)).await;
     }
-    async fn await_closed(&self, charge: i64) {
+    pub(super) async fn await_closed(&self, charge: i64) {
         tokio::time::timeout(Duration::from_secs(8), async {
             loop {
                 let holds: i64 = sqlx::query_scalar("SELECT count(*) FROM oxsum.open_holds")

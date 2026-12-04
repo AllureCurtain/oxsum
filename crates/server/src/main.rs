@@ -253,6 +253,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let service_shutdown = tokio_util::sync::CancellationToken::new();
     let gateway_shutdown = service_shutdown.clone();
+    let operations_runtime = runtime.clone();
     let gateway_sync = async {
         if let Some(settings) = gateway_settings {
             let secret = config
@@ -270,7 +271,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 sync,
             )
             .await?;
-            worker.run(gateway_shutdown).await;
+            tokio::join!(
+                worker.run(gateway_shutdown.clone()),
+                operations_runtime.run_gateway_probes(gateway_shutdown)
+            );
         }
         Ok::<(), Box<dyn std::error::Error>>(())
     };

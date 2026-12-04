@@ -30,6 +30,7 @@ pub(super) struct AdmittedRoute {
     pub serving: Serving,
     pub grant: String,
     pub credential_id: Uuid,
+    pub configured: oxsum_core::gateway_config::GatewayRoute,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -41,6 +42,7 @@ async fn reserve_turn(
     request: &GatewayRequest,
     request_id: &str,
     primary: &Serving,
+    primary_model: &str,
     access: &oxsum_core::ServingAccess,
     surface: Surface,
     fingerprint: &str,
@@ -53,7 +55,7 @@ async fn reserve_turn(
         hold_key: format!("req-{request_id}:hold"),
         tenant_id: organization.tenant_id.clone(),
         request_id: request_id.to_owned(),
-        model: request.model.clone(),
+        model: primary_model.to_owned(),
         channel: primary.channel.clone(),
         price_version: primary.version,
         input_price: primary.price.input_price_per_million,
@@ -79,7 +81,7 @@ async fn reserve_turn(
         // must never share a durable operation or recover each other's watch.
         fingerprint: format!("{fingerprint}/{request_id}"),
         bound_minor: freeze,
-        model: request.model.clone(),
+        model: primary_model.to_owned(),
         channel: Some(primary.channel.clone()),
         customer_id: None,
         terms_version: Some(primary.version),
@@ -171,11 +173,13 @@ pub(super) async fn admit(
             "the caller cannot access the resolved model".into(),
         ));
     }
-    if !original_candidates.iter().any(|route| {
-        access.allows_channel(route.channel_id)
-            && compatible(route)
-            && route.price.mode == surface.billing_mode()
-    }) {
+    if !original_candidates.is_empty()
+        && !original_candidates.iter().any(|route| {
+            access.allows_channel(route.channel_id)
+                && compatible(route)
+                && route.price.mode == surface.billing_mode()
+        })
+    {
         return Err(GatewayError::model_not_served(&requested_model));
     }
     // The experiment opt-in (issue #509): `X-Oxsum-Experiment` names an open
@@ -327,9 +331,6 @@ pub(super) async fn admit(
                 && model_permitted(&request.model, serving.upstream_model.as_deref())
         })
         .collect();
-    if candidates.is_empty() {
-        return Err(GatewayError::model_not_served(&request.model));
-    }
     // One model's resolved routes: the ordered servings a request naming it may
     // take, plus the upstream name its channels relay (its own alias
     // resolution, `None` for a direct name). The attempt loop walks these in
@@ -461,20 +462,28 @@ pub(super) async fn admit(
                         .as_ref()
                         .is_none_or(|up| names.contains(up))
             });
-            let configured = snapshot.routes.iter().find(|route| {
-                route.public_model == model.model
-                    && route.channel_id == serving.channel_id
-                    && route.upstream_model
-                        == serving.upstream_model.as_deref().unwrap_or(&model.model)
-            });
-            if let Some(route) = configured.filter(|_| key_allows) {
+            let configured: Vec<_> = snapshot
+                .routes
+                .iter()
+                .filter(|route| {
+                    route.public_model == model.model
+                        && route.channel_id == serving.channel_id
+                        && route.upstream_model
+                            == serving.upstream_model.as_deref().unwrap_or(&model.model)
+                })
+                .collect();
+            if !key_allows {
+                return false;
+            }
+            for route in &configured {
                 grants.push('|');
                 grants.push_str(&crate::gateway_config::route_grant(route));
                 grants.push('|');
-                true
-            } else {
-                false
+                if provider_reported {
+                    break;
+                }
             }
+            !configured.is_empty()
         });
     }
     model_routes.retain(|model| !model.ordered.is_empty());
@@ -631,6 +640,7 @@ pub(super) async fn admit(
     // records. A failover reroutes the turn before it settles, so the bill
     // always names the channel that answered.
     let primary = &model_routes[0].ordered[0];
+    let primary_model = &model_routes[0].model;
     request.upstream_model = primary.upstream_model.clone();
 
     // The guardrail pipeline's pre_call (issue #502): the turn's policies —
@@ -739,7 +749,7 @@ pub(super) async fn admit(
     }
 
     let wallet = state.tenants.get(&organization.tenant_id).await?;
-    let description = hold_description(request_id, &request.model, freeze)?;
+    let description = hold_description(request_id, primary_model, freeze)?;
     // Authority, quota, wallet and recovery identity are one admission commit.
     let admission = reserve_turn(
         state,
@@ -749,6 +759,7 @@ pub(super) async fn admit(
         &request,
         request_id,
         primary,
+        primary_model,
         &access,
         surface,
         bound_fingerprint,
@@ -782,7 +793,7 @@ pub(super) async fn admit(
         state.tenants.clone(),
         wallet.clone(),
         request_id,
-        &request.model,
+        primary_model,
         request.upstream_model.clone(),
         primary,
         freeze,
@@ -862,32 +873,27 @@ pub(super) async fn admit(
     });
     request.upstream_model = None;
     let forwarded = request.forwarded(output_bound);
-    let routes = model_routes
-        .into_iter()
-        .flat_map(|model| {
-            model
-                .ordered
-                .into_iter()
-                .map(move |serving| (model.model.clone(), serving))
-        })
-        .map(|(model, serving)| {
-            let route = snapshot
-                .routes
-                .iter()
-                .find(|r| {
-                    r.public_model == model
-                        && r.channel_id == serving.channel_id
-                        && r.upstream_model == serving.upstream_model.as_deref().unwrap_or(&model)
-                })
-                .ok_or(GatewayError::Internal)?;
-            Ok(AdmittedRoute {
-                model,
-                serving,
-                grant: crate::gateway_config::route_grant(route),
-                credential_id: route.credential_id,
-            })
-        })
-        .collect::<Result<Vec<_>, GatewayError>>()?;
+    let mut routes = Vec::new();
+    for model in model_routes {
+        for serving in model.ordered {
+            for route in snapshot.routes.iter().filter(|r| {
+                r.public_model == model.model
+                    && r.channel_id == serving.channel_id
+                    && r.upstream_model == serving.upstream_model.as_deref().unwrap_or(&model.model)
+            }) {
+                routes.push(AdmittedRoute {
+                    model: model.model.clone(),
+                    serving: serving.clone(),
+                    grant: crate::gateway_config::route_grant(route),
+                    credential_id: route.credential_id,
+                    configured: route.clone(),
+                });
+                if provider_reported {
+                    break;
+                }
+            }
+        }
+    }
     Ok(Admitted {
         turn,
         routes,

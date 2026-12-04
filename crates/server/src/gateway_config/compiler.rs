@@ -26,6 +26,7 @@ pub struct GatewayConfigCompiler {
     listener: SocketAddr,
     processor: SocketAddr,
     internal: SocketAddr,
+    stats: SocketAddr,
     processor_token: String,
     secret: SecretKey,
 }
@@ -61,6 +62,9 @@ impl GatewayConfigCompiler {
             listener,
             processor,
             internal: SocketAddr::new(std::net::Ipv4Addr::LOCALHOST.into(), internal_port),
+            stats: "127.0.0.1:0"
+                .parse()
+                .map_err(|_| invalid("invalid stats default"))?,
             processor_token: token.to_owned(),
             secret,
         })
@@ -81,6 +85,23 @@ impl GatewayConfigCompiler {
         Ok(self)
     }
 
+    /// Configure private Prometheus metrics without exposing supplier labels publicly.
+    pub fn with_stats_listener(mut self, address: SocketAddr) -> io::Result<Self> {
+        if !address.ip().is_loopback()
+            || address.port() == 0
+            || [
+                self.listener.port(),
+                self.processor.port(),
+                self.internal.port(),
+            ]
+            .contains(&address.port())
+        {
+            return Err(invalid("stats listener must be private and distinct"));
+        }
+        self.stats = address;
+        Ok(self)
+    }
+
     /// Compile a private configuration without provider I/O or financial writes.
     pub fn compile(&self, snapshot: &GatewayConfigSnapshot) -> io::Result<CompiledGatewayConfig> {
         snapshot
@@ -89,6 +110,7 @@ impl GatewayConfigCompiler {
             .map_err(|_| invalid("invalid protection policy"))?;
         let mut routes = BTreeMap::<String, Vec<(String, u32)>>::new();
         let mut models = BTreeMap::new();
+        let mut pools = BTreeMap::<(String, Uuid), Vec<(String, u32)>>::new();
         for route in &snapshot.routes {
             validate_route(route)?;
             let name = backend_name(route);
@@ -114,13 +136,17 @@ impl GatewayConfigCompiler {
                     "authorization": {"rules": [{"allow": format!("request.headers['x-oxsum-admitted-routes'].contains('|{}|')", route_grant(route))}]},
                     "requestHeaders": {"remove": ["x-oxsum-backend", "x-oxsum-processor-token", "x-oxsum-admitted-routes", "x-oxsum-route"]},
                     "responseHeaders": {"set": {"x-oxsum-backend": route.channel_id.to_string(), "x-oxsum-route":route_grant(route)}},
-                    "health": {"unhealthyExpression": "response.code in [429, 502, 503, 504]",
+                    "health": {"unhealthyExpression": "response.code in [401, 402, 403, 429] || response.code >= 500",
                         "eviction": {"consecutiveFailures": snapshot.policy.consecutive_failures,
                             "duration": format!("{}s", snapshot.policy.eviction_seconds)}}
                 }),
             );
             routes
                 .entry(route.public_model.clone())
+                .or_default()
+                .push((name.clone(), route.weight));
+            pools
+                .entry((route.public_model.clone(), route.channel_id))
                 .or_default()
                 .push((name, route.weight));
         }
@@ -162,9 +188,23 @@ impl GatewayConfigCompiler {
                 }
                 json!({"failover":{"targets":targets}})
             } else {
-                let targets: Vec<_> = routes[name]
+                let targets: Vec<_> = pools
                     .iter()
-                    .map(|(model, weight)| json!({"model":model,"weight":weight}))
+                    .filter(|((public, _), _)| public == name)
+                    .map(|((public, channel), members)| {
+                        let pool_name = format!(
+                            "oxsum-pool-{}",
+                            Uuid::new_v5(channel, public.as_bytes()).simple()
+                        );
+                        let targets: Vec<_> = members
+                            .iter()
+                            .map(|(model, _)| json!({"model":model,"priority":0}))
+                            .collect();
+                        virtual_models.push(
+                            json!({"name":pool_name,"routing":{"failover":{"targets":targets}}}),
+                        );
+                        json!({"model":pool_name,"weight":members[0].1})
+                    })
                     .collect();
                 json!({"weighted":{"targets":targets}})
             };
@@ -198,7 +238,7 @@ impl GatewayConfigCompiler {
                 "requestBodyMode":"buffered","responseBodyMode":"fullDuplexStreamed", "allowModeOverride":false}
         });
         let config = json!({
-            "config":{"adminAddr":"off","statsAddr":"127.0.0.1:0","readinessAddr":"127.0.0.1:0", "session":{"key":session_key}},
+            "config":{"adminAddr":"off","statsAddr":self.stats.to_string(),"readinessAddr":"127.0.0.1:0", "session":{"key":session_key}},
             "gateways":{
                 "default":{"port":self.listener.port(),"bindAddress":self.listener.ip().to_string()},
                 "models":{"port":self.internal.port(),"bindAddress":self.internal.ip().to_string()}

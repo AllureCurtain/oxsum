@@ -2037,3 +2037,16 @@ a distinct adjacent ingress port. Network egress policy remains the operator's
 responsibility: Agentgateway owns supplier connections and oxsum's legacy DNS
 pinning transport is not on this path. See `docs/unsupported.md` for the tested
 protocol matrix and refusal boundaries.
+
+## Gateway operations
+
+Set `OXSUM_GATEWAY_STATS_ADDR=127.0.0.1:18096` to compile the private Prometheus
+listener and enable sanitized aggregation at `/api/v1/admin/gateway/health`.
+The address must differ from ingress, inner LLM and processor sockets. Metrics
+are unavailable on read failure, never replaced by invented zeroes.
+`OXSUM_GATEWAY_PROBE_SECS` defaults to 60 (30..3600). With the gateway publisher
+running, a worker probes model catalog GET endpoints in bounded batches; the
+operator may also POST `{model?: string}` to `/api/v1/admin/channels/{name}/probe`.
+Catalog latency is not inference latency. Repeated probes are limited to once
+per credential/model per 30 seconds across processes. Bad keys are disabled with
+a durable alert; only explicit operator reactivation clears their quarantine.

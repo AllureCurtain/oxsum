@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::State;
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::post;
 use axum::{Json, Router};
@@ -407,6 +407,12 @@ async fn atomic_db_reload_preserves_inflight_sse_and_strips_attribution() {
                 .await
                 .unwrap();
             assert!(!response.headers().contains_key("x-oxsum-backend"));
+            if response.status() == StatusCode::FORBIDDEN {
+                // Admission sees committed grants before the proxy reload acknowledges them.
+                // A stale model must be denied without reaching the supplier.
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                continue;
+            }
             let body: Value = response.json().await.unwrap();
             if body["model"] == "supplier-next" {
                 break;

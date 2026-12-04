@@ -5691,3 +5691,27 @@ canonical JSON when absent and is included in new immutable price/sale snapshots
 Image generations and audio transcriptions require complete token reports;
 duration/binary-only pricing and video are refused. The pinned conversion matrix
 and cache TTL aggregation limits are disclosed in `docs/unsupported.md`.
+
+## 2026-12-04 — Persist gateway key governance and expose bounded operations (#1311)
+
+Compile every active, non-cooled credential into an internal concrete model.
+Weighted public models select channel pools so adding keys does not multiply a
+channel's commercial weight; equal-priority keys inside a pool use Agentgateway
+health selection. Attributed 401/402/403 responses quarantine only the winning
+key and persist a sanitized operator alert. 429 applies a sixty-second cooldown;
+5xx and transport probe failures use exponential five-to-three-hundred-second
+backoff. Stale credential/endpoint observations are ignored. Success cannot undo
+a concurrent cooldown or quarantine; explicit operator reactivation clears them.
+These operations affect later requests, never replay an uncertain paid POST.
+
+A bounded worker and operator endpoint issue authenticated catalog GET requests
+for configured channel/model pairs. A database lease and thirty-second spacing
+serialize manual and background probes across instances; a pass selects sixteen
+oldest routes with at most four requests in flight. Catalog latency is explicitly
+not inference latency or first-token speed. Unsupported catalog capabilities stay
+unavailable. Probes use the checked destination transport and create no customer
+Hold. The private Agentgateway metrics reader bounds time, bytes and names and
+aggregates numeric counters without labels or provider diagnostics. The portal
+shows isolation alerts, probes, protection controls and customer routing/media
+pricing disclosures. Processor, inner LLM and stats listeners remain loopback;
+the public listener can bind a container interface with an explicit host publish.

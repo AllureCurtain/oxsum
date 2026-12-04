@@ -32,6 +32,11 @@ impl FinancialRuntime {
         ))
     }
 
+    /// Run bounded catalog probes until shutdown; inference is never generated.
+    pub async fn run_gateway_probes(self, shutdown: tokio_util::sync::CancellationToken) {
+        crate::gateway_ops::run(self.0, shutdown).await;
+    }
+
     /// Subscribe to financial events emitted by either ingress.
     pub fn billing(&self) -> broadcast::Sender<BillingEvent> {
         self.0.billing.clone()

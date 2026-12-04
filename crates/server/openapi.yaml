@@ -6305,8 +6305,9 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [models]
+                    required: [models, routing]
                     properties:
+                      routing: { $ref: "#/components/schemas/GatewayRoutingDisclosure" }
                       models:
                         type: array
                         items: { $ref: "#/components/schemas/PricedModel" }
@@ -12264,6 +12265,89 @@ paths:
                     items: { $ref: "#/components/schemas/AdminMargin" }
         "401": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/gateway/health:
+    get:
+      summary: Read data-plane metrics, model probes and credential isolation alerts
+      description: Operator-only sanitized snapshot. Metrics come from the configured loopback Agentgateway stats endpoint; missing metrics remain unavailable. Probes are catalog GETs and never paid inference requests. Quarantined keys need explicit operator reactivation.
+      security: [{ adminToken: [] }]
+      responses:
+        "200":
+          description: Current observation snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/GatewayHealth" }
+        "401": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/gateway/policy:
+    get:
+      summary: Read data-plane protection limits
+      security: [{ adminToken: [] }]
+      responses:
+        "200":
+          description: Applied database policy; publication is eventually consistent
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/GatewayProtectionPolicy" }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Set data-plane protection limits
+      description: These instance-wide token/request limits supplement customer financial admission. They never authorize paid POST replay.
+      security: [{ adminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GatewayProtectionPolicy" }
+      responses:
+        "200":
+          description: Committed policy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/GatewayProtectionPolicy" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/channels/{name}/probe:
+    post:
+      summary: Test configured channel/model connectivity and catalog latency
+      description: Bounded authenticated catalog GET per active credential. No inference or customer Hold. A model filter must name an existing supplier model; omitted probes all configured models up to the bounded batch limit. A 401/402/403 disables only the affected key and raises a durable alert; 429 cools it; 5xx/network failures apply bounded backoff. This measures catalog latency, not first-token latency. Unknown capability is not healthy inference evidence.
+      security: [{ adminToken: [] }]
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                model: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200":
+          description: Probe results, including unavailable providers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/GatewayProbe" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
   /api/v1/admin/diagnostics:
     get:
       summary: Read a sanitized deployment diagnostic snapshot
@@ -15366,6 +15450,62 @@ components:
             ttlSeconds: { type: integer, format: int64, minimum: 1 }
             excludeSystem: { type: boolean, deprecated: true, description: "Accepted for compatibility, ignored; system/instructions always participate in the cache key." }
           additionalProperties: true
+    GatewayProtectionPolicy:
+      type: object
+      additionalProperties: false
+      required: [consecutiveFailures, evictionSeconds, requestsPerMinute, tokensPerMinute]
+      properties:
+        consecutiveFailures: { type: integer, minimum: 1, maximum: 100 }
+        evictionSeconds: { type: integer, minimum: 1, maximum: 3600 }
+        requestsPerMinute: { type: [integer, "null"], minimum: 1, maximum: 4294967295 }
+        tokensPerMinute: { type: [integer, "null"], minimum: 1, maximum: 4294967295 }
+    GatewayRoutingDisclosure:
+      type: object
+      required: [mode, paidPostReplay, crossModelFallback, mediaInputBound]
+      properties:
+        mode: { type: string, const: passiveEvictionNextRequest }
+        paidPostReplay: { type: boolean, const: false }
+        crossModelFallback: { type: string, const: wholesaleOnly }
+        mediaInputBound: { type: string, const: publishedContextCeiling }
+    GatewayProbe:
+      type: object
+      required: [channelId, channel, credentialId, model, state, status, latencyMs, checkedAt]
+      properties:
+        channelId: { type: string, format: uuid }
+        channel: { type: string }
+        credentialId: { type: string, format: uuid }
+        model: { type: string }
+        state: { type: string, enum: [healthy, quarantined, cooldown, backoff, unavailable] }
+        status: { type: [integer, "null"] }
+        latencyMs: { type: integer, format: int64, minimum: 0 }
+        checkedAt: { type: string, format: date-time }
+    GatewayAlert:
+      type: object
+      required: [channelId, channel, credentialId, reason, observedAt]
+      properties:
+        channelId: { type: string, format: uuid }
+        channel: { type: string }
+        credentialId: { type: string, format: uuid }
+        reason: { type: string, enum: [http_401, http_402, http_403] }
+        observedAt: { type: string, format: date-time }
+    GatewayMetrics:
+      type: object
+      required: [state, samples]
+      properties:
+        state: { type: string, enum: [available, unavailable, disabled] }
+        samples:
+          type: object
+          additionalProperties: { type: number }
+          description: Finite numeric counter/gauge totals aggregated across labels; raw labels and payloads are never returned.
+    GatewayHealth:
+      type: object
+      required: [metrics, probes, alerts, policy, routing]
+      properties:
+        metrics: { $ref: "#/components/schemas/GatewayMetrics" }
+        probes: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/GatewayProbe" } }
+        alerts: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/GatewayAlert" } }
+        policy: { $ref: "#/components/schemas/GatewayProtectionPolicy" }
+        routing: { $ref: "#/components/schemas/GatewayRoutingDisclosure" }
     ChannelCredential:
       type: object
       required: [credentialId, apiKeyLast4, position, status, cooldownUntil, lastError, lastUsedAt, createdAt]

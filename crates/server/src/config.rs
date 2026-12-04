@@ -292,6 +292,7 @@ pub struct Config {
     signup: Signup,
     gateway: Option<Gateway>,
     pub(crate) chat_relay: bool,
+    pub(crate) gateway_ops: crate::gateway_ops::Settings,
     pub(crate) gateway_limits: crate::processor::Limits,
     secret: Option<SecretKey>,
     admin_token: Option<String>,
@@ -418,6 +419,7 @@ impl Config {
             merchant_bootstraps: Vec::new(),
             public_url: None,
             chat_relay: false,
+            gateway_ops: crate::gateway_ops::Settings::default(),
             gateway_limits: crate::processor::Limits::default(),
             rate_limit_backend: RateLimitBackend::default(),
             retention: oxsum_core::Retention::default(),
@@ -434,6 +436,15 @@ impl Config {
             branding: Branding::default(),
             evidence_upstream_cost: false,
         }
+    }
+
+    /// Configure the private Agentgateway metrics endpoint used by operator health reads.
+    pub fn with_gateway_stats(mut self, address: std::net::SocketAddr) -> Result<Self, String> {
+        if !address.ip().is_loopback() || address.port() == 0 {
+            return Err("gateway stats must be loopback".into());
+        }
+        self.gateway_ops.stats = Some(address);
+        Ok(self)
     }
 
     /// Sets the anti-bot check. Tests use this; the server reads
@@ -607,6 +618,7 @@ impl Config {
         Ok(Self {
             signup,
             gateway: Gateway::from_env()?,
+            gateway_ops: crate::gateway_ops::Settings::from_env()?,
             gateway_limits: crate::processor::Limits::from_env().map_err(|e| e.to_string())?,
             chat_relay: match var("OXSUM_CHAT_RELAY").as_deref() {
                 None | Some("false") => false,

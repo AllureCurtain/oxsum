@@ -1,6 +1,5 @@
-# Add to docker-compose.core.yml. Phase 1 publishes configuration, not paid ingress.
-# Both processes share the oxsum network namespace for the private future v2 hook.
-# The gateway has no host-published AI port until Phase 2 is reviewed.
+# Add to docker-compose.core.yml for direct financial Agentgateway ingress.
+# Both processes share the oxsum network namespace for private ExtProc and metrics.
 services:
   agentgateway-init:
     image: oxsum-agentgateway:v1.8.0
@@ -21,10 +20,15 @@ services:
     restart: "no"
 
   oxsum:
+    ports:
+      - "${OXSUM_GATEWAY_HOST_BIND:-127.0.0.1}:18080:18080"
     environment:
       OXSUM_GATEWAY_CONFIG_FILE: /var/lib/oxsum/gateway/config.json
       OXSUM_GATEWAY_CONFIG_BIN: /opt/agentgateway/agentgateway
-      OXSUM_GATEWAY_CONFIG_LISTENER: 127.0.0.1:18080
+      OXSUM_GATEWAY_CONFIG_LISTENER: 0.0.0.0:18080
+      OXSUM_GATEWAY_CONFIG_INTERNAL_ADDR: 127.0.0.1:18081
+      OXSUM_GATEWAY_STATS_ADDR: 127.0.0.1:18096
+      OXSUM_GATEWAY_PROBE_SECS: 60
       OXSUM_GATEWAY_CONFIG_PROCESSOR_ADDR: 127.0.0.1:18095
       OXSUM_GATEWAY_CONFIG_PROCESSOR_TOKEN: ${OXSUM_GATEWAY_CONFIG_PROCESSOR_TOKEN:?set a dedicated random alphanumeric token}
     volumes:

@@ -18,6 +18,7 @@ pub struct GatewayConfigSettings {
     processor: SocketAddr,
     internal: Option<SocketAddr>,
     token: String,
+    stats: Option<SocketAddr>,
 }
 
 impl GatewayConfigSettings {
@@ -30,6 +31,7 @@ impl GatewayConfigSettings {
             "OXSUM_GATEWAY_CONFIG_PROCESSOR_ADDR",
             "OXSUM_GATEWAY_CONFIG_PROCESSOR_TOKEN",
             "OXSUM_GATEWAY_CONFIG_INTERNAL_ADDR",
+            "OXSUM_GATEWAY_STATS_ADDR",
         ];
         if names.iter().all(|name| std::env::var_os(name).is_none()) {
             return Ok(None);
@@ -55,6 +57,9 @@ impl GatewayConfigSettings {
                 .map(|_| address(names[5]))
                 .transpose()?,
             token: get(names[4])?,
+            stats: std::env::var_os(names[6])
+                .map(|_| address(names[6]))
+                .transpose()?,
         };
         if !settings.path.is_absolute() || !settings.binary.is_absolute() {
             return Err(io::Error::other(
@@ -69,8 +74,12 @@ impl GatewayConfigSettings {
     pub fn compiler(&self, secret: SecretKey) -> io::Result<GatewayConfigCompiler> {
         let compiler =
             GatewayConfigCompiler::try_new(self.listener, self.processor, &self.token, secret)?;
-        match self.internal {
-            Some(address) => compiler.with_internal_listener(address),
+        let compiler = match self.internal {
+            Some(address) => compiler.with_internal_listener(address)?,
+            None => compiler,
+        };
+        match self.stats {
+            Some(address) => compiler.with_stats_listener(address),
             None => Ok(compiler),
         }
     }

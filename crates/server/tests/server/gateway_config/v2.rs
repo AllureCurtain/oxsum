@@ -1,6 +1,6 @@
 //! Real Agentgateway with direct Cala admission and terminal settlement.
 
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -9,7 +9,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::http::{HeaderMap, Request, StatusCode, Uri};
 use axum::response::Response;
-use axum::routing::post;
+use axum::routing::{get, post};
 use http_body_util::BodyExt as _;
 use oxsum_core::{Db, Tenants, Wallet};
 use oxsum_server::gateway_config::GatewayConfigSync as _;
@@ -31,6 +31,7 @@ struct Supplier {
     status: Arc<AtomicU16>,
     truncate: Arc<AtomicU16>,
     pause: Arc<AtomicU16>,
+    catalog_calls: Arc<AtomicUsize>,
 }
 fn completion(path: &str) -> Value {
     if path.ends_with("images/generations") {
@@ -124,6 +125,13 @@ fn events(path: &str) -> Vec<String> {
         ]
     }
 }
+async fn catalog(State(s): State<Supplier>) -> Response {
+    s.catalog_calls.fetch_add(1, Ordering::SeqCst);
+    Response::builder()
+        .status(s.status.load(Ordering::SeqCst))
+        .body(Body::from("{}"))
+        .unwrap()
+}
 async fn supply(State(s): State<Supplier>, uri: Uri, headers: HeaderMap, bytes: Bytes) -> Response {
     let path = uri.path();
     let body: Value = if path.ends_with("audio/transcriptions") {
@@ -133,15 +141,15 @@ async fn supply(State(s): State<Supplier>, uri: Uri, headers: HeaderMap, bytes: 
         serde_json::from_slice(&bytes).unwrap()
     };
     assert!(
-        headers
-            .get("authorization")
-            .is_some_and(|v| v == "Bearer synthetic-upstream-key")
-            || headers
-                .get("x-api-key")
-                .is_some_and(|v| v == "synthetic-upstream-key")
-            || headers
-                .get("x-goog-api-key")
-                .is_some_and(|v| v == "synthetic-upstream-key")
+        headers.get("authorization").is_some_and(|v| v
+            .to_str()
+            .is_ok_and(|v| v.starts_with("Bearer synthetic-upstream-key")))
+            || headers.get("x-api-key").is_some_and(|v| v
+                .to_str()
+                .is_ok_and(|v| v.starts_with("synthetic-upstream-key")))
+            || headers.get("x-goog-api-key").is_some_and(|v| v
+                .to_str()
+                .is_ok_and(|v| v.starts_with("synthetic-upstream-key")))
             || uri
                 .query()
                 .is_some_and(|q| q.contains("synthetic-upstream-key"))
@@ -226,11 +234,14 @@ async fn call(app: &Router, path: &str, key: Option<&str>, value: Value) -> (Sta
     let body = response.into_body().collect().await.unwrap().to_bytes();
     (status, serde_json::from_slice(&body).unwrap())
 }
+#[path = "v2/governance.rs"]
+mod governance;
 #[path = "v2/safety.rs"]
 mod safety;
 
 struct World {
     db: Db,
+    runtime: oxsum_server::FinancialRuntime,
     app: Router,
     wallet: Arc<Wallet>,
     key: String,
@@ -270,10 +281,12 @@ impl World {
             status: Arc::new(AtomicU16::new(200)),
             truncate: Arc::default(),
             pause: Arc::default(),
+            catalog_calls: Arc::default(),
         };
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}/v1", listener.local_addr().unwrap());
         let upstream = Router::new()
+            .route("/v1/models/{model}", get(catalog))
             .fallback(post(supply))
             .with_state(supplier.clone());
         let supplier_task = tokio::spawn(async move {
@@ -296,10 +309,15 @@ impl World {
         db.create_alias("v2-channel", "public-model", "supplier-model")
             .await
             .unwrap();
+        let stats = process::spare().await;
         let config = Config::new(Signup::Open, None)
+            .with_admin_token("gateway-operations-test-token")
+            .with_gateway_stats(stats)
+            .unwrap()
             .with_secret(super::secret())
             .with_head_signing_seed([8; 32]);
         oxsum_server::prepare(&db, &config).await.unwrap();
+        let runtime = oxsum_server::FinancialRuntime::new(db.clone(), config.clone());
         let app = crate::support::app(db.clone(), config.clone());
         let (status, registration) = call(&app, "/api/v1/auth/register", None, json!({"email":format!("v2-{}@example.com", Uuid::new_v4()),"password":"correct horse battery"})).await;
         assert_eq!(status, StatusCode::OK, "{registration}");
@@ -339,7 +357,9 @@ impl World {
         )
         .await
         .unwrap();
-        let compiler = super::compiler(ingress, processor_addr);
+        let compiler = super::compiler(ingress, processor_addr)
+            .with_stats_listener(stats)
+            .unwrap();
         sync.sync(
             &compiler
                 .compile(&db.gateway_config_snapshot().await.unwrap())
@@ -353,6 +373,7 @@ impl World {
         process::ready(&client, &base, &mut proxy, &directory).await;
         Self {
             db,
+            runtime,
             app,
             wallet,
             key,

@@ -394,6 +394,10 @@ export function Plans() {
         <h1 className="text-2xl font-bold">{t("plans.title")}</h1>
         <Layers className="size-5 text-muted" aria-hidden />
       </div>
+      <Card title="Quota and renewal controls">
+        <p className="text-sm text-ink-secondary">The current plan below shows its published quota and lifecycle state. Renewal remains an explicit account action. An exhausted quota or restricted account cannot bypass admission through channel fallback.</p>
+        <a className="mt-4 inline-block text-primary underline" href="/app/keys">Review key budgets and limits</a>
+      </Card>
       <CurrentPlan />
       <Catalogue />
       <Card title={t("plans.howItWorks")}>

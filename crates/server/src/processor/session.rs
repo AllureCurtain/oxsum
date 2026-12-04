@@ -335,6 +335,13 @@ pub(super) async fn run(
         .iter()
         .find(|r| Some(r.serving.channel_id) == backend && Some(r.grant.as_str()) == route)
     {
+        if let Err(error) = state
+            .db
+            .note_gateway_outcome(&selected.configured, Some(status.as_u16()), 0, false)
+            .await
+        {
+            tracing::warn!(%error, "gateway credential health update failed");
+        }
         let serving = &selected.serving;
         let model = &selected.model;
         admitted

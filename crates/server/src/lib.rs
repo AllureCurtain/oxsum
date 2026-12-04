@@ -20,6 +20,7 @@ mod gateway;
 #[deprecated(note = "Use processor::Processor; the old reinjection hook is retiring")]
 pub use gateway::legacy_processor;
 pub mod gateway_config;
+mod gateway_ops;
 mod guardrail;
 pub mod jobs;
 mod merchant_payments;

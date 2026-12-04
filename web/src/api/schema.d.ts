@@ -8598,6 +8598,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                routing: components["schemas"]["GatewayRoutingDisclosure"];
                                 models: components["schemas"]["PricedModel"][];
                             };
                         };
@@ -17005,6 +17006,172 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/gateway/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read data-plane metrics, model probes and credential isolation alerts
+         * @description Operator-only sanitized snapshot. Metrics come from the configured loopback Agentgateway stats endpoint; missing metrics remain unavailable. Probes are catalog GETs and never paid inference requests. Quarantined keys need explicit operator reactivation.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Current observation snapshot */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["GatewayHealth"];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/gateway/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read data-plane protection limits */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Applied database policy; publication is eventually consistent */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["GatewayProtectionPolicy"];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        /**
+         * Set data-plane protection limits
+         * @description These instance-wide token/request limits supplement customer financial admission. They never authorize paid POST replay.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GatewayProtectionPolicy"];
+                };
+            };
+            responses: {
+                /** @description Committed policy */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["GatewayProtectionPolicy"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/channels/{name}/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test configured channel/model connectivity and catalog latency
+         * @description Bounded authenticated catalog GET per active credential. No inference or customer Hold. A model filter must name an existing supplier model; omitted probes all configured models up to the bounded batch limit. A 401/402/403 disables only the affected key and raises a durable alert; 429 cools it; 5xx/network failures apply bounded backoff. This measures catalog latency, not first-token latency. Unknown capability is not healthy inference evidence.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        model?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Probe results, including unavailable providers */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["GatewayProbe"][];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/diagnostics": {
         parameters: {
             query?: never;
@@ -20827,6 +20994,63 @@ export interface components {
             } & {
                 [key: string]: unknown;
             }) | null;
+        };
+        GatewayProtectionPolicy: {
+            consecutiveFailures: number;
+            evictionSeconds: number;
+            requestsPerMinute: number | null;
+            tokensPerMinute: number | null;
+        };
+        GatewayRoutingDisclosure: {
+            /** @constant */
+            mode: "passiveEvictionNextRequest";
+            /** @constant */
+            paidPostReplay: false;
+            /** @constant */
+            crossModelFallback: "wholesaleOnly";
+            /** @constant */
+            mediaInputBound: "publishedContextCeiling";
+        };
+        GatewayProbe: {
+            /** Format: uuid */
+            channelId: string;
+            channel: string;
+            /** Format: uuid */
+            credentialId: string;
+            model: string;
+            /** @enum {string} */
+            state: "healthy" | "quarantined" | "cooldown" | "backoff" | "unavailable";
+            status: number | null;
+            /** Format: int64 */
+            latencyMs: number;
+            /** Format: date-time */
+            checkedAt: string;
+        };
+        GatewayAlert: {
+            /** Format: uuid */
+            channelId: string;
+            channel: string;
+            /** Format: uuid */
+            credentialId: string;
+            /** @enum {string} */
+            reason: "http_401" | "http_402" | "http_403";
+            /** Format: date-time */
+            observedAt: string;
+        };
+        GatewayMetrics: {
+            /** @enum {string} */
+            state: "available" | "unavailable" | "disabled";
+            /** @description Finite numeric counter/gauge totals aggregated across labels; raw labels and payloads are never returned. */
+            samples: {
+                [key: string]: number;
+            };
+        };
+        GatewayHealth: {
+            metrics: components["schemas"]["GatewayMetrics"];
+            probes: components["schemas"]["GatewayProbe"][];
+            alerts: components["schemas"]["GatewayAlert"][];
+            policy: components["schemas"]["GatewayProtectionPolicy"];
+            routing: components["schemas"]["GatewayRoutingDisclosure"];
         };
         ChannelCredential: {
             /** Format: uuid */

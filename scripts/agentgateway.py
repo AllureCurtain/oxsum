@@ -84,7 +84,7 @@ def main():
         command += ["--locked", "-p", "oxsum-server"]
         if args.command != "test-config":
             command += ["--test", "server"]
-    command += ["--run-ignored", "all", "--test-threads", "1", "-E", selection]
+    command += ["--no-fail-fast", "--run-ignored", "all", "--test-threads", "1", "-E", selection]
     if args.command == "test-config":
         command += ["--success-output", "immediate"]
     subprocess.run(command, cwd=ROOT, env=env, check=True)
