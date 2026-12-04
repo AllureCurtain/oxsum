@@ -55,8 +55,11 @@ x-oxsum-agentgateway-control-plane:
     refusedStatuses: [400, 401, 402, 403, 409, 429]
     multimodal: >-
       Media inputs require explicitly configured bounds; unpriced media and
-      images/audio operations are rejected with 400 before dispatch. Bounds and
-      prices are pinned at admission, never supplied as trusted client claims.
+      images/audio operations are rejected with 400 before dispatch. Text-to-speech
+      (`/v1/audio/speech`) freezes and settles deterministically against the input
+      text bound plus any flat request fee under explicit `media.audioOutput` terms
+      and returns binary audio; SSE speech streaming is rejected with 400. Bounds
+      and prices are pinned at admission, never supplied as trusted client claims.
     cancellation: >-
       Idle/total deadlines, disconnects and invalid frames close the operation
       through the shared durable settlement and recovery engine. Missing usage is
@@ -13653,6 +13656,59 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/RerankResponse" }
         "503": { $ref: "#/components/responses/GatewayError" }
+  /v1/audio/speech:
+    post:
+      security: [{ bearer: [] }, { apiKeyHeader: [] }, { googApiKeyHeader: [] }]
+      summary: Text-to-speech synthesis, billed deterministically from input text bounds and settled after binary audio delivery
+      description: |
+        Successful completion follows confirmed durable financial closure, as on
+        `/v1/chat/completions`. Pending or unknown closure is
+        SETTLEMENT_UNCONFIRMED; inspect the receipt using the request ID and retain
+        the original Idempotency-Key.
+
+        OpenAI-compatible speech synthesis (`POST /v1/audio/speech`) requires a
+        channel supporting the `openai` or `azure` protocol with published
+        `media.audioOutput: true` terms whose `inputContextTokens` covers the
+        computed input bound. The turn freezes the full input bound plus any
+        flat request fee, forwards the JSON request without injecting output
+        token limits, settles deterministically against the bounded input count
+        plus `costPerRequest` when upstream returns non-empty audio bytes, and
+        returns raw binary audio with `x-oxsum-freeze-minor` and
+        `x-oxsum-charged-minor`. Streaming (`stream: true` or `stream_format: sse`)
+        and empty audio responses are rejected without billing.
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { $ref: "#/components/parameters/Mandate" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AudioSpeechRequest" }
+      responses:
+        "200":
+          description: >-
+            Upstream's synthesized audio bytes, passed through unchanged — or,
+            for a replayed `Idempotency-Key`, the settled JSON receipt marked
+            `Idempotent-Replayed: true`
+          headers:
+            x-oxsum-request-id: { $ref: "#/components/headers/RequestId" }
+            x-oxsum-freeze-minor: { $ref: "#/components/headers/FreezeMinor" }
+            x-oxsum-charged-minor: { $ref: "#/components/headers/ChargedMinor" }
+          content:
+            audio/mpeg:
+              schema: { type: string, format: binary }
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/GatewayError" }
+        "401": { $ref: "#/components/responses/GatewayError" }
+        "402": { $ref: "#/components/responses/GatewayError" }
+        "403": { $ref: "#/components/responses/GatewayError" }
+        "409": { $ref: "#/components/responses/GatewayError" }
+        "422": { $ref: "#/components/responses/GatewayError" }
+        "429": { $ref: "#/components/responses/GatewayError" }
+        "500": { $ref: "#/components/responses/GatewayError" }
+        "502": { $ref: "#/components/responses/GatewayError" }
+        "503": { $ref: "#/components/responses/GatewayError" }
   /v1beta/models/{model}:generateContent:
     post:
       summary: Gemini generateContent turn, billed by freezing credit first and settling against upstream usage
@@ -20930,6 +20986,27 @@ components:
           description: "what settles the turn: `total_tokens` — query and documents together — is the billed input"
           properties:
             total_tokens: { type: integer, format: int64 }
+      additionalProperties: true
+    AudioSpeechRequest:
+      type: object
+      required: [model, input, voice]
+      description: |
+        OpenAI-compatible text-to-speech synthesis request. Everything beyond
+        oxsum's validated admission fields is forwarded upstream unchanged.
+      properties:
+        model: { type: string, description: "must resolve to a chat-mode model with published `media.audioOutput: true` terms" }
+        input: { type: string, minLength: 1, description: "the text to synthesize into speech; contributes to the input token bound" }
+        voice: { type: string, minLength: 1, description: "the target voice identifier" }
+        instructions: { type: [string, "null"], description: "optional voice style instructions; non-empty text contributes to the input bound" }
+        response_format: { type: [string, "null"], description: "audio container format such as `mp3`, `opus`, `aac`, `flac`, `wav`, or `pcm`" }
+        speed: { type: [number, "null"], minimum: 0.25, maximum: 4.0, description: "playback speed multiplier between 0.25 and 4.0" }
+        stream: { type: [boolean, "null"], default: false, description: "speech streaming is not supported; `true` is rejected with 400" }
+        stream_format: { type: [string, "null"], enum: [audio, null], description: "only `audio` is admitted; `sse` or any other value is rejected with 400" }
+        user: { type: [string, "null"], maxLength: 128 }
+        metadata:
+          type: [object, "null"]
+          additionalProperties: { type: string, maxLength: 64 }
+        service_tier: { type: [string, "null"], maxLength: 64 }
       additionalProperties: true
     ModelList:
       type: object

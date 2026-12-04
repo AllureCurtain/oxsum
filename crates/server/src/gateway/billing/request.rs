@@ -27,6 +27,8 @@ pub enum Surface {
     Images,
     /// Token-metered native audio transcription.
     Audio,
+    /// Deterministic input-bounded text-to-speech synthesis (`POST /v1/audio/speech`).
+    AudioSpeech,
     /// `POST /v1/messages` — Anthropic's shapes, served by `anthropic` channels.
     Anthropic,
     /// `POST /v1/embeddings` — OpenAI's input-only embeddings shape (issue #170).
@@ -55,7 +57,8 @@ impl Surface {
             | Self::Rerank
             | Self::Responses
             | Self::Images
-            | Self::Audio => OPENAI,
+            | Self::Audio
+            | Self::AudioSpeech => OPENAI,
             Self::Anthropic => ANTHROPIC,
             Self::Gemini { .. } => GEMINI,
         }
@@ -71,7 +74,8 @@ impl Surface {
             | Self::Gemini { .. }
             | Self::Responses
             | Self::Images
-            | Self::Audio => BillingMode::Chat,
+            | Self::Audio
+            | Self::AudioSpeech => BillingMode::Chat,
             Self::Embeddings => BillingMode::Embeddings,
             Self::Rerank => BillingMode::Rerank,
         }
@@ -87,6 +91,7 @@ impl Surface {
             Self::OpenAi => "chat/completions",
             Self::Images => "images/generations",
             Self::Audio => "audio/transcriptions",
+            Self::AudioSpeech => "audio/speech",
             Self::Responses => "responses",
             Self::Anthropic => "messages",
             Self::Embeddings => "embeddings",
@@ -104,6 +109,7 @@ impl Surface {
             Self::OpenAi | Self::Anthropic | Self::Gemini { .. } | Self::Responses => "chat",
             Self::Images => "image_generation",
             Self::Audio => "transcription",
+            Self::AudioSpeech => "speech",
             Self::Embeddings => "embeddings",
             Self::Rerank => "rerank",
         }
@@ -125,6 +131,7 @@ impl Surface {
             Self::OpenAi | Self::Gemini { .. } => "chat",
             Self::Images => "images",
             Self::Audio => "audio",
+            Self::AudioSpeech => "audio_speech",
             Self::Responses => "responses",
             Self::Anthropic => "messages",
             Self::Embeddings => "embeddings",
@@ -274,7 +281,11 @@ impl GatewayRequest {
             }
             Some(_) => return Err(param("stream", "stream must be a boolean")),
         };
-        if matches!(surface, Surface::Images | Surface::Audio) && stream {
+        if matches!(
+            surface,
+            Surface::Images | Surface::Audio | Surface::AudioSpeech
+        ) && stream
+        {
             return Err(param("stream", "native media streaming is not supported"));
         }
         let (texts, counted_input, max_tokens, attribution) = match surface {
@@ -289,6 +300,12 @@ impl GatewayRequest {
                 (vec![prompt.into()], None, None, attribution_of(&body)?)
             }
             Surface::Audio => (vec![], None, None, attribution_of(&body)?),
+            Surface::AudioSpeech => (
+                audio_speech_texts(&body)?,
+                None,
+                None,
+                attribution_of(&body)?,
+            ),
             Surface::OpenAi => (
                 texts_of(&body)?,
                 None,
@@ -358,6 +375,9 @@ impl GatewayRequest {
             "function_call",
             "response_format",
         ] {
+            if surface == Surface::AudioSpeech && name == "response_format" {
+                continue;
+            }
             if let Some(value) = body.get(name) {
                 parsed.texts.push(value.to_string());
             }
@@ -446,7 +466,7 @@ impl GatewayRequest {
             body.insert("model".to_owned(), json!(served));
         }
         match self.surface {
-            Surface::Images | Surface::Audio => {}
+            Surface::Images | Surface::Audio | Surface::AudioSpeech => {}
             Surface::Responses => {
                 // `max_output_tokens` is this wire's only ceiling spelling —
                 // `max_tokens`/`max_completion_tokens` do not exist on it.
@@ -611,7 +631,76 @@ fn rerank_texts(body: &Map<String, Value>) -> Result<Vec<String>, GatewayError> 
     Ok(texts)
 }
 
-/// The text of a Responses request (issue #495): `instructions` plus `input`,
+/// Text-to-speech input (`POST /v1/audio/speech`): validates required `input`
+/// and `voice`, rejects streaming `stream_format: sse`, bounds `speed`, and
+/// collects `input` + optional `instructions` for input-token admission.
+fn audio_speech_texts(body: &Map<String, Value>) -> Result<Vec<String>, GatewayError> {
+    let mut texts = Vec::new();
+    match body.get("input") {
+        Some(Value::String(text)) if !text.trim().is_empty() => texts.push(text.clone()),
+        _ => {
+            return Err(param(
+                "input",
+                "input is required and must be a non-empty string",
+            ));
+        }
+    }
+    match body.get("voice") {
+        Some(Value::String(voice)) if !voice.trim().is_empty() => {}
+        _ => {
+            return Err(param(
+                "voice",
+                "voice is required and must be a non-empty string",
+            ));
+        }
+    }
+    match body.get("instructions") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(text)) => {
+            if !text.trim().is_empty() {
+                texts.push(text.clone());
+            }
+        }
+        Some(_) => return Err(param("instructions", "instructions must be a string")),
+    }
+    match body.get("response_format") {
+        None | Some(Value::Null) | Some(Value::String(_)) => {}
+        Some(_) => {
+            return Err(param("response_format", "response_format must be a string"));
+        }
+    }
+    match body.get("speed") {
+        None | Some(Value::Null) => {}
+        Some(Value::Number(speed)) => {
+            let value = speed
+                .as_f64()
+                .ok_or_else(|| param("speed", "speed must be a finite number"))?;
+            if !(0.25..=4.0).contains(&value) {
+                return Err(param("speed", "speed must be between 0.25 and 4.0"));
+            }
+        }
+        Some(_) => {
+            return Err(param(
+                "speed",
+                "speed must be a number between 0.25 and 4.0",
+            ));
+        }
+    }
+    match body.get("stream_format") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(format)) if format == "audio" => {}
+        Some(Value::String(format)) if format == "sse" => {
+            return Err(param(
+                "stream_format",
+                "native media streaming is not supported",
+            ));
+        }
+        Some(_) => {
+            return Err(param("stream_format", "stream_format must be \"audio\""));
+        }
+    }
+    Ok(texts)
+}
 /// which is either a plain string or the items list the wire defines. A
 /// `message` item contributes the text of its `input_text` content parts (an
 /// `input_image`/`input_file` part is media and refused like every surface's
@@ -1722,5 +1811,47 @@ mod tests {
         .unwrap();
         assert!(!parsed.stream);
         assert_eq!(parsed.max_tokens, None);
+    }
+
+    #[test]
+    fn audio_speech_parses_and_rejects_streaming() {
+        let parsed = GatewayRequest::parse_media(
+            json!({
+                "model": "tts-1",
+                "input": "hello world",
+                "voice": "alloy",
+                "instructions": "warm tone",
+                "response_format": "mp3",
+                "speed": 1.25,
+                "stream_format": "audio",
+                "user": "u_speech",
+            }),
+            Surface::AudioSpeech,
+            None,
+        )
+        .unwrap();
+        assert!(!parsed.stream);
+        assert!(parsed.media.present());
+        assert_eq!(parsed.texts, ["hello world", "warm tone"]);
+        assert_eq!(parsed.max_tokens, None);
+        assert_eq!(parsed.attribution.end_user.as_deref(), Some("u_speech"));
+        let forwarded = parsed.forwarded(32);
+        assert!(forwarded.get("max_tokens").is_none());
+        assert!(forwarded.get("stream_options").is_none());
+        assert_eq!(forwarded["voice"], "alloy");
+        for bad in [
+            json!({"model": "tts-1", "input": "   ", "voice": "alloy"}),
+            json!({"model": "tts-1", "input": "hi"}),
+            json!({"model": "tts-1", "input": "hi", "voice": ""}),
+            json!({"model": "tts-1", "input": "hi", "voice": "alloy", "stream": true}),
+            json!({"model": "tts-1", "input": "hi", "voice": "alloy", "stream_format": "sse"}),
+            json!({"model": "tts-1", "input": "hi", "voice": "alloy", "speed": 5.0}),
+            json!({"model": "tts-1", "input": "hi", "voice": "alloy", "speed": 0.1}),
+        ] {
+            assert!(
+                GatewayRequest::parse_media(bad.clone(), Surface::AudioSpeech, None).is_err(),
+                "expected refusal for {bad}"
+            );
+        }
     }
 }

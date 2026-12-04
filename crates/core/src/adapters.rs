@@ -106,7 +106,9 @@ pub fn adapter_for_endpoint(protocol: &str, endpoint: &str) -> Option<&'static d
     match (protocol, endpoint) {
         (OPENAI | AZURE, "chat/completions") => Some(&OpenAiChat),
         (OPENAI | AZURE, "responses") => Some(&OpenAiResponses),
-        (OPENAI | AZURE, "images/generations" | "audio/transcriptions") => Some(&OpenAiMedia),
+        (OPENAI | AZURE, "images/generations" | "audio/transcriptions" | "audio/speech") => {
+            Some(&OpenAiMedia)
+        }
         (OPENAI | AZURE, "embeddings") => Some(&OpenAiEmbeddings),
         (OPENAI | AZURE, "rerank") => Some(&OpenAiRerank),
         (ANTHROPIC | BEDROCK, "messages") => Some(&AnthropicMessages),

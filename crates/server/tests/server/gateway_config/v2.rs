@@ -205,6 +205,11 @@ async fn supply(State(s): State<Supplier>, uri: Uri, headers: HeaderMap, bytes: 
             .header("content-type", "text/event-stream")
             .body(Body::from_stream(stream))
             .unwrap()
+    } else if path.ends_with("audio/speech") {
+        response
+            .header("content-type", "audio/mpeg")
+            .body(Body::from(b"ID3fixture".as_slice()))
+            .unwrap()
     } else {
         let mut value = completion(path);
         if tool && path.ends_with("chat/completions") {
@@ -661,4 +666,96 @@ async fn tool_calls_keep_usage_and_uncertain_streams_do_not_replay() {
     .unwrap();
     assert_eq!(world.supplier.requests.lock().unwrap().len(), 2);
     world.closed(10).await;
+}
+
+#[tokio::test]
+#[ignore = "requires pinned Agentgateway; scripts/agentgateway.py test-config"]
+async fn audio_speech_settles_binary_audio_under_media_price() {
+    let world = World::new("openai").await;
+    world.fund().await;
+    let payload = json!({
+        "model": "public-model",
+        "input": "hello from oxsum",
+        "voice": "alloy",
+        "response_format": "mp3"
+    });
+    let refused = world
+        .client
+        .post(format!("{}/v1/audio/speech", world.base))
+        .bearer_auth(&world.key)
+        .json(&payload)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let price = serde_json::from_value(json!({
+        "inputPricePerMillion": 1_000_000,
+        "outputPricePerMillion": 1_000_000,
+        "maxOutputTokens": 32,
+        "media": {
+            "inputContextTokens": 4096,
+            "audioOutput": true
+        }
+    }))
+    .unwrap();
+    world
+        .db
+        .append_price("v2-channel", "supplier-model", price, 100)
+        .await
+        .unwrap();
+    let response = world
+        .client
+        .post(format!("{}/v1/audio/speech", world.base))
+        .bearer_auth(&world.key)
+        .header("idempotency-key", "speech-idem-1")
+        .json(&payload)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let charged: i64 = response
+        .headers()
+        .get("x-oxsum-charged-minor")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(charged > 0);
+    let audio = response.bytes().await.unwrap();
+    assert_eq!(audio.as_ref(), b"ID3fixture");
+    {
+        let requests = world.supplier.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].0.ends_with("audio/speech"));
+        assert_eq!(requests[0].1["input"], "hello from oxsum");
+        assert_eq!(requests[0].1["voice"], "alloy");
+        assert!(requests[0].1.get("max_tokens").is_none());
+    }
+    let replay = world
+        .client
+        .post(format!("{}/v1/audio/speech", world.base))
+        .bearer_auth(&world.key)
+        .header("idempotency-key", "speech-idem-1")
+        .json(&payload)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(replay.status(), StatusCode::OK);
+    assert_eq!(
+        replay
+            .headers()
+            .get("idempotent-replayed")
+            .and_then(|v| v.to_str().ok()),
+        Some("true")
+    );
+    let receipt: Value = replay.json().await.unwrap();
+    assert_eq!(receipt["chargedMinor"], charged);
+    assert_eq!(receipt["bytes"], 10);
+    assert_eq!(world.supplier.requests.lock().unwrap().len(), 1);
+    let holds: i64 = sqlx::query_scalar("SELECT count(*) FROM oxsum.open_holds")
+        .fetch_one(world.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(holds, 0);
 }

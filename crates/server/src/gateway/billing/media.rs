@@ -77,6 +77,10 @@ pub(crate) fn inspect(body: &Value, surface: Surface) -> Result<(Value, Media), 
             media.audio = true;
             &[]
         }
+        Surface::AudioSpeech => {
+            media.audio_output = true;
+            &[]
+        }
         _ => &[],
     };
     for key in keys {

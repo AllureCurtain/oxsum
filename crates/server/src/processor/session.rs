@@ -121,6 +121,7 @@ fn surface(path: &str) -> Result<(Surface, Option<&str>), GatewayError> {
         "/v1/responses" => Surface::Responses,
         "/v1/images/generations" => Surface::Images,
         "/v1/audio/transcriptions" => Surface::Audio,
+        "/v1/audio/speech" => Surface::AudioSpeech,
         "/v1/embeddings" => Surface::Embeddings,
         "/v1/rerank" => Surface::Rerank,
         _ => {
@@ -634,46 +635,57 @@ pub(super) async fn run(
                 return Err(Status::data_loss("incomplete stream"));
             }
             if !admitted.stream {
-                let value: Value = match serde_json::from_slice(&whole) {
-                    Ok(value) => value,
-                    Err(_) => {
-                        admitted.turn.note_response_status(StatusCode::BAD_GATEWAY);
-                        let outcome = admitted
-                            .turn
-                            .settle(
-                                SettlementKind::UpstreamError,
-                                Charge::Nothing,
-                                Some("invalid provider JSON"),
+                if surface == Surface::AudioSpeech {
+                    if !whole.is_empty() {
+                        let usage = oxsum_core::UsageRecord::tokens(admitted.text_bound, 0)
+                            .map_err(|_| Status::internal("invalid speech usage bound"))?;
+                        admitted.turn.note_usage(usage);
+                        if admitted.provider_reported {
+                            admitted.turn.provider_terminal("answered");
+                        }
+                    }
+                } else {
+                    let value: Value = match serde_json::from_slice(&whole) {
+                        Ok(value) => value,
+                        Err(_) => {
+                            admitted.turn.note_response_status(StatusCode::BAD_GATEWAY);
+                            let outcome = admitted
+                                .turn
+                                .settle(
+                                    SettlementKind::UpstreamError,
+                                    Charge::Nothing,
+                                    Some("invalid provider JSON"),
+                                )
+                                .await;
+                            return refuse_settled(
+                                tx,
+                                surface,
+                                &request_id,
+                                admitted.freeze,
+                                outcome,
+                                GatewayError::upstream(
+                                    StatusCode::BAD_GATEWAY,
+                                    "The provider returned invalid JSON".into(),
+                                    None,
+                                ),
                             )
                             .await;
-                        return refuse_settled(
-                            tx,
-                            surface,
-                            &request_id,
-                            admitted.freeze,
-                            outcome,
-                            GatewayError::upstream(
-                                StatusCode::BAD_GATEWAY,
-                                "The provider returned invalid JSON".into(),
-                                None,
-                            ),
-                        )
-                        .await;
+                        }
+                    };
+                    if admitted.provider_reported {
+                        admitted.turn.note_provider_evidence(&value);
+                        admitted.turn.provider_terminal("answered");
                     }
-                };
-                if admitted.provider_reported {
-                    admitted.turn.note_provider_evidence(&value);
-                    admitted.turn.provider_terminal("answered");
+                    admitted
+                        .turn
+                        .note_completion_identity(&value)
+                        .await
+                        .map_err(|_| Status::internal("completion identity evidence failed"))?;
+                    if let Some(usage) = adapter.usage(&value) {
+                        admitted.turn.note_usage(usage);
+                    }
+                    admitted.turn.note_text(&adapter.answer_text(&value));
                 }
-                admitted
-                    .turn
-                    .note_completion_identity(&value)
-                    .await
-                    .map_err(|_| Status::internal("completion identity evidence failed"))?;
-                if let Some(usage) = adapter.usage(&value) {
-                    admitted.turn.note_usage(usage);
-                }
-                admitted.turn.note_text(&adapter.answer_text(&value));
             }
             admitted.turn.note_upstream_end();
             if admitted.turn.evaluate_guardrails(admitted.stream).await {
@@ -751,10 +763,18 @@ pub(super) async fn run(
             }
             if let Some(key) = claim
                 && !admitted.stream
-                && whole.len() <= 64 * 1024
+                && (surface == Surface::AudioSpeech || whole.len() <= 64 * 1024)
             {
-                let value: Value =
-                    serde_json::from_slice(&whole).map_err(|_| Status::internal("replay JSON"))?;
+                let value: Value = if surface == Surface::AudioSpeech {
+                    json!({
+                        "requestId": request_id,
+                        "surface": surface.operation_name(),
+                        "chargedMinor": result.charge().unwrap_or(0),
+                        "bytes": whole.len(),
+                    })
+                } else {
+                    serde_json::from_slice(&whole).map_err(|_| Status::internal("replay JSON"))?
+                };
                 state
                     .db
                     .complete_request(organization.id, key, i32::from(status.as_u16()), &value)

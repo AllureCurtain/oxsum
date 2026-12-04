@@ -19112,6 +19112,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/audio/speech": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Text-to-speech synthesis, billed deterministically from input text bounds and settled after binary audio delivery
+         * @description Successful completion follows confirmed durable financial closure, as on
+         *     `/v1/chat/completions`. Pending or unknown closure is
+         *     SETTLEMENT_UNCONFIRMED; inspect the receipt using the request ID and retain
+         *     the original Idempotency-Key.
+         *
+         *     OpenAI-compatible speech synthesis (`POST /v1/audio/speech`) requires a
+         *     channel supporting the `openai` or `azure` protocol with published
+         *     `media.audioOutput: true` terms whose `inputContextTokens` covers the
+         *     computed input bound. The turn freezes the full input bound plus any
+         *     flat request fee, forwards the JSON request without injecting output
+         *     token limits, settles deterministically against the bounded input count
+         *     plus `costPerRequest` when upstream returns non-empty audio bytes, and
+         *     returns raw binary audio with `x-oxsum-freeze-minor` and
+         *     `x-oxsum-charged-minor`. Streaming (`stream: true` or `stream_format: sse`)
+         *     and empty audio responses are rejected without billing.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description makes a retried request the same turn: the same key under the same request body replays the first response, under a different body it is refused 422, and while the first turn is still running it is refused 409 */
+                    "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+                    /** @description a signed spend mandate (issue #262): base64url of the canonical-JSON body plus its Ed25519 signature, minted by `POST /api/v1/org/keys/{keyId}/mandates`. Presented on `/v1/*`, it binds the request inside the mandate's `capMinor`, `models` and validity window — a refusal reads `invalid_mandate`, `mandate_expired` or `mandate_exceeded`, distinct from the key's own limits */
+                    "X-Oxsum-Mandate"?: components["parameters"]["Mandate"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AudioSpeechRequest"];
+                };
+            };
+            responses: {
+                /** @description Upstream's synthesized audio bytes, passed through unchanged — or, for a replayed `Idempotency-Key`, the settled JSON receipt marked `Idempotent-Replayed: true` */
+                200: {
+                    headers: {
+                        "x-oxsum-request-id": components["headers"]["RequestId"];
+                        "x-oxsum-freeze-minor": components["headers"]["FreezeMinor"];
+                        "x-oxsum-charged-minor": components["headers"]["ChargedMinor"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "audio/mpeg": string;
+                        "application/octet-stream": string;
+                    };
+                };
+                400: components["responses"]["GatewayError"];
+                401: components["responses"]["GatewayError"];
+                402: components["responses"]["GatewayError"];
+                403: components["responses"]["GatewayError"];
+                409: components["responses"]["GatewayError"];
+                422: components["responses"]["GatewayError"];
+                429: components["responses"]["GatewayError"];
+                500: components["responses"]["GatewayError"];
+                502: components["responses"]["GatewayError"];
+                503: components["responses"]["GatewayError"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1beta/models/{model}:generateContent": {
         parameters: {
             query?: never;
@@ -27191,6 +27267,41 @@ export interface components {
                 /** Format: int64 */
                 total_tokens?: number;
             };
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * @description OpenAI-compatible text-to-speech synthesis request. Everything beyond
+         *     oxsum's validated admission fields is forwarded upstream unchanged.
+         */
+        AudioSpeechRequest: {
+            /** @description must resolve to a chat-mode model with published `media.audioOutput: true` terms */
+            model: string;
+            /** @description the text to synthesize into speech; contributes to the input token bound */
+            input: string;
+            /** @description the target voice identifier */
+            voice: string;
+            /** @description optional voice style instructions; non-empty text contributes to the input bound */
+            instructions?: string | null;
+            /** @description audio container format such as `mp3`, `opus`, `aac`, `flac`, `wav`, or `pcm` */
+            response_format?: string | null;
+            /** @description playback speed multiplier between 0.25 and 4.0 */
+            speed?: number | null;
+            /**
+             * @description speech streaming is not supported; `true` is rejected with 400
+             * @default false
+             */
+            stream: boolean | null;
+            /**
+             * @description only `audio` is admitted; `sse` or any other value is rejected with 400
+             * @enum {string|null}
+             */
+            stream_format?: "audio" | null;
+            user?: string | null;
+            metadata?: {
+                [key: string]: string;
+            } | null;
+            service_tier?: string | null;
         } & {
             [key: string]: unknown;
         };

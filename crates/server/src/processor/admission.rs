@@ -22,6 +22,7 @@ pub(super) struct Admitted {
     pub stream: bool,
     pub request_id: String,
     pub freeze: i64,
+    pub text_bound: i64,
     pub provider_reported: bool,
 }
 
@@ -158,7 +159,7 @@ pub(super) async fn admit(
             )
         }
         Surface::Gemini { .. } => matches!(s.protocol.as_str(), "gemini" | "vertex"),
-        Surface::Images | Surface::Audio | Surface::Rerank => {
+        Surface::Images | Surface::Audio | Surface::AudioSpeech | Surface::Rerank => {
             matches!(s.protocol.as_str(), "openai" | "azure")
         }
     };
@@ -921,6 +922,7 @@ pub(super) async fn admit(
         stream: request.stream,
         request_id: request_id.to_owned(),
         freeze,
+        text_bound,
         provider_reported,
     })
 }

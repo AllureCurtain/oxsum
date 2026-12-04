@@ -131,11 +131,15 @@ closure or the durable recovery state remains observable in the receipt. Partial
 content is never used to invent a token charge on the new data plane.
 
 `/v1/images/generations` accepts one non-streamed image result; multipart
-`/v1/audio/transcriptions` accepts JSON/verbose JSON. Both require native OpenAI
-routes and complete input/output token counts; duration-only or binary output
-cannot settle as successful billed usage. Aggregate media prices explicitly
-include modality tokens within the ordinary input/output totals. Counts outside
-those totals stay unpriced. No image/audio/document URL is fetched by oxsum.
+`/v1/audio/transcriptions` accepts JSON/verbose JSON; `/v1/audio/speech`
+synthesizes non-streaming binary audio billed deterministically from input text
+bounds plus any flat request fee under explicit `media.audioOutput` pricing.
+All three require native OpenAI/Azure routes; SSE audio streaming (`stream: true`
+or `stream_format: sse`) is rejected with 400, and duration-only or empty
+upstream media outputs cannot settle as successful billed usage. Aggregate media
+prices explicitly include modality tokens within the ordinary input/output totals.
+Counts outside those totals stay unpriced. No image/audio/document URL is fetched
+by oxsum.
 Cross-provider cache-write TTL details can be aggregated by Agentgateway; a
 customer must not interpret aggregate cache-write tokens as a preserved 1-hour
 TTL breakdown. Separate provider-reported recovery policies retain their narrow
