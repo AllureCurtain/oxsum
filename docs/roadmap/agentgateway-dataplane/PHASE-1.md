@@ -25,6 +25,10 @@ must consume and strip it. Public names become weighted virtual models, or
 ordered failover priority groups when a fallback list exists. A fallback model's
 own fallback list does not expand the requested model's configured list.
 Temporarily unavailable credentials remove their routes; expiry restores them.
+The pinned failover schema accepts concrete models and priorities only. Within
+one priority it uses Agentgateway's health/latency selection; stored routing
+weights apply to weighted virtual models, not to that failover group. The two
+strategies are explicit alternatives, not an inferred weight-plus-priority mode.
 
 Each concrete model carries passive eviction, streaming usage defaults and an
 `include_usage: true` override. These per-model fields normalize into the
@@ -135,6 +139,9 @@ The AI listener has no host-published port in Phase 1. The initializer installs 
 verified Linux binary for both validation and execution, and creates the private
 configuration directory. The directory is shared read-only with Agentgateway;
 binding only `config.json` would retain the old inode after a rename.
+The migration-only command ignores publisher settings: its shared deployment
+environment contains the processor token, while only the serving service receives
+the complete compiler settings and mounted validator.
 
 ```sh
 # Select the Linux architecture of the Kiri engine, not the macOS executable.

@@ -43,7 +43,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // same parse startup runs, so a bad value fails here with the same named
     // variable it would fail boot with, before a deployment ever opens the
     // database. stdout stays JSON so the compose `config` gate can parse it.
-    let gateway_settings = oxsum_server::gateway_config::GatewayConfigSettings::from_env()?;
+    // Compose passes its deployment env file to the one-shot migrator too.
+    // Migration neither starts a publisher nor needs its sockets or binary.
+    let gateway_settings = if std::env::args().nth(1).as_deref() == Some("--migrate-only") {
+        None
+    } else {
+        oxsum_server::gateway_config::GatewayConfigSettings::from_env()?
+    };
     if std::env::args().nth(1).as_deref() == Some("--gateway-config-sync") {
         let settings = gateway_settings
             .ok_or("--gateway-config-sync requires OXSUM_GATEWAY_CONFIG_* settings")?;

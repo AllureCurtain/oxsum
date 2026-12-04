@@ -833,17 +833,25 @@ async fn migrate_only_brings_a_fresh_database_current() {
     std::fs::create_dir(&dir).unwrap();
     std::fs::write(dir.join(".env"), "").unwrap();
 
-    let run = || {
-        binary::oxsum()
+    let run = |with_deployment_token: bool| {
+        let mut command = binary::oxsum();
+        command
             .arg("--migrate-only")
             .current_dir(&dir)
             .env_clear()
-            .env("DATABASE_URL", &url)
-            .output()
-            .unwrap()
+            .env("DATABASE_URL", &url);
+        if with_deployment_token {
+            // The Compose env file supplies this token, while only its serving
+            // service receives the remaining publisher settings and mounts.
+            command.env(
+                "OXSUM_GATEWAY_CONFIG_PROCESSOR_TOKEN",
+                "PhaseOneSyntheticProcessorToken1234567890",
+            );
+        }
+        command.output().unwrap()
     };
 
-    let first = run();
+    let first = run(true);
     assert!(
         first.status.success(),
         "{}",
@@ -862,7 +870,7 @@ async fn migrate_only_brings_a_fresh_database_current() {
         Some(oxsum_core::Db::latest_schema_version())
     );
     // And again is a no-op — the idempotent upgrade shape.
-    let second = run();
+    let second = run(false);
     assert!(second.status.success());
 
     std::fs::remove_dir_all(&dir).unwrap();
