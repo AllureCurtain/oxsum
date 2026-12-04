@@ -1,36 +1,53 @@
 /**
- * Wallet detection for the "pay with wallet" button (issue #1147), split off
- * the component so the pick rules stay testable. The adapter layer already
- * enumerates injected wallets — Phantom, Solflare, Backpack and every other
- * Wallet Standard implementation arrive through `useStandardWalletAdapters`
- * with no per-wallet package — so the only question this layer answers is
- * which of those are actually usable right now and how to label the button.
+ * Wallet Standard discovery and filtering for the "pay with wallet" flow
+ * (issues #1147, #1232). Replaces legacy `@solana/wallet-adapter-*` wrappers
+ * with direct `@wallet-standard/*` checks.
  */
 
-import { WalletReadyState, type Adapter } from "@solana/wallet-adapter-base";
+import { SolanaSignAndSendTransaction } from "@solana/wallet-standard-features";
+import type { IdentifierString, Wallet } from "@wallet-standard/base";
+
+import type { SolanaCluster } from "./solanaPay";
+
+export const STANDARD_CONNECT_FEATURE = "standard:connect";
+export const STANDARD_EVENTS_FEATURE = "standard:events";
+
+/** Maps oxsum's cluster label to the Wallet Standard Solana chain identifier. */
+export function solanaChainForCluster(cluster: SolanaCluster): IdentifierString {
+  switch (cluster) {
+    case "mainnet-beta":
+      return "solana:mainnet";
+    case "devnet":
+      return "solana:devnet";
+    case "testnet":
+      return "solana:testnet";
+  }
+}
 
 /**
- * The adapters worth offering: a standard wallet that reports `Installed`
- * (or the always-available `Loadable`) is one the user can pay with — its
- * extension/app is present. `NotDetected` (a named adapter whose injection
- * never landed) and `Unsupported` (a mobile-only wallet on desktop) are
- * dropped so the button never offers a wallet the click would fail on.
+ * Returns registered Wallet Standard wallets that can connect and sign+send
+ * Solana transactions for the requested cluster, deduplicated by wallet name.
  */
-export function usableSolanaWallets(adapters: Adapter[]): Adapter[] {
+export function usableSolanaWallets(
+  wallets: readonly Wallet[],
+  cluster?: SolanaCluster,
+): Wallet[] {
+  const targetChain = cluster ? solanaChainForCluster(cluster) : null;
   const seen = new Set<string>();
-  const usable: Adapter[] = [];
-  for (const adapter of adapters) {
-    if (adapter.readyState !== WalletReadyState.Installed &&
-        adapter.readyState !== WalletReadyState.Loadable) {
-      continue;
-    }
-    // The same injected wallet can surface twice (a standard registration and
-    // a legacy adapter); dedupe on the adapter's own name so the picker never
-    // lists "Phantom" twice.
-    const name = String(adapter.name);
+  const usable: Wallet[] = [];
+  for (const wallet of wallets) {
+    const features = wallet.features as Record<string, unknown>;
+    if (!(STANDARD_CONNECT_FEATURE in features)) continue;
+    if (!(SolanaSignAndSendTransaction in features)) continue;
+    const chains = wallet.chains ?? [];
+    const supportsChain = targetChain
+      ? chains.includes(targetChain) || chains.some((c) => c.startsWith("solana:"))
+      : chains.length === 0 || chains.some((c) => c.startsWith("solana:"));
+    if (!supportsChain) continue;
+    const name = String(wallet.name);
     if (seen.has(name)) continue;
     seen.add(name);
-    usable.push(adapter);
+    usable.push(wallet);
   }
   return usable;
 }

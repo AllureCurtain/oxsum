@@ -5759,3 +5759,16 @@ native health selection; restricted subsets use native conditional priority
 groups over admitted routes. Their later-request availability follows durable
 credential cooldown/quarantine publication. This avoids selecting an unauthorized
 key or fallback and never retries the current paid request.
+
+## 2026-12-04 — Migrate the Solana browser wallet stack to `@solana/kit` and Wallet Standard (#1232)
+
+Replaced `@solana/web3.js` 1.x, `@solana/spl-token` 0.4.x, `@solana/wallet-adapter-base`,
+`@solana/wallet-standard-wallet-adapter-react`, and the browser `buffer` polyfill
+(`web/src/lib/bufferPolyfill.ts`) with `@solana/kit`, `@solana-program/system`,
+`@solana-program/token`, and direct `@wallet-standard/app` + `@solana/wallet-standard-features`
+integration (`web/src/lib/solanaTx.ts`, `web/src/lib/solanaWallets.ts`, and
+`web/src/components/SolanaWalletPay.tsx`). Preserved read-only non-signer `reference`
+account roles on both SOL and SPL transfers, off-curve Squads v4 vault PDA associated
+token account derivation (`#1180`), and cluster-mismatch / non-mainnet unconfigured
+RPC refusals (`#1181`) while eliminating legacy `Buffer` globals and trimming the lazy
+`SolanaWalletPay` bundle to ~70 kB.
