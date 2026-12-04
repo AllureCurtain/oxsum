@@ -179,6 +179,7 @@ DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/oxsum \
   python3 scripts/agentgateway.py test-config
 DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/oxsum \
   OXSUM_CALA_TEST_CONTAINER=agentgateway-dataplane-postgres-1 \
+  DOCKER_HOST=unix:///Users/yao/.kiri/run/docker.sock \
   cargo nextest run --workspace --test-threads 4
 npm --prefix web run codegen
 git diff --exit-code web/src/api/schema.d.ts
@@ -191,3 +192,6 @@ synthetic example, set `OXSUM_GATEWAY_CONFIG_SAMPLE` to the absolute path of
 `examples/agentgateway/dataplane.json` when running it. That optional test output
 contains only fixed fixture credentials. The final review report records actual
 commands, results and remaining scope separately from this runbook.
+The explicit Docker API socket lets testcontainers discover Kiri for suites that
+require an isolated PostgreSQL instance; the container name selects the existing
+development cluster for the Cala runtime-role and restore checks.
