@@ -37,7 +37,7 @@ subtle.workspace = true
 hmac.workspace = true
 sha2.workspace = true
 time.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["fs", "process", "io-util"] }
 tokio-util.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

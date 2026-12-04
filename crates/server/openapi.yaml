@@ -30,6 +30,12 @@ x-oxsum-agentgateway-control-plane:
     Per-model defaults and overrides compile to the AI policy stream_options
     include_usage setting. ExtProc must parse terminal client-protocol usage;
     metadataContext alone is insufficient.
+  retrySafety: >-
+    Phase 1 restricts automatic retries to GET and HEAD. Pinned v1.8.0 also
+    retries ambiguous transport failures when a retry policy is enabled;
+    response codes alone cannot fence paid POST replay. Ordered failover and
+    passive eviction select backends for subsequent client requests. Safe
+    same-request paid failover remains a Phase 2 review requirement.
   reload: >-
     Commit-time notifications plus periodic snapshot reconciliation; validate
     private candidates with the pinned binary before same-directory rename.

@@ -13,6 +13,7 @@ mod config;
 mod deposit_refunds;
 mod error;
 mod gateway;
+pub mod gateway_config;
 mod guardrail;
 pub mod jobs;
 mod merchant_payments;

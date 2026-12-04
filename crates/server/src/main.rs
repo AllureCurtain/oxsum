@@ -43,6 +43,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // same parse startup runs, so a bad value fails here with the same named
     // variable it would fail boot with, before a deployment ever opens the
     // database. stdout stays JSON so the compose `config` gate can parse it.
+    let gateway_settings = oxsum_server::gateway_config::GatewayConfigSettings::from_env()?;
+    if std::env::args().nth(1).as_deref() == Some("--gateway-config-sync") {
+        let settings = gateway_settings
+            .ok_or("--gateway-config-sync requires OXSUM_GATEWAY_CONFIG_* settings")?;
+        let secret = oxsum_core::SecretKey::parse(&required_env("OXSUM_SECRET_KEY")?)?;
+        let db = Db::connect(&required_env("DATABASE_URL")?, pool_size()?).await?;
+        if db.applied_schema_version().await?.as_deref() != Some(Db::latest_schema_version()) {
+            return Err("database schema is not current; run --migrate-only first".into());
+        }
+        let sync = oxsum_server::gateway_config::FileGatewayConfigSync::try_new(
+            &settings.binary,
+            &settings.path,
+        )
+        .await?;
+        let worker = oxsum_server::gateway_config::GatewayConfigWorker::try_new(
+            db,
+            settings.compiler(secret)?,
+            sync,
+        )
+        .await?;
+        tracing::info!(
+            "gateway configuration sync ready; Phase 1 requires a separate financial hook"
+        );
+        let shutdown = tokio_util::sync::CancellationToken::new();
+        tokio::select! {
+            () = worker.run(shutdown.clone()) => {},
+            () = shutdown_signal() => shutdown.cancel(),
+        }
+        return Ok(());
+    }
     let processor = oxsum_server::processor::Processor::from_env()?;
     if std::env::args().nth(1).as_deref() == Some("--check-config") {
         required_env("DATABASE_URL")?;
@@ -145,7 +175,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some(other) => {
             return Err(
-                format!("unknown argument {other:?}: supported subcommands are `seed`, `--migrate-only`, `--check-config` and `ownership-preview`").into(),
+                format!("unknown argument {other:?}: supported subcommands are `seed`, `--migrate-only`, `--check-config` `ownership-preview` and `--gateway-config-sync`").into(),
             );
         }
         None => {}
@@ -209,6 +239,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         jobs_shutdown.clone(),
     );
+    let gateway_shutdown = jobs_shutdown.clone();
+    let gateway_sync = async {
+        if let Some(settings) = gateway_settings {
+            let secret = config
+                .secret()
+                .ok_or("gateway config sync requires OXSUM_SECRET_KEY")?
+                .clone();
+            let sync = oxsum_server::gateway_config::FileGatewayConfigSync::try_new(
+                &settings.binary,
+                &settings.path,
+            )
+            .await?;
+            let worker = oxsum_server::gateway_config::GatewayConfigWorker::try_new(
+                db.clone(),
+                settings.compiler(secret)?,
+                sync,
+            )
+            .await?;
+            worker.run(gateway_shutdown).await;
+        }
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
     let processor_app = app.clone();
     let processor = async move {
         if let Some(processor) = processor {
@@ -235,6 +287,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     tokio::select! {
         result = async { tokio::try_join!(http, processor) } => { result?; },
+        result = gateway_sync, if std::env::var_os("OXSUM_GATEWAY_CONFIG_FILE").is_some() => { result?; },
         () = drain_deadline() => tracing::warn!(
             secs = SHUTDOWN_GRACE.as_secs(),
             "shutdown drain timed out; exiting with connections still open"
