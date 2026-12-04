@@ -95,21 +95,6 @@ impl Surface {
         }
     }
 
-    /// The upstream path this exact request takes: a model-named protocol
-    /// spells the model — and, on Gemini, the action — into the path itself
-    /// (issue #494). Every other surface's path is fixed.
-    pub fn upstream_segments(self, model: &str) -> Vec<String> {
-        match self {
-            Self::Gemini { streamed: true } => {
-                vec!["models".into(), format!("{model}:streamGenerateContent")]
-            }
-            Self::Gemini { streamed: false } => {
-                vec!["models".into(), format!("{model}:generateContent")]
-            }
-            _ => self.upstream_path().split('/').map(str::to_owned).collect(),
-        }
-    }
-
     /// The `gen_ai.operation.name` this surface's turns carry on their OTLP
     /// span (issue #224): the semantic-convention vocabulary — `chat` covers
     /// both chat dialects, `embeddings` the input-only surfaces' own; `rerank`
@@ -247,10 +232,6 @@ impl GatewayRequest {
     /// Storage is enabled only by the caller's exact boolean opt-in.
     pub fn stored_completion(&self) -> bool {
         self.body.get("store").and_then(Value::as_bool) == Some(true)
-    }
-    /// Exact parsed request before routing or output-bound rewriting.
-    pub fn cache_body(&self) -> Value {
-        Value::Object(self.body.clone())
     }
 
     /// Reads a request body in the surface's own dialect.

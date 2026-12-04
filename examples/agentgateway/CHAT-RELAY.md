@@ -1,5 +1,8 @@
 # One Chat model across OpenAI and Anthropic channels
 
+> Historical evaluation evidence. The relay, Rig encoder and processor profiles
+> described here are retired. See [current data-plane setup](../../docs/development.md#agentgateway-data-plane-conformance).
+
 Issue #1302 extends the comparison implemented in PR #1301, originally based on
 `4c8452a077b5e46c9536f20ae076af82fbdada3b`. The original
 `feat/gateway-adapter-comparison` branch and the native deployment remain

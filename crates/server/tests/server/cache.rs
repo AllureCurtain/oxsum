@@ -1,14 +1,5 @@
-//! Semantic response cache end-to-end tests (issue #497): a real wallet, a
-//! scripted upstream, and the cache toggled through the admin API the way an
-//! operator writes it.
-//!
-//! The assertions read what the bill says, not just what the response looked
-//! like: a hit answers the stored body with `x-oxsum-cache: hit`, the upstream
-//! is never called a second time, and the settlement carries the v10 `cache`
-//! block — the proof that the charge is a replay of the entry it names, not a
-//! fresh turn the caller is asked to believe.
-//!
-//! Needs DATABASE_URL; skips without it.
+//! Retired response-cache settings cannot bypass native supplier execution or
+//! current authority. Preserve quota, guardrail, scope and proof regressions.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -31,14 +22,11 @@ const OPERATOR_TOKEN: &str = "operator-token-0123456789";
 
 // ── the scripted upstream ────────────────────────────────────────────────────
 
-type SemanticHeader = (String, Option<String>);
-
 /// The upstream's state: the answer it gives every model, and what it has been
-/// asked — the count is how a test proves a hit never went upstream.
+/// asked; every independently admitted request must execute once.
 #[derive(Clone, Default)]
 struct Script {
     seen: Arc<Mutex<Vec<Value>>>,
-    semantic_headers: Arc<Mutex<Vec<SemanticHeader>>>,
 }
 
 impl Script {
@@ -49,13 +37,11 @@ impl Script {
 
 /// Starts the scripted upstream and returns its base URL, as a deployment
 /// would configure it. Every completion carries the same usage report so the
-/// arithmetic below reads plainly: 10 input, 2 output — and a cached-read
-/// rate a tenth of the input's makes the hit's bill visibly cheaper.
+/// arithmetic below reads plainly: 10 input and 2 output tokens per call.
 async fn start_upstream(script: Script) -> String {
     let app = Router::new()
         .route("/v1/chat/completions", post(upstream))
         .route("/v1/responses", post(responses_upstream))
-        .route("/v1/messages", post(messages_upstream))
         .with_state(script);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -103,27 +89,6 @@ async fn responses_upstream(
             {"type": "output_text", "text": "the responses answer"}
         ]}],
         "usage": {"input_tokens": 10, "output_tokens": 2, "total_tokens": 12}
-    }))
-    .into_response()
-}
-
-async fn messages_upstream(
-    State(script): State<Script>,
-    headers: HeaderMap,
-    axum::Json(body): axum::Json<Value>,
-) -> Response {
-    script.seen.lock().unwrap().push(body.clone());
-    script.semantic_headers.lock().unwrap().push((
-        headers["anthropic-version"].to_str().unwrap().to_owned(),
-        headers
-            .get("anthropic-beta")
-            .map(|value| value.to_str().unwrap().to_owned()),
-    ));
-    axum::Json(json!({
-        "id": "msg-cached", "type": "message", "role": "assistant", "model": body["model"],
-        "content": [{"type": "text", "text": "the cached message"}],
-        "stop_reason": "end_turn", "stop_sequence": null,
-        "usage": {"input_tokens": 10, "output_tokens": 2}
     }))
     .into_response()
 }
@@ -263,8 +228,8 @@ async fn build_world(url: &str) -> World {
     )
     .await
     .expect("the channel is written");
-    // 1 credit a token fresh, a tenth of that on the cached-read dimension —
-    // the hit's bill reads plainly against the miss's.
+    // Reported fresh input costs one minor unit per token. Historical cache
+    // settings must not convert it to the cheaper provider-cache dimension.
     let book = oxsum_core::PriceBook::from_json(
         &channel,
         &json!({
@@ -438,274 +403,52 @@ fn ask(model: &str, text: &str) -> Value {
     json!({"model": model, "messages": [{"role": "user", "content": text}]})
 }
 
-/// Waits for the cache row to land: the store write rides a `tokio::spawn`
-/// after the settle, so a fast test would otherwise miss on a row still in
-/// flight.
-async fn row_within(pool: &PgPool, organization_id: &str) -> Value {
-    let deadline = oxsum_testkit::settle_deadline();
-    while std::time::Instant::now() < deadline {
-        let row = sqlx::query(
-            "SELECT hit_count, ttl_seconds FROM oxsum.cached_responses \
-             WHERE organization_id = $1",
-        )
-        .bind(uuid::Uuid::parse_str(organization_id).unwrap())
-        .fetch_optional(pool)
-        .await
-        .expect("the row reads");
-        if let Some(row) = row {
-            use sqlx::Row;
-            return json!({
-                "hitCount": row.try_get::<i64, _>("hit_count").unwrap(),
-                "ttlSeconds": row.try_get::<Option<i64>, _>("ttl_seconds").unwrap(),
-            });
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("the answer was never cached");
-}
-
-/// Wait for the exact source receipt, not an earlier row from this customer.
-async fn cached_request(world: &World, path: &str, body: Value) -> Value {
+/// Execute a fresh turn and require its financial receipt before continuing.
+async fn fresh_request(world: &World, path: &str, body: Value) -> Value {
     let (status, headers, response) = gateway(&world.app, &world.key, path, body).await;
     assert_eq!(status, StatusCode::OK, "{response}");
-    assert!(headers.get("x-oxsum-cache").is_none(), "expected a miss");
-    let request_id = headers["x-oxsum-request-id"].to_str().unwrap();
-    cached_source_within(world, request_id).await;
+    assert!(headers.get("x-oxsum-cache").is_none());
+    let id = headers["x-oxsum-request-id"].to_str().unwrap();
+    assert_eq!(world.settlement_within(id).await["upstreamAttempts"], 1);
     response
 }
 
-async fn cached_source_within(world: &World, request_id: &str) {
-    let source = *world
-        .wallet()
-        .await
-        .event_id_for(&oxsum_core::settlement_key_for(&format!(
-            "req-{request_id}:hold"
-        )))
-        .as_uuid();
-    let deadline = oxsum_testkit::settle_deadline();
-    while std::time::Instant::now() < deadline {
-        let stored: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM oxsum.cached_responses WHERE source_entry_id=$1)",
-        )
-        .bind(source)
+#[tokio::test]
+async fn historical_cache_settings_never_reuse_a_paid_response() {
+    let world = world!();
+    let before = world.wallet().await.available().await.unwrap();
+    let mut ids = std::collections::HashSet::new();
+    for policy in [
+        json!({"enabled":true}),
+        json!({"enabled":false}),
+        json!({"enabled":true,"ttlSeconds":1,"excludeSystem":true}),
+    ] {
+        world.semantic_cache(policy).await;
+        for _ in 0..2 {
+            let (status, headers, body) =
+                chat(&world.app, &world.key, ask(&world.model, "repeat")).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert!(headers.get("x-oxsum-cache").is_none());
+            let id = headers["x-oxsum-request-id"].to_str().unwrap();
+            assert!(ids.insert(id.to_owned()));
+            let receipt = world.settlement_within(id).await;
+            assert_eq!(receipt["charged"], 12);
+            assert_eq!(receipt["upstreamAttempts"], 1);
+            assert!(receipt.get("cache").is_none());
+        }
+    }
+    assert_eq!(world.script.seen().len(), 6);
+    assert_eq!(world.wallet().await.available().await.unwrap(), before - 72);
+    assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM oxsum.cached_responses")
         .fetch_one(&world.pool)
         .await
         .unwrap();
-        if stored {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("this response was never cached");
+    assert_eq!(count, 0);
 }
 
 #[tokio::test]
-async fn anthropic_version_and_beta_are_part_of_the_forwarded_cache_context() {
-    let world = world!();
-    world.semantic_cache(json!({"enabled": true})).await;
-    let db = Db::from_pool(world.pool.clone());
-    db.set_channel_pool_policy(
-        &world.channel,
-        &world.base_url,
-        Some(&["anthropic-upstream-secret".to_owned()]),
-        "anthropic",
-        &oxsum_core::SecretKey::from_bytes([7; 32]),
-        Some(&oxsum_core::ProviderDestinationPolicy {
-            network: oxsum_core::ProviderNetwork::Internal,
-            allowed_ips: vec![std::net::Ipv4Addr::LOCALHOST.into()],
-        }),
-    )
-    .await
-    .unwrap();
-    let body = json!({"model": world.model, "messages": [{"role": "user", "content": "hello"}], "max_tokens": 8});
-    cached_request(&world, "/v1/messages", body.clone()).await;
-    let (status, headers, response) = gateway_with_headers(
-        &world.app,
-        &world.key,
-        "/v1/messages",
-        body.clone(),
-        &[("anthropic-version", "2023-06-01")],
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{response}");
-    assert_eq!(headers["x-oxsum-cache"], "hit");
-    let variants = [
-        vec![("anthropic-beta", "feature-a")],
-        vec![("anthropic-beta", "feature-b")],
-        vec![
-            ("anthropic-version", "2024-01-01"),
-            ("anthropic-beta", "feature-b"),
-        ],
-    ];
-    for semantic_headers in variants {
-        let (status, headers, response) = gateway_with_headers(
-            &world.app,
-            &world.key,
-            "/v1/messages",
-            body.clone(),
-            &semantic_headers,
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{response}");
-        assert!(headers.get("x-oxsum-cache").is_none());
-        cached_source_within(&world, headers["x-oxsum-request-id"].to_str().unwrap()).await;
-        let (status, headers, response) = gateway_with_headers(
-            &world.app,
-            &world.key,
-            "/v1/messages",
-            body.clone(),
-            &semantic_headers,
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{response}");
-        assert_eq!(headers["x-oxsum-cache"], "hit");
-    }
-    assert_eq!(world.script.seen().len(), 4);
-    assert_eq!(
-        *world.script.semantic_headers.lock().unwrap(),
-        vec![
-            ("2023-06-01".into(), None),
-            ("2023-06-01".into(), Some("feature-a".into())),
-            ("2023-06-01".into(), Some("feature-b".into())),
-            ("2024-01-01".into(), Some("feature-b".into())),
-        ]
-    );
-}
-
-#[tokio::test]
-async fn current_guardrails_recheck_cached_requests_and_answers_without_charging_blocks() {
-    let world = world!();
-    world.semantic_cache(json!({"enabled": true})).await;
-    let body = ask(&world.model, "hello");
-    cached_request(&world, "/v1/chat/completions", body.clone()).await;
-    let before = world.wallet().await.available().await.unwrap();
-    for pattern in ["the cached answer", "hello"] {
-        let policy = format!("guard-{}", world.channel);
-        let (status, response) = call(
-            &world.app,
-            "PUT",
-            &format!("/api/v1/admin/guardrail-policies/{policy}"),
-            Some(json!({"kind": "keyword", "config": {"patterns": [{"re": pattern, "action": "block"}]}})),
-            Some(OPERATOR_TOKEN),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{response}");
-        let (status, response) = call(
-            &world.app,
-            "PUT",
-            &format!("/api/v1/admin/guardrail-bindings/channel/{}", world.channel),
-            Some(json!({"policies": [policy]})),
-            Some(OPERATOR_TOKEN),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{response}");
-        let (status, _, response) = chat(&world.app, &world.key, body.clone()).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{response}");
-        assert_eq!(world.script.seen().len(), 1);
-        assert_eq!(world.wallet().await.available().await.unwrap(), before);
-    }
-}
-
-// ── the tests ────────────────────────────────────────────────────────────────
-
-/// The whole feature in one pass: a channel opted in re-serves a repeat ask —
-/// the second call answers the stored body with the hit marker, upstream is
-/// asked once, and the hit's settlement is a v10 record whose `cache` block
-/// names the miss's own entry. The bill proves the reuse it charges for.
-#[tokio::test]
-async fn a_repeat_ask_is_served_from_the_cache_and_billed_as_a_hit() {
-    let world = world!();
-    world.semantic_cache(json!({"enabled": true})).await;
-
-    let (status, miss_headers, miss_body) =
-        chat(&world.app, &world.key, ask(&world.model, "hello?")).await;
-    assert_eq!(status, StatusCode::OK, "the miss failed: {miss_body}");
-    let miss_request = miss_headers
-        .get("x-oxsum-request-id")
-        .and_then(|v| v.to_str().ok())
-        .expect("the miss names its request")
-        .to_owned();
-    let _ = row_within(&world.pool, &world.organization_id).await;
-
-    // The same exact question: the complete request body is the key, so the
-    // second ask repeats it byte for byte.
-    let (status, headers, hit_body) =
-        chat(&world.app, &world.key, ask(&world.model, "hello?")).await;
-    assert_eq!(status, StatusCode::OK, "the hit failed: {hit_body}");
-    assert_eq!(
-        headers.get("x-oxsum-cache").and_then(|v| v.to_str().ok()),
-        Some("hit"),
-        "a repeat ask answers with the hit marker"
-    );
-    assert_eq!(
-        hit_body["choices"][0]["message"]["content"], "the cached answer",
-        "the stored body is what answers"
-    );
-    assert_eq!(
-        world.script.seen().len(),
-        1,
-        "upstream was asked once — the hit never went"
-    );
-
-    let hit_request = headers
-        .get("x-oxsum-request-id")
-        .and_then(|v| v.to_str().ok())
-        .expect("the hit names its request")
-        .to_owned();
-    let hit = world.settlement_within(&hit_request).await;
-    assert_eq!(hit["v"], 15, "the hit settles under the current version");
-    assert_eq!(hit["kind"], "usage");
-    let cache = &hit["cache"];
-    assert_eq!(
-        cache["similarity"], 1.0,
-        "an exact-digest hit claims the honest score"
-    );
-    assert_eq!(
-        hit["upstreamAttempts"], 0,
-        "the bill says nothing went upstream"
-    );
-    // The usage is the original turn's, repriced at the cache-read rate: the
-    // input lines split 0 fresh + 10 cached at a tenth of the input price —
-    // 10 × 0.1 + 2 × 1 = 3 minor against the miss's 12.
-    assert_eq!(hit["charged"], 3, "the hit bills the cache-read rate");
-
-    // And `sourceEntryId` names the miss's own settlement entry — derived
-    // from the miss's hold key, which its request id spells.
-    let miss_entry = world
-        .wallet()
-        .await
-        .event_id_for(&oxsum_core::settlement_key_for(&format!(
-            "req-{miss_request}:hold"
-        )));
-    assert_eq!(
-        cache["sourceEntryId"].as_str().unwrap(),
-        miss_entry.as_uuid().to_string(),
-        "the hit names the miss's settlement entry"
-    );
-
-    // The usage row carries the same provenance in its details: a reconciler
-    // sees the re-served answer without re-parsing the description.
-    let details: Value =
-        sqlx::query_scalar("SELECT usage_details FROM oxsum.usage_records WHERE request_id = $1")
-            .bind(&hit_request)
-            .fetch_one(&world.pool)
-            .await
-            .expect("the hit left its usage row");
-    assert_eq!(
-        details["cache"],
-        json!({
-            "sourceEntryId": miss_entry.as_uuid().to_string(),
-            "similarity": 1.0,
-            "cachedAnswer": true,
-        }),
-        "the usage row names the turn its answer was re-served from"
-    );
-}
-
-/// Quota provenance and cache provenance must coexist in the same immutable
-/// receipt, even though together they exceed the engine's former 512-char cap.
-#[tokio::test]
-async fn a_quota_funded_cache_hit_commits_complete_evidence() {
+async fn repeated_quota_funded_calls_commit_independent_proofs() {
     let world = world!();
     world.semantic_cache(json!({"enabled": true})).await;
     let db = Db::from_pool(world.pool.clone());
@@ -734,29 +477,19 @@ async fn a_quota_funded_cache_hit_commits_complete_evidence() {
     assert_eq!(status, StatusCode::OK);
     let source_request = headers["x-oxsum-request-id"].to_str().unwrap();
     world.settlement_within(source_request).await;
-    cached_source_within(&world, source_request).await;
-    let source = world
-        .wallet()
-        .await
-        .event_id_for(&oxsum_core::settlement_key_for(&format!(
-            "req-{source_request}:hold"
-        )));
     let (status, headers, _) = chat(&world.app, &world.key, request).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(headers["x-oxsum-cache"], "hit");
+    assert!(headers.get("x-oxsum-cache").is_none());
     let request_id = headers["x-oxsum-request-id"].to_str().unwrap();
     let record = world.settlement_within(request_id).await;
-    assert_eq!(record["charged"], 3);
-    assert_eq!(record["subscription"]["chargedMinor"], 3);
+    assert_eq!(record["charged"], 12);
+    assert_eq!(record["subscription"]["chargedMinor"], 12);
     assert_eq!(
         record["subscription"]["subscriptionId"],
         subscription.subscription_id.to_string()
     );
-    assert_eq!(
-        record["cache"]["sourceEntryId"],
-        source.as_uuid().to_string()
-    );
-    assert_eq!(record["upstreamAttempts"], 0);
+    assert!(record.get("cache").is_none());
+    assert_eq!(record["upstreamAttempts"], 1);
     let hold_key = format!("req-{request_id}:hold");
     let proof = wallet
         .receipt_proof(
@@ -767,7 +500,7 @@ async fn a_quota_funded_cache_hit_commits_complete_evidence() {
         .unwrap()
         .unwrap();
     let description = proof.entry.description().as_str();
-    assert!(description.chars().count() > 512);
+    assert!(description.len() <= oxsum_core::GATEWAY_SETTLEMENT_JSON_BYTES);
     assert!(oxsum_core::SettlementRecord::parse(description).is_some());
     assert!(
         oxsum_core::verify_bundle(
@@ -780,7 +513,7 @@ async fn a_quota_funded_cache_hit_commits_complete_evidence() {
         oxsum_verify::verify_charge(description),
         oxsum_verify::ChargeCheck::Recomputed
     );
-    assert_eq!(world.script.seen().len(), 1);
+    assert_eq!(world.script.seen().len(), 2);
     assert_eq!(wallet.available().await.unwrap(), before);
     assert_eq!(wallet.reserved().await.unwrap(), 0);
     assert_eq!(
@@ -789,7 +522,7 @@ async fn a_quota_funded_cache_hit_commits_complete_evidence() {
             .unwrap()
             .unwrap()
             .consumed_minor,
-        15
+        24
     );
     let usage: (i64, String) = sqlx::query_as(
         "SELECT charged_minor,cost_basis FROM oxsum.usage_records WHERE request_id=$1",
@@ -798,7 +531,7 @@ async fn a_quota_funded_cache_hit_commits_complete_evidence() {
     .fetch_one(&world.pool)
     .await
     .unwrap();
-    assert_eq!(usage, (3, "cache_reuse".into()));
+    assert_eq!(usage, (12, "missing".into()));
     let watches: i64 =
         sqlx::query_scalar("SELECT count(*) FROM oxsum.open_holds WHERE tenant_id=$1")
             .bind(&world.tenant_id)
@@ -808,184 +541,48 @@ async fn a_quota_funded_cache_hit_commits_complete_evidence() {
     assert_eq!(watches, 0);
 }
 
-/// The v2 digest binds the complete request body: case, whitespace, tools and
-/// generation parameters are all part of the question.
 #[tokio::test]
-async fn the_complete_request_body_is_the_cache_key() {
+async fn current_guardrails_recheck_repeated_requests_and_answers() {
     let world = world!();
     world.semantic_cache(json!({"enabled": true})).await;
-    let ask_with = |text: &str, temperature: i64, tools: bool| {
-        let mut body = json!({
-            "model": world.model,
-            "temperature": temperature,
-            "messages": [{"role": "user", "content": text}],
-        });
-        if tools {
-            body["tools"] = json!([{
-                "type": "function",
-                "function": {"name": "lookup", "parameters": {"type": "object"}},
-            }]);
-        }
-        body
-    };
-    chat(&world.app, &world.key, ask_with("hello?", 0, false)).await;
-    let _ = row_within(&world.pool, &world.organization_id).await;
-
-    let (_, headers, _) = chat(&world.app, &world.key, ask_with("  HELLO?  ", 0, false)).await;
-    assert!(
-        headers.get("x-oxsum-cache").is_none(),
-        "text is exact in v2"
-    );
-
-    let (_, headers, _) = chat(&world.app, &world.key, ask_with("hello?", 1, false)).await;
-    assert!(
-        headers.get("x-oxsum-cache").is_none(),
-        "a different generation parameter is a different question"
-    );
-
-    cached_request(&world, "/v1/chat/completions", ask_with("hello?", 0, true)).await;
-
-    assert_eq!(world.script.seen().len(), 4);
-    // An exact repeat of the last body hits the row that body wrote.
-    let (_, headers, _) = chat(&world.app, &world.key, ask_with("hello?", 0, true)).await;
-    assert_eq!(
-        headers.get("x-oxsum-cache").and_then(|v| v.to_str().ok()),
-        Some("hit")
-    );
-    assert_eq!(world.script.seen().len(), 4);
-}
-
-#[tokio::test]
-async fn chat_and_responses_cannot_share_even_identical_forwarded_bodies() {
-    let world = world!();
-    world.semantic_cache(json!({"enabled": true})).await;
-    let body = json!({
-        "model": world.model,
-        "messages": [{"role": "user", "content": "hello"}],
-        "input": "hello",
-        "max_tokens": 8,
-        "max_output_tokens": 8,
-    });
-    let chat_body = cached_request(&world, "/v1/chat/completions", body.clone()).await;
-    assert_eq!(chat_body["object"], "chat.completion");
-    let response_body = cached_request(&world, "/v1/responses", body.clone()).await;
-    assert_eq!(response_body["object"], "response");
-    let seen = world.script.seen();
-    assert_eq!(seen.len(), 2);
-    assert_eq!(seen[0], seen[1], "the endpoint is the distinguishing input");
-    for (path, expected) in [
-        ("/v1/chat/completions", "chat.completion"),
-        ("/v1/responses", "response"),
-    ] {
-        let (status, headers, answer) = gateway(&world.app, &world.key, path, body.clone()).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(headers["x-oxsum-cache"], "hit");
-        assert_eq!(answer["object"], expected);
+    let body = ask(&world.model, "hello");
+    fresh_request(&world, "/v1/chat/completions", body.clone()).await;
+    let before = world.wallet().await.available().await.unwrap();
+    for pattern in ["the cached answer", "hello"] {
+        let policy = format!("guard-{}", world.channel);
+        let (status, response) = call(
+            &world.app,
+            "PUT",
+            &format!("/api/v1/admin/guardrail-policies/{policy}"),
+            Some(json!({"kind": "keyword", "config": {"patterns": [{"re": pattern, "action": "block"}]}})),
+            Some(OPERATOR_TOKEN),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        let (status, response) = call(
+            &world.app,
+            "PUT",
+            &format!("/api/v1/admin/guardrail-bindings/channel/{}", world.channel),
+            Some(json!({"policies": [policy]})),
+            Some(OPERATOR_TOKEN),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        let (status, _, response) = chat(&world.app, &world.key, body.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{response}");
+        assert_eq!(world.script.seen().len(), 2);
+        assert_eq!(world.wallet().await.available().await.unwrap(), before);
     }
-    assert_eq!(world.script.seen().len(), 2);
 }
 
 #[tokio::test]
-async fn credential_changes_invalidate_cache_and_disabling_the_pool_stops_hits() {
-    let world = world!();
-    world.semantic_cache(json!({"enabled": true})).await;
-    let db = Db::from_pool(world.pool.clone());
-    let secret = oxsum_core::SecretKey::from_bytes([7; 32]);
-    let original = db
-        .channel_credentials(&world.channel)
-        .await
-        .unwrap()
-        .unwrap()[0]
-        .credential_id;
-    let body = ask(&world.model, "credential context");
-    cached_request(&world, "/v1/chat/completions", body.clone()).await;
-    let added = db
-        .add_credential(&world.channel, "replacement-upstream-secret", &secret)
-        .await
-        .unwrap();
-    cached_request(&world, "/v1/chat/completions", body.clone()).await;
-    db.set_credential_status(&world.channel, original, "disabled")
-        .await
-        .unwrap();
-    cached_request(&world, "/v1/chat/completions", body.clone()).await;
-    db.drop_credential(&world.channel, original).await.unwrap();
-    cached_request(&world, "/v1/chat/completions", body.clone()).await;
-    assert_eq!(world.script.seen().len(), 4);
-    let balance = world.wallet().await.available().await.unwrap();
-    db.set_credential_status(&world.channel, added.credential_id, "disabled")
-        .await
-        .unwrap();
-    let (status, headers, _) = chat(&world.app, &world.key, body).await;
-    assert_eq!(status, StatusCode::BAD_GATEWAY);
-    assert!(headers.get("x-oxsum-cache").is_none());
-    assert_eq!(world.script.seen().len(), 4);
-    assert_eq!(world.wallet().await.available().await.unwrap(), balance);
-}
-
-#[tokio::test]
-async fn fallback_target_and_route_changes_invalidate_a_primary_answer() {
-    let world = world!();
-    world.semantic_cache(json!({"enabled": true})).await;
-    let db = Db::from_pool(world.pool.clone());
-    let secret = oxsum_core::SecretKey::from_bytes([7; 32]);
-    let fallback = format!("{}-fallback", world.channel);
-    db.set_channel_pool_policy(
-        &fallback,
-        &world.base_url,
-        Some(&["fallback-secret".to_owned()]),
-        "openai",
-        &secret,
-        Some(&oxsum_core::ProviderDestinationPolicy {
-            network: oxsum_core::ProviderNetwork::Internal,
-            allowed_ips: vec![std::net::Ipv4Addr::LOCALHOST.into()],
-        }),
-    )
-    .await
-    .unwrap();
-    let targets = [format!("{}-a", world.model), format!("{}-b", world.model)];
-    let alias = format!("{}-alias", world.model);
-    let price: oxsum_core::Price = serde_json::from_value(json!({
-        "inputPricePerMillion": 1_000_000,
-        "outputPricePerMillion": 1_000_000,
-        "maxOutputTokens": 1000,
-    }))
-    .unwrap();
-    for target in &targets {
-        db.append_price(&fallback, target, price.clone(), 100)
-            .await
-            .unwrap();
-    }
-    db.create_alias(&fallback, &alias, &targets[0])
-        .await
-        .unwrap();
-    db.set_fallbacks(&world.model, std::slice::from_ref(&alias))
-        .await
-        .unwrap();
-    let body = ask(&world.model, "fallback config");
-    cached_request(&world, "/v1/chat/completions", body.clone()).await;
-    db.delete_alias(&fallback, &alias).await.unwrap();
-    db.create_alias(&fallback, &alias, &targets[1])
-        .await
-        .unwrap();
-    cached_request(&world, "/v1/chat/completions", body.clone()).await;
-    db.append_price(&fallback, &targets[1], price, 101)
-        .await
-        .unwrap();
-    cached_request(&world, "/v1/chat/completions", body.clone()).await;
-    let (status, headers, _) = chat(&world.app, &world.key, body).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(headers["x-oxsum-cache"], "hit");
-    assert_eq!(world.script.seen().len(), 3);
-}
-
-#[tokio::test]
-async fn a_changed_permission_snapshot_misses_and_revocation_refuses_a_cached_ask() {
+async fn permission_changes_apply_to_identical_repeated_requests() {
     let world = world!();
     world.semantic_cache(json!({"enabled": true})).await;
     let db = Db::from_pool(world.pool.clone());
     let (org, key) = db.authenticate(&world.key).await.unwrap().unwrap();
     let body = ask(&world.model, "permission snapshot");
-    cached_request(&world, "/v1/chat/completions", body.clone()).await;
+    fresh_request(&world, "/v1/chat/completions", body.clone()).await;
     db.update_key_constraints(
         org.id,
         key.key_id,
@@ -998,7 +595,7 @@ async fn a_changed_permission_snapshot_misses_and_revocation_refuses_a_cached_as
     .await
     .unwrap()
     .unwrap();
-    cached_request(&world, "/v1/chat/completions", body.clone()).await;
+    fresh_request(&world, "/v1/chat/completions", body.clone()).await;
     db.update_key_constraints(
         org.id,
         key.key_id,
@@ -1019,133 +616,48 @@ async fn a_changed_permission_snapshot_misses_and_revocation_refuses_a_cached_as
     assert_eq!(world.wallet().await.available().await.unwrap(), balance);
 }
 
-/// A channel that never opted in caches nothing: two identical asks both go
-/// upstream, no marker rides the answer, and no row is written.
 #[tokio::test]
-async fn a_channel_without_the_policy_never_caches() {
-    let world = world!();
-    for _ in 0..2 {
-        let (status, headers, body) =
-            chat(&world.app, &world.key, ask(&world.model, "hello?")).await;
-        assert_eq!(status, StatusCode::OK, "the call failed: {body}");
-        assert!(headers.get("x-oxsum-cache").is_none());
-    }
-    assert_eq!(world.script.seen().len(), 2, "every ask went upstream");
-    let rows: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM oxsum.cached_responses WHERE organization_id = $1",
-    )
-    .bind(uuid::Uuid::parse_str(&world.organization_id).unwrap())
-    .fetch_one(&world.pool)
-    .await
-    .expect("the count reads");
-    assert_eq!(rows, 0, "nothing was cached");
-}
-
-/// A channel that disables the policy stops hitting: the row stays — an admin
-/// flipping the switch off is not a purge — but the second ask goes upstream
-/// like the first did.
-#[tokio::test]
-async fn disabling_the_policy_stops_the_hits() {
+async fn credential_revocation_stops_identical_repeated_requests() {
     let world = world!();
     world.semantic_cache(json!({"enabled": true})).await;
-    chat(&world.app, &world.key, ask(&world.model, "hello?")).await;
-    let _ = row_within(&world.pool, &world.organization_id).await;
-
-    world.semantic_cache(json!({"enabled": false})).await;
-    let (status, headers, body) = chat(&world.app, &world.key, ask(&world.model, "hello?")).await;
-    assert_eq!(status, StatusCode::OK, "the call failed: {body}");
+    let db = Db::from_pool(world.pool.clone());
+    let secret = oxsum_core::SecretKey::from_bytes([7; 32]);
+    let original = db
+        .channel_credentials(&world.channel)
+        .await
+        .unwrap()
+        .unwrap()[0]
+        .credential_id;
+    let body = ask(&world.model, "credential context");
+    fresh_request(&world, "/v1/chat/completions", body.clone()).await;
+    let added = db
+        .add_credential(&world.channel, "replacement-upstream-secret", &secret)
+        .await
+        .unwrap();
+    fresh_request(&world, "/v1/chat/completions", body.clone()).await;
+    db.set_credential_status(&world.channel, original, "disabled")
+        .await
+        .unwrap();
+    fresh_request(&world, "/v1/chat/completions", body.clone()).await;
+    db.drop_credential(&world.channel, original).await.unwrap();
+    fresh_request(&world, "/v1/chat/completions", body.clone()).await;
+    assert_eq!(world.script.seen().len(), 4);
+    let balance = world.wallet().await.available().await.unwrap();
+    db.set_credential_status(&world.channel, added.credential_id, "disabled")
+        .await
+        .unwrap();
+    let (status, headers, _) = chat(&world.app, &world.key, body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(headers.get("x-oxsum-cache").is_none());
-    assert_eq!(world.script.seen().len(), 2, "a disabled cache is a miss");
+    assert_eq!(world.script.seen().len(), 4);
+    assert_eq!(world.wallet().await.available().await.unwrap(), balance);
 }
 
-/// A TTL-bound row serves hits inside its window and is gone past it: the
-/// third ask, after the row's second has elapsed, reaches upstream again.
 #[tokio::test]
-async fn a_row_older_than_its_ttl_is_a_miss() {
-    let world = world!();
-    world
-        .semantic_cache(json!({"enabled": true, "ttlSeconds": 1}))
-        .await;
-    chat(&world.app, &world.key, ask(&world.model, "hello?")).await;
-    let _ = row_within(&world.pool, &world.organization_id).await;
-
-    // Inside the window the repeat hits; past it, the row is deleted on the
-    // way out and the ask goes upstream fresh.
-    let (_, headers, _) = chat(&world.app, &world.key, ask(&world.model, "hello?")).await;
-    assert_eq!(
-        headers.get("x-oxsum-cache").and_then(|v| v.to_str().ok()),
-        Some("hit")
-    );
-    tokio::time::sleep(Duration::from_millis(1100)).await;
-    let (_, headers, _) = chat(&world.app, &world.key, ask(&world.model, "hello?")).await;
-    assert!(
-        headers.get("x-oxsum-cache").is_none(),
-        "an expired row cannot serve"
-    );
-    assert_eq!(world.script.seen().len(), 2);
-}
-
-/// `excludeSystem` is accepted for compatibility but ignored: the complete
-/// request is the key, so the system preamble always participates.
-#[tokio::test]
-async fn exclude_system_is_accepted_but_ignored() {
-    let world = world!();
-    world
-        .semantic_cache(json!({"enabled": true, "excludeSystem": true}))
-        .await;
-    chat(
-        &world.app,
-        &world.key,
-        json!({"model": world.model, "messages": [
-            {"role": "system", "content": "be terse"},
-            {"role": "user", "content": "hello?"},
-        ]}),
-    )
-    .await;
-    let _ = row_within(&world.pool, &world.organization_id).await;
-
-    let (_, headers, _) = chat(
-        &world.app,
-        &world.key,
-        json!({"model": world.model, "messages": [
-            {"role": "system", "content": "be verbose instead"},
-            {"role": "user", "content": "hello?"},
-        ]}),
-    )
-    .await;
-    assert!(
-        headers.get("x-oxsum-cache").is_none(),
-        "a different preamble is a different question even under excludeSystem"
-    );
-    assert_eq!(world.script.seen().len(), 2);
-    let _ = row_within(&world.pool, &world.organization_id).await;
-
-    // The exact original body still hits the row it wrote.
-    let (_, headers, _) = chat(
-        &world.app,
-        &world.key,
-        json!({"model": world.model, "messages": [
-            {"role": "system", "content": "be terse"},
-            {"role": "user", "content": "hello?"},
-        ]}),
-    )
-    .await;
-    assert_eq!(
-        headers.get("x-oxsum-cache").and_then(|v| v.to_str().ok()),
-        Some("hit"),
-        "an exact repeat hits"
-    );
-    assert_eq!(world.script.seen().len(), 2);
-}
-
-/// The org boundary is the privacy rule: a second organization's identical
-/// ask on the same channel is a miss, never the first's answer.
-#[tokio::test]
-async fn a_hit_never_crosses_organizations() {
+async fn identical_requests_keep_separate_customer_charges() {
     let world = world!();
     world.semantic_cache(json!({"enabled": true})).await;
     chat(&world.app, &world.key, ask(&world.model, "hello?")).await;
-    let _ = row_within(&world.pool, &world.organization_id).await;
 
     // A second organization on the same deployment, funded and keyed.
     let (registration, other_key) = register(&world.app).await;
@@ -1158,11 +670,6 @@ async fn a_hit_never_crosses_organizations() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "the other top-up failed: {body}");
-    let other_org = registration["organization"]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-
     let (status, headers, body) = chat(&world.app, &other_key, ask(&world.model, "hello?")).await;
     assert_eq!(
         status,
@@ -1174,164 +681,71 @@ async fn a_hit_never_crosses_organizations() {
         "one organization's answer never serves another's"
     );
     assert_eq!(world.script.seen().len(), 2, "the second org went upstream");
-    // And its answer was cached under its own org, so the same ask from it hits.
-    let _ = row_within(&world.pool, &other_org).await;
-    let (_, headers, _) = chat(&world.app, &other_key, ask(&world.model, "hello?")).await;
+    let tenant = registration["organization"]["tenantId"].as_str().unwrap();
+    let wallet = world.tenants.get(tenant).await.unwrap();
+    assert_eq!(wallet.available().await.unwrap(), 100_000_000 - 12);
     assert_eq!(
-        headers.get("x-oxsum-cache").and_then(|v| v.to_str().ok()),
-        Some("hit"),
-        "the other org's own repeat hits its own row"
+        world.wallet().await.available().await.unwrap(),
+        100_000_000 - 12
     );
-}
-
-/// A streamed ask never reads or writes the store: the cache holds whole
-/// bodies, and an SSE client cannot be handed one.
-#[tokio::test]
-async fn a_stream_is_never_cached() {
-    let world = world!();
-    world.semantic_cache(json!({"enabled": true})).await;
-    for _ in 0..2 {
-        let (status, _, body) = chat(
-            &world.app,
-            &world.key,
-            json!({"model": world.model, "stream": true,
-                   "messages": [{"role": "user", "content": "hello?"}]}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "the stream failed: {body}");
-    }
-    assert_eq!(world.script.seen().len(), 2, "every stream went upstream");
-    let rows: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM oxsum.cached_responses WHERE organization_id = $1",
-    )
-    .bind(uuid::Uuid::parse_str(&world.organization_id).unwrap())
-    .fetch_one(&world.pool)
-    .await
-    .expect("the count reads");
-    assert_eq!(rows, 0, "a streamed answer is not stored");
+    assert_eq!(wallet.reserved().await.unwrap(), 0);
 }
 
 #[tokio::test]
-async fn cached_response_does_not_cross_sibling_keys_or_legacy_digests() {
+async fn only_explicit_idempotency_reuses_a_completed_turn() {
     let world = world!();
-    world.semantic_cache(json!({"enabled": true})).await;
-    let (status, _, _) = chat(&world.app, &world.key, ask(&world.model, "private answer")).await;
-    assert_eq!(status, StatusCode::OK);
-    let _ = row_within(&world.pool, &world.organization_id).await;
-    let db = Db::from_pool(world.pool.clone());
-    let sibling = db
-        .create_key(
-            world.organization_id.parse().unwrap(),
-            None,
-            None,
-            None,
-            Default::default(),
-        )
-        .await
-        .unwrap();
-    let (status, headers, _) = chat(
+    world.semantic_cache(json!({"enabled":true})).await;
+    let body = ask(&world.model, "exact replay");
+    let (status, first_headers, first) = gateway_with_headers(
         &world.app,
-        &sibling.secret,
-        ask(&world.model, "private answer"),
+        &world.key,
+        "/v1/chat/completions",
+        body.clone(),
+        &[("idempotency-key", "one-turn")],
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert!(headers.get("x-oxsum-cache").is_none());
-    assert_eq!(world.script.seen().len(), 2);
-    let (_, headers, _) = chat(&world.app, &world.key, ask(&world.model, "private answer")).await;
-    assert_eq!(headers["x-oxsum-cache"], "hit");
-    // A pre-upgrade row was keyed by an old normalized-prompt digest. The
-    // upgrade deletes those rows; even an old-format value inserted by hand
-    // can never match a v2 keyed digest.
-    let legacy = "0".repeat(64);
-    sqlx::query("UPDATE oxsum.cached_responses SET prompt_digest=$2 WHERE cache_id=(SELECT cache_id FROM oxsum.cached_responses WHERE organization_id=$1 LIMIT 1)")
-        .bind(world.organization_id.parse::<uuid::Uuid>().unwrap()).bind(legacy).execute(&world.pool).await.unwrap();
-    let (status, headers, _) =
-        chat(&world.app, &world.key, ask(&world.model, "legacy answer")).await;
+    let (status, headers, replay) = gateway_with_headers(
+        &world.app,
+        &world.key,
+        "/v1/chat/completions",
+        body,
+        &[("idempotency-key", "one-turn")],
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
-    assert!(headers.get("x-oxsum-cache").is_none());
-    assert_eq!(world.script.seen().len(), 3);
+    assert_eq!(replay, first);
+    assert_eq!(
+        headers["x-oxsum-request-id"],
+        first_headers["x-oxsum-request-id"]
+    );
+    assert_eq!(headers["idempotent-replayed"], "true");
+    assert_eq!(world.script.seen().len(), 1);
+    assert_eq!(
+        world.wallet().await.available().await.unwrap(),
+        100_000_000 - 12
+    );
+    assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }
 
 #[tokio::test]
-async fn explicit_legacy_policy_acceptance_preserves_existing_cache_hit() {
-    let url = oxsum_testkit::suite_url!().expect("policy cache acceptance requires PostgreSQL");
-    let world = build_world(&url).await;
+async fn repeated_native_surfaces_keep_separate_usage_evidence() {
+    let world = world!();
     world.semantic_cache(json!({"enabled":true})).await;
-    assert_eq!(
-        chat(&world.app, &world.key, ask(&world.model, "policy cache"))
-            .await
-            .0,
-        StatusCode::OK
-    );
-    let _ = row_within(&world.pool, &world.organization_id).await;
-    let db = Db::from_pool(world.pool.clone());
-    let org = uuid::Uuid::parse_str(&world.organization_id).unwrap();
-    let email:String=sqlx::query_scalar("SELECT u.email FROM oxsum.users u JOIN oxsum.memberships m USING(user_id) WHERE m.organization_id=$1 AND m.role='owner'").bind(org).fetch_one(&world.pool).await.unwrap();
-    let staff = db
-        .register(oxsum_core::NewUser {
-            email: format!("policy-staff-{}@example.com", uuid::Uuid::new_v4()),
-            password: "policy cache staff password".into(),
-            organization_name: None,
-        })
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO oxsum.business_staff(business_id,user_id,role) SELECT business_id,$1,'owner' FROM oxsum.businesses WHERE singleton").bind(staff.user.id).execute(&world.pool).await.unwrap();
-    sqlx::query("UPDATE oxsum.businesses SET initialized_at=now() WHERE singleton")
-        .execute(&world.pool)
-        .await
-        .unwrap();
-    let owner = db
-        .login(&staff.user.email, "policy cache staff password")
-        .await
-        .unwrap()
-        .into_session();
-    db.switch_session_context(
-        &owner.token,
-        &oxsum_core::SessionContextRequest {
-            idempotency_key: "staff-context".into(),
-            context: oxsum_core::SessionContext::Business,
-            organization_id: None,
-        },
-    )
-    .await
-    .unwrap();
-    let policy = db
-        .publish_billing_policy(
-            &owner.token,
-            &oxsum_core::BillingPolicyPublish {
-                idempotency_key: "legacy-cache".into(),
-                expected_version: 0,
-                implementation: "legacy-estimation-v1".into(),
-                evidence_window_secs: 900,
-                reason: "Explicit unchanged legacy offer".into(),
-            },
+    for _ in 0..2 {
+        fresh_request(
+            &world,
+            "/v1/chat/completions",
+            ask(&world.model, "same text"),
         )
-        .await
-        .unwrap();
-    let customer = db
-        .login(&email, "correct horse battery")
-        .await
-        .unwrap()
-        .into_session();
-    db.accept_billing_policy(
-        &customer.token,
-        &oxsum_core::BillingPolicyAccept {
-            expected_organization_id: org,
-            idempotency_key: "accept-cache".into(),
-            version: policy.version,
-            digest: policy.digest,
-            expected_acceptance_id: None,
-        },
-    )
-    .await
-    .unwrap();
-    let (status, headers, body) =
-        chat(&world.app, &world.key, ask(&world.model, "policy cache")).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(
-        headers.get("x-oxsum-cache").and_then(|v| v.to_str().ok()),
-        Some("hit")
-    );
-    assert_eq!(world.script.seen().len(), 1);
+        .await;
+        fresh_request(
+            &world,
+            "/v1/responses",
+            json!({"model":world.model,"input":"same text","max_output_tokens":32}),
+        )
+        .await;
+    }
+    assert_eq!(world.script.seen().len(), 4);
+    assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }

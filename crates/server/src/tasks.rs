@@ -22,7 +22,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router, middleware};
 use oxsum_core::{
     ActingKey, NewTask, Organization, Task, TaskKind, TaskOutcome, TaskState,
-    credential_fingerprint, hold_description, route_order_stats,
+    credential_fingerprint, hold_description,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -273,13 +273,7 @@ async fn submit_inner(
             });
         }
     }
-    // The routing window applies to the task pick the same as the chat pick
-    // (issue #499): a slow or erroring channel sheds weight for the submission.
-    let ordered = route_order_stats(
-        servings,
-        rand::random::<f64>(),
-        Some(state.db.route_stats()),
-    );
+    let ordered = oxsum_core::route_order(servings, rand::random::<f64>());
     let primary = ordered
         .first()
         .ok_or_else(|| GatewayError::model_not_served(model))?;

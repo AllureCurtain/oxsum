@@ -1,22 +1,7 @@
-//! Relaying an upstream stream, and settling the turn however it ends.
-//!
-//! Three ways a turn ends, and all three settle:
-//!
-//! - Upstream finishes. The usage it reported is the charge, or the degraded settle when it
-//!   reported none — the locally-estimated input only (issue #230).
-//! - Upstream fails mid-stream. What was forwarded is estimated on the cancelled side; the rest
-//!   is not charged.
-//! - The client goes away. hyper drops the response body, which drops the generator below, which
-//!   drops the upstream response — reqwest's only way to cancel a call — and the turn settles from
-//!   what had been forwarded, as `client_cancelled`, or as the finished turn it already was when the
-//!   client left after upstream had ended.
-//!
-//! The last one is why the turn owns its settlement instead of the handler doing it: a dropped
-//! future runs no code after the drop point, so the promise to settle travels with the data. It is
-//! also why the settlement outlives the response body: the plan is only given up once an entry has
-//! been attempted, so a client that disconnects *during* the append is settled by the drop instead
-//! of leaving its hold outstanding. An OpenAI SDK client does exactly that, closing the connection as
-//! soon as it reads the terminator.
+//! Durable financial closure for client-protocol usage observed by ExtProc.
+//! Reported usage is the only billable source. Missing usage refunds the Hold;
+//! accepted provider policies use their durable recovery protocol. Cancellation
+//! keeps the settlement owner alive independently of the client connection.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -25,7 +10,7 @@ use axum::http::StatusCode;
 use oxsum_core::{
     Attribution, CountsProvenance, Db, PresentedMandate, Price, Serving, Settlement,
     SettlementKind, SettlementMandate, Tenants, UsageAdapter, UsageRecord, UsageRow, Wallet,
-    WalletError, estimate_tokens, settlement_key_for,
+    WalletError, settlement_key_for,
 };
 use serde_json::Value;
 use tokio::sync::broadcast;
@@ -33,12 +18,8 @@ use tokio::sync::broadcast;
 use crate::billing::BillingEvent;
 use crate::metrics::Metrics;
 
-/// How much forwarded text is kept for the local estimate.
-///
-/// A turn that streams longer than this is estimated from its first 256 KiB. That undercounts the
-/// output, and an undercount is the platform's cost rather than the user's (product.md): the
-/// alternative is holding a whole completion in memory to price it.
-const ESTIMATE_WINDOW: usize = 256 * 1024;
+/// Bound retained response text for guardrails and progress; never used for charging.
+const TEXT_WINDOW: usize = 256 * 1024;
 
 /// A progress event goes out at most every this many forwarded answer characters.
 ///
@@ -54,21 +35,6 @@ pub enum Charge {
     /// Upstream's own counts, normalized. Boxed: the record is wide and the other
     /// variants carry nothing.
     Usage(Box<UsageRecord>),
-    /// A cached answer the store served (issue #497): the original turn's usage,
-    /// repriced at the cache-read rate the hit deserves — every input token is a
-    /// cached token, which is what "reused the answer" means to the price book —
-    /// plus the entry id the answer was first produced under, so the v10
-    /// settlement's `cache` block can name it.
-    Cached {
-        /// The original turn's usage, folded so the whole input counts as read.
-        usage: Box<UsageRecord>,
-        /// The ledger entry the answer was first produced under.
-        source_entry_id: uuid::Uuid,
-    },
-    /// A local estimate — under kind `estimated` the input side only (the
-    /// degraded policy, issue #230); under `client_cancelled` the input plus
-    /// the forwarded prefix.
-    Estimated,
 }
 
 /// One frozen turn, and the promise to settle it.
@@ -81,7 +47,7 @@ pub struct Turn {
     heartbeat: Option<tokio::task::JoinHandle<()>>,
 }
 
-/// Everything a settlement needs, including the text the estimate is computed from.
+/// Pinned settlement terms and bounded text for response guardrails.
 struct Plan {
     tenants: Tenants,
     wallet: Arc<Wallet>,
@@ -143,15 +109,11 @@ struct Plan {
     mandate: Option<PresentedMandate>,
     /// The caller's attribution on the turn, merged into the settled usage record.
     attribution: Attribution,
-    /// The protocol adapter that reads this channel's usage reports.
+    /// The adapter that reads the client-facing protocol usage reports.
     adapter: &'static dyn UsageAdapter,
-    /// The input texts, for the estimate.
+    /// The input texts, for guardrail evaluation.
     texts: Vec<String>,
-    /// The request's exact input count when the caller sent token arrays —
-    /// an embeddings `input` of ids has no text to estimate over, so the
-    /// estimate is the count itself (issue #170).
-    counted_input: Option<i64>,
-    /// What upstream said and what it emitted, for the estimate.
+    /// Reported usage and bounded answer text for guardrails and progress.
     frames: Frames,
     /// How many forwarded answer characters the last progress event covered: a new one
     /// goes out every [`PROGRESS_EVERY_CHARS`].
@@ -159,10 +121,8 @@ struct Plan {
     /// Set once upstream has ended and only the local write is left. A client that goes away then
     /// has not cut the turn short: the turn is billed as the finished turn it is.
     finished: bool,
-    /// How many upstream calls the turn made under the one hold (issue #168):
-    /// above 1 means it failed over between channels, or waited out a bounded
-    /// `Retry-After` on a lone channel's 429. Written into the settlement
-    /// description and the usage row.
+    /// Observed supplier attempts, written into settlement and usage evidence.
+    /// The active data plane permits at most one paid dispatch per request.
     upstream_attempts: i64,
     /// The guardrail verdicts the turn's pipeline produced (issue #502):
     /// pre_call flags collected before the hold, post_call flags and a
@@ -219,7 +179,6 @@ struct Plan {
     /// operation never bound.
     winning_attempt: Option<uuid::Uuid>,
     provider_reported: bool,
-    reported_only: bool,
     provider_stream: bool,
     provider_terminal: Option<&'static str>,
     observed: oxsum_core::usage_recovery::ObservedTextUsage,
@@ -261,7 +220,7 @@ pub(crate) struct SalePricing {
 struct Frames {
     /// Bytes of the frame currently being assembled. A frame can be split across chunks.
     buffer: Vec<u8>,
-    /// The answer text forwarded so far, for the estimate, capped at [`ESTIMATE_WINDOW`].
+    /// The answer text forwarded so far, for the estimate, capped at [`TEXT_WINDOW`].
     output: String,
     /// Upstream's report, once a chunk carried a usable one.
     usage: Option<UsageRecord>,
@@ -325,9 +284,9 @@ impl Frames {
         terminated
     }
 
-    /// Keeps answer text for the estimate, up to the window.
+    /// Keeps answer text for guardrails, up to the window.
     fn push_text(&mut self, text: &str) {
-        if text.is_empty() || self.output.len() + text.len() > ESTIMATE_WINDOW {
+        if text.is_empty() || self.output.len() + text.len() > TEXT_WINDOW {
             return;
         }
         self.output.push_str(text);
@@ -404,7 +363,6 @@ impl Turn {
                 attribution,
                 adapter,
                 texts,
-                counted_input: None,
                 frames: Frames::default(),
                 finished: false,
                 progress_chars: 0,
@@ -417,7 +375,6 @@ impl Turn {
                 operation,
                 winning_attempt: None,
                 provider_reported: false,
-                reported_only: false,
                 provider_stream: false,
                 provider_terminal: None,
                 observed: Default::default(),
@@ -475,13 +432,6 @@ impl Turn {
         }
     }
 
-    /// Select the winning supplier's usage parser before consuming response bytes.
-    pub(crate) fn note_adapter(&mut self, adapter: &'static dyn UsageAdapter) {
-        if let Some(plan) = self.plan.as_mut() {
-            plan.adapter = adapter;
-        }
-    }
-
     /// How many upstream calls the turn made, recorded on the settlement
     /// description and the usage row.
     pub fn note_attempts(&mut self, attempts: i64) {
@@ -500,20 +450,14 @@ impl Turn {
         }
     }
 
-    /// The operation this turn serves, when admission wrote one — the relay
-    /// reads the lease owner off it for the attempt rows it records.
+    /// The operation and lease owner bound by admission before dispatch.
     pub(crate) fn operation(&self) -> Option<&OperationContext> {
         self.plan.as_ref().and_then(|plan| plan.operation.as_ref())
     }
 
-    /// The operation's heartbeat while this turn streams (issue #601): the
-    /// lease stays alive so a long answer never reads as a crashed worker to
-    /// the sweeper. Spawned by [`stream`], stopped by `settle_operation`'s
-    /// terminal CAS or a lost lease — a `false` heartbeat is the loop's own
-    /// exit — or aborted in `Drop`/`settle` when the plan is given up. A
-    /// failed heartbeat is logged, never fatal: the turn's billing is the
-    /// ledger's, not the row's.
-    /// Select the admission-bound policy before dispatch; cancellation uses the same path.
+    /// Select the admission-bound recovery policy before dispatch and keep its
+    /// operation lease alive while the proxy streams. Cancellation retains the
+    /// same pinned policy and durable usage observations.
     pub(crate) fn enable_provider_recovery(&mut self, stream: bool) {
         if let Some(plan) = self.plan.as_mut() {
             plan.provider_reported = true;
@@ -527,6 +471,23 @@ impl Turn {
             plan.observed = oxsum_core::usage_recovery::ObservedTextUsage::parse(value);
         }
     }
+    /// Bind the client-visible completion identity to its attributed attempt.
+    pub(crate) async fn note_completion_identity(&self, value: &Value) -> Result<(), WalletError> {
+        if let Some(plan) = &self.plan
+            && let Some(attempt) = plan.winning_attempt
+            && let Some(id) = value.get("id").and_then(Value::as_str).filter(|id| {
+                !id.is_empty()
+                    && id.len() <= 200
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            })
+        {
+            plan.db.note_attempt_external(attempt, id).await?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn start_heartbeat(&mut self) {
         if self.heartbeat.is_some() {
             return;
@@ -563,10 +524,6 @@ impl Turn {
         }));
     }
 
-    pub(crate) fn is_provider_stream(&self) -> bool {
-        self.plan.as_ref().is_some_and(|plan| plan.provider_stream)
-    }
-
     pub(crate) fn provider_terminal(&mut self, terminal: &'static str) {
         if let Some(plan) = self.plan.as_mut() {
             plan.provider_terminal = Some(terminal);
@@ -589,16 +546,28 @@ impl Turn {
             .operation
             .as_ref()
             .ok_or_else(|| WalletError::Misconfigured("missing stream operation".into()))?;
-        // Retain the observation in Drop too if this future is cancelled mid-write.
+        let previous = plan.observed.clone();
+        // Retain an in-flight observation for commit-acknowledgement recovery.
         plan.observed = observed.clone();
         crate::baseline::record("checkpoint_begin", &plan.request, None);
-        plan.db
+        if let Err(error) = plan
+            .db
             .checkpoint_recovery_observation(
                 operation.operation_id,
                 &operation.lease_owner,
                 observed,
             )
-            .await?;
+            .await
+        {
+            // A rejected evidence write must not become billable later via
+            // Drop. Preserve the last durable checkpoint unless the new
+            // observation invalidates it: known ambiguity must never restore
+            // previously eligible quantities, even if persistence fails.
+            if observed.invalid.is_empty() {
+                plan.observed = previous;
+            }
+            return Err(error);
+        }
         crate::baseline::record(
             if observed.input.is_some() || observed.output.is_some() {
                 "usage_checkpoint"
@@ -611,24 +580,6 @@ impl Turn {
         Ok(())
     }
 
-    /// Stamps upstream's own request id onto the winning attempt row — the
-    /// chat completion's `id`, when the body carried one (issue #601).
-    /// Best-effort and spawned: a missed stamp is a NULL column, not a failed
-    /// turn.
-    pub(crate) fn note_attempt_external(&self, external_id: String) {
-        let Some(attempt_id) = self.plan.as_ref().and_then(|plan| plan.winning_attempt) else {
-            return;
-        };
-        let Some(db) = self.plan.as_ref().map(|plan| plan.db.clone()) else {
-            return;
-        };
-        tokio::spawn(async move {
-            if let Err(error) = db.note_attempt_external(attempt_id, &external_id).await {
-                tracing::warn!(%error, "stamping the attempt's external id failed");
-            }
-        });
-    }
-
     /// Records a guardrail verdict the turn's pipeline produced (issue #502):
     /// a pre_call flag collected before the hold, or a post_call flag/block
     /// judged on the assembled answer. Each lands in the v11 settlement
@@ -638,16 +589,6 @@ impl Turn {
         if let Some(plan) = self.plan.as_mut() {
             plan.guardrails.push(verdict);
         }
-    }
-
-    /// The streamed post_call (issue #502): judges the accumulated answer
-    /// against this turn's response policies once upstream has ended. Called
-    /// at stream end, before `closing` — the bytes already reached the client,
-    /// so a `Block` cannot un-send them: every verdict here lands in the
-    /// settlement's `guardrail` field, a `blocked` one marked `streamed` so the
-    /// bill says the answer flew before the policy could hold it.
-    pub async fn evaluate_response_guardrails(&mut self) {
-        self.evaluate_guardrails(true).await;
     }
 
     /// Evaluate the assembled answer and return whether a whole response must be withheld.
@@ -702,24 +643,7 @@ impl Turn {
         blocked
     }
 
-    /// The frame that ends this protocol's stream when upstream ended without
-    /// terminating it — `data: [DONE]` for OpenAI, `message_stop` for Anthropic.
-    /// Read before `settle`, which gives the plan up.
-    #[must_use]
-    pub fn closing_frame(&self) -> &'static [u8] {
-        self.plan
-            .as_ref()
-            .map_or(b"data: [DONE]\n\n", |plan| plan.adapter.closing_frame())
-    }
-
-    /// Require reported usage for the direct data plane; unknown usage is waived.
-    pub(crate) fn require_reported_usage(&mut self) {
-        if let Some(plan) = self.plan.as_mut() {
-            plan.reported_only = true;
-        }
-    }
-
-    /// What this turn is charged for if upstream just ended: its usage, or an estimate.
+    /// The provider report determines the charge; absent usage refunds the reservation.
     #[must_use]
     pub fn closing(&self) -> (SettlementKind, Charge) {
         match self
@@ -728,14 +652,11 @@ impl Turn {
             .and_then(|plan| plan.frames.usage.clone())
         {
             Some(usage) => (SettlementKind::Usage, Charge::Usage(Box::new(usage))),
-            None if self.plan.as_ref().is_some_and(|p| p.reported_only) => {
-                (SettlementKind::UpstreamError, Charge::Nothing)
-            }
-            None => (SettlementKind::Estimated, Charge::Estimated),
+            None => (SettlementKind::UpstreamError, Charge::Nothing),
         }
     }
 
-    /// Adds text to the estimate window, for a body read whole rather than streamed.
+    /// Retains bounded whole-response text for guardrails.
     pub fn note_text(&mut self, text: &str) {
         if let Some(plan) = self.plan.as_mut() {
             plan.frames.push_text(text);
@@ -755,14 +676,6 @@ impl Turn {
                 request_id: plan.request.clone(),
                 output_chars,
             });
-        }
-    }
-
-    /// The exact input count a token-array request already carried — the
-    /// estimate for a reportless turn prices it instead of the texts.
-    pub fn note_input_count(&mut self, tokens: Option<i64>) {
-        if let Some(plan) = self.plan.as_mut() {
-            plan.counted_input = tokens;
         }
     }
 
@@ -880,22 +793,16 @@ impl Drop for Turn {
         // does exactly that, closing the moment it reads the terminator — and that turn is billed as
         // the finished turn it is, with upstream's own counts when it reported them.
         let usage = plan.frames.usage.take().map(Box::new);
-        let (kind, charge) = if plan.reported_only && usage.is_none() {
-            (SettlementKind::UpstreamError, Charge::Nothing)
-        } else if plan.finished {
-            match usage {
-                Some(usage) => (SettlementKind::Usage, Charge::Usage(usage)),
-                None => (SettlementKind::Estimated, Charge::Estimated),
-            }
+        let charge = usage.map_or(Charge::Nothing, Charge::Usage);
+        if !plan.finished && plan.provider_stream && plan.provider_terminal.is_none() {
+            plan.provider_terminal = Some("stream_incomplete");
+        }
+        let kind = if !plan.finished {
+            SettlementKind::UpstreamError
+        } else if matches!(charge, Charge::Usage(_)) {
+            SettlementKind::Usage
         } else {
-            // Upstream's counts when it already reported them, and an estimate of what was forwarded
-            // otherwise: the kind says the client left, and it should still not pay for an estimate
-            // when upstream had already counted the turn.
-            let charge = match usage {
-                Some(usage) => Charge::Usage(usage),
-                None => Charge::Estimated,
-            };
-            (SettlementKind::ClientCancelled, charge)
+            SettlementKind::UpstreamError
         };
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
             tracing::error!(request = %plan.request, "no runtime to settle a cancelled turn");
@@ -924,10 +831,10 @@ impl Plan {
             })?;
             let terminal = if let Some(terminal) = self.provider_terminal {
                 terminal
-            } else if matches!(charge, Charge::Nothing) && self.observed.eligible {
-                "withheld"
             } else if kind == SettlementKind::ClientCancelled {
                 "cancelled"
+            } else if matches!(charge, Charge::Nothing) && self.observed.eligible {
+                "withheld"
             } else if self.finished && self.observed.eligible {
                 "answered"
             } else {
@@ -988,21 +895,6 @@ impl Plan {
             }
             return Ok(charged);
         }
-        // Complete reason bytes survive in the usage transaction. The canonical
-        // encoder uses an explicit commitment when inline JSON would be large.
-        // A cache hit's provenance: the source entry id has to outlive the
-        // match that produces `usage` — the `SettlementCache` below borrows
-        // it — so it is named here, on the plan's own stack frame. The flag
-        // also decides the cost basis (issue #604): a cache reuse made no
-        // upstream call, a local estimate priced no upstream report.
-        let charge_cached = matches!(charge, Charge::Cached { .. });
-        let charge_estimated = matches!(charge, Charge::Estimated);
-        let cache_source_id = match &charge {
-            Charge::Cached {
-                source_entry_id, ..
-            } => Some(*source_entry_id),
-            _ => None,
-        };
         // Whether the charge carried something worth recording on the winning
         // attempt (issue #601). Explicit refunds retain provider usage separately
         // below, while the customer receipt records zero-priced usage. Lift
@@ -1023,108 +915,8 @@ impl Plan {
                 };
                 (*usage, counts)
             }
-            Charge::Cached { mut usage, .. } => {
-                // The whole input is a cached read: the answer was produced
-                // once and is being re-served, so the input side prices at
-                // the cache-read rate — or folds into the input rate when the
-                // price book has none, which is the honest "no cache
-                // discount" the same rule gives a provider cache hit.
-                usage.cached_tokens = usage.input_tokens;
-                let counts = CountsProvenance::Provider {
-                    input: usage.input_tokens,
-                    output: usage.output_tokens,
-                };
-                (*usage, counts)
-            }
-            Charge::Estimated => {
-                // A token-array request's input is counted, not estimated; the
-                // count stands in for the text bound (issue #170).
-                let input = match self.counted_input {
-                    Some(count) => count,
-                    None => {
-                        let texts: Vec<&str> = self.texts.iter().map(String::as_str).collect();
-                        estimate_tokens(&texts)
-                    }
-                };
-                // The degraded policy (issue #230): a turn that ends with no
-                // usage report bills only the side it can count — the
-                // locally-estimated input. Output was forwarded but cannot be
-                // counted, and billing it would charge for tokens nobody
-                // counted; an undercount is the platform's cost, an overcount
-                // the user's (product.md). `local_output` stays uncounted:
-                // NULL, not zero.
-                //
-                // A client-cancelled turn is the other doctrine, not this
-                // one: it pays what was delivered, and the forwarded prefix
-                // is countable text, so its estimate stands on both sides.
-                if kind == SettlementKind::ClientCancelled {
-                    let output = estimate_tokens(&[self.frames.output.as_str()]);
-                    (
-                        UsageRecord::tokens(input, output)?,
-                        CountsProvenance::Local {
-                            input,
-                            output: Some(output),
-                        },
-                    )
-                } else {
-                    (
-                        UsageRecord::tokens(input, 0)?,
-                        CountsProvenance::Local {
-                            input,
-                            output: None,
-                        },
-                    )
-                }
-            }
         };
-        // The estimate's own paper trail: how the counts were produced lives
-        // beside them, so a reconciler sees method and scope without
-        // re-deriving it from `kind` (issue #230). Merged, not replaced — an
-        // adapter that did report extras keeps them.
-        if let CountsProvenance::Local { input, output } = counts {
-            let estimation = serde_json::json!({
-                "method": if self.counted_input.is_some() {
-                    "token-array-count"
-                } else {
-                    "tiktoken-o200k"
-                },
-                "scope": if output.is_some() {
-                    "forwarded-prefix"
-                } else {
-                    "input-only"
-                },
-                "reason": "missing-usage-report",
-                "inputTokens": input,
-                "outputTokens": output,
-            });
-            let details = usage
-                .usage_details
-                .get_or_insert_with(|| serde_json::json!({}));
-            if let Some(map) = details.as_object_mut() {
-                map.insert("estimation".to_owned(), estimation);
-            }
-        }
-        // A hit's own paper trail, in the same escape hatch: the usage row
-        // names the ledger entry the answer was produced under, so the admin
-        // surface can tell a re-served answer from a fresh one without
-        // re-parsing the settlement description (issue #497).
-        if let Some(source_entry_id) = cache_source_id {
-            let details = usage
-                .usage_details
-                .get_or_insert_with(|| serde_json::json!({}));
-            if let Some(map) = details.as_object_mut() {
-                map.insert(
-                    "cache".to_owned(),
-                    serde_json::json!({
-                        "sourceEntryId": source_entry_id,
-                        "similarity": 1.0,
-                        "cachedAnswer": true,
-                    }),
-                );
-            }
-        }
-        // The experiment's paper trail on the usage row, in the same escape
-        // hatch the cache hit uses (issue #509): `usage_details.experiment`
+        // The experiment's paper trail on the usage row: `usage_details.experiment`
         // carries `{id, variant}` so a results read can group spend by variant
         // without re-parsing the settlement description.
         if let Some(binding) = &self.experiment {
@@ -1142,7 +934,7 @@ impl Plan {
             }
         }
         // The turn's OTLP span gets the counts the charge was priced from —
-        // upstream's own report or the local estimate — at the one place every
+        // upstream's own report — at the one place every
         // settlement path passes through, plus the turn's wall time (the span's
         // own start is at request parse, so elapsed here is admission + relay;
         // issue #224).
@@ -1240,15 +1032,7 @@ impl Plan {
                 hash: &m.verified.hash,
             }),
             subscription: subscription_ref,
-            cache: cache_source_id
-                .as_ref()
-                .map(|source_entry_id| oxsum_core::SettlementCache {
-                    source_entry_id,
-                    // Exact-digest hits are the only kind this build serves, so
-                    // the score is honest at 1.0 — a similarity-search version
-                    // writes the real figure, never a threshold it borrowed.
-                    similarity: 1.0,
-                }),
+            cache: None,
             guardrail: guardrail_notes,
             reason: reason.as_deref(),
             experiment: self
@@ -1301,56 +1085,29 @@ impl Plan {
             | SettlementKind::Released
             | SettlementKind::Refused => oxsum_core::OperationState::Failed,
         };
-        // The operation's outcome names cache reuse apart from a fresh serve
-        // (issue #604): the usage row's `kind` stays the settlement's honest
-        // `usage`, but the operation's `outcome_kind` is `cache_hit` when the
-        // answer came off the semantic cache — so a cost read never confuses a
-        // re-served answer with one a fresh upstream attempt produced.
-        let operation_outcome_kind = if charge_cached {
-            "cache_hit"
-        } else {
-            kind.as_str()
-        };
+        let operation_outcome_kind = kind.as_str();
         // The platform's own cost for the same usage, under the set the turn
         // priced with — `None` when it carries no `upstream` block, which is
         // untracked rather than free (issue #112). Bound to a variable so the
         // cost basis below reads the same figure the row records.
-        let refunded_cache = refunded_response && self.upstream_attempts == 0;
         let provider_usage = if refunded_response {
             refunded_provider_usage.as_ref()
-        } else {
+        } else if answered {
             Some(&usage)
+        } else {
+            None
         };
         // A customer refund cannot erase provider exposure. Price the actual
-        // retained report, or mark missing counts untracked; a refused cache
-        // reuse made no new provider attempt and has zero new provider cost.
-        let upstream_cost_minor = if refunded_cache {
-            Some(0)
-        } else {
-            provider_usage.and_then(|usage| {
-                self.price
-                    .upstream_cost(usage, upstream_billable)
-                    .unwrap_or_else(|error| {
-                        tracing::error!(%error, request = %self.request,
-                    "pricing upstream's cost failed; the row records untracked");
-                        None
-                    })
+        // retained report, or mark missing counts untracked.
+        let upstream_cost_minor = provider_usage.and_then(|usage| {
+            self.price.upstream_cost(usage, upstream_billable).unwrap_or_else(|error| {
+                tracing::error!(%error, request = %self.request, "pricing upstream cost failed");
+                None
             })
-        };
-        // How the platform's cost figure was derived (issue #604): a cache hit
-        // made no upstream call, a local estimate priced no report, a NULL
-        // figure is untracked, and anything else is a real attempt's priced
-        // cost — including a failed-but-billed one, which records its cost
-        // rather than fabricating a zero.
-        let cost_basis = if charge_cached || refunded_cache {
-            oxsum_core::CostBasis::CacheReuse
-        } else if charge_estimated {
-            oxsum_core::CostBasis::Estimate
-        } else {
-            match upstream_cost_minor {
-                Some(_) => oxsum_core::CostBasis::RealAttempt,
-                None => oxsum_core::CostBasis::Missing,
-            }
+        });
+        let cost_basis = match upstream_cost_minor {
+            Some(_) => oxsum_core::CostBasis::RealAttempt,
+            None => oxsum_core::CostBasis::Missing,
         };
         // The turn's usage row rides inside the settlement transaction it
         // describes: `ON CONFLICT (request_id)` keeps a raced replay a no-op.
@@ -1449,7 +1206,14 @@ impl Plan {
                         .complete_attempt_in(
                             &mut tx,
                             attempt_id,
-                            oxsum_core::AttemptStatus::Answered,
+                            if self
+                                .response_status
+                                .is_some_and(|status| !status.is_success())
+                            {
+                                oxsum_core::AttemptStatus::Refused
+                            } else {
+                                oxsum_core::AttemptStatus::Answered
+                            },
                             usage_json.as_ref(),
                             reason.as_deref(),
                         )
@@ -1678,13 +1442,13 @@ mod tests {
     }
 
     #[test]
-    fn the_estimate_window_stops_growing() {
+    fn the_guardrail_text_window_stops_growing() {
         let mut frames = Frames::default();
-        frames.push_text(&"x".repeat(ESTIMATE_WINDOW + 1));
+        frames.push_text(&"x".repeat(TEXT_WINDOW + 1));
         assert_eq!(frames.output.len(), 0);
-        frames.push_text(&"y".repeat(ESTIMATE_WINDOW));
+        frames.push_text(&"y".repeat(TEXT_WINDOW));
         frames.push_text("more");
-        assert_eq!(frames.output.len(), ESTIMATE_WINDOW);
+        assert_eq!(frames.output.len(), TEXT_WINDOW);
     }
 
     /// Anthropic reports usage twice on a stream — `message_start` knows the input

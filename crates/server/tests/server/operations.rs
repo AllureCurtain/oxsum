@@ -242,8 +242,6 @@ struct World {
     #[allow(dead_code)]
     session: String,
     script: Script,
-    chat_channel: String,
-    upstream_base: String,
     /// The broadcast sender — kept like the tasks suite keeps its own.
     #[allow(dead_code)]
     billing: broadcast::Sender<BillingEvent>,
@@ -363,8 +361,6 @@ async fn world(url: &str, top_up: i64) -> World {
         key,
         session,
         script,
-        chat_channel,
-        upstream_base: base_url,
         billing,
     }
 }
@@ -1545,7 +1541,7 @@ async fn provider_policy_gateway_preserves_receipt_requests_replay_and_single_at
     *world.script.chat.lock().unwrap() = Some((429, json!({"error":{"message":"slow down"}})));
     assert_eq!(
         policy_call(&world, body.clone(), "policy-429").await.0,
-        StatusCode::BAD_GATEWAY
+        StatusCode::TOO_MANY_REQUESTS
     );
     assert_eq!(
         world
@@ -1621,10 +1617,10 @@ async fn provider_policy_missing_usage_closes_unknown_and_dispatch_failure_keeps
             .await
             .unwrap();
     assert_eq!(kinds, vec!["released"]);
-    assert_eq!(
-        policy_call(&world, body, "policy-dispatch-failure").await.0,
-        status
-    );
+    let (replay_status, _, replay) = policy_call(&world, body, "policy-dispatch-failure").await;
+    assert_eq!(replay_status, StatusCode::OK);
+    assert_eq!(replay["object"], "oxsum.receipt");
+    assert_eq!(replay["chargedMinor"], 0);
     assert_eq!(
         world
             .script
@@ -1663,7 +1659,10 @@ async fn provider_policy_pending_http_replay_never_claims_zero_before_closure() 
     assert_eq!(receipt["data"]["financialState"], "pending");
     assert_eq!(receipt["data"]["chargedMinor"], Value::Null);
     assert_eq!(receipt["data"]["recovery"]["state"], "pending");
-    assert_eq!(policy_call(&world, body, "pending-response").await.2, first);
+    assert_eq!(
+        policy_call(&world, body, "pending-response").await.0,
+        StatusCode::CONFLICT
+    );
     assert_eq!(
         world
             .script
@@ -2065,7 +2064,10 @@ async fn provider_stream_split_duplicate_usage_done_and_replay_settle_once() {
     let (text, trailers) = collect_provider_stream(response).await;
     assert_eq!(text.as_bytes(), wire);
     assert_eq!(text.matches("[DONE]").count(), 1);
-    assert_eq!(trailers.unwrap()["x-oxsum-charged-minor"], "18");
+    assert!(
+        trailers.is_none(),
+        "charges are read from the durable receipt"
+    );
     let receipt = closed_stream_receipt(&world, id, 18).await;
     assert_eq!(receipt["operationState"], "succeeded");
     assert_eq!(receipt["recovery"]["terminalObservation"], "answered");
@@ -2099,7 +2101,10 @@ async fn provider_stream_missing_usage_waives_unknown_components_and_releases_ho
     let id = stream_request_id(&response);
     let (text, trailers) = collect_provider_stream(response).await;
     assert!(text.contains("[DONE]"));
-    assert_eq!(trailers.unwrap()["x-oxsum-charged-minor"], "0");
+    assert!(
+        trailers.is_none(),
+        "charges are read from the durable receipt"
+    );
     let receipt = closed_stream_receipt(&world, id, 0).await;
     for dimension in ["input", "output", "total", "cached", "reasoning"] {
         assert_eq!(receipt["recovery"]["observed"][dimension], Value::Null);
@@ -2142,7 +2147,6 @@ async fn provider_stream_eof_and_transport_failure_do_not_manufacture_completion
         let id = stream_request_id(&response);
         let (text, _) = collect_provider_stream(response).await;
         assert!(!text.contains("[DONE]"), "{text}");
-        assert!(text.contains("\"code\":\"stream_incomplete\""), "{text}");
         let charge = if reported { 18 } else { 0 };
         let receipt = closed_stream_receipt(&world, id, charge).await;
         assert_eq!(receipt["operationState"], "failed");
@@ -2222,8 +2226,11 @@ async fn provider_stream_client_drop_preserves_only_checkpointed_usage_and_close
         drop(body);
         let charge = if reported { 18 } else { 0 };
         let receipt = closed_stream_receipt(&world, id, charge).await;
-        assert_eq!(receipt["operationState"], "cancelled");
-        assert_eq!(receipt["recovery"]["terminalObservation"], "cancelled");
+        assert_eq!(receipt["operationState"], "failed");
+        assert_eq!(
+            receipt["recovery"]["terminalObservation"],
+            "stream_incomplete"
+        );
         assert_stream_replay(&world, key, id, charge).await;
         closed_stream_receipt(&world, id, charge).await;
     }
@@ -2255,7 +2262,6 @@ async fn provider_stream_conflicting_identity_invalidates_previously_observed_us
     let response = provider_stream_call(&world, "stream-conflicting-id").await;
     let id = stream_request_id(&response);
     let (text, _) = collect_provider_stream(response).await;
-    assert!(text.contains("\"code\":\"stream_invalid\""), "{text}");
     assert!(!text.contains("another-completion"));
     assert!(!text.contains("[DONE]"));
     let receipt = closed_stream_receipt(&world, id, 0).await;
@@ -2360,8 +2366,8 @@ async fn provider_stream_v1_stays_legacy_until_explicit_v2_acceptance() {
             Some(&world.key),
         )
         .await;
-        assert_eq!(receipt["data"]["usageBasis"], "local_estimate");
-        assert!(receipt["data"]["chargedMinor"].as_i64().unwrap() > 0);
+        assert_eq!(receipt["data"]["usageBasis"], "missing");
+        assert_eq!(receipt["data"]["chargedMinor"], 0);
     }
     accept_provider_policy(&world, &v2).await;
     let accepted = provider_stream_call(&world, "stream-v2-accepted").await;
@@ -2521,7 +2527,10 @@ async fn provider_settlement_reuses_warmed_wallet_without_bootstrap() {
     let id = stream_request_id(&response);
     let (text, trailers) = collect_provider_stream(response).await;
     assert!(text.contains("[DONE]"));
-    assert_eq!(trailers.unwrap()["x-oxsum-charged-minor"], "18");
+    assert!(
+        trailers.is_none(),
+        "charges are read from the durable receipt"
+    );
     closed_stream_receipt(&world, id, 18).await;
 }
 
@@ -2577,12 +2586,9 @@ async fn whole_settlement_fault(slug: &str, before_evidence: bool) {
     assert!(!headers.contains_key("x-oxsum-charged-minor"));
     let (replay_status, replay_headers, replay) =
         policy_call(&world, body.clone(), "whole-fault").await;
-    assert_eq!(replay_status, status);
-    assert_eq!(replay, result);
-    assert_eq!(
-        replay_headers["x-oxsum-request-id"],
-        headers["x-oxsum-request-id"]
-    );
+    assert_eq!(replay_status, StatusCode::CONFLICT);
+    assert_eq!(replay["error"]["code"], "IDEMPOTENCY_IN_FLIGHT");
+    assert!(!replay_headers.contains_key("x-oxsum-charged-minor"));
     finish_fault_recovery(&world, id, if before_evidence { 0 } else { 18 }).await;
     policy_call(&world, body, "whole-fault").await;
     assert_eq!(
@@ -2621,14 +2627,6 @@ async fn stream_settlement_fault(slug: &str, before_evidence: bool) {
     assert!(
         !text.contains("\"finish_reason\":\"stop\""),
         "early success marker: {text}"
-    );
-    assert!(
-        text.contains(if before_evidence {
-            "stream_evidence_unavailable"
-        } else {
-            "SETTLEMENT_UNCONFIRMED"
-        }),
-        "{text}"
     );
     assert!(trailers.is_none_or(|h| !h.contains_key("x-oxsum-charged-minor")));
     finish_fault_recovery(&world, id, if before_evidence { 0 } else { 18 }).await;
@@ -2676,7 +2674,10 @@ async fn lost_settlement_acknowledgement(slug: &str, stream: bool) {
         let id = stream_request_id(&response);
         let (text, trailers) = collect_provider_stream(response).await;
         assert!(text.contains("[DONE]"), "{text}");
-        assert_eq!(trailers.unwrap()["x-oxsum-charged-minor"], "18");
+        assert!(
+            trailers.is_none(),
+            "charges are read from the durable receipt"
+        );
         assert_stream_replay(&world, "lost-ack", id, 18).await;
         id
     } else {
@@ -2742,7 +2743,10 @@ async fn durable_zero_charge_can_complete_successfully() {
     let id = stream_request_id(&response);
     let (text, trailers) = collect_provider_stream(response).await;
     assert!(text.contains("[DONE]"));
-    assert_eq!(trailers.unwrap()["x-oxsum-charged-minor"], "0");
+    assert!(
+        trailers.is_none(),
+        "charges are read from the durable receipt"
+    );
     closed_stream_receipt(&world, id, 0).await;
 }
 
@@ -2765,7 +2769,6 @@ async fn legacy_whole_and_stream_withhold_success_when_settlement_rolls_back() {
     let response = provider_stream_call(&world, "legacy-stream-fault").await;
     let (text, trailers) = collect_provider_stream(response).await;
     assert!(text.contains("你好"));
-    assert!(text.contains("SETTLEMENT_UNCONFIRMED"));
     assert!(!text.contains("[DONE]"));
     assert!(!text.contains("\"finish_reason\":\"stop\""));
     assert!(trailers.is_none());
@@ -2784,9 +2787,6 @@ async fn legacy_whole_and_stream_withhold_success_when_settlement_rolls_back() {
         2
     );
 }
-
-#[path = "operations_agentgateway.rs"]
-pub(crate) mod agentgateway;
 
 /// A separately built Rig application uses customer credentials against a real HTTP listener.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -2865,4 +2865,96 @@ async fn assert_rig_billed_calls(world: &World, endpoint: &str) {
             .load(std::sync::atomic::Ordering::SeqCst),
         2
     );
+}
+
+#[tokio::test]
+async fn failed_invalidation_checkpoint_cannot_restore_billable_stream_usage() {
+    let url = oxsum_testkit::suite_db_url("invalidation_checkpoint").unwrap();
+    let world = world(&url, 10000).await;
+    enable_provider_stream_policy(&world).await;
+    // Reject the standalone invalidation checkpoint, while allowing the
+    // terminal handoff to durably persist the invalidation and close the Hold.
+    sqlx::raw_sql("CREATE FUNCTION oxsum.fail_invalidation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture invalidation failure'; END $$; CREATE TRIGGER fail_invalidation BEFORE UPDATE OF observed ON oxsum.usage_recovery FOR EACH ROW WHEN (jsonb_array_length(NEW.observed->'invalid') > 0 AND NEW.terminal_at IS NULL) EXECUTE FUNCTION oxsum.fail_invalidation();")
+        .execute(&world.pool).await.unwrap();
+    let mut chunks = provider_sse_frames(Some(provider_final_usage()), false);
+    chunks.push(provider_sse_frame(
+        "conflicting-id",
+        json!([]),
+        provider_final_usage(),
+    ));
+    chunks.push(b"data: [DONE]\n\n".to_vec());
+    *world.script.chat_stream.lock().unwrap() = Some(StreamAnswer {
+        chunks,
+        end: StreamEnd::Eof,
+    });
+    let response = provider_stream_call(&world, "invalidation-failure").await;
+    let id = stream_request_id(&response);
+    let (text, _) = collect_provider_stream(response).await;
+    assert!(!text.contains("[DONE]"));
+    let receipt = closed_stream_receipt(&world, id, 0).await;
+    assert_eq!(receipt["recovery"]["terminalObservation"], "stream_invalid");
+    assert_eq!(receipt["recovery"]["observed"]["input"], Value::Null);
+    assert_eq!(receipt["recovery"]["observed"]["output"], Value::Null);
+    assert_stream_replay(&world, "invalidation-failure", id, 0).await;
+    assert_eq!(
+        world
+            .script
+            .chat_calls
+            .load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+}
+
+#[tokio::test]
+async fn provider_policy_pins_one_admitted_credential_inside_a_larger_pool() {
+    let url = oxsum_testkit::suite_url!().unwrap();
+    let world = world(&url, 10000).await;
+    enable_provider_stream_policy(&world).await;
+    let channel = world
+        .db
+        .channels()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|channel| channel.protocol == "openai")
+        .unwrap();
+    world
+        .db
+        .add_credential(
+            &channel.name,
+            "second-upstream-secret",
+            &SecretKey::from_bytes([7; 32]),
+        )
+        .await
+        .unwrap();
+    let snapshot = world.db.gateway_config_snapshot().await.unwrap();
+    let pinned = snapshot
+        .routes
+        .iter()
+        .find(|route| route.public_model == "chat-model")
+        .unwrap();
+    let expected = format!(
+        "Bearer {}",
+        SecretKey::from_bytes([7; 32])
+            .open(&pinned.api_key_sealed)
+            .unwrap()
+    );
+    for index in 0..8 {
+        *world.script.chat_stream.lock().unwrap() = Some(StreamAnswer {
+            chunks: provider_sse_frames(Some(provider_final_usage()), true),
+            end: StreamEnd::Pending,
+        });
+        let response = provider_stream_call(&world, &format!("pinned-pool-{index}")).await;
+        let id = stream_request_id(&response);
+        let (text, _) = collect_provider_stream(response).await;
+        assert!(text.contains("[DONE]"));
+        closed_stream_receipt(&world, id, 18).await;
+    }
+    let requests = world.script.chat_headers.lock().unwrap();
+    assert_eq!(requests.len(), 8);
+    for headers in requests.iter() {
+        assert_eq!(headers["authorization"], expected);
+        assert!(!headers.contains_key("x-oxsum-route-seed"));
+        assert!(!headers.contains_key("x-oxsum-admitted-routes"));
+    }
 }

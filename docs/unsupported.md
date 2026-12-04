@@ -16,7 +16,7 @@ request schema means an unrecognized field is a rejection, never ignored.
 | `POST /api/v1/orders` with `amountMinor` or `rate` in the body | `400` — `OrderCreateRequest` carries only `idempotencyKey`, `rail`, `purpose`, `displayAmountMinor`, `displayCurrency`, `purposeRef`, `promoMinor`, `returnUrl`, `cancelUrl` | the ledger amount is the server's conversion of `displayAmountMinor` at the rate it owns; a client-quoted figure could never be a fact (`crates/server/openapi.yaml` `OrderCreateRequest`) |
 | `POST /api/v1/business/integration-credentials` with an unknown scope, wildcard customer, nonempty application `customerIds`, or legacy lifecycle scope | `400` — scopes are `customersRead`, `meteringWrite`, `customersProvision`, `billingRead`, application-only `customersLifecycleWrite`; legacy grants need 1–1000 UUIDs except provision-only may start empty | application grants reach only their provisioned accounts; neither grant admits a wildcard (`openapi.yaml` `IntegrationCredentialRequest`) |
 | `POST /api/v1/orders` with a `purpose` of `planPeriod`/`invoiceRepayment` and no `purposeRef` | `400` | the arm needs the receivable or plan it settles (`crates/core/src/payment_orders.rs`) |
-| `stream: true` on `POST /v1/embeddings` or `/v1/rerank` | `400` — "this surface does not stream" | input-only surfaces price the request, not a stream (`crates/server/src/gateway/request.rs`) |
+| `stream: true` on `POST /v1/embeddings` or `/v1/rerank` | `400` — "this surface does not stream" | input-only surfaces price the request, not a stream (`crates/server/src/gateway/billing/request.rs`) |
 | Image/audio/document input without explicit published `media` terms, unsupported video or unknown MIME type | `400` before reservation/dispatch | operators must publish aggregate token rates and a hard model input context ceiling; the entire ceiling is reserved for admitted media |
 | Streaming/binary image or audio output, image batches (`n != 1`), speech generation, image edits, audio translation | `400` before reservation/dispatch | this rollout admits JSON image generations and multipart audio transcriptions with complete token usage only |
 | `POST /api/v1/admin/organizations/{id}/manual-receipts` with `amountMinor` ≤ 0 or a reused `reference` | `400` / `409` | receipt terms are validated; `reference` is deployment-wide unique |
@@ -69,7 +69,7 @@ page fallback and answers 404.
 
 | Not served | Where it stands |
 | --- | --- |
-| `/v1/images`, `/v1/audio/*`, `/v1/fine_tuning`, `/v1/batches`, `/v1/moderations`, `/v1/assistants`, threads, `/v1/vector_stores` | no surface, no adapter — the `event` price mode can *meter* tool/image/audio/video token dimensions a service reports through `/api/v1/metering`, but the gateway forwards no such upstream request |
+| `/v1/fine_tuning`, `/v1/batches`, `/v1/moderations`, `/v1/assistants`, threads, `/v1/vector_stores` | no surface, no adapter — the `event` price mode can *meter* tool/image/audio/video token dimensions a service reports through `/api/v1/metering`, but these management/job endpoints are not inference surfaces |
 | A batch embeddings API | `/v1/embeddings` is the synchronous single call; a token-array `input` is its batch spelling, not a job endpoint |
 | `/v1/files`, `/v1/uploads`, fine-tuning job management | not wired |
 | Long-running media generation as a wire-shaped endpoint | reachable only as the generic task relay `POST /v1/tasks` on a `protocol: tasks` channel — submit then poll, no provider-specific shape |
@@ -83,7 +83,7 @@ page fallback and answers 404.
 | A metering call for an insolvent customer | `402` `INSUFFICIENT_FUNDS` | a one-shot settlement cannot spend what was never there |
 | A metering call for a suspended customer | `403` | suspension halts billing authority the same as consumption |
 | A member key over its `spendLimitMinor` | `429` `KEY_LIMIT_EXCEEDED` on `/api/v1`, `insufficient_quota` on the gateway | the cap is enforced at admission — before upstream spend, not after |
-| Semantic-cache reuse across different sale terms | the `sale_digest` partitions the cache key — a hit under different terms is a miss, never a cross-serve | an answer priced under other terms cannot be served as this customer's own (`x-consumption-cache`, `openapi.yaml:5`) |
+| Semantic-response cache forwarding | retired on the Agentgateway data plane; every independent admitted request executes once | historical cache settings/receipts remain readable, but only explicit Idempotency-Key replay avoids a new supplier call |
 | A payment rail's intent POST with the rail unconfigured | `503`; its inbound webhook `404` | a half-configured rail refuses to boot; an absent one names no handler |
 | A signed price/mandate/expired credential replayed where not valid | 401/403 per surface | capabilities are verified per call, not cached beyond their terms |
 
@@ -99,17 +99,15 @@ this scope.
 
 Under provider-reported text terms, `thinking` is optional but, if present, must
 be exactly `{"type":"disabled"}`. Enabled or extended objects, null and other
-shapes return 400 before a hold or provider call. Legacy forwarding is unchanged.
+shapes return 400 before a hold or provider call. All paid ingress uses Agentgateway and the direct financial processor.
 
 Under explicitly accepted `provider-reported-text-v2`, SSE chat is limited to
 single-choice plain text. Nonempty reasoning, tools/media, invalid or changing
-completion IDs, oversized events and unsupported frame structure terminate with
-`stream_invalid` and no synthetic DONE. EOF/transport loss and timeout use
-`stream_incomplete` and `stream_timeout`. Failed durable evidence writes use
-`stream_evidence_unavailable`. HTTP status remains 200 after streaming has begun;
+completion IDs, oversized events and unsupported frame structure terminate without a synthetic DONE. EOF/transport loss and timeout also abort
+completion; error-frame delivery is not guaranteed after transport failure. Failed durable evidence writes abort the stream before terminal success. HTTP status remains 200 after streaming has begun;
 read the SSE body and the durable charge receipt. Optional `stream_options` other
-than exact `{"include_usage":true}` refuse with 400 before admission. v1 and
-unaccepted/legacy streams retain their existing behavior.
+than exact `{"include_usage":true}` refuse with 400 before admission. All other admitted streams also use client-protocol usage; missing counts never
+become local-estimate charges.
 
 ## Agentgateway v1.8.0 data-plane boundary
 
@@ -142,3 +140,20 @@ Cross-provider cache-write TTL details can be aggregated by Agentgateway; a
 customer must not interpret aggregate cache-write tokens as a preserved 1-hour
 TTL breakdown. Separate provider-reported recovery policies retain their narrow
 native OpenAI text scope and explicit customer acceptance.
+
+Only Agentgateway serves synchronous paid AI POSTs. The management listener
+returns 404 for them; `/v1/tasks` remains the separate asynchronous task API.
+Charge trailers and semantic-response cache serving are unsupported in v2.
+Whole responses and confirmed post-Hold refusals expose their charged amount;
+streams expose request identity and reservation, with the final charge in the
+receipt. Supplier diagnostics are sanitized while the proxy's refusal status is
+preserved. A missing-usage whole response returns 502 after a confirmed refund.
+Gemini streaming requires `?alt=sse`; omitted or conflicting modes refuse 400.
+Gemini channel `baseUrl` is an origin or deployment prefix: the native provider
+appends `/v1beta/models/...`; do not append another `/v1beta` to the base.
+
+An ExtProc transport interruption cannot reliably identify which remote peer
+closed first. Both client drops and supplier disconnects may be recorded as
+`stream_incomplete` / `upstream_error`; no receipt claims successful delivery.
+The reservation closes against durable reported usage (zero when absent). A
+pending idempotent request returns 409 until the durable response/receipt exists.

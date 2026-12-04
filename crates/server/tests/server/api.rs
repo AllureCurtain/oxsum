@@ -205,7 +205,7 @@ async fn the_verify_sample_never_selects_a_same_named_customer_ledger() {
         )
         .await
         .unwrap();
-    let app = oxsum_server::app(db, Config::new(Signup::Open, None).with_secret(secret));
+    let app = crate::support::app(db, Config::new(Signup::Open, None).with_secret(secret));
     let (status, body) = call(
         &app,
         "POST",

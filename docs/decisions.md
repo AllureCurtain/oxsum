@@ -5715,3 +5715,47 @@ aggregates numeric counters without labels or provider diagnostics. The portal
 shows isolation alerts, probes, protection controls and customer routing/media
 pricing disclosures. Processor, inner LLM and stats listeners remain loopback;
 the public listener can bind a container interface with an explicit host publish.
+
+## 2026-12-04 — Retire the legacy gateway and preserve financial regressions (#1311)
+
+Delete the deprecated Axum paid forwarders, hand-written protocol bridge, stream
+relay and processor reinjection, and remove the process-local RouteStats store.
+Agentgateway is the sole synchronous inference ingress. Asynchronous tasks keep
+their separate lifecycle; ordinary weighted selection remains available there.
+Split configuration, billing, channels and Solana implementations into focused
+leaf modules with stable public re-exports; preserve historical receipt formats.
+
+Financial integration tests use a test-only entry adapter that starts the pinned
+proxy and production processor. It has no financial decisions or translation.
+Legacy tests of automatic paid retries, local-estimate charges and synthetic
+terminators now assert one dispatch, reported-only charges and durable closure.
+Keep refusal evidence, request IDs, exact idempotency, scoped access, guardrails,
+quota, cost exposure and proof checks across this new transport. Whole-response
+post-call refunds retain real provider usage/cost; an absent report remains
+untracked. A streamed post-call block is recorded after delivered content and
+retains its reported charge. Unknown closure never fabricates a zero charge.
+
+The pinned transport does not implement charge trailers. Streams expose the
+request ID and reserved bound; the durable receipt is the final financial read.
+Semantic-response cache forwarding is retired; settings and historical receipts
+remain readable, while only Idempotency-Key replay avoids new supplier work.
+Gemini JSON-array streaming is outside the decoder's support: require `alt=sse`
+and refuse other modes before reservation. Its native provider appends the
+versioned API path to the configured base prefix and uses bearer authentication.
+Responses never receives Chat-only stream options. Historical relay/Rig benchmark
+documents remain archival and the old comparison command reports its retirement.
+
+Phase 4 regression evidence also found that v1.8.0 weighted virtual models
+select a pool before model authorization. The compiler now emits native CEL
+conditional weight intervals over admitted pools, using a processor-generated
+random seed that is stripped before supplier dispatch. This preserves channel
+weights without random authorization failures for scoped keys. Interrupted
+ExtProc transport is recorded as incomplete rather than claiming a reliable
+client-versus-supplier disconnect diagnosis. Missing provider counts do not
+manufacture a known zero supplier cost.
+
+Native failover also selects before authorization. Fully admitted pools retain
+native health selection; restricted subsets use native conditional priority
+groups over admitted routes. Their later-request availability follows durable
+credential cooldown/quarantine publication. This avoids selecting an unauthorized
+key or fallback and never retries the current paid request.

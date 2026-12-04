@@ -573,7 +573,7 @@ async fn a_member_budget_caps_concurrent_keys_at_the_integer_bound() {
 
 // ── A12: cancellation, excessive usage, missing usage, crash recovery ───────
 
-/// A client that goes away mid-stream: the turn settles `client_cancelled`,
+/// An interrupted stream settles `upstream_error` with its confirmed usage,
 /// the whole reservation releases, and the operation goes terminal
 /// `cancelled` — the ledger and the row agree on what was delivered.
 #[tokio::test]
@@ -604,12 +604,9 @@ async fn a_midstream_cancellation_settles_and_releases_the_reservation() {
     drop(body);
 
     let record = world.settlement_within(&id).await;
-    assert_eq!(record["kind"], "client_cancelled", "{record}");
+    assert_eq!(record["kind"], "upstream_error", "{record}");
     let charged = record["charged"].as_i64().expect("a charge");
-    assert!(
-        charged > 0 && charged <= record["freeze"].as_i64().unwrap(),
-        "{record}"
-    );
+    assert_eq!(charged, 0, "unreported partial output is never estimated");
 
     let wallet = world.wallet().await;
     assert_eq!(
@@ -620,7 +617,7 @@ async fn a_midstream_cancellation_settles_and_releases_the_reservation() {
     assert_eq!(wallet.settled().await.unwrap(), 1_000_000 - charged);
 
     let operation = world.operation(&id).await.expect("the operation exists");
-    assert_eq!(operation.get::<String, _>("state"), "cancelled");
+    assert_eq!(operation.get::<String, _>("state"), "failed");
     assert_eq!(operation.get::<i64, _>("charged_minor"), charged);
 }
 
@@ -1051,6 +1048,7 @@ async fn a_sale_priced_turn_commits_the_snapshot_digest() {
     }))
     .await;
 
+    crate::support::await_database_clock(&world.pool).await;
     // The resolved snapshot's digest, the way the settlement will name it.
     let snapshot = world
         .db

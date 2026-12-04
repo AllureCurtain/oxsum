@@ -466,7 +466,7 @@ async fn zero_wallet_requests_allow_exact_caps_and_refuse_preexisting_excess() {
 }
 
 #[tokio::test]
-async fn a_funded_cache_hit_rechecks_organization_restrictions() {
+async fn repeated_funded_calls_recheck_organization_restrictions() {
     let world = world_or_skip!(0);
     cover(&world).await;
     let route = world.db.routes(&world.model).await.unwrap().remove(0);
@@ -478,34 +478,10 @@ async fn a_funded_cache_hit_rechecks_organization_restrictions() {
         )
         .await
         .unwrap();
-    let served = complete(&world).await;
-    let source = world
-        .wallet()
-        .await
-        .event_id_for(&oxsum_core::settlement_key_for(&format!(
-            "req-{}:hold",
-            served["request"].as_str().unwrap()
-        )));
-    tokio::time::timeout(Duration::from_secs(3), async {
-        loop {
-            let cached: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM oxsum.cached_responses WHERE source_entry_id=$1)",
-            )
-            .bind(source.as_uuid())
-            .fetch_one(&world.pool)
-            .await
-            .unwrap();
-            if cached {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
+    complete(&world).await;
     let hit = chat(&world.app, &world.key, &world.model, json!({})).await;
     assert_eq!(hit.status(), StatusCode::OK);
-    assert_eq!(hit.headers()["x-oxsum-cache"], "hit");
+    assert!(!hit.headers().contains_key("x-oxsum-cache"));
     let id = request_id(&hit);
     let _ = hit.into_body().collect().await.unwrap();
     world.settlement_within(&id).await;
@@ -518,7 +494,7 @@ async fn a_funded_cache_hit_rechecks_organization_restrictions() {
     let refused = chat(&world.app, &world.key, &world.model, json!({})).await;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
     let _ = refused.into_body().collect().await.unwrap();
-    assert_eq!(world.script.seen().len(), 1);
+    assert_eq!(world.script.seen().len(), 2);
     assert_eq!(remaining_draw(&world).await, before);
     no_reservations(&world).await;
 }
@@ -828,7 +804,7 @@ async fn cancellation_and_recovery_choose_one_complete_funded_outcome() {
             let kind = if sweep_first {
                 "swept"
             } else {
-                "client_cancelled"
+                "upstream_error"
             };
             assert_eq!(record["kind"], kind);
             let charged = record["charged"].as_i64().unwrap();
@@ -852,7 +828,7 @@ async fn cancellation_and_recovery_choose_one_complete_funded_outcome() {
                 if sweep_first {
                     oxsum_core::OperationState::TimedOut
                 } else {
-                    oxsum_core::OperationState::Cancelled
+                    oxsum_core::OperationState::Failed
                 }
             );
             assert_eq!(operation.charged_minor, Some(charged));

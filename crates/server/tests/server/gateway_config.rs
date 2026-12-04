@@ -107,10 +107,17 @@ fn compiler_preserves_protocol_identity_weights_and_financial_hook_constraints()
         assert!(model["params"].get("pathOverride").is_none());
         assert_eq!(model["params"]["baseUrl"], "https://provider.example/v1");
     }
-    assert_eq!(
-        virtual_model(&value, "shared")["routing"]["weighted"]["targets"][0]["weight"],
-        800
-    );
+    let scoped = virtual_model(&value, "shared")["routing"]["conditional"]["targets"]
+        .as_array()
+        .unwrap();
+    assert_eq!(scoped.len(), 2);
+    for target in scoped {
+        let condition = target["when"].as_str().unwrap();
+        assert!(condition.contains("x-oxsum-admitted-routes"));
+        assert!(condition.contains("x-oxsum-route-seed"));
+        assert!(condition.contains("? 800 : 0"));
+        assert!(condition.contains("? 200 : 0"));
+    }
     assert_eq!(
         value["routes"][0]["policies"]["extProc"]["failureMode"],
         "failClosed"
@@ -136,7 +143,10 @@ fn compiler_preserves_protocol_identity_weights_and_financial_hook_constraints()
         fallback_model: "backup".into(),
     });
     let value = compiled(&input);
-    let targets = &virtual_model(&value, "shared")["routing"]["failover"]["targets"];
+    let all_admitted =
+        &virtual_model(&value, "shared")["routing"]["conditional"]["targets"][0]["model"];
+    let targets =
+        &virtual_model(&value, all_admitted.as_str().unwrap())["routing"]["failover"]["targets"];
     assert_eq!(targets[0]["priority"], 0);
     assert_eq!(targets[1]["priority"], 0);
     assert_eq!(targets[2]["priority"], 1);
@@ -364,11 +374,11 @@ async fn db_mutations_reconcile_valid_configs_and_repair_missed_notifications() 
         .await
         .unwrap();
     until_config(&directory.config(), |v| {
-        virtual_model(v, "public-model")["routing"]["weighted"]["targets"]
+        virtual_model(v, "public-model")["routing"]["conditional"]["targets"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|t| t["weight"] == 777)
+            .any(|t| t["when"].as_str().unwrap().contains("? 777 : 0"))
     })
     .await;
     db.set_channel_pool_policy(
@@ -408,7 +418,7 @@ async fn db_mutations_reconcile_valid_configs_and_repair_missed_notifications() 
         .unwrap();
     until_config(&directory.config(), |v| {
         virtual_model(v, "new-alias")["routing"]
-            .get("failover")
+            .get("conditional")
             .is_some()
     })
     .await;

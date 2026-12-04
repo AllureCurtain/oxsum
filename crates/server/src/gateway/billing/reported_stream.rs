@@ -2,7 +2,6 @@
 //!
 //! This parser is independent of permissive legacy adapters. It forwards complete
 //! validated events, never infers missing quantities, and never sums final reports.
-use axum::body::Bytes;
 use oxsum_core::usage_recovery::ObservedTextUsage;
 use serde_json::{Value, json};
 
@@ -11,10 +10,7 @@ const MAX_EVENTS: usize = 1_000_000;
 
 /// One complete provider event. Terminal bytes are held until financial handoff.
 pub(crate) struct Event {
-    pub bytes: Bytes,
     pub done: bool,
-    pub success: bool,
-    pub text: Option<String>,
 }
 
 /// Sanitized state plus a bounded incomplete SSE event.
@@ -67,12 +63,7 @@ impl Decoder {
             data.push(value.strip_prefix(' ').unwrap_or(value));
         }
         if data.is_empty() {
-            return Ok(Some(Event {
-                bytes: raw.into(),
-                done: false,
-                success: false,
-                text: None,
-            }));
+            return Ok(Some(Event { done: false }));
         }
         let data = data.join("\n");
         if data == "[DONE]" {
@@ -80,12 +71,7 @@ impl Decoder {
                 return Err("provider_done_without_finish");
             }
             self.done = true;
-            return Ok(Some(Event {
-                bytes: raw.into(),
-                done: true,
-                success: true,
-                text: None,
-            }));
+            return Ok(Some(Event { done: true }));
         }
         let value: Value = serde_json::from_str(&data).map_err(|_| "invalid_provider_json")?;
         if value.get("object").and_then(Value::as_str) != Some("chat.completion.chunk") {
@@ -121,7 +107,6 @@ impl Decoder {
             .get("choices")
             .and_then(Value::as_array)
             .ok_or("missing_provider_choices")?;
-        let mut content = None;
         if choices.is_empty() {
             if !self.finished || value.get("usage").is_none_or(Value::is_null) {
                 return Err("unexpected_empty_provider_choices");
@@ -145,7 +130,6 @@ impl Decoder {
                             }
                             if !text.is_empty() {
                                 self.observed.eligible = true;
-                                content = Some(text.into());
                             }
                         }
                     }
@@ -177,12 +161,7 @@ impl Decoder {
             }));
             self.observed.merge(&report);
         }
-        Ok(Some(Event {
-            bytes: raw.into(),
-            done: false,
-            success: self.finished,
-            text: content,
-        }))
+        Ok(Some(Event { done: false }))
     }
 
     /// Structural ambiguity invalidates all quantities, not the observed existence of execution.

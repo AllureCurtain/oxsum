@@ -814,7 +814,6 @@ pub(super) async fn admit(
         guardrails.clone(),
         operation_ctx,
     );
-    turn.require_reported_usage();
     if provider_reported {
         turn.enable_provider_recovery(billing_terms.provider_stream());
         let route = snapshot
@@ -841,13 +840,25 @@ pub(super) async fn admit(
                 },
                 state.config.secret().ok_or(GatewayError::Internal)?,
             )
-            .await?;
+            .await;
+        let attempt = match attempt {
+            Ok(attempt) => attempt,
+            Err(error) => {
+                turn.provider_terminal("upstream_error");
+                turn.settle(
+                    oxsum_core::SettlementKind::UpstreamError,
+                    relay::Charge::Nothing,
+                    Some("dispatch evidence unavailable"),
+                )
+                .await;
+                return Err(error.into());
+            }
+        };
         turn.note_winning_attempt(attempt);
     } else {
         turn.start_heartbeat();
     }
     turn.note_requested_model(&requested_model);
-    turn.note_input_count(request.counted_input);
     // The pre_call flags the pipeline collected land on the settlement — the
     // turn proceeded under them, and the v11 description records which rules
     // saw the request (issue #502).

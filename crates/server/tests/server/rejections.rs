@@ -63,7 +63,7 @@ fn offline_app() -> Router {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .connect_lazy("postgres://unused")
         .expect("parses the placeholder URL");
-    oxsum_server::app(
+    crate::support::app(
         Db::from_pool(pool),
         Config::new(Signup::Open, None).with_admin_token(TOKEN),
     )
@@ -79,7 +79,10 @@ async fn online_app(url: &str) -> (Router, PgPool) {
     let db = Db::from_pool(pool.clone());
     db.migrate().await.expect("migrates");
     oxsum_testkit::set_registration_fixture(db.pool(), true).await;
-    (oxsum_server::app(db, Config::new(Signup::Open, None)), pool)
+    (
+        crate::support::app(db, Config::new(Signup::Open, None)),
+        pool,
+    )
 }
 
 macro_rules! app_or_skip {

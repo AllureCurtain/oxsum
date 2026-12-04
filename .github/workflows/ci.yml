@@ -626,6 +626,10 @@ jobs:
       # parallel workers race on that shared state (dropped schemas, double
       # seeds). They stay on cargo test in test-extras, which runs one binary
       # per process.
+      - name: Install the pinned inference data plane
+        run: |
+          python3 scripts/agentgateway.py install --binary "$RUNNER_TEMP/agentgateway"
+          echo "OXSUM_AGENTGATEWAY_BIN=$RUNNER_TEMP/agentgateway" >> "$GITHUB_ENV"
       - name: Run the workspace test suites (shard ${{ matrix.shard }}/4)
         env:
           OXSUM_CALA_TEST_CONTAINER: ${{ job.services.postgres.id }}
@@ -685,7 +689,11 @@ jobs:
       # module in one process; refuse absent binaries or empty suite selections.
       - name: Run the process-shared suites
         run: python3 scripts/run-shared-suites.py target/nextest/extracted/target/debug/deps
-      - name: Install nextest for relay conformance
+      - name: Install the pinned inference data plane
+        run: |
+          python3 scripts/agentgateway.py install --binary "$RUNNER_TEMP/agentgateway"
+          echo "OXSUM_AGENTGATEWAY_BIN=$RUNNER_TEMP/agentgateway" >> "$GITHUB_ENV"
+      - name: Install nextest for data-plane conformance
         uses: taiki-e/install-action@v2
         with:
           tool: nextest

@@ -110,10 +110,12 @@ impl GatewayConfigCompiler {
             .map_err(|_| invalid("invalid protection policy"))?;
         let mut routes = BTreeMap::<String, Vec<(String, u32)>>::new();
         let mut models = BTreeMap::new();
+        let mut grants = BTreeMap::new();
         let mut pools = BTreeMap::<(String, Uuid), Vec<(String, u32)>>::new();
         for route in &snapshot.routes {
             validate_route(route)?;
             let name = backend_name(route);
+            grants.insert(name.clone(), route_grant(route));
             let key = self
                 .secret
                 .open(&route.api_key_sealed)
@@ -134,7 +136,7 @@ impl GatewayConfigCompiler {
                     "params": {"model": route.upstream_model, "baseUrl": route.base_url},
                     "auth": {"key": key},
                     "authorization": {"rules": [{"allow": format!("request.headers['x-oxsum-admitted-routes'].contains('|{}|')", route_grant(route))}]},
-                    "requestHeaders": {"remove": ["x-oxsum-backend", "x-oxsum-processor-token", "x-oxsum-admitted-routes", "x-oxsum-route"]},
+                    "requestHeaders": {"remove": ["x-oxsum-backend", "x-oxsum-processor-token", "x-oxsum-admitted-routes", "x-oxsum-route", "x-oxsum-route-seed"]},
                     "responseHeaders": {"set": {"x-oxsum-backend": route.channel_id.to_string(), "x-oxsum-route":route_grant(route)}},
                     "health": {"unhealthyExpression": "response.code in [401, 402, 403, 429] || response.code >= 500",
                         "eviction": {"consecutiveFailures": snapshot.policy.consecutive_failures,
@@ -162,6 +164,7 @@ impl GatewayConfigCompiler {
             expand(name, &fallback_map, &mut BTreeSet::new(), &mut Vec::new())?;
         }
         let mut virtual_models = Vec::new();
+        let mut scoped_weights = BTreeMap::new();
         let names: BTreeSet<_> = routes.keys().chain(fallback_map.keys()).collect();
         for name in names {
             if models.contains_key(name) {
@@ -206,10 +209,13 @@ impl GatewayConfigCompiler {
                         json!({"model":pool_name,"weight":members[0].1})
                     })
                     .collect();
+                scoped_weights.insert(name.to_owned(), targets.clone());
                 json!({"weighted":{"targets":targets}})
             };
             virtual_models.push(json!({"name":name,"routing":routing}));
         }
+        super::scoped::restrict_weights(&mut virtual_models, &scoped_weights, snapshot)?;
+        super::scoped::restrict_failovers(&mut virtual_models, &grants, &snapshot.business_id)?;
         let mut limits = Vec::new();
         for (kind, limit) in [
             ("requests", snapshot.policy.requests_per_minute),

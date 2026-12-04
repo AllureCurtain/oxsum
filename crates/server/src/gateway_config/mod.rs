@@ -1,6 +1,7 @@
 //! Agentgateway v1.8.0 configuration compilation, validation and atomic hot sync.
 
 mod compiler;
+mod scoped;
 mod settings;
 mod sync;
 mod worker;

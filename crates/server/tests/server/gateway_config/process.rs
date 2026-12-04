@@ -107,6 +107,8 @@ impl ExternalProcessor for Probe {
                                         .collect();
                                     Some(proto::HeaderMutation { set_headers: vec![envoy_types::pb::envoy::config::core::v3::HeaderValueOption {
                                         header: Some(envoy_types::pb::envoy::config::core::v3::HeaderValue { key: "x-oxsum-admitted-routes".into(), raw_value: grants.into_bytes(), ..Default::default() }), ..Default::default()
+                                    }, envoy_types::pb::envoy::config::core::v3::HeaderValueOption {
+                                        header: Some(envoy_types::pb::envoy::config::core::v3::HeaderValue { key: "x-oxsum-route-seed".into(), raw_value: b"12345".to_vec(), ..Default::default() }), ..Default::default()
                                     }], ..Default::default() })
                                 } else {
                                     None

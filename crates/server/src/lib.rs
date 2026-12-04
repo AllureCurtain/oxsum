@@ -2,8 +2,6 @@
 
 // The Cala operation future graph reaches rustc layout query depth 130.
 #![recursion_limit = "256"]
-// Transitional test descriptors inherit legacy module deprecation until Phase 4.
-#![cfg_attr(test, allow(deprecated))]
 
 mod admin;
 pub mod application_notifications;
@@ -17,8 +15,6 @@ mod config;
 mod deposit_refunds;
 mod error;
 mod gateway;
-#[deprecated(note = "Use processor::Processor; the old reinjection hook is retiring")]
-pub use gateway::legacy_processor;
 pub mod gateway_config;
 mod gateway_ops;
 mod guardrail;
@@ -69,7 +65,6 @@ pub(crate) struct AppState {
     pub(crate) tenants: Tenants,
     pub(crate) config: Config,
     pub(crate) http: reqwest::Client,
-    pub(crate) external_dispatch: Option<gateway::legacy_processor::Dispatch>,
     pub(crate) provider_http: oxsum_integrations::provider_http::ProviderHttp,
     /// Where the gateway publishes [`BillingEvent`]s: the `/ws/billing` route forwards
     /// them to the dashboard. Process-wide and in-memory — a missed event is a missed
@@ -173,7 +168,6 @@ pub(crate) fn financial_state(
     rate_limiter: Arc<dyn oxsum_core::RateLimiter>,
 ) -> AppState {
     AppState {
-        external_dispatch: None,
         tenants: Tenants::for_database(&db),
         db,
         config,

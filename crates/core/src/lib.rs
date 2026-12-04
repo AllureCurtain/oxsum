@@ -99,7 +99,6 @@ mod refunds;
 mod report_links;
 mod request_corrections;
 mod request_log;
-mod routing;
 mod sale_books;
 mod seed;
 mod service_credentials;
@@ -180,7 +179,7 @@ pub use cache::{
 };
 pub use channels::{
     CatalogModel, Channel, MAX_WEIGHT, ModelAlias, ModelPrice, ProbeChannel, SecretKey, Serving,
-    price_row, route_order, route_order_stats,
+    price_row, route_order,
 };
 pub use credit_notes::CreditNote;
 pub use customer_credit::{BusinessCustomerCreditTerms, BusinessCustomerCreditTermsRequest};
@@ -348,7 +347,6 @@ pub use refunds::{
 };
 pub use report_links::{LinkScope, MintedReportLink, ReportLink, ResolvedReportLink};
 pub use request_log::{RequestLogFilter, RequestLogPage, RequestLogRow};
-pub use routing::{ChannelStats, RouteStats, SharedRouteStats};
 pub use seed::{DEMO_EMAIL, DEMO_ORGANIZATION, DEMO_PASSWORD, MEMBER_EMAIL, SeedReport};
 pub use service_credentials::ServiceCredential;
 pub use serving_access::ServingAccess;

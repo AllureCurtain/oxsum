@@ -308,7 +308,7 @@ async fn start_upstream(script: Script) -> String {
         .route("/v1/responses", post(responses_upstream))
         .route("/v1/embeddings", post(aux_upstream))
         .route("/v1/rerank", post(aux_upstream))
-        .route("/v1/models/{*target}", post(gemini_upstream))
+        .route("/v1/v1beta/models/{*target}", post(gemini_upstream))
         .with_state(script);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -368,31 +368,6 @@ impl World {
             .expect("the proof is built")
             .map(|bundle| bundle.entry.description().as_str().to_owned());
         text.map(|t| serde_json::from_str(&t).expect("the description is JSON"))
-    }
-    /// Waits for the cache row created asynchronously for this request's settlement.
-    async fn cached_source_within(&self, request_id: &str) {
-        let source = *self
-            .wallet()
-            .await
-            .event_id_for(&oxsum_core::settlement_key_for(&format!(
-                "req-{request_id}:hold"
-            )))
-            .as_uuid();
-        let deadline = oxsum_testkit::settle_deadline();
-        while std::time::Instant::now() < deadline {
-            let stored: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM oxsum.cached_responses WHERE source_entry_id=$1)",
-            )
-            .bind(source)
-            .fetch_one(&self.pool)
-            .await
-            .expect("the exact cache source receipt reads");
-            if stored {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        panic!("the response was never cached");
     }
     /// The operation row for a request id — `operation_id` is the request id.
     async fn operation(&self, request_id: &str) -> sqlx::postgres::PgRow {
@@ -905,13 +880,12 @@ async fn the_gemini_surface_produces_an_operation() {
     assert_served(&world, &request_id(&response), "chat", "real_attempt", 18).await;
 }
 
-// ── the cache hit ────────────────────────────────────────────────────────────
+// ── independent repeated requests ────────────────────────────────────────────
 
-/// A semantic-cache hit answers off the stored body, makes no upstream call and
-/// records `outcome_kind = 'cache_hit'` with `cost_basis = 'cache_reuse'` — so a
-/// cost read never confuses a re-served answer with a fresh upstream attempt.
+/// Retired semantic-cache settings cannot suppress a new supplier attempt or
+/// its independently attributed cost.
 #[tokio::test]
-async fn a_cache_hit_records_cache_reuse_and_no_upstream_call() {
+async fn repeated_calls_record_independent_attempt_costs() {
     let world = world_or_skip!(10_000_000, "openai");
     let model = price_model(
         &world,
@@ -921,8 +895,7 @@ async fn a_cache_hit_records_cache_reuse_and_no_upstream_call() {
         Some(500_000),
     )
     .await;
-    // The semantic cache only reads the store when the channel opts in — the
-    // same `semanticCache` settings write an operator makes.
+    // Historical settings remain readable but no longer enable response reuse.
     world.semantic_cache(json!({"enabled": true})).await;
     world.answers(
         "cached",
@@ -934,7 +907,7 @@ async fn a_cache_hit_records_cache_reuse_and_no_upstream_call() {
     let body =
         json!({"model": model, "messages": [{"role": "user", "content": "hi"}], "stream": false});
 
-    // The first turn caches the answer upstream produced.
+    // Each turn receives its own upstream answer.
     let first = gateway_call(
         &world.app,
         &world.key,
@@ -946,14 +919,12 @@ async fn a_cache_hit_records_cache_reuse_and_no_upstream_call() {
     assert_eq!(first.status(), StatusCode::OK);
     let first_request_id = request_id(&first);
     let _ = first.into_body().collect().await;
-    world.cached_source_within(&first_request_id).await;
+    world.operation_within(&first_request_id, "succeeded").await;
     let upstream_calls = world.script.seen_for(&world.model("cached"));
-    assert_eq!(upstream_calls, 1, "the miss called upstream once");
+    assert_eq!(upstream_calls, 1, "the first request called upstream once");
 
-    // A second request that is the same ask spelled differently: the parsed
-    // body — and with it the cache's prompt digest — is identical, so it hits
-    // the stored answer, while the raw bytes differ, so the operation
-    // fingerprint opens a fresh operation row rather than replaying the first.
+    // Equivalent JSON without an Idempotency-Key is a new paid operation.
+    // Historical cache configuration cannot reuse the first response.
     let respelled = format!(
         "{{\"stream\":false,\"messages\":[{{\"content\":\"hi\",\"role\":\"user\"}}],\"model\":\"{model}\"}}"
     );
@@ -964,26 +935,26 @@ async fn a_cache_hit_records_cache_reuse_and_no_upstream_call() {
             .headers()
             .get("x-oxsum-cache")
             .and_then(|v| v.to_str().ok()),
-        Some("hit"),
-        "the second identical ask served off the cache"
+        None,
+        "historical cache settings never reuse responses"
     );
     let request_id = request_id(&second);
     let _ = second.into_body().collect().await;
     assert_eq!(
         world.script.seen_for(&world.model("cached")),
-        1,
-        "the hit never re-called upstream"
+        2,
+        "independent requests each reach upstream"
     );
 
     // The hit's response leaves while its settlement still rides the spawned
     // closure task: wait for the exact terminal evidence rather than sample a
     // row the write has not reached.
     let operation = world.operation_within(&request_id, "succeeded").await;
-    assert_eq!(operation.get::<String, _>("outcome_kind"), "cache_hit");
+    assert_eq!(operation.get::<String, _>("outcome_kind"), "usage");
     assert_eq!(operation.get::<String, _>("state"), "succeeded");
     let usage = world.usage_row_within(&request_id).await;
-    assert_eq!(usage.get::<String, _>("cost_basis"), "cache_reuse");
-    assert_eq!(usage.get::<i32, _>("upstream_attempts"), 0);
+    assert_eq!(usage.get::<String, _>("cost_basis"), "real_attempt");
+    assert_eq!(usage.get::<i32, _>("upstream_attempts"), 1);
 }
 
 // ── pre-byte retry and post-byte cancellation ────────────────────────────────
@@ -992,7 +963,7 @@ async fn a_cache_hit_records_cache_reuse_and_no_upstream_call() {
 /// rows — one `refused`, one `answered` — and a single settle, verified by the
 /// operation's one terminal row.
 #[tokio::test]
-async fn a_prebyte_refusal_retries_under_one_operation() {
+async fn a_prebyte_refusal_records_one_attempt_and_refunds() {
     let world = world_or_skip!(10_000_000, "openai");
     let model = price_model(&world, "flaky", BillingMode::Chat, 1_000_000, Some(500_000)).await;
     // The first attempt refuses before any answer byte with a bounded
@@ -1014,32 +985,27 @@ async fn a_prebyte_refusal_retries_under_one_operation() {
         "authorization",
     )
     .await;
-    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     let request_id = request_id(&response);
 
     let operation = world.operation(&request_id).await;
-    assert_eq!(operation.get::<String, _>("state"), "succeeded");
+    assert_eq!(operation.get::<String, _>("state"), "failed");
     let operation_id: Uuid = operation.get("operation_id");
     let attempts = world.attempts(operation_id).await;
-    assert_eq!(
-        attempts.len(),
-        2,
-        "the refusal and the retry are both attempts"
-    );
+    assert_eq!(attempts.len(), 1, "a paid POST is never replayed");
     assert_eq!(attempts[0].get::<String, _>("status"), "refused");
-    assert_eq!(attempts[1].get::<String, _>("status"), "answered");
     // One settle: the operation is terminal once, the usage row prices the
     // winning attempt's report.
     let usage = world.usage_row(&request_id).await;
-    assert_eq!(usage.get::<i32, _>("upstream_attempts"), 2);
-    assert_eq!(usage.get::<String, _>("cost_basis"), "real_attempt");
+    assert_eq!(usage.get::<i32, _>("upstream_attempts"), 1);
+    assert_eq!(usage.get::<String, _>("cost_basis"), "missing");
 }
 
 /// A client that disconnects mid-stream ends the operation `cancelled`, and
 /// the usage upstream already produced still prices — the turn owes what it
 /// consumed, not a fabricated zero.
 #[tokio::test]
-async fn a_postbyte_disconnect_cancels_but_still_prices() {
+async fn a_postbyte_disconnect_cancels_and_releases_unreported_usage() {
     let world = world_or_skip!(10_000_000, "openai");
     let model = price_model(&world, "stall", BillingMode::Chat, 1_000_000, Some(500_000)).await;
     world.answers("stall", Answer::Stall);
@@ -1054,7 +1020,10 @@ async fn a_postbyte_disconnect_cancels_but_still_prices() {
     assert_eq!(response.status(), StatusCode::OK);
     let request_id = request_id(&response);
     // Drop the body after the first chunk: the client walked away mid-stream.
-    drop(response.into_body());
+    let mut body = response.into_body();
+    let frame = body.frame().await.unwrap().unwrap();
+    assert!(frame.is_data());
+    drop(body);
 
     // The dropped turn settles off the request path — wait for the operation
     // to go terminal, then read the rows.
@@ -1062,36 +1031,30 @@ async fn a_postbyte_disconnect_cancels_but_still_prices() {
     let deadline = oxsum_testkit::settle_deadline();
     while std::time::Instant::now() < deadline {
         operation = world.operation(&request_id).await;
-        if operation.get::<String, _>("state") == "cancelled" {
+        if operation.get::<String, _>("state") == "failed" {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let operation = world.operation(&request_id).await;
-    assert_eq!(operation.get::<String, _>("state"), "cancelled");
-    assert_eq!(
-        operation.get::<String, _>("outcome_kind"),
-        "client_cancelled"
-    );
-    // A stream that reported nothing estimates the forwarded prefix — the cost
-    // basis is `estimate`, and the consumed usage still settled, never zero.
+    assert_eq!(operation.get::<String, _>("state"), "failed");
+    assert_eq!(operation.get::<String, _>("outcome_kind"), "upstream_error");
+    // Missing usage refunds the reservation and records unknown supplier cost.
     let usage = world.usage_row(&request_id).await;
-    assert_eq!(usage.get::<String, _>("cost_basis"), "estimate");
+    assert_eq!(usage.get::<String, _>("cost_basis"), "missing");
     let settlement = world.settlement(&request_id).await.expect("settled");
-    assert_eq!(settlement["kind"].as_str().unwrap(), "client_cancelled");
+    assert_eq!(settlement["kind"].as_str().unwrap(), "upstream_error");
 }
 
 // ── A14: missing and excessive usage ─────────────────────────────────────────
 
-/// A completion upstream never reported usage for settles `estimated`, priced
-/// from the local estimate — the usage row's `cost_basis` is `estimate`, never
-/// a fabricated `real_attempt`.
+/// A missing usage report releases the Hold without inventing supplier cost
+/// or billing a local estimate.
 #[tokio::test]
-async fn a_missing_usage_report_records_an_estimate_basis() {
+async fn a_missing_usage_report_records_missing_basis_and_refunds() {
     let world = world_or_skip!(10_000_000, "openai");
     let model = price_model(&world, "nou", BillingMode::Chat, 1_000_000, Some(500_000)).await;
-    // A stream that ends cleanly on `[DONE]` but reports no usage: the degraded
-    // policy prices the forwarded prefix from the local estimate.
+    // A protocol terminator without usage cannot authorize an estimated charge.
     world.answers("nou", Answer::StreamNoUsage);
     let response = gateway_call(
         &world.app,
@@ -1106,14 +1069,13 @@ async fn a_missing_usage_report_records_an_estimate_basis() {
     let _ = response.into_body().collect().await;
 
     let operation = world.operation(&request_id).await;
-    assert_eq!(operation.get::<String, _>("state"), "succeeded");
-    assert_eq!(operation.get::<String, _>("outcome_kind"), "estimated");
+    assert_eq!(operation.get::<String, _>("state"), "failed");
+    assert_eq!(operation.get::<String, _>("outcome_kind"), "upstream_error");
     let settlement = world.settlement(&request_id).await.expect("settled");
-    assert_eq!(settlement["kind"].as_str().unwrap(), "estimated");
-    // The local estimate produced the price, so the cost basis is `estimate`
-    // even though the price carries an `upstream` block (issue #604, A14).
+    assert_eq!(settlement["kind"].as_str().unwrap(), "upstream_error");
+    assert_eq!(operation.get::<i64, _>("charged_minor"), 0);
     let usage = world.usage_row(&request_id).await;
-    assert_eq!(usage.get::<String, _>("cost_basis"), "estimate");
+    assert_eq!(usage.get::<String, _>("cost_basis"), "missing");
 }
 
 // ── the metering surface ─────────────────────────────────────────────────────
