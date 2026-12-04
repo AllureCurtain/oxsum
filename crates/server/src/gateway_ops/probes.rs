@@ -1,6 +1,7 @@
 //! Catalog-only connectivity probes; no paid inference and no customer accounting.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_util::{StreamExt, stream};
@@ -11,19 +12,49 @@ use uuid::Uuid;
 
 use crate::AppState;
 
-async fn once(state: &AppState, route: &GatewayRoute) -> Result<(), WalletError> {
-    // Serialize and rate-limit manual/worker probes across all server instances.
-    let mut lease = state.db.pool().begin().await?;
-    let locked: bool =
-        sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 719))")
-            .bind(format!("{}/{}", route.credential_id, route.upstream_model))
-            .fetch_one(&mut *lease)
-            .await?;
-    if !locked {
-        return Ok(());
+static IN_FLIGHT: LazyLock<Mutex<HashSet<(Uuid, String)>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+
+struct ProbeGuard((Uuid, String));
+
+impl ProbeGuard {
+    #[allow(
+        clippy::expect_used,
+        reason = "poisoned probe in-flight state must fail closed"
+    )]
+    fn try_acquire(key: (Uuid, String)) -> Option<Self> {
+        let mut guard = IN_FLIGHT
+            .lock()
+            .expect("gateway probe in-flight lock poisoned");
+        guard.insert(key.clone()).then_some(Self(key))
     }
-    let recent: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.gateway_probes WHERE credential_id=$1 AND model=$2 AND checked_at>clock_timestamp()-interval '30 seconds')")
-        .bind(route.credential_id).bind(&route.upstream_model).fetch_one(&mut *lease).await?;
+}
+
+impl Drop for ProbeGuard {
+    #[allow(
+        clippy::expect_used,
+        reason = "poisoned probe in-flight state must fail closed"
+    )]
+    fn drop(&mut self) {
+        let mut guard = IN_FLIGHT
+            .lock()
+            .expect("gateway probe in-flight lock poisoned");
+        guard.remove(&self.0);
+    }
+}
+
+async fn once(state: &AppState, route: &GatewayRoute) -> Result<(), WalletError> {
+    let Some(_guard) = ProbeGuard::try_acquire((route.credential_id, route.upstream_model.clone()))
+    else {
+        return Ok(());
+    };
+    let recent: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM oxsum.gateway_probes WHERE credential_id=$1 AND model=$2 AND checked_at>clock_timestamp()-interval '30 seconds')",
+    )
+    .bind(route.credential_id)
+    .bind(&route.upstream_model)
+    .fetch_one(state.db.pool())
+    .await?;
     if recent {
         return Ok(());
     }
@@ -54,6 +85,26 @@ async fn once(state: &AppState, route: &GatewayRoute) -> Result<(), WalletError>
     .await
     .ok()
     .flatten();
+    // Serialize and rate-limit probe writes across instances without holding a DB lock during HTTP I/O.
+    let mut lease = state.db.pool().begin().await?;
+    let locked: bool =
+        sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 719))")
+            .bind(format!("{}/{}", route.credential_id, route.upstream_model))
+            .fetch_one(&mut *lease)
+            .await?;
+    if !locked {
+        return Ok(());
+    }
+    let recent: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM oxsum.gateway_probes WHERE credential_id=$1 AND model=$2 AND checked_at>clock_timestamp()-interval '30 seconds')",
+    )
+    .bind(route.credential_id)
+    .bind(&route.upstream_model)
+    .fetch_one(&mut *lease)
+    .await?;
+    if recent {
+        return Ok(());
+    }
     oxsum_core::Db::note_gateway_outcome_in(
         &mut lease,
         route,

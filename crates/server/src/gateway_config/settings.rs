@@ -45,7 +45,7 @@ impl GatewayConfigSettings {
         };
         if std::env::var_os("OXSUM_PROCESSOR_ADDR").is_some() {
             return Err(io::Error::other(
-                "the Phase 1 compiler cannot use the legacy processor; configure a separate ExtProc v2 endpoint",
+                "the retired OXSUM_PROCESSOR_ADDR cannot be set; configure OXSUM_GATEWAY_CONFIG_PROCESSOR_ADDR instead",
             ));
         }
         let settings = Self {
