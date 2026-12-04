@@ -1979,3 +1979,43 @@ Use `python3 scripts/gateway-comparison.py all --output /tmp/oxsum-gateway-compa
 `OXSUM_CHAT_RELAY` is `false` by default; set it to `true` for Chat-to-Messages translation under legacy billing terms. Apply migration 0151 through `--migrate-only` before starting the new binary. The new alias key is `(alias, channel_id)`; a database with shared aliases cannot be used by an older binary without first removing all but one mapping per public name. Use a separate evaluation database for comparison branches.
 
 Run `cargo nextest run -p oxsum-server --test server -E 'test(/^chat_relay::native/)'` against the development PostgreSQL cluster. Install the pinned proxy with `python3 scripts/agentgateway.py install`, set `OXSUM_AGENTGATEWAY_BIN` to its reported path, then run the ignored combined test with `--run-ignored only -E 'test(/^chat_relay::combined/)'`. The ignored `chat_relay::matched_stream_latency` test writes its measured JSON to `OXSUM_RELAY_REPORT` when set.
+
+## Agentgateway configuration compiler (Phase 1, #1311)
+
+The isolated dataplane branch adds the opt-in compiler and hot-sync worker;
+[the Phase 1 runbook](roadmap/agentgateway-dataplane/PHASE-1.md) documents the
+snapshot, publication protocol, migration, protection policy and Compose profile.
+ExtProc v2 remains a later phase, so this listener cannot yet serve paid traffic.
+The compiler restricts automatic retries to GET/HEAD because v1.8.0 otherwise
+replays ambiguous transport failures as well as the configured response codes.
+
+Docker Desktop is not required. On the Kiri development host, first run
+`kiri engine status`; if stopped run `kiri engine start`, then
+`/Users/yao/.kiri/bin/docker compose up -d`. `docker compose` remains the deployment
+interface. Install the verified native executable with `python3
+scripts/agentgateway.py install`; `install --platform linux-arm64` or
+`--platform linux-amd64` installs the matching container executable. Set
+`OXSUM_AGENTGATEWAY_TOOLS_DIR` to that installation directory for the Compose
+build's named binary context.
+
+All five runtime settings below must be supplied together. An absent group leaves
+the worker disabled. `DATABASE_URL` and `OXSUM_SECRET_KEY` retain their existing
+meanings. Do not set the legacy `OXSUM_PROCESSOR_ADDR` alongside this group.
+
+| Variable | Meaning |
+| --- | --- |
+| `OXSUM_GATEWAY_CONFIG_FILE` | Absolute generated JSON path; its existing parent must have mode 0700. |
+| `OXSUM_GATEWAY_CONFIG_BIN` | Absolute checksum-verified Agentgateway v1.8.0 executable used for validation. |
+| `OXSUM_GATEWAY_CONFIG_LISTENER` | Distinct loopback data-plane socket, such as `127.0.0.1:18080`. |
+| `OXSUM_GATEWAY_CONFIG_PROCESSOR_ADDR` | Separate loopback ExtProc v2 socket, such as `127.0.0.1:18095`; absent in Phase 1. |
+| `OXSUM_GATEWAY_CONFIG_PROCESSOR_TOKEN` | Dedicated random alphanumeric gRPC token, at least 32 characters. |
+
+`oxsum --gateway-config-sync` runs only configuration synchronization against an
+already migrated database; normal serving can host the worker with the same
+settings. Neither path runs DDL. The worker holds one extra database connection
+for LISTEN, takes repeatable-read snapshots, and reconciles every two seconds.
+`python3 scripts/agentgateway.py test-config` requires an explicit `DATABASE_URL`,
+verifies the binary checksum, and executes the library and aggregate integration
+cases including the real-process tests. Test-only `OXSUM_GATEWAY_CONFIG_SAMPLE`
+optionally writes a synthetic generated sample to an absolute path. Never use a
+live configuration path for that test output.

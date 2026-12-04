@@ -5606,3 +5606,41 @@ Use one absolute and one activity-based deadline per authenticated processor exc
 Extend alias uniqueness to `(alias, channel_id)` within one Business, retaining collision checks under the existing configuration lock. Preserve per-route upstream identity instead of applying one model target to the entire candidate set. The opt-in Chat relay lives in oxsum, before optional Rig provider encoding and after raw supplier evidence observation. Agentgateway transports the resulting stream without commercial or retry authority. A bounded translator rejects unsupported request fields before admission and refuses unknown stream states without a success terminator. Keep legacy billing policy behavior; do not silently apply the OpenAI-only provider-reported recovery contract to Anthropic. Translated responses bypass semantic caching. The separate evaluation database and dependent draft PR retain the native/comparison deployment for the adoption decision.
 
 This supersedes the single-channel alias restriction recorded on 2026-10-19. Gateway attempt insertion now requires a durable supplier model/protocol before dispatch. Owner-only supplier observations are returned separately from the customer-safe receipt; customer exports and other staff roles retain their existing disclosure scope.
+
+## 2026-12-04 — Compile and atomically synchronize the Agentgateway control plane (#1311)
+
+Phase 1 of the locked dataplane specification lives only on
+`refactor/agentgateway-dataplane`. Read channel/credential/alias/price/fallback
+inputs and the additive deployment protection policy in one read-only
+repeatable-read snapshot. PostgreSQL statement triggers notify after commit;
+a two-second repair poll covers reconnect gaps and cooldown expiry. The Rust
+compiler emits internal concrete models, public virtual models, protocol-specific
+base URLs, backend attribution, passive eviction, local protection limits and a
+separate authenticated fail-closed ExtProc endpoint. Keep accounting, the legacy
+processor and Rig unchanged until their assigned phases.
+
+Publish through a transport trait backed by a private, single-writer directory.
+Validate a 0600 same-directory candidate with pinned Agentgateway v1.8.0 before
+atomic rename and directory fsync. Reject symlink output paths and public modes;
+never include validator diagnostics containing credentials in logs. Mount the
+directory, not a single file inode, into Agentgateway. Supply a domain-separated
+session key and disable the proxy admin interface: live testing showed that an
+absent session key makes this binary rewrite JSON as YAML during startup.
+
+The pinned proxy retries transport failures and upstream timeouts independently
+of the retry status list. That cannot enforce the specified ban on replaying an
+uncertain paid POST. Phase 1 restricts retries to GET/HEAD; ordered failover and
+health eviction still select routes on subsequent client requests. Real-process
+tests prove that a consumed POST with a lost response is executed once, and an
+SSE stream is never retried after content. Safe same-request paid failover is an
+explicit Phase 2 review requirement, not a reason to loosen this gate. Synthetic
+processing fixtures exercise only transport and strip internal headers; they do
+not constitute a financial hook or release evidence.
+
+The Kiri-compatible Compose overlay uses one verified Linux binary for validation
+and execution, a private shared configuration directory, and the oxsum network
+namespace for the future v2 hook. The AI listener is not published on the host in
+Phase 1. Download/checksum verification occurs on the host, then a named build
+context supplies the binary; the image build verifies it again. This avoids
+relying on GitHub TLS connectivity inside the development VM. No production
+release, Phase 2 implementation or main merge is authorized by this change.

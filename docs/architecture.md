@@ -1375,3 +1375,27 @@ The evaluation branch places Agentgateway on customer ingress and on a loopback 
 Channel aliases now resolve to a set of `Serving` records with independent pinned upstream models. Credential opening follows customer/key/channel/target filtering; mandates narrow the same candidates. The HTTP gateway owns the bounded Chat-to-Messages mapping in `gateway/chat_bridge.rs`. The selected supplier dialect controls path, authentication, optional Rig encoding and raw usage parsing. The relay feeds original SSE events to the supplier adapter, then translates only client output. Agentgateway remains transport-only. Retail price snapshots, reservation, attempts, settlement and recovery retain their existing owners. Translated responses bypass semantic cache and explicitly accepted provider-reported text terms are rejected before dispatch.
 
 Gateway attempts pin `upstreamModel` and `protocol` before dispatch. The Business-wide charge lookup additionally returns owner-only `supplierAttempts`, separate from the customer-safe financial receipt and its export. Historical attempts may lack these fields. Shared-alias funding previews consider all authorized targets.
+
+## Agentgateway control-plane compiler (Phase 1, #1311)
+
+On the isolated dataplane branch, `core::gateway_config` reads one Business's
+channels, available credentials, aliases, weights, fallback lists and protection
+policy under repeatable read. `server::gateway_config` compiles pinned v1.8.0
+JSON and publishes validated private candidates through `GatewayConfigSync`.
+Post-commit PostgreSQL notifications accelerate a two-second reconciliation
+worker; same-directory atomic replacement lets existing Agentgateway streams
+retain their original route while new calls use the replacement. A lifetime file
+lock gives one publisher ownership of the private directory. Shared directory
+mounts preserve rename visibility across the Kiri/Compose boundary.
+
+Concrete models are internal, carry the exact supplier model and channel UUID
+response attribution, and are addressed by public weighted/failover virtual
+models. The compiler preserves each requested model's own fallback list without
+expanding other models' lists. Per-model streaming defaults/overrides request
+usage, but the future financial hook must parse terminal client-protocol usage
+and remove attribution. Phase 1 wires a separate authenticated fail-closed hook
+address; it does not implement that hook or change financial admission. Automatic
+paid POST retries stay disabled because the pinned proxy also retries ambiguous
+transport errors. Passive health eviction still changes subsequent route picks.
+The existing relay, Rig and accounting implementations remain until their
+specified phases. See [Phase 1 operation](roadmap/agentgateway-dataplane/PHASE-1.md).

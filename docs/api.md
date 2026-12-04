@@ -1411,3 +1411,17 @@ A configured external Agentgateway listener accepts the existing customer Chat C
 Business channel alias creation can reuse a public name on another channel in the same Business. Each target needs its own model grant; duplicate channel mappings, another Business's alias and unrelated direct names remain conflicts. `OXSUM_CHAT_RELAY=true` permits `/v1/chat/completions` to choose an Anthropic channel under legacy terms. Supported fields and fail-closed behavior are specified in OpenAPI and the [walkthrough](../examples/agentgateway/CHAT-RELAY.md). Native protocol endpoints stay available.
 
 Gateway attempts pin `upstreamModel` and `protocol` before dispatch. The Business-wide charge lookup additionally returns owner-only `supplierAttempts`, separate from the customer-safe financial receipt and its export. Historical attempts may lack these fields. Shared-alias funding previews consider all authorized targets.
+
+## Agentgateway internal configuration contract (Phase 1, #1311)
+
+`openapi.yaml` records the non-HTTP deployment contract under
+`x-oxsum-agentgateway-control-plane`. Phase 1 adds no customer or operator HTTP
+operation. Its instance-wide protection policy is stored in
+`oxsum.gateway_config_policy`; channel/credential/alias/price/fallback mutations
+continue through their established interfaces. Compilation does not authorize a
+customer to use any emitted model. The separate future ExtProc v2 hook must enforce
+those grants, read the original request model, parse client-protocol terminal
+usage, and strip `x-oxsum-backend` before releasing client headers. Compiled
+credentials and concrete supplier names are private deployment material. See
+[the runbook](roadmap/agentgateway-dataplane/PHASE-1.md) for the current fail-closed
+boundary and why automatic paid POST retries are disabled.
