@@ -1,4 +1,40 @@
 openapi: 3.1.0
+x-oxsum-agentgateway-control-plane:
+  phase: 1
+  version: v1.8.0
+  description: >-
+    Internal deployment contract only; no new public HTTP operation. A consistent
+    singleton Business snapshot supplies channels, active credentials, aliases,
+    latest routing weights and ordered model fallbacks. gateway_config_policy
+    supplies instance-wide protection limits and passive eviction settings.
+    Customer grants, key limits, prices and financial admission remain ExtProc
+    responsibilities. The compiled ingress requires a separate authenticated,
+    fail-closed ExtProc v2 endpoint; Phase 1 does not enable paid traffic.
+  policy:
+    type: object
+    additionalProperties: false
+    required: [consecutiveFailures, evictionSeconds]
+    properties:
+      consecutiveFailures: { type: integer, minimum: 1, maximum: 100, default: 3 }
+      evictionSeconds: { type: integer, minimum: 1, maximum: 3600, default: 30 }
+      requestsPerMinute: { type: [integer, "null"], minimum: 1, maximum: 4294967295 }
+      tokensPerMinute: { type: [integer, "null"], minimum: 1, maximum: 4294967295 }
+  responseAttribution:
+    header: x-oxsum-backend
+    value: channel_id
+    description: >-
+      Set on each concrete model, replacing any supplier value. ExtProc reads
+      and removes it before releasing client headers. Concrete models are
+      internal; customers request virtual model names only.
+  streamingUsage: >-
+    Per-model defaults and overrides compile to the AI policy stream_options
+    include_usage setting. ExtProc must parse terminal client-protocol usage;
+    metadataContext alone is insufficient.
+  reload: >-
+    Commit-time notifications plus periodic snapshot reconciliation; validate
+    private candidates with the pinned binary before same-directory rename.
+    Rejected candidates preserve the last valid file. The directory, not the
+    file inode, must be shared with Agentgateway.
 info:
   title: oxsum API
   version: 0.131.0
