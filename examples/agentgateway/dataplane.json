@@ -1,0 +1,219 @@
+{
+  "config": {
+    "adminAddr": "off",
+    "readinessAddr": "127.0.0.1:0",
+    "session": {
+      "key": "f8e8cc0e8bfa0f1b9b9c1124a5cef72643756a0b8eea2e01bc1fc646218e1530"
+    },
+    "statsAddr": "127.0.0.1:0"
+  },
+  "gateways": {
+    "default": {
+      "bindAddress": "127.0.0.1",
+      "port": 18080
+    }
+  },
+  "llm": {
+    "models": [
+      {
+        "auth": {
+          "key": "synthetic-upstream-secret"
+        },
+        "defaults": {
+          "stream_options": {
+            "include_usage": true
+          }
+        },
+        "health": {
+          "eviction": {
+            "consecutiveFailures": 3,
+            "duration": "30s"
+          },
+          "unhealthyExpression": "response.code in [429, 502, 503, 504]"
+        },
+        "name": "oxsum-230ae2dcba005c6bb45c8ae6838fe20a",
+        "overrides": {
+          "stream_options": {
+            "include_usage": true
+          }
+        },
+        "params": {
+          "baseUrl": "https://provider.example/v1",
+          "model": "supplier-shared"
+        },
+        "provider": "anthropic",
+        "requestHeaders": {
+          "remove": [
+            "x-oxsum-backend",
+            "x-oxsum-processor-token"
+          ]
+        },
+        "responseHeaders": {
+          "set": {
+            "x-oxsum-backend": "00000000-0000-0000-0000-000000000003"
+          }
+        },
+        "visibility": "internal"
+      },
+      {
+        "auth": {
+          "key": "synthetic-upstream-secret"
+        },
+        "defaults": {
+          "stream_options": {
+            "include_usage": true
+          }
+        },
+        "health": {
+          "eviction": {
+            "consecutiveFailures": 3,
+            "duration": "30s"
+          },
+          "unhealthyExpression": "response.code in [429, 502, 503, 504]"
+        },
+        "name": "oxsum-85e8725da0895419998f047276de80c5",
+        "overrides": {
+          "stream_options": {
+            "include_usage": true
+          }
+        },
+        "params": {
+          "baseUrl": "https://provider.example/v1",
+          "model": "supplier-backup"
+        },
+        "provider": "gemini",
+        "requestHeaders": {
+          "remove": [
+            "x-oxsum-backend",
+            "x-oxsum-processor-token"
+          ]
+        },
+        "responseHeaders": {
+          "set": {
+            "x-oxsum-backend": "00000000-0000-0000-0000-000000000004"
+          }
+        },
+        "visibility": "internal"
+      },
+      {
+        "auth": {
+          "key": "synthetic-upstream-secret"
+        },
+        "defaults": {
+          "stream_options": {
+            "include_usage": true
+          }
+        },
+        "health": {
+          "eviction": {
+            "consecutiveFailures": 3,
+            "duration": "30s"
+          },
+          "unhealthyExpression": "response.code in [429, 502, 503, 504]"
+        },
+        "name": "oxsum-f24cdbe01ff15d34a447ef502caf741a",
+        "overrides": {
+          "stream_options": {
+            "include_usage": true
+          }
+        },
+        "params": {
+          "baseUrl": "https://provider.example/v1",
+          "model": "supplier-shared"
+        },
+        "provider": "openAI",
+        "requestHeaders": {
+          "remove": [
+            "x-oxsum-backend",
+            "x-oxsum-processor-token"
+          ]
+        },
+        "responseHeaders": {
+          "set": {
+            "x-oxsum-backend": "00000000-0000-0000-0000-000000000002"
+          }
+        },
+        "visibility": "internal"
+      }
+    ],
+    "policies": {
+      "extProc": {
+        "failureMode": "failClosed",
+        "host": "127.0.0.1:18095",
+        "metadataContext": {
+          "agentgateway.dev.grpc_initial_metadata": {
+            "x-oxsum-processor-token": "'PhaseOneSyntheticProcessorToken1234567890'"
+          }
+        },
+        "processingOptions": {
+          "allowModeOverride": false,
+          "requestBodyMode": "buffered",
+          "requestHeaderMode": "send",
+          "responseBodyMode": "fullDuplexStreamed",
+          "responseHeaderMode": "send"
+        }
+      },
+      "localRateLimit": [
+        {
+          "fillInterval": "60s",
+          "maxTokens": 60,
+          "tokensPerFill": 60,
+          "type": "requests"
+        },
+        {
+          "fillInterval": "60s",
+          "maxTokens": 12000,
+          "tokensPerFill": 12000,
+          "type": "tokens"
+        }
+      ],
+      "retry": {
+        "attempts": 1,
+        "backoff": "100ms",
+        "codes": [
+          429,
+          502,
+          503,
+          504
+        ],
+        "precondition": "request.method == 'GET' || request.method == 'HEAD'"
+      }
+    },
+    "virtualModels": [
+      {
+        "name": "backup",
+        "routing": {
+          "weighted": {
+            "targets": [
+              {
+                "model": "oxsum-85e8725da0895419998f047276de80c5",
+                "weight": 100
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "shared",
+        "routing": {
+          "failover": {
+            "targets": [
+              {
+                "model": "oxsum-f24cdbe01ff15d34a447ef502caf741a",
+                "priority": 0
+              },
+              {
+                "model": "oxsum-230ae2dcba005c6bb45c8ae6838fe20a",
+                "priority": 0
+              },
+              {
+                "model": "oxsum-85e8725da0895419998f047276de80c5",
+                "priority": 1
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

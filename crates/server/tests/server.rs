@@ -245,3 +245,6 @@ mod customer_statements;
 
 #[path = "server/supplier_statements.rs"]
 mod supplier_statements;
+
+#[path = "server/gateway_config.rs"]
+mod gateway_config;
