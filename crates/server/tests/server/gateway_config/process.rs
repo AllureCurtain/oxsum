@@ -199,6 +199,10 @@ async fn supply(
             .body(Body::from_stream(stream))
             .unwrap()
     } else {
+        assert!(
+            body.get("stream_options").is_none(),
+            "non-streaming supplier request: {body}"
+        );
         let response = json!({"id":"whole","object":"chat.completion","model":model,"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":3,"total_tokens":10}});
         Response::builder()
             .header("content-type", "application/json")
@@ -271,7 +275,11 @@ async fn ready(
     .unwrap();
 }
 fn request(stream: bool) -> Value {
-    json!({"model":"public-model","messages":[{"role":"user","content":"test"}],"max_tokens":32,"stream":stream,"stream_options":{"include_usage":false}})
+    let mut value = json!({"model":"public-model","messages":[{"role":"user","content":"test"}],"max_tokens":32,"stream":stream});
+    if stream {
+        value["stream_options"] = json!({"include_usage":true});
+    }
+    value
 }
 
 #[tokio::test]

@@ -273,3 +273,26 @@ evidence in addition to that source inspection.
 | No internal header/secret leakage | Private files and suppressed validator diagnostics protect credentials. Every model sets attribution; the synthetic hook strips it in live tests. Production header stripping is a required Phase 2 hook responsibility. |
 | Contract/style | Internal OpenAPI contract preceded implementation; environment docs and English-only changes accompany it. See the formatter/Clippy/contract results above. |
 | Branch discipline | All commits stay on `refactor/agentgateway-dataplane`. Local `main` remains `1f0185ce5933db6b3089e45ce68c24f4b05d0cd2`. No Phase 2 work or merge is included. |
+
+## Follow-up architecture corrections (2026-12-04)
+
+The continuation task repairs the two reviewed defects before Phase 2:
+
+- HTTP, the processor and the config worker now share one shutdown signal and
+  join their drains. A completed or disabled config worker cannot cancel either
+  serving future; the nine-second deadline still bounds an incomplete drain.
+- Removed model-wide `stream_options` defaults and overrides. A pinned-binary
+  regression first failed because a `stream: false` request reached the supplier
+  with `stream_options.include_usage=true`; the same fixture passes after removal.
+  Non-streaming fixtures omit this field and assert its absence upstream.
+  Phase 1 synthetic streaming fixtures now request usage explicitly; enforcing
+  this only on streaming requests remains the Phase 2 financial hook's job.
+
+Validation: `scripts/fmt.sh`, `scripts/fmt-check.sh` and
+`cargo clippy -p oxsum-server --all-targets -- -D warnings` exited 0.
+`cargo nextest run -p oxsum-server --bin oxsum`: 2 passed, 0 failed, 0 skipped.
+`python3 scripts/agentgateway.py test-config` with the explicit local database
+and sample output path: 10 passed, 0 failed, 946 skipped, 16.151 seconds.
+The intentional before-fix reproduction was 0 passed, 1 failed, 871 skipped.
+Logs are in `local-notes/agentgateway-phase2-to4/step0-*.log` and
+`stream-options-before.log`. No unrelated financial or clock logic changed.

@@ -92,8 +92,8 @@ fn compiler_preserves_protocol_identity_weights_and_financial_hook_constraints()
             .is_ok()
         );
         assert_eq!(model["health"]["eviction"]["consecutiveFailures"], 3);
-        assert_eq!(model["defaults"]["stream_options"]["include_usage"], true);
-        assert_eq!(model["overrides"]["stream_options"]["include_usage"], true);
+        assert!(model.get("defaults").is_none());
+        assert!(model.get("overrides").is_none());
         assert!(model["params"].get("pathOverride").is_none());
         assert_eq!(model["params"]["baseUrl"], "https://provider.example/v1");
     }

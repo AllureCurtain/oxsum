@@ -91,9 +91,7 @@ impl GatewayConfigCompiler {
                     "responseHeaders": {"set": {"x-oxsum-backend": route.channel_id.to_string()}},
                     "health": {"unhealthyExpression": "response.code in [429, 502, 503, 504]",
                         "eviction": {"consecutiveFailures": snapshot.policy.consecutive_failures,
-                            "duration": format!("{}s", snapshot.policy.eviction_seconds)}},
-                    "defaults": {"stream_options": {"include_usage": true}},
-                    "overrides": {"stream_options": {"include_usage": true}}
+                            "duration": format!("{}s", snapshot.policy.eviction_seconds)}}
                 }),
             );
             routes

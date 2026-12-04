@@ -5644,3 +5644,17 @@ Phase 1. Download/checksum verification occurs on the host, then a named build
 context supplies the binary; the image build verifies it again. This avoids
 relying on GitHub TLS connectivity inside the development VM. No production
 release, Phase 2 implementation or main merge is authorized by this change.
+
+## 2026-12-04 — Drain the config publisher with serving tasks; scope streaming usage injection
+
+The integrated publisher participates in the same `try_join!` as HTTP and the
+processor. A single signal listener cancels their shared token, and the drain
+deadline remains the only normal cancellation backstop. An optional or stopped
+publisher must not discard in-flight financial work. Regression tests keep both
+serving futures pending after the publisher returns, and retain the deadline.
+
+Pinned Agentgateway v1.8.0 forwarded unconditional model `defaults`/`overrides`
+for `stream_options` into a non-streaming OpenAI request in a real-process test.
+Remove both unconditional settings. The Phase 2 processor will inject streaming
+usage only for streaming Chat requests. Until that hook exists, synthetic Phase 1
+streaming fixtures explicitly request usage; they are not financial certification.
