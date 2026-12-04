@@ -59,6 +59,7 @@ financial_evidence_nodes
 financial_evidence_records
 financial_evidence_streams
 financial_period_seals
+gateway_config_policy
 group_channels
 groups
 guardrail_bindings
