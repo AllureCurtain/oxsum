@@ -51,6 +51,7 @@ mod experiments;
 mod financial_evidence;
 mod financial_facts;
 mod financial_reconciliation;
+pub mod gateway_config;
 mod groups;
 mod guardrail;
 mod heads;
@@ -98,7 +99,6 @@ mod refunds;
 mod report_links;
 mod request_corrections;
 mod request_log;
-mod routing;
 mod sale_books;
 mod seed;
 mod service_credentials;
@@ -137,18 +137,19 @@ pub use oxsum_verify::accounting::{
 };
 
 pub use adapters::{
-    ANTHROPIC, GEMINI, OPENAI, TASKS, UsageAdapter, adapter_for, adapter_for_endpoint,
+    ANTHROPIC, AZURE, BEDROCK, GEMINI, OPENAI, TASKS, UsageAdapter, VERTEX, adapter_for,
+    adapter_for_endpoint,
 };
 pub use anomaly::{AnomalyFacts, Severity, anomaly_score};
 pub use audit::{AuditEntry, AuditPage, action as audit_action};
 pub use billing::{
     BillLine, BillingMode, CacheRef, ExperimentRef, GATEWAY_SETTLEMENT_JSON_BYTES, GuardrailRef,
-    INLINE_REASON_JSON_BYTES, ItemizedCharge, MandateRef, MeteredSettlement, MeteredUsage, Price,
-    PriceBook, PriceRule, PriceSet, RuleMatch, SaleRef, Settlement, SettlementCache,
-    SettlementExperiment, SettlementGuardrail, SettlementGuardrailOwned, SettlementKind,
-    SettlementMandate, SettlementRecord, SettlementSale, SettlementSubscription, SubscriptionRef,
-    UpstreamPrices, estimate_tokens, hold_description, input_upper_bound, retain_reason_evidence,
-    validate_gateway_description,
+    INLINE_REASON_JSON_BYTES, ItemizedCharge, MandateRef, MediaPricing, MeteredSettlement,
+    MeteredUsage, Price, PriceBook, PriceRule, PriceSet, RuleMatch, SaleRef, Settlement,
+    SettlementCache, SettlementExperiment, SettlementGuardrail, SettlementGuardrailOwned,
+    SettlementKind, SettlementMandate, SettlementRecord, SettlementSale, SettlementSubscription,
+    SubscriptionRef, UpstreamPrices, estimate_tokens, hold_description, input_upper_bound,
+    retain_reason_evidence, validate_gateway_description,
 };
 pub use business::{
     Business, BusinessMigration, BusinessMigrationPreview, BusinessOwnership, CustomerProfile,
@@ -178,8 +179,9 @@ pub use cache::{
     CachePolicy, CacheStore, CachedAnswer, ResponseCacheContext, response_cache_digest,
 };
 pub use channels::{
-    CatalogModel, Channel, MAX_WEIGHT, ModelAlias, ModelPrice, ProbeChannel, SecretKey, Serving,
-    price_row, route_order, route_order_stats,
+    AzureResourceType, BedrockEndpointPreference, CLOUD_PROVIDER_KEY, CatalogModel, Channel,
+    CloudProviderConfig, MAX_WEIGHT, ModelAlias, ModelPrice, ProbeChannel, SecretKey, Serving,
+    price_row, route_order,
 };
 pub use credit_notes::CreditNote;
 pub use customer_credit::{BusinessCustomerCreditTerms, BusinessCustomerCreditTermsRequest};
@@ -347,7 +349,6 @@ pub use refunds::{
 };
 pub use report_links::{LinkScope, MintedReportLink, ReportLink, ResolvedReportLink};
 pub use request_log::{RequestLogFilter, RequestLogPage, RequestLogRow};
-pub use routing::{ChannelStats, RouteStats, SharedRouteStats};
 pub use seed::{DEMO_EMAIL, DEMO_ORGANIZATION, DEMO_PASSWORD, MEMBER_EMAIL, SeedReport};
 pub use service_credentials::ServiceCredential;
 pub use serving_access::ServingAccess;

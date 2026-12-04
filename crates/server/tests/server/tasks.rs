@@ -257,6 +257,7 @@ async fn world(url: &str, top_up: i64) -> World {
             reasoning_price_per_million: None,
             cost_per_request: Some(500),
             upstream: None,
+            media: None,
             mode: oxsum_core::BillingMode::Event,
             rules: Vec::new(),
         },

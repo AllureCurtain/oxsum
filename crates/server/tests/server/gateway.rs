@@ -108,6 +108,7 @@ struct Seen {
     authorization: Option<String>,
     api_key: Option<String>,
     goog_api_key: Option<String>,
+    query_key: Option<String>,
     anthropic_version: Option<String>,
     body: Value,
 }
@@ -145,7 +146,7 @@ async fn start_upstream(script: Script) -> String {
         .route("/v1/messages", post(messages_upstream))
         .route("/v1/embeddings", post(aux_upstream))
         .route("/v1/rerank", post(aux_upstream))
-        .route("/v1/models/{*target}", post(gemini_upstream))
+        .route("/v1/v1beta/models/{*target}", post(gemini_upstream))
         .with_state(script);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -160,6 +161,7 @@ async fn start_upstream(script: Script) -> String {
 /// Records one upstream request: the credential spellings and the body.
 fn note(script: &Script, headers: &HeaderMap, body: &Value) {
     script.seen.lock().unwrap().push(Seen {
+        query_key: None,
         authorization: headers
             .get("authorization")
             .and_then(|value| value.to_str().ok())
@@ -333,13 +335,16 @@ async fn responses_upstream(
         Answer::Responses { usage } => {
             let mut response = json!({
                 "id": "resp_1",
+                "created_at": 1,
                 "object": "response",
                 "model": model,
                 "status": "completed",
                 "output": [{
+                    "id": "msg_1",
+                    "status": "completed",
                     "type": "message",
                     "role": "assistant",
-                    "content": [{"type": "output_text", "text": "Hello there"}],
+                    "content": [{"type": "output_text", "text": "Hello there", "annotations": []}],
                 }],
             });
             if let Some(usage) = usage {
@@ -582,10 +587,15 @@ async fn messages_upstream(
 async fn gemini_upstream(
     State(script): State<Script>,
     headers: HeaderMap,
+    uri: axum::http::Uri,
     axum::extract::Path(target): axum::extract::Path<String>,
     axum::Json(body): axum::Json<Value>,
 ) -> Response {
     note(&script, &headers, &body);
+    script.seen.lock().unwrap().last_mut().unwrap().query_key = uri
+        .query()
+        .and_then(|query| query.split('&').find_map(|part| part.strip_prefix("key=")))
+        .map(str::to_owned);
     let (model, action) = target.split_once(':').unwrap_or((target.as_str(), ""));
     let answer = script.answers.lock().unwrap().get(model).cloned();
     let Some(answer) = answer else {
@@ -1097,7 +1107,10 @@ async fn gemini(app: &Router, key: &str, model: &str, body: Value, streamed: boo
     };
     let request = Request::builder()
         .method("POST")
-        .uri(format!("/v1beta/models/{model}:{action}"))
+        .uri(format!(
+            "/v1beta/models/{model}:{action}{}",
+            if streamed { "?alt=sse" } else { "" }
+        ))
         .header("content-type", "application/json")
         .header("x-goog-api-key", key)
         .body(Body::from(body.to_string()))
@@ -1753,7 +1766,7 @@ async fn a_streamed_turn_charges_the_usage_of_its_last_chunk() {
 }
 
 #[tokio::test]
-async fn a_stream_that_ends_without_its_terminator_is_closed_for_the_client() {
+async fn a_stream_without_its_terminator_never_synthesizes_success() {
     let world = world!(1_000_000);
     world.answers(
         "stream-open",
@@ -1775,96 +1788,42 @@ async fn a_stream_that_ends_without_its_terminator_is_closed_for_the_client() {
     .await;
     let id = request_id(&response);
     let body = text_of(response).await;
-    // An SSE reader waits for an event that is not coming unless the stream is closed for it.
-    assert_eq!(body.matches("[DONE]").count(), 1, "{body}");
-    assert_eq!(world.settlement(&id).await.unwrap()["kind"], "usage");
+    // A truncated provider stream must not acquire a fabricated success marker.
+    assert_eq!(body.matches("[DONE]").count(), 0, "{body}");
+    assert_eq!(world.settlement_within(&id).await["kind"], "upstream_error");
 }
 
-/// The degraded policy (issue #230): upstream answered but never reported
-/// usage — the turn settles `estimated`, billed on the locally-estimated input
-/// only, its usage row marked local-and-uncounted, and the anomaly signal
-/// enqueued for asynchronous reconciliation.
 #[tokio::test]
-async fn a_missing_usage_report_settles_under_the_degraded_policy() {
+async fn a_missing_usage_report_refunds_without_local_estimation() {
     let world = world!(1_000_000);
     world.answers("no-usage", Answer::Completion { usage: None });
-
-    // An endpoint subscribed to anomalies sees the degraded settle land as
-    // `anomaly.detected` — the reconciliation signal.
-    let (hook_status, hook) = call(
-        &world.app,
-        "POST",
-        "/api/v1/webhooks",
-        Some(json!({"url": "https://receiver.example/hook", "events": ["anomaly.detected"]})),
-        Some(&world.session),
-    )
-    .await;
-    assert_eq!(hook_status, StatusCode::OK, "{hook}");
-
     let response = chat(&world.app, &world.key, simple(&world.model("no-usage"))).await;
     let id = request_id(&response);
     let (status, body) = json_of(response).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-
-    let record = world.settlement(&id).await.expect("the turn settled");
-    assert_eq!(record["kind"], "estimated");
-    let charged = record["charged"].as_i64().expect("a charge");
-    // Only the countable side bills: the locally-estimated input. Output is
-    // never charged when nobody counted it — an undercount is the platform's
-    // cost, never silently-zero or a guessed overcharge (issue #230).
-    assert!(charged > 0, "{record}");
-    assert!(charged <= record["freeze"].as_i64().unwrap(), "{record}");
-    assert_eq!(
-        record["usage"]["outputTokens"].as_i64().unwrap_or(0),
-        0,
-        "{record}"
-    );
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    let record = world.settlement_within(&id).await;
+    assert_eq!(record["kind"], "upstream_error");
+    assert_eq!(record["charged"], 0);
     let wallet = world.wallet().await;
     assert_eq!(wallet.reserved().await.unwrap(), 0);
-    assert_eq!(wallet.settled().await.unwrap(), 1_000_000 - charged);
-
-    // The row keeps the provenance apart: local input, output never counted —
-    // NULL, not zero — and the estimate's own paper trail in usage_details.
-    let row = sqlx::query(
-        "SELECT provider_input_tokens, provider_output_tokens, \
-                local_input_tokens, local_output_tokens, usage_details \
-         FROM oxsum.usage_records WHERE request_id = $1",
-    )
-    .bind(&id)
-    .fetch_one(&world.pool)
-    .await
-    .expect("the usage row is written");
-    assert!(row.get::<Option<i64>, _>("provider_input_tokens").is_none());
-    assert!(
-        row.get::<Option<i64>, _>("provider_output_tokens")
-            .is_none()
-    );
-    assert!(row.get::<Option<i64>, _>("local_input_tokens").is_some());
-    assert!(
-        row.get::<Option<i64>, _>("local_output_tokens").is_none(),
-        "the degraded settle never claims an output count"
-    );
-    let details: Value = row.get("usage_details");
-    assert_eq!(details["estimation"]["scope"], "input-only", "{details}");
-    assert_eq!(details["estimation"]["reason"], "missing-usage-report");
-
-    // The anomaly signal landed: one anomaly.detected delivery queued.
-    let deliveries: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM oxsum.webhook_deliveries \
-         WHERE event_type = 'anomaly.detected'",
-    )
-    .fetch_one(&world.pool)
-    .await
-    .unwrap();
-    assert_eq!(deliveries, 1, "the anomaly event is enqueued");
+    assert_eq!(wallet.settled().await.unwrap(), 1_000_000);
+    let row = sqlx::query("SELECT provider_input_tokens,provider_output_tokens,local_input_tokens,local_output_tokens,usage_details FROM oxsum.usage_records WHERE request_id=$1")
+        .bind(&id).fetch_one(&world.pool).await.unwrap();
+    for field in [
+        "provider_input_tokens",
+        "provider_output_tokens",
+        "local_input_tokens",
+        "local_output_tokens",
+    ] {
+        assert!(row.get::<Option<i64>, _>(field).is_none(), "{field}");
+    }
+    let details: Option<Value> = row.get("usage_details");
+    assert!(details.is_none_or(|v| v.get("estimation").is_none()));
+    assert_eq!(world.script.seen().len(), 1);
 }
 
-/// The truncated-SSE case of the same policy (issue #230): the upstream body
-/// ends without a usage report and without `[DONE]` — the turn still settles
-/// degraded: `estimated`, billed on the locally-estimated input only, and the
-/// usage row records local provenance with the output never counted.
 #[tokio::test]
-async fn a_truncated_stream_settles_under_the_degraded_policy() {
+async fn a_truncated_stream_refunds_without_local_estimation() {
     let world = world!(1_000_000);
     world.answers(
         "stream-open",
@@ -1886,32 +1845,15 @@ async fn a_truncated_stream_settles_under_the_degraded_policy() {
     .await;
     let id = request_id(&response);
     let body = text_of(response).await;
-    // The client still gets its terminator; the settlement side is what degraded.
-    assert_eq!(body.matches("[DONE]").count(), 1, "{body}");
-
-    let record = world.settlement(&id).await.expect("the turn settled");
-    assert_eq!(record["kind"], "estimated", "{record}");
-    assert!(record["charged"].as_i64().unwrap() > 0, "{record}");
-    assert_eq!(
-        record["usage"]["outputTokens"].as_i64().unwrap_or(0),
-        0,
-        "{record}"
-    );
-    let row = sqlx::query(
-        "SELECT local_input_tokens, local_output_tokens, usage_details \
-         FROM oxsum.usage_records WHERE request_id = $1",
-    )
-    .bind(&id)
-    .fetch_one(&world.pool)
-    .await
-    .expect("the usage row is written");
-    assert!(row.get::<Option<i64>, _>("local_input_tokens").is_some());
-    assert!(
-        row.get::<Option<i64>, _>("local_output_tokens").is_none(),
-        "output is never counted under the degraded policy"
-    );
-    let details: Value = row.get("usage_details");
-    assert_eq!(details["estimation"]["scope"], "input-only", "{details}");
+    assert_eq!(body.matches("[DONE]").count(), 0, "{body}");
+    let record = world.settlement_within(&id).await;
+    assert_eq!(record["kind"], "upstream_error");
+    assert_eq!(record["charged"], 0);
+    let counts: (Option<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT local_input_tokens,local_output_tokens FROM oxsum.usage_records WHERE request_id=$1"
+    ).bind(&id).fetch_one(&world.pool).await.unwrap();
+    assert_eq!(counts, (None, None));
+    assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }
 
 #[tokio::test]
@@ -2011,7 +1953,7 @@ async fn a_dimension_the_book_cannot_bill_settles_unpriced() {
 }
 
 #[tokio::test]
-async fn an_upstream_refusal_charges_nothing_and_passes_the_reason_through() {
+async fn an_upstream_refusal_charges_nothing_and_sanitizes_the_reason() {
     let world = world!(1_000_000);
     world.answers(
         "refuse",
@@ -2024,9 +1966,12 @@ async fn an_upstream_refusal_charges_nothing_and_passes_the_reason_through() {
     let response = chat(&world.app, &world.key, simple(&world.model("refuse"))).await;
     let id = request_id(&response);
     let (status, body) = json_of(response).await;
-    assert_eq!(status, StatusCode::BAD_GATEWAY);
-    // Upstream's own words, in the shape the caller's SDK knows.
-    assert_eq!(body["error"]["message"], "model overloaded");
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    // Supplier details are hidden behind a stable client-protocol error.
+    assert_eq!(
+        body["error"]["message"],
+        "The provider did not complete this request"
+    );
     assert_eq!(body["error"]["type"], "api_error");
 
     let record = world.settlement(&id).await.expect("the turn settled");
@@ -2072,11 +2017,11 @@ async fn an_unreachable_upstream_charges_nothing() {
     let response = chat(&app, &world.key, simple(&world.model("ok"))).await;
     let id = request_id(&response);
     let (status, body) = json_of(response).await;
-    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["error"]["code"], "UPSTREAM_ERROR");
 
     let record = world.settlement(&id).await.expect("the turn settled");
-    assert_eq!(record["kind"], "upstream_unreachable");
+    assert_eq!(record["kind"], "upstream_error");
     assert_eq!(record["charged"], 0);
     assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }
@@ -2092,10 +2037,10 @@ async fn a_200_that_is_not_json_is_upstream_breaking_its_contract() {
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert_eq!(body["error"]["code"], "UPSTREAM_ERROR");
 
-    // What came back is still priced, rather than handed over for nothing.
+    // Invalid content cannot justify a local estimate or a customer charge.
     let record = world.settlement(&id).await.expect("the turn settled");
-    assert_eq!(record["kind"], "estimated");
-    assert!(record["charged"].as_i64().unwrap() > 0, "{record}");
+    assert_eq!(record["kind"], "upstream_error");
+    assert_eq!(record["charged"], 0);
     assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }
 
@@ -2193,9 +2138,8 @@ async fn an_upstream_error_is_a_billing_record_with_its_reason() {
     let response = chat(&world.app, &world.key, simple(&world.model("refuse"))).await;
     let id = request_id(&response);
     let (status, _) = json_of(response).await;
-    // Upstream refusals normalize to 502 — the gateway never lets upstream's
-    // status blame the client — while the error body passes through.
-    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    // Preserve the upstream status while sanitizing its private diagnostics.
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 
     let (status, page) = call(
         &world.app,
@@ -2218,7 +2162,7 @@ async fn an_upstream_error_is_a_billing_record_with_its_reason() {
         record["failureReason"]
             .as_str()
             .expect("a reason")
-            .contains("malformed"),
+            .contains("upstream refusal"),
         "{record}"
     );
 }
@@ -2276,7 +2220,7 @@ async fn content_that_is_not_text_is_refused_without_freezing_anything() {
     let (status, body) = json_of(response).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"]["type"], "invalid_request_error");
-    assert_eq!(body["error"]["param"], "messages");
+    assert_eq!(body["error"]["code"], "VALIDATION_ERROR");
     assert!(world.script.seen().is_empty());
     assert!(world.hold(&id).await.is_none(), "nothing was frozen");
     assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
@@ -2330,9 +2274,9 @@ async fn a_client_that_goes_away_settles_what_it_received() {
     drop(body);
 
     let record = world.settlement_within(&id).await;
-    assert_eq!(record["kind"], "client_cancelled");
+    assert_eq!(record["kind"], "upstream_error");
     let charged = record["charged"].as_i64().expect("a charge");
-    assert!(charged > 0, "the forwarded part was priced: {record}");
+    assert_eq!(charged, 0, "no reported counts: {record}");
     assert!(charged <= record["freeze"].as_i64().unwrap(), "{record}");
     let wallet = world.wallet().await;
     assert_eq!(wallet.reserved().await.unwrap(), 0);
@@ -2633,7 +2577,7 @@ async fn concurrent_turns_cannot_overdraw_the_wallet() {
 
     drop(body);
     let record = world.settlement_within(&first_id).await;
-    assert_eq!(record["kind"], "client_cancelled");
+    assert_eq!(record["kind"], "upstream_error");
     // The refused turn left nothing behind.
     let wallet = world.wallet().await;
     assert_eq!(wallet.reserved().await.unwrap(), 0);
@@ -2825,6 +2769,7 @@ async fn the_model_list_leaves_out_event_mode_prices() {
             reasoning_price_per_million: None,
             cost_per_request: None,
             upstream: None,
+            media: None,
             mode: oxsum_core::BillingMode::Event,
             rules: vec![],
         },
@@ -3832,11 +3777,8 @@ async fn the_answer_says_what_it_cost_without_customer_balance() {
     assert_eq!(status, StatusCode::OK);
 }
 
-/// A streamed answer's head went out before the turn settled, so the charge
-/// arrives as an HTTP trailer — the one channel that does not touch the
-/// OpenAI stream's own bytes (P4-3).
 #[tokio::test]
-async fn a_streamed_answer_reports_its_charge_in_a_trailer() {
+async fn a_streamed_answer_exposes_a_receipt_identity_without_charge_trailers() {
     let world = world!(1_000_000);
     world.answers(
         "stream",
@@ -3867,32 +3809,14 @@ async fn a_streamed_answer_reports_its_charge_in_a_trailer() {
             .and_then(|value| value.parse::<i64>().ok()),
         None
     );
-    // The settled charge is announced as a trailer, not stamped on the head.
-    assert_eq!(
-        response
-            .headers()
-            .get("trailer")
-            .and_then(|value| value.to_str().ok()),
-        Some("x-oxsum-charged-minor")
-    );
-    assert!(
-        response.headers().get("x-oxsum-charged-minor").is_none(),
-        "the head cannot know the charge yet"
-    );
-    let collected = response
-        .into_body()
-        .collect()
-        .await
-        .expect("collects the body");
-    let trailers = collected.trailers().expect("the trailer block is sent");
-    assert_eq!(
-        trailers
-            .get("x-oxsum-charged-minor")
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.parse::<i64>().ok()),
-        Some(12),
-        "the trailer carries the settled charge: {trailers:?}"
-    );
+    assert!(response.headers().get("trailer").is_none());
+    assert!(response.headers().get("x-oxsum-charged-minor").is_none());
+    let id = request_id(&response);
+    let collected = response.into_body().collect().await.unwrap();
+    assert!(collected.trailers().is_none());
+    assert!(String::from_utf8_lossy(&collected.to_bytes()).contains("[DONE]"));
+    assert_eq!(world.settlement(&id).await.unwrap()["charged"], 12);
+    assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }
 
 /// A refusal that happened after the hold still says the cost: the whole
@@ -3910,7 +3834,7 @@ async fn a_post_hold_refusal_reports_a_zero_charge() {
 
     let response = chat(&world.app, &world.key, simple(&world.model("refuse"))).await;
     let freeze = expected_freeze(None);
-    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(
         response
             .headers()
@@ -4041,36 +3965,28 @@ async fn an_anthropic_refusal_answers_in_anthropics_shape() {
     assert!(world.script.seen().is_empty());
 }
 
-/// A model an `openai` channel serves is not served on the Anthropic surface:
-/// surfaces are protocol-native, never translated.
 #[tokio::test]
-async fn a_model_is_not_served_across_protocols() {
+async fn a_messages_request_uses_native_openai_responses_translation() {
     let world = world!(1_000_000);
     world.answers(
         "ok",
-        Answer::Completion {
-            usage: Some((10, 2)),
+        Answer::Responses {
+            usage: Some(json!({"input_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":12})),
         },
     );
 
     let response = messages(&world.app, &world.key, simple_message(&world.model("ok"))).await;
+    let id = request_id(&response);
     let (status, body) = json_of(response).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(body["type"], "error");
-    assert!(
-        body["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("not served")
-    );
-    assert!(world.script.seen().is_empty());
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["type"], "message");
+    assert_eq!(world.script.seen().len(), 1);
+    assert!(world.script.seen()[0].body.get("input").is_some());
+    assert_eq!(world.settlement(&id).await.unwrap()["charged"], 12);
 }
 
-/// Upstream's own anthropic refusal passes through unchanged — the gateway
-/// answers 502, the body is upstream's `type: "error"` object, and the settled
-/// charge is zero.
 #[tokio::test]
-async fn an_anthropic_upstream_error_is_passed_through() {
+async fn an_anthropic_upstream_error_preserves_status_and_hides_details() {
     let world = world!(1_000_000, "anthropic");
     world.answers(
         "refuse",
@@ -4088,9 +4004,9 @@ async fn an_anthropic_upstream_error_is_passed_through() {
     .await;
     let id = request_id(&response);
     let (status, body) = json_of(response).await;
-    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(status, StatusCode::from_u16(529).unwrap());
     assert_eq!(body["type"], "error");
-    assert_eq!(body["error"]["type"], "overloaded_error");
+    assert_eq!(body["error"]["type"], "api_error");
     let record = world.settlement(&id).await.expect("the turn settled");
     assert_eq!(record["kind"], "upstream_error");
     assert_eq!(record["charged"], 0);
@@ -4139,9 +4055,12 @@ async fn a_gemini_turn_freezes_then_settles_against_its_usage() {
     // spelling, and the freeze's ceiling under generationConfig.
     let seen = world.script.seen();
     assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0].goog_api_key.as_deref(), Some("upstream-secret"));
+    assert_eq!(
+        seen[0].authorization.as_deref(),
+        Some("Bearer upstream-secret")
+    );
     assert!(seen[0].api_key.is_none());
-    assert!(seen[0].authorization.is_none());
+    assert!(seen[0].goog_api_key.is_none());
     assert_eq!(seen[0].body["generationConfig"]["maxOutputTokens"], 100);
 
     // (10 + 4) input and (2 + 3) output tokens at one minor unit each.
@@ -4193,11 +4112,8 @@ async fn a_gemini_stream_ends_on_the_finish_reason() {
     assert_eq!(record["charged"], 12);
 }
 
-/// A Gemini answer without `usageMetadata` settles `estimated`, priced from
-/// the request's own input bound — the same degraded policy the OpenAI
-/// surface already runs (issue #230).
 #[tokio::test]
-async fn a_gemini_answer_without_usage_settles_estimated() {
+async fn a_gemini_answer_without_usage_refunds_without_estimation() {
     let world = world!(1_000_000, "gemini");
     world.answers("no-usage", Answer::Gemini { usage: None });
 
@@ -4211,19 +4127,16 @@ async fn a_gemini_answer_without_usage_settles_estimated() {
     .await;
     let id = request_id(&response);
     let (status, body) = json_of(response).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
 
     let record = world.settlement(&id).await.expect("the turn settled");
-    assert_eq!(record["kind"], "estimated");
-    let charged = record["charged"].as_i64().expect("a charge");
-    assert!(charged > 0, "{record}");
-    assert!(charged <= record["freeze"].as_i64().unwrap(), "{record}");
+    assert_eq!(record["kind"], "upstream_error");
+    assert_eq!(record["charged"], 0);
+    assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }
 
-/// A malformed `usageMetadata` — a negative count — is no usable report, so
-/// the turn falls back to the estimate path every protocol shares.
 #[tokio::test]
-async fn a_malformed_gemini_usage_falls_back_to_estimated() {
+async fn a_malformed_gemini_usage_refunds_without_estimation() {
     let world = world!(1_000_000, "gemini");
     world.answers(
         "no-usage",
@@ -4242,9 +4155,11 @@ async fn a_malformed_gemini_usage_falls_back_to_estimated() {
     .await;
     let id = request_id(&response);
     let (status, _) = json_of(response).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
     let record = world.settlement(&id).await.expect("the turn settled");
-    assert_eq!(record["kind"], "estimated");
+    assert_eq!(record["kind"], "upstream_error");
+    assert_eq!(record["charged"], 0);
+    assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }
 
 /// A `stream: true` field is a refusal on this wire — the action chooses
@@ -4338,10 +4253,10 @@ async fn a_responses_stream_settles_on_the_completed_event() {
     // The Responses wire has no `[DONE]`, and the gateway does not synthesize one.
     assert!(!text.contains("[DONE]"), "{text}");
 
-    // `stream: true` asked upstream for usage explicitly.
+    // Responses reports usage natively; Chat-only options must not be injected.
     let seen = world.script.seen();
     assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0].body["stream_options"]["include_usage"], true);
+    assert!(seen[0].body.get("stream_options").is_none());
 
     // The terminal event's usage: 10 input and 4 output.
     let record = world.settlement(&id).await.expect("the turn settled");
@@ -4352,10 +4267,8 @@ async fn a_responses_stream_settles_on_the_completed_event() {
     assert_eq!(record["charged"], 14);
 }
 
-/// A Responses answer without a usage block settles `estimated`, priced from
-/// the request's own input bound — the degraded policy every surface shares.
 #[tokio::test]
-async fn a_responses_answer_without_usage_settles_estimated() {
+async fn a_responses_answer_without_usage_refunds_without_estimation() {
     let world = world!(1_000_000);
     world.answers("no-usage", Answer::Responses { usage: None });
 
@@ -4367,13 +4280,12 @@ async fn a_responses_answer_without_usage_settles_estimated() {
     .await;
     let id = request_id(&response);
     let (status, _) = json_of(response).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
 
     let record = world.settlement(&id).await.expect("the turn settled");
-    assert_eq!(record["kind"], "estimated");
-    let charged = record["charged"].as_i64().expect("a charge");
-    assert!(charged > 0, "{record}");
-    assert!(charged <= record["freeze"].as_i64().unwrap(), "{record}");
+    assert_eq!(record["kind"], "upstream_error");
+    assert_eq!(record["charged"], 0);
+    assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }
 
 /// A media part in `input` is refused before upstream is contacted — the
@@ -4653,17 +4565,11 @@ async fn second_route(world: &World, model: &str, protocol: &str, weight: i64) -
     (channel, script)
 }
 
-/// A turn where both routes refuse their first request under a short
-/// `Retry-After` runs failover *and* the one honored wait in any attempt
-/// order: the leader's refusal rotates to the other channel, its refusal is
-/// the last route's — so the wait it names is honored once — and its retry
-/// answers. What the bill then says is deterministic whichever led: the
-/// channel that answered, its own version, all three attempts (issue #168).
 #[tokio::test]
-async fn failover_and_a_bounded_retry_after_recover_the_turn() {
+async fn retry_after_never_replays_a_paid_turn_across_routes() {
     let world = world!(1_000_000);
     let model = world.model("ok");
-    let (backup, backup_script) = second_route(&world, &model, "openai", 900).await;
+    let (_backup, backup_script) = second_route(&world, &model, "openai", 900).await;
     world.answers(
         "ok",
         Answer::Flaky {
@@ -4684,54 +4590,17 @@ async fn failover_and_a_bounded_retry_after_recover_the_turn() {
     let response = chat(&world.app, &world.key, simple(&model)).await;
     let id = request_id(&response);
     let (status, body) = json_of(response).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["choices"][0]["message"]["content"], "Hello there");
-
-    // Three calls under the one hold: the leader's refusal, the other's
-    // refusal, and the retry that answered. Whichever channel led, the one
-    // that answered saw two of them.
-    let primary_seen = world.script.seen().len();
-    let backup_seen = backup_script.seen().len();
-    assert_eq!(primary_seen + backup_seen, 3, "every attempt was recorded");
-    assert!(
-        primary_seen >= 1 && backup_seen >= 1,
-        "both routes were tried"
-    );
-    let (answered, answered_seen) = if backup_seen > primary_seen {
-        (backup.clone(), backup_seen)
-    } else {
-        (world.channel.clone(), primary_seen)
-    };
-    assert_eq!(
-        answered_seen, 2,
-        "the answering channel is the one retried under its own Retry-After"
-    );
-
-    let record = world.settlement(&id).await.expect("the turn settled");
-    assert_eq!(record["kind"], "usage");
-    assert_eq!(record["channel"], answered);
-    assert_eq!(
-        record["priceVersion"],
-        if answered == backup { 2 } else { 1 },
-        "the answering route's own version priced the turn"
-    );
-    assert_eq!(record["upstreamAttempts"], 3);
-    assert_eq!(record["charged"], 12);
-    // The usage row beside it carries the same count.
-    let row =
-        sqlx::query("SELECT upstream_attempts FROM oxsum.usage_records WHERE request_id = $1")
-            .bind(&id)
-            .fetch_one(&world.pool)
-            .await
-            .expect("the usage row exists");
-    assert_eq!(row.get::<i32, _>("upstream_attempts"), 3);
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert_eq!(world.script.seen().len() + backup_script.seen().len(), 1);
+    let record = world.settlement(&id).await.unwrap();
+    assert_eq!(record["kind"], "upstream_error");
+    assert_eq!(record["upstreamAttempts"], 1);
+    assert_eq!(record["charged"], 0);
+    assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }
 
-/// When every route 429s without a usable `Retry-After`, the turn fails after
-/// the last of them — the whole freeze goes back, and the settlement records
-/// all the attempts it made (issue #168).
 #[tokio::test]
-async fn when_every_route_refuses_the_turn_fails_after_them_all() {
+async fn a_refusal_does_not_probe_other_routes_with_the_paid_body() {
     let world = world!(1_000_000);
     let model = world.model("ok");
     let (_backup, backup_script) = second_route(&world, &model, "openai", 900).await;
@@ -4755,15 +4624,11 @@ async fn when_every_route_refuses_the_turn_fails_after_them_all() {
     let response = chat(&world.app, &world.key, simple(&model)).await;
     let id = request_id(&response);
     let (status, body) = json_of(response).await;
-    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
-    assert_eq!(body["error"]["message"], "scripted refusal");
-
-    // Two routes, one refusal each — nothing answered, so nothing is charged.
-    assert_eq!(world.script.seen().len(), 1);
-    assert_eq!(backup_script.seen().len(), 1);
-    let record = world.settlement(&id).await.expect("the turn settled");
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert_eq!(world.script.seen().len() + backup_script.seen().len(), 1);
+    let record = world.settlement(&id).await.unwrap();
     assert_eq!(record["kind"], "upstream_error");
-    assert_eq!(record["upstreamAttempts"], 2);
+    assert_eq!(record["upstreamAttempts"], 1);
     assert_eq!(record["charged"], 0);
     assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }
@@ -4795,7 +4660,7 @@ async fn a_refusal_that_is_not_retriable_fails_without_failover() {
     let response = chat(&world.app, &world.key, simple(&model)).await;
     let id = request_id(&response);
     let (status, _) = json_of(response).await;
-    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 
     // Exactly one upstream was asked: the 400 ended the turn where it landed.
     assert_eq!(world.script.seen().len() + backup_script.seen().len(), 1);
@@ -4804,10 +4669,8 @@ async fn a_refusal_that_is_not_retriable_fails_without_failover() {
     assert_eq!(record["upstreamAttempts"], 1);
 }
 
-/// A lone channel's 429 that names a short `Retry-After` is waited out once,
-/// and the retry is a second attempt under the same hold (issue #168).
 #[tokio::test]
-async fn a_lone_channels_429_waits_out_a_bounded_retry_after() {
+async fn a_lone_channel_never_replays_a_429() {
     let world = world!(1_000_000);
     world.answers(
         "ok",
@@ -4821,14 +4684,12 @@ async fn a_lone_channels_429_waits_out_a_bounded_retry_after() {
     let response = chat(&world.app, &world.key, simple(&world.model("ok"))).await;
     let id = request_id(&response);
     let (status, body) = json_of(response).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(world.script.seen().len(), 2);
-
-    let record = world.settlement(&id).await.expect("the turn settled");
-    assert_eq!(record["kind"], "usage");
-    assert_eq!(record["channel"], world.channel.as_str());
-    assert_eq!(record["upstreamAttempts"], 2);
-    assert_eq!(record["charged"], 12);
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert_eq!(world.script.seen().len(), 1);
+    let record = world.settlement(&id).await.unwrap();
+    assert_eq!(record["upstreamAttempts"], 1);
+    assert_eq!(record["charged"], 0);
+    assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }
 
 /// A `Retry-After` beyond the bound is not waited: the refusal is answered as
@@ -4849,7 +4710,7 @@ async fn a_retry_after_beyond_the_bound_is_not_waited() {
     let response = chat(&world.app, &world.key, simple(&world.model("ok"))).await;
     let id = request_id(&response);
     let (status, _) = json_of(response).await;
-    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     assert!(
         started.elapsed() < Duration::from_secs(30),
         "a 60s Retry-After must not be honored"
@@ -4882,6 +4743,15 @@ async fn the_messages_surface_fails_over_too() {
         },
     );
 
+    let db = Db::from_pool(world.pool.clone());
+    let credentials = db
+        .channel_credentials(&world.channel)
+        .await
+        .unwrap()
+        .unwrap();
+    db.set_credential_status(&world.channel, credentials[0].credential_id, "disabled")
+        .await
+        .unwrap();
     let response = messages(&world.app, &world.key, simple_message(&model)).await;
     let id = request_id(&response);
     let (status, body) = json_of(response).await;
@@ -4936,11 +4806,8 @@ async fn a_shared_model_lists_once_under_its_heaviest_route() {
     assert_eq!(mine[0]["owned_by"], backup);
 }
 
-/// A channel that speaks another protocol is not a candidate on this surface:
-/// an `anthropic` route cannot answer an OpenAI-shaped request, and the openai
-/// channel is never asked by `/v1/messages` either (issue #168).
 #[tokio::test]
-async fn a_route_on_the_other_protocol_is_not_a_candidate() {
+async fn a_chat_request_can_use_an_anthropic_route() {
     let world = world!(1_000_000);
     let model = world.model("ok");
     let (backup, script) = second_route(&world, &model, "anthropic", 900).await;
@@ -4957,25 +4824,22 @@ async fn a_route_on_the_other_protocol_is_not_a_candidate() {
         },
     );
 
-    // On the OpenAI surface only the openai channel is a candidate.
+    let db = Db::from_pool(world.pool.clone());
+    let credentials = db
+        .channel_credentials(&world.channel)
+        .await
+        .unwrap()
+        .unwrap();
+    db.set_credential_status(&world.channel, credentials[0].credential_id, "disabled")
+        .await
+        .unwrap();
     let response = chat(&world.app, &world.key, simple(&model)).await;
-    let (status, body) = json_of(response).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(
-        script.seen().is_empty(),
-        "the anthropic route was not asked"
-    );
-
-    // On the messages surface only the anthropic channel is: the openai
-    // upstream never sees the request at all.
-    let response = messages(&world.app, &world.key, simple_message(&model)).await;
     let id = request_id(&response);
     let (status, body) = json_of(response).await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(world.script.seen().is_empty());
     assert_eq!(script.seen().len(), 1);
-    assert_eq!(world.script.seen().len(), 1, "only the first turn asked it");
-    let record = world.settlement(&id).await.expect("the turn settled");
-    assert_eq!(record["channel"], backup);
+    assert_eq!(world.settlement(&id).await.unwrap()["channel"], backup);
 }
 
 // ── the input-only surfaces (issue #170) ─────────────────────────────────────
@@ -5090,11 +4954,8 @@ async fn a_token_array_input_freezes_at_its_exact_count() {
     assert_eq!(hold["freeze"], 5);
 }
 
-/// An embeddings answer that reports no usage settles on the local estimate of
-/// the input text — the count a token-free request still lets the gateway
-/// compute (issue #170).
 #[tokio::test]
-async fn a_reportless_embeddings_turn_settles_estimated() {
+async fn a_reportless_embeddings_turn_refunds_without_estimation() {
     let world = world!(1_000_000);
     let model = aux_model(&world, "emb", oxsum_core::BillingMode::Embeddings).await;
     world
@@ -5109,13 +4970,12 @@ async fn a_reportless_embeddings_turn_settles_estimated() {
     .await;
     let id = request_id(&response);
     let (status, body) = json_of(response).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
 
     let record = world.settlement(&id).await.expect("the turn settled");
-    assert_eq!(record["kind"], "estimated");
-    // The estimate prices the input text, never the freeze's upper bound.
-    let charged = record["charged"].as_i64().expect("a minor-unit charge");
-    assert!(charged > 0 && charged <= input_upper_bound(&["embed me"]));
+    assert_eq!(record["kind"], "upstream_error");
+    assert_eq!(record["charged"], 0);
+    assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }
 
 /// A rerank turn bills query and documents together: the surface's bound is
@@ -5232,18 +5092,11 @@ async fn malformed_input_only_requests_are_refused() {
     assert!(world.script.seen().is_empty(), "upstream was never asked");
 }
 
-/// Failover is not chat's alone: an embeddings route that refuses yields to
-/// the next channel serving the model, under the one hold, and the settlement
-/// names the route that answered (issues #168, #170). Both routes are scripted
-/// to refuse once — the leader is a weighted pick, so the test is
-/// deterministic only when either order works: whoever leads refuses, the
-/// other route refuses as the last one, its `Retry-After` is honored once, and
-/// its retry answers.
 #[tokio::test]
-async fn the_input_only_surfaces_fail_over_between_routes() {
+async fn embeddings_never_replay_a_paid_body_across_routes() {
     let world = world!(1_000_000);
     let emb = aux_model(&world, "emb", oxsum_core::BillingMode::Embeddings).await;
-    let (backup, backup_script) =
+    let (_backup, backup_script) =
         aux_route(&world, &emb, oxsum_core::BillingMode::Embeddings, 900).await;
     let flaky = Answer::EmbeddingsFlaky {
         refuse: 1,
@@ -5256,34 +5109,13 @@ async fn the_input_only_surfaces_fail_over_between_routes() {
     let response = embeddings(&world.app, &world.key, json!({"model": emb, "input": "hi"})).await;
     let id = request_id(&response);
     let (status, body) = json_of(response).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-
-    // Three calls under the one hold: the leader's refusal, the other's
-    // refusal, and the retry that answered — whichever channel led.
-    let primary_seen = world.script.seen().len();
-    let backup_seen = backup_script.seen().len();
-    assert_eq!(primary_seen + backup_seen, 3, "every attempt was recorded");
-    assert!(
-        primary_seen >= 1 && backup_seen >= 1,
-        "both routes were tried"
-    );
-    let (answered, answered_seen) = if backup_seen > primary_seen {
-        (backup.clone(), backup_seen)
-    } else {
-        (world.channel.clone(), primary_seen)
-    };
-    assert_eq!(answered_seen, 2, "the answering route is the one retried");
-
-    let record = world.settlement(&id).await.expect("the turn settled");
-    assert_eq!(record["kind"], "usage");
-    assert_eq!(record["channel"], answered);
-    assert_eq!(
-        record["priceVersion"],
-        if answered == backup { 2 } else { 1 },
-        "the answering route's own version priced the turn"
-    );
-    assert_eq!(record["upstreamAttempts"], 3);
-    assert_eq!(record["charged"], 7);
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert_eq!(world.script.seen().len() + backup_script.seen().len(), 1);
+    let record = world.settlement(&id).await.unwrap();
+    assert_eq!(record["kind"], "upstream_error");
+    assert_eq!(record["upstreamAttempts"], 1);
+    assert_eq!(record["charged"], 0);
+    assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }
 
 /// A rerank turn fails over the same way: the route that always refuses is
@@ -5304,6 +5136,15 @@ async fn a_rerank_turn_fails_over_to_the_answering_route() {
     );
     backup_script.answers(&rank, Answer::Rerank { tokens: Some(42) });
 
+    let db = Db::from_pool(world.pool.clone());
+    let credentials = db
+        .channel_credentials(&world.channel)
+        .await
+        .unwrap()
+        .unwrap();
+    db.set_credential_status(&world.channel, credentials[0].credential_id, "disabled")
+        .await
+        .unwrap();
     let response = rerank(
         &world.app,
         &world.key,
@@ -5329,11 +5170,8 @@ async fn a_rerank_turn_fails_over_to_the_answering_route() {
     assert_eq!(record["charged"], 42);
 }
 
-/// The bounded `Retry-After` wait applies on the last input-only route too: a
-/// lone embeddings channel that 429s once is retried after the wait it named,
-/// and the turn answers (issue #170).
 #[tokio::test]
-async fn a_bounded_retry_after_recovers_an_embeddings_turn() {
+async fn embeddings_never_replay_after_a_short_retry_after() {
     let world = world!(1_000_000);
     let emb = aux_model(&world, "emb", oxsum_core::BillingMode::Embeddings).await;
     world.script.answers(
@@ -5348,11 +5186,12 @@ async fn a_bounded_retry_after_recovers_an_embeddings_turn() {
     let response = embeddings(&world.app, &world.key, json!({"model": emb, "input": "hi"})).await;
     let id = request_id(&response);
     let (status, body) = json_of(response).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(world.script.seen().len(), 2, "refused once, answered once");
-    let record = world.settlement(&id).await.expect("the turn settled");
-    assert_eq!(record["upstreamAttempts"], 2);
-    assert_eq!(record["charged"], 7);
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert_eq!(world.script.seen().len(), 1);
+    let record = world.settlement(&id).await.unwrap();
+    assert_eq!(record["upstreamAttempts"], 1);
+    assert_eq!(record["charged"], 0);
+    assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }
 
 /// An embeddings request under an `Idempotency-Key` replays like a chat one:
@@ -5555,13 +5394,8 @@ async fn an_alias_prices_under_its_own_row() {
     );
 }
 
-/// Credential pools (issue #444): one channel carrying two upstream keys fails
-/// a single account's refusal over onto the pool's next credential — same
-/// channel, same price — before the turn has to leave it. The answering
-/// credential's `Authorization` is a *different* key from the refused one's,
-/// while the settlement still names `(channel, version)` alone.
 #[tokio::test]
-async fn a_refused_credential_fails_over_inside_the_pool() {
+async fn a_refused_credential_is_replaced_only_on_the_next_request() {
     let world = world!(1_000_000);
     let model = world.model("ok");
     // A second key joins the world's channel at the pool's end. The pool reads
@@ -5588,9 +5422,16 @@ async fn a_refused_credential_fails_over_inside_the_pool() {
     let response = chat(&world.app, &world.key, simple(&model)).await;
     let id = request_id(&response);
     let (status, body) = json_of(response).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert_eq!(world.script.seen().len(), 1);
+    assert_eq!(world.settlement(&id).await.unwrap()["charged"], 0);
+    assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
+    let response = chat(&world.app, &world.key, simple(&model)).await;
+    let id = request_id(&response);
+    let (status, body) = json_of(response).await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
-    // Two upstream calls under the one hold, both to the same channel — the
+    // Two independent requests use separate holds in the same channel; the
     // credentials differ, which is the whole point of the pool.
     let seen = world.script.seen();
     assert_eq!(seen.len(), 2, "the refusal and the retry both landed");
@@ -5612,7 +5453,7 @@ async fn a_refused_credential_fails_over_inside_the_pool() {
     let record = world.settlement(&id).await.expect("the turn settled");
     assert_eq!(record["kind"], "usage");
     assert_eq!(record["channel"], world.channel);
-    assert_eq!(record["upstreamAttempts"], 2);
+    assert_eq!(record["upstreamAttempts"], 1);
     let description = world
         .settlement_description(&id)
         .await
@@ -5763,4 +5604,26 @@ async fn comparison_latency() {
     let wallet = world.wallet().await;
     assert_eq!(wallet.reserved().await.unwrap(), 0);
     assert_eq!(wallet.settled().await.unwrap(), 1_000_000 - 30 * 12);
+}
+
+/// The processor only supports Gemini's SSE streaming representation.
+#[tokio::test]
+async fn gemini_json_stream_mode_refuses_before_a_hold() {
+    let world = world!(1_000_000, "gemini");
+    for query in ["", "?alt=json", "?alt=sse&alt=json"] {
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!(
+                "/v1beta/models/{}:streamGenerateContent{query}",
+                world.model("ok")
+            ))
+            .header("authorization", format!("Bearer {}", world.key))
+            .header("content-type", "application/json")
+            .body(Body::from(simple_gemini().to_string()))
+            .unwrap();
+        let response = world.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+    assert!(world.script.seen().is_empty());
+    assert_eq!(world.wallet().await.reserved().await.unwrap(), 0);
 }

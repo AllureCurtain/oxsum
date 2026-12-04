@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use oxsum_core::{Db, SecretKey, Tenants, WalletError, signing_key, verify_bundle};
-use serde_json::{Value, json};
+use serde_json::Value;
 use sqlx::Executor;
 use uuid::Uuid;
 
@@ -58,11 +58,11 @@ async fn identity_snapshot(db: &Db) -> Value {
         "usage_records",
         "usage_daily",
     ] {
-        // `cost_basis` is a column the upgrade adds to `usage_records`: its key
+        // `cost_basis` and `media_terms` are additive nullable columns: their keys
         // is absent from `to_jsonb` before the migration and `NULL` after, so it
         // is stripped to compare the *history content* the snapshot exists for —
         // a migration adding a column is schema change, not history change.
-        let rows:Value=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(jsonb_agg(v ORDER BY v::text),'[]'::jsonb) FROM (SELECT to_jsonb(t)-'cost_basis' AS v FROM oxsum.{table} t) s"))).fetch_one(db.pool()).await.unwrap();
+        let rows:Value=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COALESCE(jsonb_agg(v ORDER BY v::text),'[]'::jsonb) FROM (SELECT to_jsonb(t)-'cost_basis'-'media_terms' AS v FROM oxsum.{table} t) s"))).fetch_one(db.pool()).await.unwrap();
         out.insert(table.into(), rows);
     }
     Value::Object(out)
@@ -91,12 +91,10 @@ async fn ownership_upgrade_preserves_history_and_maps_new_customers_without_staf
     )
     .await
     .unwrap();
-    let book = oxsum_core::PriceBook::from_json("legacy", &json!({"test-model":{"inputPricePerMillion":1,"outputPricePerMillion":2,"maxOutputTokens":100}}).to_string()).unwrap();
-    for (model, price) in book.models() {
-        db.append_price("legacy", model, price.clone(), 100)
-            .await
-            .unwrap();
-    }
+    // Seed the actual historical schema; current price writers include columns
+    // added by the migration this fixture is about to exercise.
+    sqlx::query("INSERT INTO oxsum.channel_prices(channel_id,model,version,input_price_per_million,output_price_per_million,max_output_tokens,weight) SELECT channel_id,'test-model',1,1,2,100,100 FROM oxsum.channels WHERE name='legacy'")
+        .execute(db.pool()).await.unwrap();
     sqlx::query("INSERT INTO oxsum.subscription_plans(plan_id,name,quota_minor,reset_period) VALUES($1,'legacy',100,'monthly')")
         .bind(Uuid::new_v4()).execute(db.pool()).await.unwrap();
     // An opaque historical usage reference stays historical; this test never

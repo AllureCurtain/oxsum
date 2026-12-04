@@ -115,7 +115,7 @@ async fn customer_routes_scope_roles_and_keep_archive_independent_of_suspension(
         )
         .await
         .unwrap();
-    let app = oxsum_server::app(
+    let app = crate::support::app(
         db.clone(),
         Config::new(Signup::Invite, None)
             .with_secret(secret)

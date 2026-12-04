@@ -267,6 +267,7 @@ async fn documented_python_client_reads_meters_replays_and_refuses_foreign_custo
         input_price_per_million: 1_000_000,
         output_price_per_million: 0,
         max_output_tokens: 0,
+        media: None,
         mode: BillingMode::Event,
         cache_read_price_per_million: None,
         cache_write_5m_price_per_million: None,

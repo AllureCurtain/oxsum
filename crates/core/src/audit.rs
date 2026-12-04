@@ -46,6 +46,10 @@ pub struct AuditEntry {
 /// The action names the admin surface writes under. Dotted and bounded — a
 /// typo'd name is a 400, not a row that says nothing recognizable.
 pub mod action {
+    /// Gateway protection policy was changed.
+    pub const GATEWAY_POLICY_SET: &str = "gateway.policy.set";
+    /// Operator requested a bounded model catalog probe.
+    pub const GATEWAY_PROBE: &str = "gateway.probe";
     /// A team invitation was created.
     pub const INVITATION_TEAM_CREATE: &str = "invitation.team.create";
     /// A customer invitation was created.
@@ -169,6 +173,8 @@ pub mod action {
 
     /// Every action the surface writes — the `action` filter's vocabulary.
     pub const ALL: &[&str] = &[
+        GATEWAY_POLICY_SET,
+        GATEWAY_PROBE,
         BUSINESS_INTEGRATION_CREATE,
         BUSINESS_INTEGRATION_REVOKE,
         INVITATION_TEAM_CREATE,

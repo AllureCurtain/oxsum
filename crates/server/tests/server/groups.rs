@@ -11,7 +11,6 @@
 //! The tests need DATABASE_URL and skip without it.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
@@ -629,7 +628,7 @@ async fn a_fallback_resolves_only_the_groups_channels() {
         .fail
         .store(true, std::sync::atomic::Ordering::Relaxed);
     let status = chat_model(&world, &world.key, &world.model_a, None).await;
-    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     let saw_model_b = world.script_b.seen.lock().unwrap().contains(&world.model_b);
     assert!(!saw_model_b, "channel B's fallback must never serve");
 
@@ -841,7 +840,7 @@ async fn grouped_bearer_cannot_escape_through_key_management_or_group_deletion()
 }
 
 #[tokio::test]
-async fn cached_answer_on_a_forbidden_channel_cannot_be_served_or_charged() {
+async fn repeated_answer_on_a_forbidden_channel_cannot_be_served_or_charged() {
     let world = world!();
     let db = Db::from_pool(world.pool.clone());
     db.set_semantic_cache(&world.chan_a, Some(&json!({"enabled": true})))
@@ -851,16 +850,11 @@ async fn cached_answer_on_a_forbidden_channel_cannot_be_served_or_charged() {
         chat_model(&world, &world.key, &world.model_a, None).await,
         StatusCode::OK
     );
-    // Wait for the normal asynchronous cache write, bounded by an observable row.
-    let channel_id: uuid::Uuid = world.chan_a_id.parse().unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let count: i64 = sqlx::query_scalar("SELECT count(*) FROM oxsum.cached_responses WHERE organization_id = $1 AND channel_id = $2")
-                .bind(world.org_id.parse::<uuid::Uuid>().unwrap()).bind(channel_id).fetch_one(&world.pool).await.unwrap();
-            if count == 1 { break; }
-            tokio::task::yield_now().await;
-        }
-    }).await.unwrap();
+    let cached: i64 = sqlx::query_scalar("SELECT count(*) FROM oxsum.cached_responses")
+        .fetch_one(&world.pool)
+        .await
+        .unwrap();
+    assert_eq!(cached, 0, "historical settings do not enable cache serving");
     let (_, before) = call(
         &world.app,
         "GET",
@@ -902,7 +896,7 @@ async fn cached_answer_on_a_forbidden_channel_cannot_be_served_or_charged() {
 }
 
 #[tokio::test]
-async fn same_model_retries_and_allowed_fallback_remain_inside_the_group() {
+async fn later_requests_use_only_allowed_healthy_group_channels() {
     let world = world!();
     let db = Db::from_pool(world.pool.clone());
     let org = world.org_id.parse().unwrap();
@@ -918,6 +912,11 @@ async fn same_model_retries_and_allowed_fallback_remain_inside_the_group() {
         .script_a
         .fail
         .store(true, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(
+        chat_model(&world, &world.key, &world.model_a, None).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert!(world.script_b.seen.lock().unwrap().is_empty());
     assert_eq!(chat(&world, &world.key).await, StatusCode::OK);
     assert!(!world.script_b.seen.lock().unwrap().is_empty());
     db.set_fallbacks(&world.model_a, std::slice::from_ref(&world.model_b))
@@ -1121,4 +1120,51 @@ async fn group_validation_is_atomic_and_query_errors_use_the_api_envelope() {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["error"]["code"], "VALIDATION_ERROR");
     }
+}
+
+#[tokio::test]
+async fn a_grouped_key_uses_an_authorized_subset_of_a_fallback_pool() {
+    let world = world!();
+    let admin = admin_app(&world);
+    Db::from_pool(world.pool.clone())
+        .set_fallbacks(&world.model, std::slice::from_ref(&world.model_b))
+        .await
+        .unwrap();
+
+    // A group holding only channel A.
+    let (status, body) = call(
+        &admin,
+        "PUT",
+        &format!("/api/v1/admin/organizations/{}/groups/team-a", world.org_id),
+        Some(json!({ "channelIds": [world.chan_a_id] })),
+        Some(OPERATOR_TOKEN),
+    )
+    .await;
+    let group_id = body["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(status, StatusCode::OK, "group PUT failed: {body}");
+
+    // Assign the key — its requests may only reach channel A.
+    let (status, _b) = call(
+        &world.app,
+        "PATCH",
+        &format!("/api/v1/org/keys/{}", world.key_id),
+        Some(json!({ "groupId": group_id })),
+        Some(&world.management_session),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Drive several requests; every one must land on A, none on B.
+    for _ in 0..4 {
+        let status = chat(&world, &world.key).await;
+        assert_eq!(status, StatusCode::OK, "a grouped request should serve");
+    }
+    assert!(
+        !world.script_a.seen.lock().unwrap().is_empty(),
+        "channel A should have served the grouped key"
+    );
+    assert!(
+        world.script_b.seen.lock().unwrap().is_empty(),
+        "a grouped key must never reach channel B"
+    );
 }

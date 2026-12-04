@@ -43,7 +43,47 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // same parse startup runs, so a bad value fails here with the same named
     // variable it would fail boot with, before a deployment ever opens the
     // database. stdout stays JSON so the compose `config` gate can parse it.
-    let processor = oxsum_server::processor::Processor::from_env()?;
+    // Compose passes its deployment env file to the one-shot migrator too.
+    // Migration neither starts a publisher nor needs its sockets or binary.
+    let gateway_settings = if std::env::args().nth(1).as_deref() == Some("--migrate-only") {
+        None
+    } else {
+        oxsum_server::gateway_config::GatewayConfigSettings::from_env()?
+    };
+    if std::env::args().nth(1).as_deref() == Some("--gateway-config-sync") {
+        let settings = gateway_settings
+            .ok_or("--gateway-config-sync requires OXSUM_GATEWAY_CONFIG_* settings")?;
+        let secret = oxsum_core::SecretKey::parse(&required_env("OXSUM_SECRET_KEY")?)?;
+        let db = Db::connect(&required_env("DATABASE_URL")?, pool_size()?).await?;
+        if db.applied_schema_version().await?.as_deref() != Some(Db::latest_schema_version()) {
+            return Err("database schema is not current; run --migrate-only first".into());
+        }
+        let sync = oxsum_server::gateway_config::FileGatewayConfigSync::try_new(
+            &settings.binary,
+            &settings.path,
+        )
+        .await?;
+        let worker = oxsum_server::gateway_config::GatewayConfigWorker::try_new(
+            db,
+            settings.compiler(secret)?,
+            sync,
+        )
+        .await?;
+        tracing::info!(
+            "gateway configuration sync ready; Phase 1 requires a separate financial hook"
+        );
+        let shutdown = tokio_util::sync::CancellationToken::new();
+        tokio::select! {
+            () = worker.run(shutdown.clone()) => {},
+            () = shutdown_signal() => shutdown.cancel(),
+        }
+        return Ok(());
+    }
+    let processor = if std::env::args().nth(1).as_deref() == Some("--migrate-only") {
+        None
+    } else {
+        oxsum_server::processor::Processor::from_env()?
+    };
     if std::env::args().nth(1).as_deref() == Some("--check-config") {
         required_env("DATABASE_URL")?;
         let config = Config::from_env()?;
@@ -145,7 +185,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some(other) => {
             return Err(
-                format!("unknown argument {other:?}: supported subcommands are `seed`, `--migrate-only`, `--check-config` and `ownership-preview`").into(),
+                format!("unknown argument {other:?}: supported subcommands are `seed`, `--migrate-only`, `--check-config` `ownership-preview` and `--gateway-config-sync`").into(),
             );
         }
         None => {}
@@ -160,7 +200,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     oxsum_server::prepare(&db, &config).await?;
     // The app's own metrics registry comes back out so the jobs worker can count its passes into
     // the same registry `/metrics` renders.
-    let (app, _events, metrics) = oxsum_server::app_with_billing(db.clone(), config.clone());
+    let runtime = oxsum_server::FinancialRuntime::new(db.clone(), config.clone());
+    let app = oxsum_server::app_with_runtime(runtime.clone());
+    let metrics = runtime.metrics();
     // The app's own registry also takes the metrics facade's global slot, so
     // facade-level emissions — the Solana rail's per-endpoint RPC series in
     // oxsum-integrations (issue #1145) — render on /metrics beside the
@@ -209,13 +251,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         jobs_shutdown.clone(),
     );
-    let processor_app = app.clone();
+    let service_shutdown = tokio_util::sync::CancellationToken::new();
+    let gateway_shutdown = service_shutdown.clone();
+    let operations_runtime = runtime.clone();
+    let gateway_sync = async {
+        if let Some(settings) = gateway_settings {
+            let secret = config
+                .secret()
+                .ok_or("gateway config sync requires OXSUM_SECRET_KEY")?
+                .clone();
+            let sync = oxsum_server::gateway_config::FileGatewayConfigSync::try_new(
+                &settings.binary,
+                &settings.path,
+            )
+            .await?;
+            let worker = oxsum_server::gateway_config::GatewayConfigWorker::try_new(
+                db.clone(),
+                settings.compiler(secret)?,
+                sync,
+            )
+            .await?;
+            tokio::join!(
+                worker.run(gateway_shutdown.clone()),
+                operations_runtime.run_gateway_probes(gateway_shutdown)
+            );
+        }
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+
+    let processor_shutdown = service_shutdown.clone();
     let processor = async move {
         if let Some(processor) = processor {
             let listener = processor.bind().await?;
             tracing::info!(addr = %listener.local_addr()?, "billing processor listening");
             processor
-                .serve(listener, processor_app, shutdown_signal())
+                .serve_with_runtime(listener, runtime, processor_shutdown.cancelled())
                 .await?;
         }
         Ok::<(), Box<dyn std::error::Error>>(())
@@ -227,19 +297,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // requester — must not keep the process alive past the supervisor's patience
     // (issue #179): after the grace window the process leaves anyway, and the
     // sweeper settles what the exit left.
+    let http_shutdown = service_shutdown.clone();
     let http = async move {
         axum::serve(listener, app)
-            .with_graceful_shutdown(shutdown_signal())
+            .with_graceful_shutdown(http_shutdown.cancelled_owned())
             .await?;
         Ok::<(), Box<dyn std::error::Error>>(())
     };
-    tokio::select! {
-        result = async { tokio::try_join!(http, processor) } => { result?; },
-        () = drain_deadline() => tracing::warn!(
-            secs = SHUTDOWN_GRACE.as_secs(),
-            "shutdown drain timed out; exiting with connections still open"
-        ),
-    }
+    drain_services(
+        http,
+        processor,
+        gateway_sync,
+        drain_deadline(service_shutdown),
+    )
+    .await?;
     jobs_shutdown.cancel();
     if tokio::time::timeout(Duration::from_secs(5), &mut jobs_worker)
         .await
@@ -268,13 +339,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// gets a real chance to settle).
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(9);
 
-/// The drain's deadline: starts counting only once a shutdown signal has arrived —
-/// every signal listener tokio registers receives the event, so this second
-/// subscription races nothing — and otherwise pends forever beside `axum::serve`.
-async fn drain_deadline() {
+/// One signal cancels every serving listener and starts the bounded drain window.
+async fn drain_deadline(shutdown: tokio_util::sync::CancellationToken) {
     shutdown_signal().await;
+    shutdown.cancel();
     tokio::time::sleep(SHUTDOWN_GRACE).await;
 }
+
+/// A completed optional service cannot cancel the other services' in-flight work.
+async fn drain_services(
+    http: impl Future<Output = Result<(), Box<dyn std::error::Error>>>,
+    processor: impl Future<Output = Result<(), Box<dyn std::error::Error>>>,
+    gateway_sync: impl Future<Output = Result<(), Box<dyn std::error::Error>>>,
+    deadline: impl Future<Output = ()>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    tokio::select! {
+        result = async { tokio::try_join!(http, processor, gateway_sync) } => { result?; },
+        () = deadline => tracing::warn!(
+            secs = SHUTDOWN_GRACE.as_secs(),
+            "shutdown drain timed out; exiting with connections still open"
+        ),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "shutdown_tests.rs"]
+mod shutdown_tests;
 
 /// `oxsum seed` (roadmap P7-4): populates the demo world and prints the logins
 /// and the first key's secret — the only place the secret is ever visible.

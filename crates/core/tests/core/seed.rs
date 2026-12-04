@@ -48,6 +48,7 @@ async fn serve_models(db: &Db) {
             Price {
                 input_price_per_million: input,
                 output_price_per_million: output,
+                media: None,
                 max_output_tokens: 8_192,
                 cache_read_price_per_million: Some(input / 10),
                 cache_write_5m_price_per_million: None,

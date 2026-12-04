@@ -13,7 +13,6 @@ use sqlx::{ConnectOptions, Connection, PgConnection, PgPool};
 
 use crate::error::WalletError;
 use crate::pools::SharedAffinity;
-use crate::routing::SharedRouteStats;
 
 /// The schema holding oxsum's own tables.
 pub const SCHEMA: &str = "oxsum";
@@ -44,11 +43,6 @@ pub struct Db {
     /// The process-local conversation→credential memory (issue #444): a cache
     /// warmer for the pool's pick, `Arc`-shared across `Db`'s cheap clones.
     pub(crate) affinity: SharedAffinity,
-    /// The process-local per-channel upstream-health window (issue #499): the
-    /// routing hint `route_order` reads and the relay writes — `Arc`-shared
-    /// across `Db`'s cheap clones so a request's pick and its attempt's sample
-    /// meet in the one store.
-    pub(crate) route_stats: SharedRouteStats,
     /// Fulfillment uses one connection and one atomic financial operation.
     /// Queue bursts before checkout; every clone shares this bounded admission.
     pub(crate) fulfillment_queue: Arc<tokio::sync::Semaphore>,
@@ -114,7 +108,6 @@ impl Db {
             pool,
             accounting: Arc::default(),
             affinity: Default::default(),
-            route_stats: Default::default(),
             fulfillment_queue: Arc::new(tokio::sync::Semaphore::new(width as usize)),
         }
     }

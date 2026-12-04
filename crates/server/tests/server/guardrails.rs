@@ -200,6 +200,7 @@ async fn world_with_funding(database_url: &str, funded: bool) -> World {
                 cost_per_request: Some(200),
                 ..Default::default()
             }),
+            media: None,
             mode: oxsum_core::BillingMode::Chat,
             rules: vec![],
         },
@@ -767,7 +768,7 @@ async fn check_proof(world: &World, request: &str, refused: bool) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn eight_long_two_phase_reasons_survive_whole_cache_and_exact_replay() {
+async fn eight_long_two_phase_reasons_survive_independent_calls_and_exact_replay() {
     let world = world_or_skip!();
     let full = "  🦀\n\"\\\u{0001}".repeat(200);
     let (endpoint, calls) = start_moderation(json!({"verdict":"flag","reason":full})).await;
@@ -786,19 +787,10 @@ async fn eight_long_two_phase_reasons_survive_whole_cache_and_exact_replay() {
         )
         .await
         .unwrap();
-    for (idem, is_cache) in [("full-first", false), ("full-cache", true)] {
-        if is_cache {
-            tokio::time::timeout(Duration::from_secs(5),async {
-                loop {
-                    let stored:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.cached_responses c JOIN oxsum.channels h ON h.channel_id=c.channel_id WHERE h.name=$1)").bind(&world.channel).fetch_one(world.db.pool()).await.unwrap();
-                    if stored { break; }
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-            }).await.expect("the asynchronously stored answer becomes visible");
-        }
+    for (idem, first) in [("full-first", true), ("full-second", false)] {
         let response = chat(&world, "exact cache prompt", idem).await;
         assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.headers().get("x-oxsum-cache").is_some(), is_cache);
+        assert!(!response.headers().contains_key("x-oxsum-cache"));
         let request = request_id(&response);
         let body = response.into_body().collect().await.unwrap().to_bytes();
         let description = settled(&world, &request).await;
@@ -820,7 +812,7 @@ async fn eight_long_two_phase_reasons_survive_whole_cache_and_exact_replay() {
             assert_eq!(stored["policy"], note["policy"]);
         }
         check_proof(&world, &request, false).await;
-        if !is_cache && let Some(path) = std::env::var_os("OXSUM_GUARDRAIL_FIXTURE_OUT") {
+        if first && let Some(path) = std::env::var_os("OXSUM_GUARDRAIL_FIXTURE_OUT") {
             let wallet = world.tenants.get(&world.tenant_id).await.unwrap();
             let bundle = wallet
                 .receipt_proof(
@@ -838,15 +830,19 @@ async fn eight_long_two_phase_reasons_survive_whole_cache_and_exact_replay() {
         let replay = chat(&world, "exact cache prompt", idem).await;
         assert_eq!(replay.status(), StatusCode::OK);
         assert_eq!(request_id(&replay), request);
-        assert_eq!(replay.into_body().collect().await.unwrap().to_bytes(), body);
+        assert_eq!(
+            serde_json::from_slice::<Value>(
+                &replay.into_body().collect().await.unwrap().to_bytes()
+            )
+            .unwrap(),
+            serde_json::from_slice::<Value>(&body).unwrap()
+        );
         assert_eq!(calls.lock().unwrap().len(), seen);
         assert_eq!(settled(&world, &request).await, description);
-        if is_cache {
-            assert_eq!(description["upstreamAttempts"], 0);
-            assert!(description["cache"].is_object());
-        }
+        assert_eq!(description["upstreamAttempts"], 1);
+        assert!(description.get("cache").is_none());
     }
-    assert_eq!(world.seen.lock().unwrap().len(), 1);
+    assert_eq!(world.seen.lock().unwrap().len(), 2);
     assert_eq!(calls.lock().unwrap().len(), 32);
 }
 
@@ -971,7 +967,7 @@ async fn long_postblock_refunds_whole_but_streamed_block_still_bills_and_commits
 }
 
 /// The same explicit refund releases both money and entitlement reservations.
-/// A previously served cache source stays charged; replay cannot settle twice.
+/// Independent supplier calls retain their costs; exact replay cannot settle twice.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn flat_fee_refunds_preserve_provider_cost_and_release_wallet_or_quota() {
     let Some(url) = oxsum_testkit::suite_url!() else {
@@ -1042,16 +1038,6 @@ async fn flat_fee_refunds_preserve_provider_cost_and_release_wallet_or_quota() {
             (3, "stream blocked", true, true, 705),
             (4, "zero-token-baseline", false, false, 700),
         ] {
-            if index == 1 {
-                tokio::time::timeout(Duration::from_secs(5), async {
-                    loop {
-                        let stored: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oxsum.cached_responses c JOIN oxsum.channels h ON h.channel_id=c.channel_id WHERE h.name=$1)")
-                            .bind(&world.channel).fetch_one(world.db.pool()).await.unwrap();
-                        if stored { break; }
-                        tokio::time::sleep(Duration::from_millis(10)).await;
-                    }
-                }).await.unwrap();
-            }
             let idem = format!("flat-{index}");
             let response = chat_with_stream(&world, text, &idem, stream).await;
             let status = if blocked && !stream {
@@ -1071,29 +1057,13 @@ async fn flat_fee_refunds_preserve_provider_cost_and_release_wallet_or_quota() {
                     .await
                     .unwrap();
             assert_eq!(recorded_status, Some(i32::from(status.as_u16())));
-            assert_eq!(description["upstreamAttempts"], i64::from(index != 1));
+            assert_eq!(description["upstreamAttempts"], 1);
             let (usage_charge, provider_cost, basis): (i64, Option<i64>, String) = sqlx::query_as(
                 "SELECT charged_minor, upstream_cost_minor, cost_basis FROM oxsum.usage_records WHERE request_id=$1",
             ).bind(&request).fetch_one(world.db.pool()).await.unwrap();
             assert_eq!(usage_charge, charged);
-            assert_eq!(
-                provider_cost,
-                Some(if index == 1 {
-                    0
-                } else if index == 4 {
-                    200
-                } else {
-                    205
-                })
-            );
-            assert_eq!(
-                basis,
-                if index == 1 {
-                    "cache_reuse"
-                } else {
-                    "real_attempt"
-                }
-            );
+            assert_eq!(provider_cost, Some(if index == 4 { 200 } else { 205 }));
+            assert_eq!(basis, "real_attempt");
             let operation_charge: i64 = sqlx::query_scalar(
                 "SELECT charged_minor FROM oxsum.request_operations WHERE hold_key=$1",
             )
@@ -1102,7 +1072,7 @@ async fn flat_fee_refunds_preserve_provider_cost_and_release_wallet_or_quota() {
             .await
             .unwrap();
             assert_eq!(operation_charge, charged);
-            if index != 1 {
+            {
                 let provider_usage: Value = sqlx::query_scalar("SELECT a.usage_json FROM oxsum.request_attempts a JOIN oxsum.request_operations o USING(operation_id) WHERE o.hold_key=$1")
                     .bind(format!("req-{request}:hold")).fetch_one(world.db.pool()).await.unwrap();
                 assert_eq!(
@@ -1145,13 +1115,19 @@ async fn flat_fee_refunds_preserve_provider_cost_and_release_wallet_or_quota() {
                 let replay = chat(&world, text, &idem).await;
                 assert_eq!(replay.status(), status);
                 assert_eq!(request_id(&replay), request);
-                assert_eq!(replay.into_body().collect().await.unwrap().to_bytes(), body);
+                assert_eq!(
+                    serde_json::from_slice::<Value>(
+                        &replay.into_body().collect().await.unwrap().to_bytes()
+                    )
+                    .unwrap(),
+                    serde_json::from_slice::<Value>(&body).unwrap()
+                );
                 assert_eq!(world.seen.lock().unwrap().len(), seen);
                 assert_eq!(calls.lock().unwrap().len(), moderated);
                 assert_eq!(settled(&world, &request).await, description);
             }
         }
-        assert_eq!(world.seen.lock().unwrap().len(), 4);
+        assert_eq!(world.seen.lock().unwrap().len(), 5);
         assert_eq!(calls.lock().unwrap().len(), 10);
     }
 }

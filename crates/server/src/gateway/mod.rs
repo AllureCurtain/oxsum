@@ -1,64 +1,25 @@
-//! The protocol-native gateway: `POST /v1/chat/completions`, `POST /v1/messages`,
-//! `POST /v1/embeddings`, `POST /v1/rerank`, `GET /v1/models` — and, on the
-//! versioned path a Gemini client spells, `POST
-//! /v1beta/models/{model}:generateContent` and `:streamGenerateContent`.
-//!
-//! A request is frozen before upstream is contacted and settled after it answers, so the wallet
-//! never has to trust the network. The order is the promise: the hold is taken first, upstream
-//! second, the settlement third, and each step has one place where it happens. The POST
-//! surfaces run that same pipeline in their own wire dialect — OpenAI's, Anthropic's,
-//! Gemini's, or input-only embeddings/rerank shapes. The optional Chat relay also
-//! translates authorized Anthropic routes while metering their original evidence.
+//! Financial usage helpers and the authenticated model catalog.
+//! Agentgateway serves paid AI requests through the private ExtProc service.
 
-mod chat;
-mod chat_bridge;
-mod embeddings;
+pub(crate) mod billing;
 pub(crate) mod error;
-mod evidence;
-mod messages;
-mod models;
-mod pipeline;
-mod relay;
-mod reported_stream;
-mod request;
-mod rerank;
-mod responses;
-mod rig;
-mod settlement;
-mod success_tail;
-
-use axum::routing::{get, post};
-use axum::{Router, middleware};
-
-pub(crate) use pipeline::{MANDATE_HEADER, client};
+pub(crate) mod evidence;
+pub(crate) mod models;
+mod transport;
+pub(crate) use transport::client;
 
 use crate::AppState;
+use axum::routing::get;
+use axum::{Router, middleware};
 
-/// The `/v1` surface. Nested under `/v1` by [`crate::routes`], which supplies the state.
+pub(crate) const MANDATE_HEADER: &str = "x-oxsum-mandate";
+
+/// The authenticated catalog on the management listener.
 pub fn router(state: AppState) -> Router<AppState> {
     Router::new()
         .route("/models", get(models::models))
-        .route("/chat/completions", post(chat::chat))
-        .route("/responses", post(responses::responses))
-        .route("/messages", post(messages::messages))
-        .route("/embeddings", post(embeddings::embeddings))
-        .route("/rerank", post(rerank::rerank))
         .layer(middleware::from_fn_with_state(
-            state.clone(),
-            crate::auth::require_key_gateway,
-        ))
-}
-
-/// The Gemini surface (issue #494): `/v1beta/models/{model}:generateContent`
-/// and `:streamGenerateContent`, nested under `/v1beta` by [`crate::routes`].
-/// axum allows one capture per path segment, and a Gemini route spells the
-/// model and the colon-action in one segment, so the wildcard takes both and
-/// the handler splits them.
-pub fn beta_router(state: AppState) -> Router<AppState> {
-    Router::new()
-        .route("/models/{*target}", post(pipeline::gemini_generate))
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
+            state,
             crate::auth::require_key_gateway,
         ))
 }

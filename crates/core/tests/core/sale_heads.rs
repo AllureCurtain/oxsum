@@ -22,7 +22,6 @@ use oxsum_core::{
 };
 use serde_json::json;
 use std::collections::BTreeMap;
-use time::OffsetDateTime;
 use time::macros::date;
 use uuid::Uuid;
 
@@ -232,7 +231,15 @@ async fn a_sale_priced_settlements_bundle_verifies() {
 
     // Resolving the live terms records the digest → canonical row mapping.
     let snapshot = db
-        .resolve_sale_price(business, org, &model, OffsetDateTime::now_utc())
+        .resolve_sale_price(
+            business,
+            org,
+            &model,
+            sqlx::query_scalar("SELECT clock_timestamp()")
+                .fetch_one(db.pool())
+                .await
+                .unwrap(),
+        )
         .await
         .unwrap();
     let canonical = canonical_sale_snapshot(&snapshot).unwrap();
@@ -284,7 +291,15 @@ async fn a_committed_digest_stays_signable() {
     let model = format!("m-{}", &Uuid::new_v4().simple().to_string()[..8]);
     assign_book(&db, &owner, org, &model, 1_000_000, 0).await;
     let snapshot = db
-        .resolve_sale_price(business, org, &model, OffsetDateTime::now_utc())
+        .resolve_sale_price(
+            business,
+            org,
+            &model,
+            sqlx::query_scalar("SELECT clock_timestamp()")
+                .fetch_one(db.pool())
+                .await
+                .unwrap(),
+        )
         .await
         .unwrap();
     let digest = sale_snapshot_hash(&canonical_sale_snapshot(&snapshot).unwrap()).to_hex();

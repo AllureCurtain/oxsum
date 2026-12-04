@@ -42,6 +42,9 @@ pub struct ProviderConnection {
     /// Optional policy restricting which destinations requests may reach.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub destination_policy: Option<crate::ProviderDestinationPolicy>,
+    /// Non-secret region/resource parameters for `bedrock`, `vertex`, and `azure` channels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud_provider: Option<Box<crate::CloudProviderConfig>>,
 }
 /// One API key to add to a channel.
 #[derive(Serialize, Deserialize)]
@@ -174,6 +177,12 @@ fn redacted_settings(settings: &Value) -> Value {
     };
     if let Ok(policy) = crate::ProviderDestinationPolicy::from_settings(settings) {
         result[crate::DESTINATION_POLICY_KEY] = json!(policy);
+    }
+    if let Some(cloud) = settings.get(crate::CLOUD_PROVIDER_KEY)
+        && let Ok(parsed) = serde_json::from_value::<crate::CloudProviderConfig>(cloud.clone())
+        && !parsed.is_empty()
+    {
+        result[crate::CLOUD_PROVIDER_KEY] = json!(parsed);
     }
     result
 }
@@ -714,6 +723,17 @@ async fn connection(
         None => crate::ProviderDestinationPolicy::default(),
     };
     policy.endpoint(&base)?;
+    let existing_cloud = if unchanged {
+        let settings = old
+            .as_ref()
+            .ok_or_else(unknown)?
+            .try_get::<Value, _>("settings")?;
+        crate::CloudProviderConfig::from_settings(&settings, &config.protocol)?
+    } else {
+        None
+    };
+    let effective_cloud = config.cloud_provider.as_deref().cloned().or(existing_cloud);
+    crate::CloudProviderConfig::validate_optional(effective_cloud.as_ref(), &config.protocol)?;
     let id = if let Some(old) = old {
         if old.try_get::<Uuid, _>("business_id")? != business {
             return Err(unknown());
@@ -751,6 +771,17 @@ async fn connection(
     }
     sqlx::query("UPDATE oxsum.channels SET settings=jsonb_set(settings,'{destinationPolicy}',$2,true) WHERE channel_id=$1")
         .bind(id).bind(json!(policy)).execute(tx.connection()).await?;
+    if let Some(cloud) = effective_cloud.filter(|c| !c.is_empty()) {
+        sqlx::query("UPDATE oxsum.channels SET settings=jsonb_set(settings,'{cloudProvider}',$2,true) WHERE channel_id=$1")
+            .bind(id).bind(json!(cloud)).execute(tx.connection()).await?;
+    } else {
+        sqlx::query(
+            "UPDATE oxsum.channels SET settings=settings-'cloudProvider' WHERE channel_id=$1",
+        )
+        .bind(id)
+        .execute(tx.connection())
+        .await?;
+    }
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM oxsum.channel_credentials WHERE channel_id=$1")
             .bind(id)

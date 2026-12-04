@@ -29,6 +29,7 @@ fn connection(name: &str, keys: Option<Vec<String>>) -> ProviderChange {
     ProviderChange::Connection {
         config: ProviderConnection {
             destination_policy: None,
+            cloud_provider: None,
             name: name.into(),
             base_url: "https://provider.example/v1".into(),
             protocol: "openai".into(),
@@ -273,6 +274,7 @@ async fn encrypted_secret_replay_rotation_and_old_serving_snapshot() {
     let changed = ProviderChange::Connection {
         config: ProviderConnection {
             destination_policy: None,
+            cloud_provider: None,
             name: n.clone(),
             base_url: "https://new-provider.example/v1".into(),
             protocol: "openai".into(),
@@ -290,6 +292,7 @@ async fn encrypted_secret_replay_rotation_and_old_serving_snapshot() {
         ProviderChange::Connection {
             config: ProviderConnection {
                 destination_policy: None,
+                cloud_provider: None,
                 name: n.clone(),
                 base_url: "https://new-provider.example/v1".into(),
                 protocol: "openai".into(),
@@ -621,6 +624,7 @@ async fn aliases_fallbacks_scope_and_unknown_destinations_are_refused() {
                 &ProviderChange::Connection {
                     config: ProviderConnection {
                         destination_policy: None,
+                        cloud_provider: None,
                         name: name(),
                         base_url: url.into(),
                         protocol: "openai".into(),
@@ -762,6 +766,7 @@ async fn rotation_never_mixes_endpoint_and_credentials_during_route_resolution()
     let update = |generation| ProviderChange::Connection {
         config: ProviderConnection {
             destination_policy: None,
+            cloud_provider: None,
             name: n.clone(),
             base_url: format!("https://provider-{generation}.example/v1"),
             protocol: "openai".into(),
@@ -834,6 +839,7 @@ async fn internal_approval_is_owner_only_and_not_carried_to_a_new_endpoint() {
         protocol: "openai".into(),
         api_keys: Some(vec!["network-provider-secret".into()]),
         destination_policy: Some(policy.clone()),
+        cloud_provider: None,
     };
     let (admin, _) = staff(&db, &owner, BusinessRole::Admin).await;
     assert!(matches!(

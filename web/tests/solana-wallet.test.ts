@@ -1,47 +1,53 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { PublicKey, SystemProgram } from "@solana/web3.js";
 import {
-  ASSOCIATED_TOKEN_PROGRAM_ID,
-  TOKEN_PROGRAM_ID,
-  getAssociatedTokenAddressSync,
-} from "@solana/spl-token";
+  AccountRole,
+  address,
+  blockhash,
+  isOffCurveAddress,
+} from "@solana/kit";
+import { SYSTEM_PROGRAM_ADDRESS } from "@solana-program/system";
+import {
+  ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+  TOKEN_PROGRAM_ADDRESS,
+  findAssociatedTokenPda,
+} from "@solana-program/token";
+import { SolanaSignAndSendTransaction } from "@solana/wallet-standard-features";
+import type { Wallet } from "@wallet-standard/base";
 
 import {
   buildSolanaTransfer,
+  encodeSolanaTransferTransaction,
   intentTransferTerms,
   parsePublicKey,
   solanaEndpointCluster,
   solanaRpcEndpoint,
 } from "../src/lib/solanaTx.ts";
-import { usableSolanaWallets } from "../src/lib/solanaWallets.ts";
-import { WalletReadyState, type Adapter } from "@solana/wallet-adapter-base";
+import {
+  STANDARD_CONNECT_FEATURE,
+  solanaChainForCluster,
+  usableSolanaWallets,
+} from "../src/lib/solanaWallets.ts";
 
-// Real-shaped keys (the devnet fixtures the solana-pay test reuses) so the
-// account metas assert actual addresses, not mocks.
-const PAY_TO = new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
-const PAYER = new PublicKey("4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofM");
-const REFERENCE = new PublicKey("8opHzTAnfzRpPEx21XtnrVTX28YQuCpAjcn1PczScKh");
-const MINT = new PublicKey("Gh9ZwEmdLJ8DscnNT79r5xY69sL2w8hDB2J5r5h1k2tT");
-// A real Squads v4 vault PDA — `getVaultPda(multisig, 0)` for multisig
-// `C46NEXuBLRJjJhfAsKBUxUYdxSBQUPc3SXQFRBTXfupC`, the known-answer pair the
-// `crates/integrations::squads` test pins against the `@sqds/multisig` SDK.
-// A vault is a program-derived address, so it is off-curve — the case the
-// default ATA derivation refuses.
-const SQUADS_VAULT = new PublicKey("65kaU3KWZJCEz11vrCQfUZMc5AWSTzkFybwKD5BckLH8");
+const PAY_TO = address("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
+const PAYER = address("4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofM");
+const REFERENCE = address("8opHzTAnfzRpPEx21XtnrVTX28YQuCpAjcn1PczScKh");
+const MINT = address("Gh9ZwEmdLJ8DscnNT79r5xY69sL2w8hDB2J5r5h1k2tT");
+// Real Squads v4 vault PDA (`getVaultPda(multisig, 0)` for `C46NEXuBLRJjJhfAsKBUxUYdxSBQUPc3SXQFRBTXfupC`).
+const SQUADS_VAULT = address("65kaU3KWZJCEz11vrCQfUZMc5AWSTzkFybwKD5BckLH8");
 
 const SPL_INTENT = {
-  payTo: PAY_TO.toBase58(),
+  payTo: PAY_TO,
   amountLamports: 1_234_500,
   assetDecimals: 6,
-  reference: REFERENCE.toBase58(),
-  splToken: MINT.toBase58(),
+  reference: REFERENCE,
+  splToken: MINT,
 };
 const SOL_INTENT = { ...SPL_INTENT, amountLamports: 5_000, assetDecimals: 9, splToken: null };
 
 test("parsePublicKey accepts base58 and refuses malformed input", () => {
-  assert.ok(parsePublicKey(PAY_TO.toBase58())?.equals(PAY_TO));
+  assert.equal(parsePublicKey(PAY_TO), PAY_TO);
   assert.equal(parsePublicKey("not-a-key"), null);
   assert.equal(parsePublicKey(""), null);
   assert.equal(parsePublicKey(null), null);
@@ -50,106 +56,120 @@ test("parsePublicKey accepts base58 and refuses malformed input", () => {
 test("intentTransferTerms pins the intent's keys and rejects a bad shape", () => {
   const terms = intentTransferTerms(SPL_INTENT, PAYER);
   assert.ok(terms !== null);
-  assert.ok(terms.payTo.equals(PAY_TO));
-  assert.ok(terms.reference.equals(REFERENCE));
-  assert.ok(terms.splToken?.equals(MINT));
+  assert.equal(terms.payTo, PAY_TO);
+  assert.equal(terms.reference, REFERENCE);
+  assert.equal(terms.splToken, MINT);
   assert.equal(terms.baseUnits, 1_234_500);
-  // No payer, a bad recipient, or a non-positive amount pins nothing.
   assert.equal(intentTransferTerms(SPL_INTENT, null), null);
   assert.equal(intentTransferTerms({ ...SPL_INTENT, payTo: "bogus" }, PAYER), null);
   assert.equal(intentTransferTerms({ ...SPL_INTENT, amountLamports: 0 }, PAYER), null);
-  // An SPL intent whose mint string is malformed fails rather than send.
   assert.equal(intentTransferTerms({ ...SPL_INTENT, splToken: "bogus" }, PAYER), null);
 });
 
-test("a SOL intent builds one transfer carrying the reference read-only", () => {
+test("a SOL intent builds one transfer carrying the reference read-only", async () => {
   const terms = intentTransferTerms(SOL_INTENT, PAYER);
   assert.ok(terms !== null);
-  const tx = buildSolanaTransfer(terms);
-  assert.equal(tx.instructions.length, 1);
-  const ix = tx.instructions[0];
-  assert.ok(ix.programId.equals(SystemProgram.programId));
-  // SystemProgram.transfer keys: [from(signer,writable), to(writable)] + marker.
-  assert.equal(ix.keys.length, 3);
-  assert.ok(ix.keys[0].pubkey.equals(PAYER) && ix.keys[0].isSigner);
-  assert.ok(ix.keys[1].pubkey.equals(PAY_TO));
-  // The marker is the Solana Pay recipe: read-only, non-signer.
-  assert.ok(ix.keys[2].pubkey.equals(REFERENCE));
-  assert.equal(ix.keys[2].isSigner, false);
-  assert.equal(ix.keys[2].isWritable, false);
+  const instructions = await buildSolanaTransfer(terms);
+  assert.equal(instructions.length, 1);
+  const ix = instructions[0];
+  assert.equal(ix.programAddress, SYSTEM_PROGRAM_ADDRESS);
+  const accounts = ix.accounts ?? [];
+  assert.equal(accounts.length, 3);
+  assert.equal(accounts[0].address, PAYER);
+  assert.equal(accounts[0].role, AccountRole.WRITABLE_SIGNER);
+  assert.equal(accounts[1].address, PAY_TO);
+  assert.equal(accounts[1].role, AccountRole.WRITABLE);
+  assert.equal(accounts[2].address, REFERENCE);
+  assert.equal(accounts[2].role, AccountRole.READONLY);
+
+  const wire = await encodeSolanaTransferTransaction(terms, {
+    blockhash: blockhash("11111111111111111111111111111111"),
+    lastValidBlockHeight: 1n,
+  });
+  assert.ok(wire instanceof Uint8Array && wire.length > 0);
 });
 
-test("an SPL intent derives ATAs and appends the marker on TransferChecked", () => {
+test("an SPL intent derives ATAs and appends the marker on TransferChecked", async () => {
   const terms = intentTransferTerms(SPL_INTENT, PAYER);
   assert.ok(terms !== null);
-  const tx = buildSolanaTransfer(terms);
-  // create-ATA-idempotent + TransferChecked.
-  assert.equal(tx.instructions.length, 2);
-  const [createAta, transfer] = tx.instructions;
-  assert.ok(createAta.programId.equals(ASSOCIATED_TOKEN_PROGRAM_ID));
-  assert.ok(transfer.programId.equals(TOKEN_PROGRAM_ID));
-  // TransferChecked keys: [source, mint, destination, owner] + marker — the
-  // marker lands on the token transfer, the instruction the rail scans.
-  const marker = transfer.keys.find((k) => k.pubkey.equals(REFERENCE));
+  const instructions = await buildSolanaTransfer(terms);
+  assert.equal(instructions.length, 2);
+  const [createAta, transfer] = instructions;
+  assert.equal(createAta.programAddress, ASSOCIATED_TOKEN_PROGRAM_ADDRESS);
+  assert.equal(transfer.programAddress, TOKEN_PROGRAM_ADDRESS);
+  const accounts = transfer.accounts ?? [];
+  const marker = accounts.find((account) => account.address === REFERENCE);
   assert.ok(marker !== undefined);
-  assert.equal(marker.isSigner, false);
-  assert.equal(marker.isWritable, false);
-  // The destination is payTo's ATA, not the owner key itself.
-  const destAta = transfer.keys[2].pubkey;
-  assert.ok(!destAta.equals(PAY_TO));
+  assert.equal(marker.role, AccountRole.READONLY);
+  const destAta = accounts[2].address;
+  assert.notEqual(destAta, PAY_TO);
 });
 
-test("an SPL intent pays a Squads vault — an off-curve payTo (issue #1180)", () => {
-  // The vault PDA is off-curve by construction; assert the fixture holds so a
-  // test-vector drift fails loudly rather than silently re-testing on-curve.
-  assert.equal(PublicKey.isOnCurve(SQUADS_VAULT.toBytes()), false);
+test("an SPL intent pays a Squads vault — an off-curve payTo (issue #1180)", async () => {
+  assert.equal(isOffCurveAddress(SQUADS_VAULT), true);
   const terms = intentTransferTerms(
-    { ...SPL_INTENT, payTo: SQUADS_VAULT.toBase58() },
+    { ...SPL_INTENT, payTo: SQUADS_VAULT },
     PAYER,
   );
   assert.ok(terms !== null);
-  // The throw the issue reports happens here, inside the builder.
-  const tx = buildSolanaTransfer(terms);
-  assert.equal(tx.instructions.length, 2);
-  const [createAta, transfer] = tx.instructions;
-  // The destination is the Associated Token Program's derivation for the
-  // off-curve owner — the account the ATA creation and the transfer name.
-  const expectedAta = getAssociatedTokenAddressSync(MINT, SQUADS_VAULT, true);
-  assert.ok(createAta.keys[1].pubkey.equals(expectedAta));
-  assert.ok(createAta.keys[2].pubkey.equals(SQUADS_VAULT));
-  assert.ok(transfer.keys[2].pubkey.equals(expectedAta));
-  // The marker still rides the transfer read-only and non-signing.
-  const marker = transfer.keys.find((k) => k.pubkey.equals(REFERENCE));
+  const instructions = await buildSolanaTransfer(terms);
+  assert.equal(instructions.length, 2);
+  const [createAta, transfer] = instructions;
+  const [expectedAta] = await findAssociatedTokenPda({
+    owner: SQUADS_VAULT,
+    tokenProgram: TOKEN_PROGRAM_ADDRESS,
+    mint: MINT,
+  });
+  assert.equal(createAta.accounts?.[1].address, expectedAta);
+  assert.equal(createAta.accounts?.[2].address, SQUADS_VAULT);
+  assert.equal(transfer.accounts?.[2].address, expectedAta);
+  const marker = transfer.accounts?.find((account) => account.address === REFERENCE);
   assert.ok(marker !== undefined);
-  assert.equal(marker.isSigner, false);
-  assert.equal(marker.isWritable, false);
+  assert.equal(marker.role, AccountRole.READONLY);
 });
 
-test("usableSolanaWallets keeps installed/loadable, drops the rest, dedupes", () => {
-  const fake = (name: string, readyState: WalletReadyState): Adapter =>
-    ({ name, readyState }) as unknown as Adapter;
-  const list = usableSolanaWallets([
-    fake("Phantom", WalletReadyState.Installed),
-    fake("Solflare", WalletReadyState.Loadable),
-    fake("Phantom", WalletReadyState.Installed), // a second registration
-    fake("Backpack", WalletReadyState.NotDetected),
-    fake("MobileOnly", WalletReadyState.Unsupported),
-  ]);
+test("usableSolanaWallets keeps compatible Solana wallets and deduplicates", () => {
+  const fakeWallet = (
+    name: string,
+    chains: Wallet["chains"],
+    features: Record<string, unknown>,
+  ): Wallet => ({
+    version: "1.0.0",
+    name,
+    icon: "data:image/svg+xml;base64,AA==",
+    chains,
+    features,
+    accounts: [],
+  }) as unknown as Wallet;
+
+  const validFeatures = {
+    [STANDARD_CONNECT_FEATURE]: { version: "1.0.0", connect: async () => ({ accounts: [] }) },
+    [SolanaSignAndSendTransaction]: { version: "1.0.0", signAndSendTransaction: async () => [] },
+  };
+  const list = usableSolanaWallets(
+    [
+      fakeWallet("Phantom", ["solana:mainnet", "solana:devnet"], validFeatures),
+      fakeWallet("Solflare", ["solana:devnet"], validFeatures),
+      fakeWallet("Phantom", ["solana:mainnet"], validFeatures),
+      fakeWallet("MissingSend", ["solana:devnet"], { [STANDARD_CONNECT_FEATURE]: {} }),
+      fakeWallet("EthereumOnly", ["eip155:1"], validFeatures),
+    ],
+    "devnet",
+  );
   assert.deepEqual(
-    list.map((a) => String(a.name)),
+    list.map((wallet) => String(wallet.name)),
     ["Phantom", "Solflare"],
   );
-  assert.equal(usableSolanaWallets([]).length, 0);
+  assert.equal(solanaChainForCluster("mainnet-beta"), "solana:mainnet");
+  assert.equal(solanaChainForCluster("devnet"), "solana:devnet");
+  assert.equal(solanaChainForCluster("testnet"), "solana:testnet");
+  assert.equal(usableSolanaWallets([], "mainnet-beta").length, 0);
 });
 
 test("solanaRpcEndpoint answers the public endpoint for a mainnet intent only", () => {
-  // `VITE_SOLANA_RPC_URL` is unset in the test run, so the defaults answer.
   assert.deepEqual(solanaRpcEndpoint("mainnet-beta"), {
     ok: "https://api.mainnet-beta.solana.com",
   });
-  // Issue #1181: a non-mainnet intent without a configured endpoint refuses
-  // to send — never the old silent public-mainnet fallback, never a guessed
-  // private one. The QR carries `cluster=` and stays the payment path.
   assert.deepEqual(solanaRpcEndpoint("devnet"), {
     error: "unconfigured",
     cluster: "devnet",

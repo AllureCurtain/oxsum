@@ -41,7 +41,7 @@ async fn world() -> Option<World> {
         .token;
     let secret = oxsum_core::SecretKey::from_bytes([5; 32]);
     let model = crate::support::flat_model(&db, &secret, 10).await;
-    let (app, billing, _) = oxsum_server::app_with_billing(
+    let (app, billing, _) = crate::support::app_with_billing(
         db.clone(),
         Config::new(Signup::Open, None)
             .with_secret(secret)

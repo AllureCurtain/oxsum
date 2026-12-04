@@ -207,7 +207,7 @@ async fn org_ids(app: &Router, cookie: &str) -> Vec<String> {
 /// their own — the inviting one is the only membership.
 #[tokio::test]
 async fn an_owner_invites_and_the_link_registers_a_member() {
-    let (app, _pool) = app_or_skip!();
+    let (app, pool) = app_or_skip!();
     let owner = register(&app, "inv_owner").await;
     let cookie = login(&app, &owner.email).await;
 
@@ -230,7 +230,11 @@ async fn an_owner_invites_and_the_link_registers_a_member() {
         &time::format_description::well_known::Rfc3339,
     )
     .unwrap();
-    let life = expires_at - OffsetDateTime::now_utc();
+    let minted_clock: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let life = expires_at - minted_clock;
     assert!(
         life > time::Duration::days(6) && life <= time::Duration::days(7),
         "seven days: {life}"

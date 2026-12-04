@@ -5,6 +5,8 @@
 
 mod admin;
 pub mod application_notifications;
+mod runtime;
+pub use runtime::FinancialRuntime;
 mod auth;
 pub mod baseline;
 mod billing;
@@ -13,6 +15,8 @@ mod config;
 mod deposit_refunds;
 mod error;
 mod gateway;
+pub mod gateway_config;
+mod gateway_ops;
 mod guardrail;
 pub mod jobs;
 mod merchant_payments;
@@ -61,7 +65,6 @@ pub(crate) struct AppState {
     pub(crate) tenants: Tenants,
     pub(crate) config: Config,
     pub(crate) http: reqwest::Client,
-    pub(crate) external_dispatch: Option<processor::Dispatch>,
     pub(crate) provider_http: oxsum_integrations::provider_http::ProviderHttp,
     /// Where the gateway publishes [`BillingEvent`]s: the `/ws/billing` route forwards
     /// them to the dashboard. Process-wide and in-memory — a missed event is a missed
@@ -136,21 +139,35 @@ pub fn app_with_billing(
     db: Db,
     config: Config,
 ) -> (Router, broadcast::Sender<BillingEvent>, Metrics) {
-    // The billing broadcast is best-effort: a slow dashboard misses an event, and the
-    // watch table stays the record of in-flight holds.
-    let (billing, _) = broadcast::channel(128);
-    let metrics = Metrics::new();
-    // The RPM backend is the config's pick (issue #498): `memory` is the
-    // in-process window a single binary needs, `postgres` the shared
-    // `oxsum.rate_windows` a multi-instance deployment counts the same window on.
-    let rate_limiter: Arc<dyn oxsum_core::RateLimiter> = match config.rate_limit_backend() {
-        crate::config::RateLimitBackend::Memory => Arc::new(oxsum_core::SlidingWindow::default()),
-        crate::config::RateLimitBackend::Postgres => {
-            Arc::new(oxsum_core::PostgresRateLimiter::new(db.pool().clone()))
-        }
-    };
-    let state = AppState {
-        external_dispatch: None,
+    let runtime = FinancialRuntime::new(db, config);
+    (
+        app_with_runtime(runtime.clone()),
+        runtime.billing(),
+        runtime.metrics(),
+    )
+}
+
+/// Build control-plane HTTP with the same financial runtime as ExtProc.
+pub fn app_with_runtime(runtime: FinancialRuntime) -> Router {
+    let state = runtime.0;
+    let router = routes::router(state);
+
+    if baseline::enabled() {
+        router.layer(axum::middleware::from_fn(baseline::ingress))
+    } else {
+        router
+    }
+}
+
+/// Build the same financial dependencies for HTTP control and the private processor.
+pub(crate) fn financial_state(
+    db: Db,
+    config: Config,
+    billing: broadcast::Sender<BillingEvent>,
+    metrics: Metrics,
+    rate_limiter: Arc<dyn oxsum_core::RateLimiter>,
+) -> AppState {
+    AppState {
         tenants: Tenants::for_database(&db),
         db,
         config,
@@ -161,14 +178,7 @@ pub fn app_with_billing(
         metrics: metrics.clone(),
         instance_id: uuid::Uuid::new_v4().to_string(),
         guardrails: Arc::new(tokio::sync::RwLock::new(guardrail::GuardrailCache::new())),
-    };
-    let router = routes::router(state);
-    let router = if baseline::enabled() {
-        router.layer(axum::middleware::from_fn(baseline::ingress))
-    } else {
-        router
-    };
-    (router, billing, metrics)
+    }
 }
 
 /// Prepares a database for serving: seed the first channel, and make sure the configured key opens

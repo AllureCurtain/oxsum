@@ -71,6 +71,7 @@ fn price(input: i64, output: i64, max: i64) -> Price {
     Price {
         input_price_per_million: input,
         output_price_per_million: output,
+        media: None,
         max_output_tokens: max,
         cache_read_price_per_million: None,
         cache_write_5m_price_per_million: None,

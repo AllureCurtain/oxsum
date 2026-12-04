@@ -42,7 +42,7 @@ async fn world() -> Option<(Router, Db, Metrics)> {
     let config = Config::new(Signup::Open, None)
         .with_secret(sealing_key())
         .with_admin_token(ADMIN_TOKEN);
-    let (app, _events, metrics) = oxsum_server::app_with_billing(db.clone(), config);
+    let (app, _events, metrics) = crate::support::app_with_billing(db.clone(), config);
     Some((app, db, metrics))
 }
 

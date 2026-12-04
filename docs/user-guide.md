@@ -856,21 +856,12 @@ Steps:
    ledger: its entries are keyed `req-<id>:hold` and the settlement derived from it
    (`oxsum_core::settlement_key_for`).
 
-   The cost rides along too: `x-oxsum-freeze-minor` is the most the request can charge.
-   Read account balance in your personal session; it is not returned to a consumption key. Once the turn
-   settles, `x-oxsum-charged-minor` reports what it actually cost — a header on a
-   non-streamed answer or a post-hold refusal, and an HTTP trailer (`Trailer:
-   x-oxsum-charged-minor` announces it) on a streamed one, since the response head is sent
-   before the stream settles. `x-oxsum-cache: hit` says the answer came from the response
-   cache rather than upstream: on a channel whose operator enabled it, an exact repeat of an
-   earlier request re-serves the stored answer and bills the cache-read rate instead of a
-   fresh turn's. The match is exact — the same complete request and admitted context (text,
-   tools, parameters, key permissions and route), not a similarity score; the settlement's
-   `cache` block carries `similarity: 1.0` and names the original turn's entry, so the replay
-   is provable on `/verify` like every other charge.
-   Cached answers never cross organizations or sibling consumption keys, a `stream` request
-   is never cached, and a
-   hit's `upstreamAttempts` reads `0` because no upstream call happened.
+   `x-oxsum-freeze-minor` is the reserved bound. Confirmed whole responses and
+   post-Hold refusals carry `x-oxsum-charged-minor`; streams expose the request ID
+   so the final charge can be read from its durable receipt. Charge trailers and
+   semantic-response cache serving are retired. An independent repeated request
+   executes and settles again; use the same Idempotency-Key for an exact replay.
+   Customer-wide balance is available only to your personal session.
 
 Notes:
 
@@ -880,12 +871,12 @@ Notes:
 - `max_tokens` is what bounds the price, so it is always what upstream is told; a `max_tokens`
   larger than the model's configured maximum output is lowered to that maximum before the freeze
   is computed, so a request is never charged for more than the model can emit.
-- Streaming works with `stream=True`. The forwarded frames are upstream's own, and the stream only
-  closes after the turn has settled, so a finished stream is a settled bill. A client that hangs up
-  first — an OpenAI SDK client does, the moment it reads the terminator — cancels the upstream call
-  if it is still running; what the turn cost is upstream's own count when it had already reported
-  one, and an estimate of what had been forwarded otherwise, marked `client_cancelled` in the
-  settlement record when the turn was cut short.
+- Streaming works with `stream=True`. Agentgateway emits the client's protocol;
+  normal completion markers are released only after confirmed settlement. An
+  interrupted response has no synthetic completion. Its receipt records valid
+  reported usage under the pinned policy; missing counts are waived. The proxy
+  cannot reliably distinguish client cancellation from supplier disconnect, so
+  an interrupted transport records `upstream_error` with incomplete execution.
 - `user`, `metadata` (an object of string-valued pairs) and `service_tier` may ride a request for
   attribution — which of your own users spent, tagged your way. They are recorded on the turn's
   usage record and forwarded upstream unchanged; they never change the price. The bounds are a
@@ -900,17 +891,17 @@ Notes:
   key under a different body is refused 422; a key is free again once its record is 24 hours
   old. A refusal that never reached the wallet does not hold the key: fix the request and
   retry under it.
-- Text only in v1: an image or another content part is refused 400, because the freeze needs a
-  computable input bound.
+- Image/audio/document inputs require published media terms and a hard context
+  ceiling for the conservative Hold. Unpriced media and video refuse with 400.
 
 How each turn is recorded, in the settlement entry's own words:
 
 | `kind` | When | Charged |
 | --- | --- | --- |
 | `usage` | Upstream reported usage and it was priced | The reported usage, rounded up |
-| `estimated` | Upstream reported no usage | A local `o200k_base` estimate of the input and the forwarded answer |
-| `client_cancelled` | The client went away before the turn ended | Upstream's usage when it had already reported one, an estimate of what had been forwarded otherwise |
-| `upstream_error` | Upstream answered with an error before emitting anything | Nothing; the whole freeze is released |
+| `estimated` | Historical receipts only | Preserved historical estimate; new inference never charges local estimates |
+| `client_cancelled` | Historical receipts with explicit cancellation classification | The amount recorded under those historical terms |
+| `upstream_error` | Supplier refusal or incomplete execution | Valid reported usage under pinned terms; missing counts are waived and unused Hold released |
 | `upstream_unreachable` | Upstream could not be reached at all | Nothing; the whole freeze is released |
 | `capped` | Upstream's usage priced above the freeze | The freeze, and the excess is recorded as an anomaly |
 | `swept` | The hold timed out with no settlement (e.g. the gateway crashed) | Nothing; the whole freeze is released, recorded as an anomaly |
@@ -2317,9 +2308,9 @@ nonstream scope. No database rewrite or automatic customer migration is needed.
 Send `stream:true` for single-choice plain-text chat; optional `stream_options`
 must be `{"include_usage":true}`. DeepSeek's disabled-thinking object is supported.
 
-A normal stream includes a finish frame and `[DONE]`. An interrupted stream may
-instead contain `stream_incomplete`, `stream_timeout`, `stream_invalid`, or
-`stream_evidence_unavailable` in an SSE error and no synthesized completion marker.
+A normal stream includes a finish frame and `[DONE]`. An interrupted stream
+aborts without a synthesized completion marker. Its durable receipt records
+incomplete, timed-out or invalid execution and the available evidence.
 Inspect its operation ID in Requests: failure does not by itself mean zero usage.
 The receipt lists any valid reported components charged under the accepted policy,
 unknown components waived and unused funds released. A closed receipt cannot gain
@@ -2343,8 +2334,47 @@ For exact claims and limitations see [proofs](proofs.md).
 
 ## External Agentgateway chat
 
-For a business that supplies an Agentgateway URL, point the chat client at its /v1 base, select the published model and use your usual consumption key. Look up the resulting charge using the oxsum request ID. See the [processor configuration and run instructions](../examples/agentgateway/PROCESSOR.md).
+For a business that supplies an Agentgateway URL, point the chat client at its /v1 base, select the published model and use your usual consumption key. Look up the resulting charge using the oxsum request ID. See the [current data-plane setup](development.md#agentgateway-data-plane-conformance).
 
 ## Offer one Chat model through OpenAI and Anthropic (#1302)
 
-On an evaluation deployment with `OXSUM_CHAT_RELAY=true`, open Business → Channels, configure both channels, add each supplier model and map the same public alias on both. Publish the alias's retail terms in Prices and assign the book to the customer. Grant the key the alias and both supplier model names; use its channel group to restrict eligible suppliers. The customer uses a single OpenAI Chat base URL and the public alias, then checks Requests and Bills. The owner opens Business → Customers and searches the exact request ID in Charge receipt to inspect the actual channels, upstream models, protocols, attempts and original usage. The customer-safe receipt shows the pinned sale terms and charge arithmetic; supplier diagnostics stay outside its readable export. The [walkthrough](../examples/agentgateway/CHAT-RELAY.md) covers channel selection, reproductions and unsupported options.
+On an Agentgateway deployment, configure the suppliers in Business → Channels,
+map the same public alias, publish its retail terms and grant the customer key
+the required models/channels. Clients use the public Agentgateway base URL.
+Requests and Bills show the resulting request ID and charge; the owner's charge
+receipt includes actual supplier attribution. A failed paid call is not replayed
+automatically. The next independent call may use an available alternative. See
+[the current setup](development.md#agentgateway-data-plane-conformance).
+
+## Agentgateway media and retry terms
+
+On the Agentgateway data plane, image/audio/document requests require published
+media pricing. These terms include modality tokens in the displayed total
+input/output token rates and declare the model's hard input context ceiling.
+Admission reserves that whole input ceiling plus bounded output, then refunds
+unused credit from reported usage. A missing price returns 400 and insufficient
+available funds return 402 before the supplier is called. Image generation is
+limited to one JSON result; audio transcription requires JSON token usage.
+
+A paid request is sent once. If the supplier fails or a stream is interrupted,
+passive eviction may select another channel for a subsequent independent request.
+An idempotency replay returns the saved outcome without another supplier call.
+A terminal success follows confirmed financial closure; receipts expose pending
+recovery when closure is not yet confirmed. Supported protocol pairs and cache
+aggregation limits are listed in `docs/unsupported.md`.
+
+### Agentgateway connectivity and protection
+
+The operator Channels page includes Gateway health. Test a configured supplier
+model or the bounded channel batch to measure authenticated catalog connectivity.
+The result reports catalog response time, not generation speed. The background
+worker shares the same rate limit. A quarantined key needs operator review and
+explicit reactivation; other available pool keys can serve later requests.
+Protection policy controls instance request/token rates and passive eviction.
+Health also shows bounded aggregated proxy metrics, without raw labels or keys.
+
+Pricing discloses the aggregate media context ceiling and routing policy. Paid
+requests are never automatically replayed after ambiguous transport failure;
+configured fallback and key isolation protect subsequent independent requests.
+Plans and API-key controls show quota/renewal choices and per-key budgets. A
+published price alone does not promise every protocol conversion or media format.

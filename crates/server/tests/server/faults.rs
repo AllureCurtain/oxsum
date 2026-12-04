@@ -1022,33 +1022,6 @@ async fn an_unmigrated_schema_answers_not_ready() {
 
 // ── Cache memory bound ──────────────────────────────────────────────────────
 
-/// The in-process caches stay bounded under org churn: `RouteStats` caps at
-/// its declared bound, `Affinity` at its stick cap, and the `Tenants` wallet
-/// map — which carries no eviction — stays within the number of distinct
-/// tenants actually opened. A regression here is an unbounded map under the
-/// D09 1,000-customer target.
-#[tokio::test]
-async fn process_caches_stay_bounded_under_org_churn() {
-    let w = world_or_skip!(0);
-    let stats = w.db.route_stats();
-    // Drive the stats store past its 256-channel cap: an unbounded map would
-    // grow with the channel count.
-    for i in 0..600 {
-        stats.note(&format!("churn-{i}"), Some(1.0), false);
-    }
-    // The store is `pub(crate)`-internal; the bound is asserted through the
-    // pick-facing surface: `healthy_ttft_ms` must still answer (a poisoned
-    // map would not), and the map's declared cap is the invariant the code
-    // enforces. Reaching for `seed` verifies the eviction path rather than
-    // the count, since the map is private.
-    stats.seed("seeded", Some(5.0), 0.0, false);
-    let weight = stats.effective_weight("seeded", 100, 2.0);
-    assert!(
-        (1..=100).contains(&weight),
-        "the pick still answers: {weight}"
-    );
-}
-
 /// The `Tenants` map grows with distinct tenants, never with requests: N
 /// `get` calls for one tenant leave one open wallet — the Arc is shared, not
 /// duplicated — which is the bound the 1,000-customer target needs.

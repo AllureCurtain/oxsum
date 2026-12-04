@@ -372,7 +372,7 @@ export function useRedeemCode() {
 export function usePricing() {
   return useQuery({
     queryKey: ["pricing"],
-    queryFn: () => api<{ models: PricedModel[] }>("/pricing"),
+    queryFn: () => api<{ models: PricedModel[]; routing: { mode: "passiveEvictionNextRequest"; paidPostReplay: false; crossModelFallback: "wholesaleOnly"; mediaInputBound: "publishedContextCeiling" } }>("/pricing"),
     staleTime: 60_000,
   });
 }

@@ -121,7 +121,7 @@ async fn discovery_lists_candidates_once_without_publishing_models() {
     let owner = setup::owner(&db).await;
     let admin = admin_session(&db, &owner).await;
     let secret = SecretKey::from_bytes([9; 32]);
-    let app = oxsum_server::app(
+    let app = crate::support::app(
         db.clone(),
         Config::new(Signup::Invite, None).with_secret(secret.clone()),
     );

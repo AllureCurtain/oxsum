@@ -358,7 +358,10 @@ impl Db {
         let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         crate::channels::lock_configuration(tx.connection()).await?;
         let touched = sqlx::query(
-            "UPDATE oxsum.channel_credentials cr SET status = $3 \
+            "UPDATE oxsum.channel_credentials cr SET status = $3, \
+                 cooldown_until=CASE WHEN $3='active' THEN NULL ELSE cooldown_until END, \
+                 last_error=CASE WHEN $3='active' THEN NULL ELSE last_error END, \
+                 gateway_failures=CASE WHEN $3='active' THEN 0 ELSE gateway_failures END \
              FROM oxsum.channels c \
              WHERE cr.credential_id = $1 AND cr.channel_id = c.channel_id AND c.name = $2",
         )
@@ -368,6 +371,12 @@ impl Db {
         .execute(tx.connection())
         .await?
         .rows_affected();
+        if touched > 0 && status == "active" {
+            sqlx::query("DELETE FROM oxsum.gateway_alerts WHERE credential_id=$1")
+                .bind(credential_id)
+                .execute(tx.connection())
+                .await?;
+        }
         tx.commit().await?;
         Ok(touched > 0)
     }

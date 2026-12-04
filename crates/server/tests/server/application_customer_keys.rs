@@ -51,7 +51,7 @@ async fn application_key_routes_enforce_machine_namespace_and_one_time_secrets()
     let owner = setup::owner(&db).await;
     let encryption = SecretKey::from_bytes([71; 32]);
     let model = crate::support::flat_model(&db, &encryption, 40).await;
-    let app = oxsum_server::app(
+    let app = crate::support::app(
         db.clone(),
         Config::new(Signup::Invite, None).with_secret(encryption),
     );

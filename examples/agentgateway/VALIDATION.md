@@ -1,5 +1,8 @@
 # Development validation
 
+> Historical evaluation evidence. The relay, Rig encoder and processor profiles
+> described here are retired. See [current data-plane setup](../../docs/development.md#agentgateway-data-plane-conformance).
+
 Executed on 2026-12-01, macOS arm64, against Agentgateway v1.8.0
 (`131238ca603537775c76456586825f280f00a32f`). The official binary SHA256 was
 `06e7baa793d07482e97e17baa225595b2f2880374ad28275d0955b2f84ece17b`.

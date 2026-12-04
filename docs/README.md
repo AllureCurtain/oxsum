@@ -46,3 +46,5 @@ Use this page to pick a document. Longer pages disagree with themselves in place
 | `TODO.md` | Open-issue index. `docs/history/TODO-log.md` is a frozen narrative, not a place to append |
 
 - [Cala integration](cala-integration/README.md): fixed implementation contract, conversion/proof inventory, validation and operations.
+
+- [Agentgateway Phase 1 control-plane operation](roadmap/agentgateway-dataplane/PHASE-1.md): isolated branch configuration compilation, private hot sync, Kiri/Compose topology and the review boundary.
