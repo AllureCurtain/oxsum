@@ -14,6 +14,7 @@
 mod aliases;
 mod bootstrap;
 mod catalog;
+mod cloud;
 mod management;
 mod prices;
 mod resolution;
@@ -24,6 +25,9 @@ mod validation;
 
 #[cfg(test)]
 mod tests;
+pub use cloud::{
+    AzureResourceType, BedrockEndpointPreference, CLOUD_PROVIDER_KEY, CloudProviderConfig,
+};
 pub use prices::price_row;
 pub(crate) use prices::{append_price_in, event_price, price_from_row, prices_in};
 pub(crate) use secrets::{LAST4, lock_configuration};

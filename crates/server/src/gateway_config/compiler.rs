@@ -5,7 +5,7 @@ use std::io;
 use std::net::SocketAddr;
 
 use oxsum_core::gateway_config::{GatewayConfigSnapshot, GatewayRoute};
-use oxsum_core::{ProviderDestinationPolicy, SecretKey};
+use oxsum_core::{CloudProviderConfig, ProviderDestinationPolicy, SecretKey};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -123,17 +123,12 @@ impl GatewayConfigCompiler {
             if key.is_empty() || key.chars().any(char::is_control) {
                 return Err(invalid("invalid gateway credential"));
             }
-            let provider = match route.protocol.as_str() {
-                "openai" => "openAI",
-                "anthropic" => "anthropic",
-                "gemini" => "gemini",
-                _ => return Err(invalid("unsupported gateway provider")),
-            };
+            let (provider, params) = compile_provider(route)?;
             models.insert(
                 name.clone(),
                 json!({
                     "name": name, "visibility": "internal", "provider": provider,
-                    "params": {"model": route.upstream_model, "baseUrl": route.base_url},
+                    "params": params,
                     "auth": {"key": key},
                     "authorization": {"rules": [{"allow": format!("request.headers['x-oxsum-admitted-routes'].contains('|{}|')", route_grant(route))}]},
                     "requestHeaders": {"remove": ["x-oxsum-backend", "x-oxsum-processor-token", "x-oxsum-admitted-routes", "x-oxsum-route", "x-oxsum-route-seed"]},
@@ -263,6 +258,66 @@ impl GatewayConfigCompiler {
 
 fn invalid(message: &str) -> io::Error {
     io::Error::other(message)
+}
+
+fn compile_provider(route: &GatewayRoute) -> io::Result<(&'static str, serde_json::Value)> {
+    let cloud = CloudProviderConfig::from_settings(&route.settings, &route.protocol)
+        .map_err(|_| invalid("invalid gateway cloud provider settings"))?;
+    let mut params = serde_json::Map::new();
+    params.insert("model".into(), json!(route.upstream_model));
+    params.insert("baseUrl".into(), json!(route.base_url));
+    let provider = match route.protocol.as_str() {
+        "openai" => "openAI",
+        "anthropic" => "anthropic",
+        "gemini" => "gemini",
+        "bedrock" => {
+            let cfg = cloud.ok_or_else(|| invalid("missing bedrock cloudProvider settings"))?;
+            let region = cfg
+                .aws_region
+                .as_deref()
+                .ok_or_else(|| invalid("missing bedrock awsRegion"))?;
+            params.insert("awsRegion".into(), json!(region.trim()));
+            if let Some(pref) = cfg.bedrock_endpoint_preference {
+                params.insert("bedrockEndpointPreference".into(), json!(pref.as_str()));
+            }
+            "bedrock"
+        }
+        "vertex" => {
+            let cfg = cloud.ok_or_else(|| invalid("missing vertex cloudProvider settings"))?;
+            let region = cfg
+                .vertex_region
+                .as_deref()
+                .ok_or_else(|| invalid("missing vertex vertexRegion"))?;
+            let project = cfg
+                .vertex_project
+                .as_deref()
+                .ok_or_else(|| invalid("missing vertex vertexProject"))?;
+            params.insert("vertexRegion".into(), json!(region.trim()));
+            params.insert("vertexProject".into(), json!(project.trim()));
+            "vertex"
+        }
+        "azure" => {
+            let cfg = cloud.ok_or_else(|| invalid("missing azure cloudProvider settings"))?;
+            let resource = cfg
+                .azure_resource_name
+                .as_deref()
+                .ok_or_else(|| invalid("missing azure azureResourceName"))?;
+            let kind = cfg
+                .azure_resource_type
+                .ok_or_else(|| invalid("missing azure azureResourceType"))?;
+            params.insert("azureResourceName".into(), json!(resource.trim()));
+            params.insert("azureResourceType".into(), json!(kind.as_str()));
+            if let Some(version) = cfg.azure_api_version.as_deref() {
+                params.insert("azureApiVersion".into(), json!(version.trim()));
+            }
+            if let Some(project) = cfg.azure_project_name.as_deref() {
+                params.insert("azureProjectName".into(), json!(project.trim()));
+            }
+            "azure"
+        }
+        _ => return Err(invalid("unsupported gateway provider")),
+    };
+    Ok((provider, serde_json::Value::Object(params)))
 }
 
 fn validate_route(route: &GatewayRoute) -> io::Result<()> {

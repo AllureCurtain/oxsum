@@ -73,6 +73,7 @@ async fn once(state: &AppState, route: &GatewayRoute) -> Result<(), WalletError>
                 .header("x-api-key", key)
                 .header("anthropic-version", "2023-06-01"),
             "gemini" => request.header("x-goog-api-key", key),
+            "azure" => request.header("api-key", key),
             _ => request.bearer_auth(key),
         };
         request
@@ -134,7 +135,10 @@ pub(crate) async fn probe(
         .routes
         .into_iter()
         .filter(|r| {
-            channel_id.is_none_or(|id| r.channel_id == id)
+            matches!(
+                r.protocol.as_str(),
+                "openai" | "anthropic" | "gemini" | "azure"
+            ) && channel_id.is_none_or(|id| r.channel_id == id)
                 && model.is_none_or(|model| r.upstream_model == model)
         })
         .filter(|r| seen.insert((r.credential_id, r.upstream_model.clone())))

@@ -137,7 +137,8 @@ pub use oxsum_verify::accounting::{
 };
 
 pub use adapters::{
-    ANTHROPIC, GEMINI, OPENAI, TASKS, UsageAdapter, adapter_for, adapter_for_endpoint,
+    ANTHROPIC, AZURE, BEDROCK, GEMINI, OPENAI, TASKS, UsageAdapter, VERTEX, adapter_for,
+    adapter_for_endpoint,
 };
 pub use anomaly::{AnomalyFacts, Severity, anomaly_score};
 pub use audit::{AuditEntry, AuditPage, action as audit_action};
@@ -178,7 +179,8 @@ pub use cache::{
     CachePolicy, CacheStore, CachedAnswer, ResponseCacheContext, response_cache_digest,
 };
 pub use channels::{
-    CatalogModel, Channel, MAX_WEIGHT, ModelAlias, ModelPrice, ProbeChannel, SecretKey, Serving,
+    AzureResourceType, BedrockEndpointPreference, CLOUD_PROVIDER_KEY, CatalogModel, Channel,
+    CloudProviderConfig, MAX_WEIGHT, ModelAlias, ModelPrice, ProbeChannel, SecretKey, Serving,
     price_row, route_order,
 };
 pub use credit_notes::CreditNote;

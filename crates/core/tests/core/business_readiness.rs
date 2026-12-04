@@ -124,6 +124,7 @@ async fn solo_payg_uses_matching_current_configuration_without_staff_or_plans() 
                 protocol: "openai".into(),
                 api_keys: Some(vec!["fixture-provider-secret".into()]),
                 destination_policy: None,
+                cloud_provider: None,
             },
         },
     )
@@ -321,6 +322,7 @@ async fn solo_payg_uses_matching_current_configuration_without_staff_or_plans() 
                 protocol: "openai".into(),
                 api_keys: Some(vec!["alternate-fixture-secret".into()]),
                 destination_policy: None,
+                cloud_provider: None,
             },
         },
     )

@@ -23,18 +23,22 @@ type Credential = Channel["credentials"][number];
 // blank form — the honest version of "import your account" (issue #506), where
 // each supported provider's own credential flow is pasted or uploaded, never a
 // consumer-account OAuth scrape.
+type ChannelProtocol = "openai" | "anthropic" | "gemini" | "bedrock" | "vertex" | "azure" | "tasks";
+
 type ImportPreset = {
   key: string;
   name: string;
-  protocol: "openai" | "anthropic" | "gemini" | "tasks";
+  protocol: ChannelProtocol;
   baseUrl: string;
   credentialField: "apiKey" | "serviceAccountJson";
 };
 const IMPORT_PRESETS: ImportPreset[] = [
   { key: "openai", name: "OpenAI platform", protocol: "openai", baseUrl: "https://api.openai.com/v1", credentialField: "apiKey" },
   { key: "anthropic", name: "Anthropic Console", protocol: "anthropic", baseUrl: "https://api.anthropic.com/v1", credentialField: "apiKey" },
-  { key: "gemini", name: "Google Gemini / Vertex", protocol: "gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta", credentialField: "serviceAccountJson" },
-  { key: "azure", name: "Azure OpenAI", protocol: "openai", baseUrl: "", credentialField: "apiKey" },
+  { key: "gemini", name: "Google Gemini", protocol: "gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta", credentialField: "apiKey" },
+  { key: "vertex", name: "Google Vertex AI", protocol: "vertex", baseUrl: "https://us-central1-aiplatform.googleapis.com", credentialField: "serviceAccountJson" },
+  { key: "bedrock", name: "AWS Bedrock", protocol: "bedrock", baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com", credentialField: "apiKey" },
+  { key: "azure", name: "Azure OpenAI", protocol: "azure", baseUrl: "", credentialField: "apiKey" },
   { key: "custom", name: "Other compatible", protocol: "openai", baseUrl: "", credentialField: "apiKey" },
 ];
 
@@ -54,11 +58,24 @@ function ProviderDialog({ action, onClose, onSaved }: {
   );
   const importPreset = IMPORT_PRESETS.find((p) => p.key === selectedPresetKey);
   const initialPolicy = channel?.settings.destinationPolicy;
+  const initialCloud = channel?.settings.cloudProvider;
   const [name, setName] = useState(channel?.name ?? "");
   const [baseUrl, setBaseUrl] = useState(channel?.baseUrl ?? importPreset?.baseUrl ?? "");
-  const [protocol, setProtocol] = useState<"openai" | "anthropic" | "gemini" | "tasks">(
-    (channel?.protocol as "openai" | "anthropic" | "gemini" | "tasks") ?? importPreset?.protocol ?? "openai",
+  const [protocol, setProtocol] = useState<ChannelProtocol>(
+    (channel?.protocol as ChannelProtocol) ?? importPreset?.protocol ?? "openai",
   );
+  const [awsRegion, setAwsRegion] = useState(initialCloud?.awsRegion ?? "");
+  const [bedrockPreference, setBedrockPreference] = useState<NonNullable<typeof initialCloud>["bedrockEndpointPreference"] | "">(
+    initialCloud?.bedrockEndpointPreference ?? "",
+  );
+  const [vertexRegion, setVertexRegion] = useState(initialCloud?.vertexRegion ?? "");
+  const [vertexProject, setVertexProject] = useState(initialCloud?.vertexProject ?? "");
+  const [azureResourceName, setAzureResourceName] = useState(initialCloud?.azureResourceName ?? "");
+  const [azureResourceType, setAzureResourceType] = useState<NonNullable<typeof initialCloud>["azureResourceType"]>(
+    initialCloud?.azureResourceType ?? "openAI",
+  );
+  const [azureApiVersion, setAzureApiVersion] = useState(initialCloud?.azureApiVersion ?? "");
+  const [azureProjectName, setAzureProjectName] = useState(initialCloud?.azureProjectName ?? "");
   const [network, setNetwork] = useState(initialPolicy?.network ?? "public");
   const [allowedIps, setAllowedIps] = useState(initialPolicy?.allowedIps?.join("\n") ?? "");
   const [secret, setSecret] = useState("");
@@ -103,15 +120,32 @@ function ProviderDialog({ action, onClose, onSaved }: {
       }
       let intent: ProviderIntent;
       switch (action.kind) {
-        case "connection":
+        case "connection": {
+          const cloudProvider = protocol === "bedrock"
+            ? {
+              awsRegion: awsRegion.trim(),
+              ...(bedrockPreference ? { bedrockEndpointPreference: bedrockPreference } : {}),
+            }
+            : protocol === "vertex"
+              ? { vertexRegion: vertexRegion.trim(), vertexProject: vertexProject.trim() }
+              : protocol === "azure"
+                ? {
+                  azureResourceName: azureResourceName.trim(),
+                  azureResourceType,
+                  ...(azureApiVersion.trim() ? { azureApiVersion: azureApiVersion.trim() } : {}),
+                  ...(azureProjectName.trim() ? { azureProjectName: azureProjectName.trim() } : {}),
+                }
+                : undefined;
           intent = { operation: "connection", config: {
             name: name.trim(), baseUrl: baseUrl.trim(), protocol,
             ...(needsKey ? { apiKeys: [secret] } : {}),
+            ...(cloudProvider ? { cloudProvider } : {}),
             destinationPolicy: network === "public" ? { network: "public" } : {
               network: "internal", allowedIps: allowedIps.split(/[\s,]+/).filter(Boolean),
             },
           } };
           break;
+        }
         case "credential":
           intent = { operation: "credential", channel: action.channel.name, config: { apiKey: secret } };
           break;
@@ -177,9 +211,51 @@ function ProviderDialog({ action, onClose, onSaved }: {
                 <Field label={t("biz.channels.colProtocol")}>
                   <Select value={protocol} onChange={(event) => setProtocol(event.target.value as typeof protocol)}>
                     <option value="openai">OpenAI</option><option value="anthropic">Anthropic</option>
-                    <option value="gemini">Gemini</option><option value="tasks">Tasks</option>
+                    <option value="gemini">Gemini</option><option value="bedrock">AWS Bedrock</option>
+                    <option value="vertex">Google Vertex AI</option><option value="azure">Azure OpenAI</option>
+                    <option value="tasks">Tasks</option>
                   </Select>
                 </Field>
+                {protocol === "bedrock" ? <>
+                  <Field label={t("biz.provider.cloud.awsRegion")}>
+                    <TextInput value={awsRegion} onChange={(event) => setAwsRegion(event.target.value)} required placeholder="us-east-1" autoComplete="off" />
+                  </Field>
+                  <Field label={t("biz.provider.cloud.bedrockEndpointPreference")}>
+                    <Select value={bedrockPreference ?? ""} onChange={(event) => setBedrockPreference(event.target.value as typeof bedrockPreference)}>
+                      <option value="">{t("biz.provider.cloud.defaultOption")}</option>
+                      <option value="runtimePreferred">runtimePreferred</option>
+                      <option value="mantlePreferred">mantlePreferred</option>
+                      <option value="mantleOnly">mantleOnly</option>
+                      <option value="runtimeOnly">runtimeOnly</option>
+                    </Select>
+                  </Field>
+                </> : null}
+                {protocol === "vertex" ? <>
+                  <Field label={t("biz.provider.cloud.vertexRegion")}>
+                    <TextInput value={vertexRegion} onChange={(event) => setVertexRegion(event.target.value)} required placeholder="us-central1" autoComplete="off" />
+                  </Field>
+                  <Field label={t("biz.provider.cloud.vertexProject")}>
+                    <TextInput value={vertexProject} onChange={(event) => setVertexProject(event.target.value)} required placeholder="my-gcp-project" autoComplete="off" />
+                  </Field>
+                </> : null}
+                {protocol === "azure" ? <>
+                  <Field label={t("biz.provider.cloud.azureResourceName")}>
+                    <TextInput value={azureResourceName} onChange={(event) => setAzureResourceName(event.target.value)} required placeholder="my-azure-openai" autoComplete="off" />
+                  </Field>
+                  <Field label={t("biz.provider.cloud.azureResourceType")}>
+                    <Select value={azureResourceType} onChange={(event) => setAzureResourceType(event.target.value as typeof azureResourceType)}>
+                      <option value="openAI">openAI</option>
+                      <option value="aiServices">aiServices</option>
+                      <option value="foundry">foundry</option>
+                    </Select>
+                  </Field>
+                  <Field label={t("biz.provider.cloud.azureApiVersion")}>
+                    <TextInput value={azureApiVersion} onChange={(event) => setAzureApiVersion(event.target.value)} placeholder="2024-10-21" autoComplete="off" />
+                  </Field>
+                  <Field label={t("biz.provider.cloud.azureProjectName")}>
+                    <TextInput value={azureProjectName} onChange={(event) => setAzureProjectName(event.target.value)} placeholder="optional-foundry-project" autoComplete="off" />
+                  </Field>
+                </> : null}
                 <Field label={t("biz.provider.network")} hint={t("biz.provider.networkHelp")}>
                   <Select value={network} onChange={(event) => setNetwork(event.target.value as typeof network)}>
                     <option value="public">{t("biz.provider.public")}</option>

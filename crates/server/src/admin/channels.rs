@@ -30,10 +30,10 @@ pub(crate) struct ChannelReq {
     /// untouched, `null` clears it, a value replaces it.
     #[serde(default, deserialize_with = "crate::admin::double_option")]
     bill_key: Option<Option<String>>,
-    /// The upstream protocol the channel speaks; defaults to `openai`, the only
-    /// protocol this build knows.
+    /// The upstream protocol the channel speaks; defaults to `openai`.
     protocol: Option<String>,
     destination_policy: Option<oxsum_core::ProviderDestinationPolicy>,
+    cloud_provider: Option<oxsum_core::CloudProviderConfig>,
     /// The channel's semantic-cache policy (issue #497): `{enabled,
     /// ttlSeconds?, excludeSystem?}` under `settings.semanticCache`.
     /// Triple-state like `billKey` — absent leaves the stored policy alone,
@@ -117,13 +117,14 @@ pub(crate) async fn set(
     };
     state
         .db
-        .set_channel_pool_policy(
+        .set_channel_pool_cloud(
             &request.name,
             &request.base_url,
             api_keys.as_deref(),
             request.protocol.as_deref().unwrap_or(oxsum_core::OPENAI),
             &secret,
             request.destination_policy.as_ref(),
+            request.cloud_provider.as_ref(),
         )
         .await?;
     // The billing credential is independent of the connection above: a present

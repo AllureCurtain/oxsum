@@ -20967,11 +20967,12 @@ export interface components {
             /** @description the admin billing credential the upstream-bill-sync pass reads the provider's cost API under (issue #283) — sealed beside the metering keys, deliberately separate so a relay credential never reads the org's bill. Omit to leave any stored billing key untouched; explicit null clears it. */
             billKey?: string | null;
             /**
-             * @description the upstream protocol the channel speaks, which selects the usage adapter its reports are normalized by and which surface serves its models: `/v1/*` for `openai` and `anthropic`, `/v1beta/*` for `gemini`; defaults to `openai` — any other name is VALIDATION_ERROR
+             * @description the upstream protocol or cloud provider the channel speaks (`openai`, `anthropic`, `gemini`, `bedrock`, `vertex`, `azure`); defaults to `openai` — any other name is VALIDATION_ERROR
              * @enum {string}
              */
-            protocol?: "openai" | "anthropic" | "gemini";
+            protocol?: "openai" | "anthropic" | "gemini" | "bedrock" | "vertex" | "azure";
             destinationPolicy?: components["schemas"]["ProviderDestinationPolicy"];
+            cloudProvider?: components["schemas"]["CloudProviderConfig"];
             /** @description Historical response-cache policy retained for configuration compatibility. It has no serving effect on the Agentgateway data plane. Omit to retain, null to clear; malformed values still refuse with VALIDATION_ERROR. */
             semanticCache?: ({
                 enabled?: boolean;
@@ -21087,6 +21088,7 @@ export interface components {
             /** @description The channel's settings (issue #497); business reads redact unsupported fields. An absent destinationPolicy means public. */
             settings: {
                 destinationPolicy?: components["schemas"]["ProviderDestinationPolicy"];
+                cloudProvider?: components["schemas"]["CloudProviderConfig"];
             } & {
                 [key: string]: unknown;
             };
@@ -25898,6 +25900,19 @@ export interface components {
             /** Format: uuid */
             nextCursor: string | null;
         };
+        /** @description Non-secret cloud routing parameters for `bedrock`, `vertex`, and `azure` channels; forbidden for `openai`, `anthropic`, `gemini`, and `tasks`. */
+        CloudProviderConfig: {
+            awsRegion?: string;
+            /** @enum {string} */
+            bedrockEndpointPreference?: "runtimePreferred" | "mantlePreferred" | "mantleOnly" | "runtimeOnly";
+            vertexRegion?: string;
+            vertexProject?: string;
+            azureResourceName?: string;
+            /** @enum {string} */
+            azureResourceType?: "openAI" | "aiServices" | "foundry";
+            azureApiVersion?: string;
+            azureProjectName?: string;
+        };
         /** @description Public requires HTTPS and globally routable IPs. Internal permits HTTP(S) only to the exact allowedIps explicitly approved by the business owner or deployment recovery authority. All DNS answers must satisfy policy, and the transport uses those addresses without a second resolution. Metadata/link-local, unspecified, multicast and reserved destinations are always refused. Redirects and environment proxies are disabled. Existing channels default to public until explicitly reauthorized. */
         ProviderDestinationPolicy: {
             /** @enum {string} */
@@ -25938,10 +25953,12 @@ export interface components {
                  */
                 baseUrl: string;
                 /** @enum {string} */
-                protocol: "openai" | "anthropic" | "gemini" | "tasks";
+                protocol: "openai" | "anthropic" | "gemini" | "bedrock" | "vertex" | "azure" | "tasks";
                 apiKeys?: string[] | null;
                 /** @description Omitted preserves policy only at the same endpoint/protocol; new or changed connections default to public. Internal approval must be resupplied when repointing. */
                 destinationPolicy?: components["schemas"]["ProviderDestinationPolicy"];
+                /** @description Required non-secret region/resource parameters when protocol is `bedrock`, `vertex`, or `azure`. */
+                cloudProvider?: components["schemas"]["CloudProviderConfig"];
             };
         };
         BusinessProviderCredentialRequest: {

@@ -15436,8 +15436,9 @@ components:
           items: { type: string, minLength: 1 }
           description: "the channel's credential pool (issue #444): the whole ordered set of upstream keys — a `set` re-credentials the channel wholesale, so every key the pool should hold goes here. Absent leaves the stored pool untouched; a present empty array is VALIDATION_ERROR — a channel with no key cannot serve. One of `apiKey`/`apiKeys` is required when creating a channel."
         billKey: { type: string, minLength: 1, nullable: true, description: "the admin billing credential the upstream-bill-sync pass reads the provider's cost API under (issue #283) — sealed beside the metering keys, deliberately separate so a relay credential never reads the org's bill. Omit to leave any stored billing key untouched; explicit null clears it." }
-        protocol: { type: string, enum: [openai, anthropic, gemini], description: "the upstream protocol the channel speaks, which selects the usage adapter its reports are normalized by and which surface serves its models: `/v1/*` for `openai` and `anthropic`, `/v1beta/*` for `gemini`; defaults to `openai` — any other name is VALIDATION_ERROR" }
+        protocol: { type: string, enum: [openai, anthropic, gemini, bedrock, vertex, azure], description: "the upstream protocol or cloud provider the channel speaks (`openai`, `anthropic`, `gemini`, `bedrock`, `vertex`, `azure`); defaults to `openai` — any other name is VALIDATION_ERROR" }
         destinationPolicy: { $ref: "#/components/schemas/ProviderDestinationPolicy" }
+        cloudProvider: { $ref: "#/components/schemas/CloudProviderConfig" }
         semanticCache:
           type: object
           nullable: true
@@ -15534,6 +15535,7 @@ components:
           additionalProperties: true
           properties:
             destinationPolicy: { $ref: "#/components/schemas/ProviderDestinationPolicy" }
+            cloudProvider: { $ref: "#/components/schemas/CloudProviderConfig" }
         createdAt: { type: string, format: date-time }
         models:
           type: array
@@ -19758,6 +19760,19 @@ components:
       properties:
         channels: { type: array, items: { $ref: "#/components/schemas/Channel" } }
         nextCursor: { type: [string, "null"], format: uuid }
+    CloudProviderConfig:
+      type: object
+      additionalProperties: false
+      description: Non-secret cloud routing parameters for `bedrock`, `vertex`, and `azure` channels; forbidden for `openai`, `anthropic`, `gemini`, and `tasks`.
+      properties:
+        awsRegion: { type: string, minLength: 1, maxLength: 64 }
+        bedrockEndpointPreference: { type: string, enum: [runtimePreferred, mantlePreferred, mantleOnly, runtimeOnly] }
+        vertexRegion: { type: string, minLength: 1, maxLength: 64 }
+        vertexProject: { type: string, minLength: 1, maxLength: 128 }
+        azureResourceName: { type: string, minLength: 1, maxLength: 128 }
+        azureResourceType: { type: string, enum: [openAI, aiServices, foundry] }
+        azureApiVersion: { type: string, minLength: 1, maxLength: 64 }
+        azureProjectName: { type: string, minLength: 1, maxLength: 128 }
     ProviderDestinationPolicy:
       type: object
       additionalProperties: false
@@ -19812,11 +19827,14 @@ components:
           properties:
             name: { type: string, minLength: 1, maxLength: 40, pattern: "^[A-Za-z0-9._-]+$" }
             baseUrl: { type: string, format: uri, description: "HTTPS public by default; HTTP(S) for explicitly approved internal endpoints. No user info, query or fragment; no network call on save" }
-            protocol: { type: string, enum: [openai, anthropic, gemini, tasks] }
+            protocol: { type: string, enum: [openai, anthropic, gemini, bedrock, vertex, azure, tasks] }
             apiKeys: { type: [array, "null"], minItems: 1, maxItems: 100, items: { type: string, minLength: 8, maxLength: 8192 } }
             destinationPolicy:
               allOf: [{ $ref: "#/components/schemas/ProviderDestinationPolicy" }]
               description: Omitted preserves policy only at the same endpoint/protocol; new or changed connections default to public. Internal approval must be resupplied when repointing.
+            cloudProvider:
+              allOf: [{ $ref: "#/components/schemas/CloudProviderConfig" }]
+              description: Required non-secret region/resource parameters when protocol is `bedrock`, `vertex`, or `azure`.
     BusinessProviderCredentialRequest:
       type: object
       additionalProperties: false

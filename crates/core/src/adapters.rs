@@ -27,6 +27,15 @@ pub const ANTHROPIC: &str = "anthropic";
 /// The third protocol: Google's Gemini `generateContent` API (issue #494).
 pub const GEMINI: &str = "gemini";
 
+/// AWS Bedrock runtime/Mantle provider routed through Agentgateway.
+pub const BEDROCK: &str = "bedrock";
+
+/// Google Cloud Vertex AI provider routed through Agentgateway.
+pub const VERTEX: &str = "vertex";
+
+/// Azure OpenAI / AI Services / Foundry provider routed through Agentgateway.
+pub const AZURE: &str = "azure";
+
 /// The task-relay protocol (issue #503): a channel whose `POST {baseUrl}/tasks`
 /// submits a long-running job and `GET {baseUrl}/tasks/{id}` reports it. The
 /// surface is `/v1/tasks`, and the terminal answer's `usage` is read by
@@ -76,9 +85,9 @@ pub trait UsageAdapter: Send + Sync {
 #[must_use]
 pub fn adapter_for(protocol: &str) -> Option<&'static dyn UsageAdapter> {
     match protocol {
-        OPENAI => Some(&OpenAiChat),
-        ANTHROPIC => Some(&AnthropicMessages),
-        GEMINI => Some(&GeminiGenerate),
+        OPENAI | AZURE => Some(&OpenAiChat),
+        ANTHROPIC | BEDROCK => Some(&AnthropicMessages),
+        GEMINI | VERTEX => Some(&GeminiGenerate),
         TASKS => Some(&TaskUsage),
         _ => None,
     }
@@ -95,13 +104,13 @@ pub fn adapter_for(protocol: &str) -> Option<&'static dyn UsageAdapter> {
 #[must_use]
 pub fn adapter_for_endpoint(protocol: &str, endpoint: &str) -> Option<&'static dyn UsageAdapter> {
     match (protocol, endpoint) {
-        (OPENAI, "chat/completions") => Some(&OpenAiChat),
-        (OPENAI, "responses") => Some(&OpenAiResponses),
-        (OPENAI, "images/generations" | "audio/transcriptions") => Some(&OpenAiMedia),
-        (OPENAI, "embeddings") => Some(&OpenAiEmbeddings),
-        (OPENAI, "rerank") => Some(&OpenAiRerank),
-        (ANTHROPIC, "messages") => Some(&AnthropicMessages),
-        (GEMINI, "generateContent") => Some(&GeminiGenerate),
+        (OPENAI | AZURE, "chat/completions") => Some(&OpenAiChat),
+        (OPENAI | AZURE, "responses") => Some(&OpenAiResponses),
+        (OPENAI | AZURE, "images/generations" | "audio/transcriptions") => Some(&OpenAiMedia),
+        (OPENAI | AZURE, "embeddings") => Some(&OpenAiEmbeddings),
+        (OPENAI | AZURE, "rerank") => Some(&OpenAiRerank),
+        (ANTHROPIC | BEDROCK, "messages") => Some(&AnthropicMessages),
+        (GEMINI | VERTEX, "generateContent") => Some(&GeminiGenerate),
         (TASKS, "tasks") => Some(&TaskUsage),
         _ => None,
     }

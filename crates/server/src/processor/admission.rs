@@ -146,13 +146,21 @@ pub(super) async fn admit(
     let requested_model = request.model.clone();
     let compatible = |s: &Serving| match surface {
         Surface::OpenAi | Surface::Anthropic => {
-            matches!(s.protocol.as_str(), "openai" | "anthropic" | "gemini")
+            matches!(
+                s.protocol.as_str(),
+                "openai" | "anthropic" | "gemini" | "bedrock" | "vertex" | "azure"
+            )
         }
         Surface::Responses | Surface::Embeddings => {
-            matches!(s.protocol.as_str(), "openai" | "gemini")
+            matches!(
+                s.protocol.as_str(),
+                "openai" | "gemini" | "azure" | "vertex"
+            )
         }
-        Surface::Gemini { .. } => s.protocol == "gemini",
-        Surface::Images | Surface::Audio | Surface::Rerank => s.protocol == "openai",
+        Surface::Gemini { .. } => matches!(s.protocol.as_str(), "gemini" | "vertex"),
+        Surface::Images | Surface::Audio | Surface::Rerank => {
+            matches!(s.protocol.as_str(), "openai" | "azure")
+        }
     };
     let policy_selection = state.db.billing_policy_selection(organization.id).await?;
     let access = state

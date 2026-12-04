@@ -37,7 +37,7 @@ impl Db {
                 WHERE channel_id=c.channel_id AND status='active' \
                 AND (cooldown_until IS NULL OR cooldown_until<=CURRENT_TIMESTAMP) \
                 ORDER BY position,credential_id) cr ON true \
-             WHERE c.business_id=$1 AND c.protocol IN ('openai','anthropic','gemini') \
+             WHERE c.business_id=$1 AND c.protocol IN ('openai','anthropic','gemini','bedrock','vertex','azure') \
              ORDER BY n.public_model,c.channel_id,n.upstream_model",
         )
         .bind(business_id)

@@ -54,3 +54,47 @@ fn only_the_tail_of_a_secret_is_kept_readable() {
 fn the_debug_form_never_carries_the_key() {
     assert_eq!(format!("{:?}", key(9)), "SecretKey(…)");
 }
+
+#[test]
+fn cloud_provider_validation_enforces_protocol_boundaries() {
+    use super::cloud::{AzureResourceType, BedrockEndpointPreference, CloudProviderConfig};
+    use serde_json::json;
+
+    assert!(CloudProviderConfig::validate_optional(None, "openai").is_ok());
+    assert!(CloudProviderConfig::validate_optional(None, "bedrock").is_err());
+    assert!(CloudProviderConfig::validate_optional(None, "vertex").is_err());
+    assert!(CloudProviderConfig::validate_optional(None, "azure").is_err());
+
+    let bedrock = CloudProviderConfig {
+        aws_region: Some("us-east-1".into()),
+        bedrock_endpoint_preference: Some(BedrockEndpointPreference::RuntimePreferred),
+        ..Default::default()
+    };
+    assert!(bedrock.validate_for("bedrock").is_ok());
+    assert!(bedrock.validate_for("openai").is_err());
+    assert!(bedrock.validate_for("azure").is_err());
+
+    let vertex = CloudProviderConfig {
+        vertex_region: Some("us-central1".into()),
+        vertex_project: Some("proj-1".into()),
+        ..Default::default()
+    };
+    assert!(vertex.validate_for("vertex").is_ok());
+    assert!(vertex.validate_for("bedrock").is_err());
+
+    let azure = CloudProviderConfig {
+        azure_resource_name: Some("my-res".into()),
+        azure_resource_type: Some(AzureResourceType::OpenAi),
+        azure_api_version: Some("2024-10-21".into()),
+        ..Default::default()
+    };
+    assert!(azure.validate_for("azure").is_ok());
+    assert!(
+        CloudProviderConfig::from_settings(&json!({"cloudProvider": azure}), "azure")
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        CloudProviderConfig::from_settings(&json!({"cloudProvider": azure}), "openai").is_err()
+    );
+}

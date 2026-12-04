@@ -67,6 +67,22 @@ impl Db {
         key: &SecretKey,
         policy: Option<&crate::ProviderDestinationPolicy>,
     ) -> Result<(), WalletError> {
+        self.set_channel_pool_cloud(name, base_url, api_keys, protocol, key, policy, None)
+            .await
+    }
+
+    /// Deployment/admin entry point supporting optional destination policy and cloud routing parameters.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn set_channel_pool_cloud(
+        &self,
+        name: &str,
+        base_url: &str,
+        api_keys: Option<&[String]>,
+        protocol: &str,
+        key: &SecretKey,
+        policy: Option<&crate::ProviderDestinationPolicy>,
+        cloud_provider: Option<&super::CloudProviderConfig>,
+    ) -> Result<(), WalletError> {
         let name = validation::channel_name(name)?;
         let base_url = validation::base_url_of(base_url)?;
         if let Some(policy) = policy {
@@ -85,19 +101,28 @@ impl Db {
         crate::adapters::known_protocol(protocol)?;
         let mut tx = crate::FinancialOp::begin(self.pool()).await?;
         secrets::lock_configuration(tx.connection()).await?;
-        let old: Option<(String, String)> =
-            sqlx::query_as("SELECT base_url,protocol FROM oxsum.channels WHERE name=$1 FOR UPDATE")
-                .bind(name)
-                .fetch_optional(tx.connection())
-                .await?;
+        let old: Option<(String, String, serde_json::Value)> = sqlx::query_as(
+            "SELECT base_url,protocol,settings FROM oxsum.channels WHERE name=$1 FOR UPDATE",
+        )
+        .bind(name)
+        .fetch_optional(tx.connection())
+        .await?;
         let changed = old
             .as_ref()
-            .is_some_and(|(base, p)| base != &base_url || p != protocol);
+            .is_some_and(|(base, p, _)| base != &base_url || p != protocol);
         if changed && api_keys.is_none() {
             return Err(WalletError::InvalidInput(
                 "a destination or protocol change requires freshly supplied apiKeys".into(),
             ));
         }
+        let existing_cloud = match &old {
+            Some((_, p, settings)) if !changed && p == protocol => {
+                super::CloudProviderConfig::from_settings(settings, protocol)?
+            }
+            _ => None,
+        };
+        let effective_cloud = cloud_provider.cloned().or(existing_cloud);
+        super::CloudProviderConfig::validate_optional(effective_cloud.as_ref(), protocol)?;
         let channel_id: Uuid = sqlx::query_scalar(
             "INSERT INTO oxsum.channels \
              (channel_id, name, base_url, protocol) \
@@ -115,12 +140,23 @@ impl Db {
         .fetch_one(tx.connection())
         .await?;
         if changed {
-            sqlx::query("UPDATE oxsum.channels SET settings=settings-'destinationPolicy',bill_key_sealed=NULL,bill_key_last4=NULL WHERE channel_id=$1")
+            sqlx::query("UPDATE oxsum.channels SET settings=settings-'destinationPolicy'-'cloudProvider',bill_key_sealed=NULL,bill_key_last4=NULL WHERE channel_id=$1")
                 .bind(channel_id).execute(tx.connection()).await?;
         }
         if let Some(policy) = policy {
             sqlx::query("UPDATE oxsum.channels SET settings=jsonb_set(settings,'{destinationPolicy}',$2,true) WHERE channel_id=$1")
                 .bind(channel_id).bind(serde_json::json!(policy)).execute(tx.connection()).await?;
+        }
+        if let Some(cloud) = effective_cloud.filter(|c| !c.is_empty()) {
+            sqlx::query("UPDATE oxsum.channels SET settings=jsonb_set(settings,'{cloudProvider}',$2,true) WHERE channel_id=$1")
+                .bind(channel_id).bind(serde_json::json!(cloud)).execute(tx.connection()).await?;
+        } else {
+            sqlx::query(
+                "UPDATE oxsum.channels SET settings=settings-'cloudProvider' WHERE channel_id=$1",
+            )
+            .bind(channel_id)
+            .execute(tx.connection())
+            .await?;
         }
         if let Some(keys) = api_keys {
             sqlx::query("DELETE FROM oxsum.channel_credentials WHERE channel_id = $1")
