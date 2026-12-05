@@ -29,7 +29,7 @@ for ((attempt=0; attempt<120; attempt++)); do
         echo 'oxsum is ready. The setup invitation below expires 15 minutes after issuance.'
         # Print only the setup messages, never the full deployment logs or env.
         "${compose[@]}" logs --no-log-prefix oxsum | sed -n '/Owner setup link /p; /Use the invited email address/p'
-        echo 'If the invitation has expired, run: docker compose --env-file deploy/.env -f deploy/docker-compose.quickstart.yml exec oxsum setup-link'
+        echo 'If the invitation has expired, run: docker compose --env-file deploy/.env -f deploy/docker-compose.quickstart.yml exec oxsum oxsum setup-link'
         exit 0
     fi
     sleep 2

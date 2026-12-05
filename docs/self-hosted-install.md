@@ -290,7 +290,7 @@ uninitialized and has never had a setup invitation. Restarting or letting it
 expire does not create another secret. To issue a fresh invitation explicitly:
 
 ```bash
-docker compose --env-file deploy/.env -f deploy/docker-compose.quickstart.yml exec oxsum setup-link --email owner@example.com
+docker compose --env-file deploy/.env -f deploy/docker-compose.quickstart.yml exec oxsum oxsum setup-link --email owner@example.com
 ```
 
 CLI invitations expire in 15 minutes and can be accepted once. The token is in
