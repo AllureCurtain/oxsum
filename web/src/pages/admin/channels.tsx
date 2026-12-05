@@ -28,6 +28,7 @@ import { ApiError } from "../../api/client";
 import type { components } from "../../api/schema";
 import { decimalMinor } from "../../lib/money";
 import { adminApi, useAdmin } from "./api";
+import { GatewayOperations } from "./gateway";
 
 type ModelFallbackChain = components["schemas"]["ModelFallbackChain"];
 type ModelAlias = components["schemas"]["ModelAlias"];
@@ -157,6 +158,7 @@ export function Channels({ token }: { token: string }) {
 
   return (
     <div className="flex flex-col gap-6">
+      <GatewayOperations token={token} channels={channels.data ?? []} />
       <Card title={t("admin.channels.upsertTitle")}>
         <form
           className="grid grid-cols-1 gap-3 sm:grid-cols-2"
@@ -576,6 +578,8 @@ function ChannelPrices({ token, channel, onSaved }: { token: string; channel: st
   const [outputPrice, setOutputPrice] = useState("");
   const [maxOutputTokens, setMaxOutputTokens] = useState("");
   const [costPerRequest, setCostPerRequest] = useState("");
+  const [mediaContext, setMediaContext] = useState("");
+  const [mediaKinds, setMediaKinds] = useState({ imageInput: false, audioInput: false, documentInput: false, imageOutput: false, audioOutput: false });
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -602,6 +606,7 @@ function ChannelPrices({ token, channel, onSaved }: { token: string; channel: st
             const body: PriceRequest = {
               model,
               mode,
+              ...(mediaContext !== "" ? { media: { inputContextTokens: Number(mediaContext), ...mediaKinds } } : {}),
               weight: 100,
               inputPricePerMillion: inputMinor,
               ...(hasOutput && outputPrice !== "" ? {
@@ -652,6 +657,13 @@ function ChannelPrices({ token, channel, onSaved }: { token: string; channel: st
         <Field label={t("admin.channels.costPerRequest")}>
           <NumberInput min={0} value={costPerRequest} onChange={(e) => setCostPerRequest(e.target.value)} />
         </Field>
+        <Field label="Media hard input context ceiling (blank disables media)">
+          <NumberInput min={1} max={1000000000} value={mediaContext} onChange={(e) => setMediaContext(e.target.value)} />
+        </Field>
+        <fieldset className="flex flex-col gap-4 sm:col-span-2"><legend>Modalities included in total token rates</legend>
+          {(Object.keys(mediaKinds) as (keyof typeof mediaKinds)[]).map((kind) => <label key={kind} className="flex items-center gap-2"><Checkbox checked={mediaKinds[kind]} onCheckedChange={(checked) => setMediaKinds({ ...mediaKinds, [kind]: checked === true })} />{kind}</label>)}
+          <p className="text-sm text-ink-secondary">Publish only a verified model context ceiling. Media admission reserves the entire input ceiling plus bounded output.</p>
+        </fieldset>
         <div className="flex items-end gap-2">
           <Button type="submit" disabled={busy}>{t("admin.channels.setPrice")}</Button>
           {msg ? <span className="text-xs text-success">{msg}</span> : null}

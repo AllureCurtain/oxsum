@@ -165,7 +165,7 @@ async fn external_application_persists_scope_checkout_receipt_and_lost_response_
         .unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    let router = oxsum_server::app(
+    let router = crate::support::app(
         db.clone(),
         Config::new(Signup::Invite, None)
             .with_secret(secret.clone())

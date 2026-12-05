@@ -8598,6 +8598,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                routing: components["schemas"]["GatewayRoutingDisclosure"];
                                 models: components["schemas"]["PricedModel"][];
                             };
                         };
@@ -17005,6 +17006,172 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/gateway/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read data-plane metrics, model probes and credential isolation alerts
+         * @description Operator-only sanitized snapshot. Metrics come from the configured loopback Agentgateway stats endpoint; missing metrics remain unavailable. Probes are catalog GETs and never paid inference requests. Quarantined keys need explicit operator reactivation.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Current observation snapshot */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["GatewayHealth"];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/gateway/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read data-plane protection limits */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Applied database policy; publication is eventually consistent */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["GatewayProtectionPolicy"];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        /**
+         * Set data-plane protection limits
+         * @description These instance-wide token/request limits supplement customer financial admission. They never authorize paid POST replay.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GatewayProtectionPolicy"];
+                };
+            };
+            responses: {
+                /** @description Committed policy */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["GatewayProtectionPolicy"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/channels/{name}/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test configured channel/model connectivity and catalog latency
+         * @description Bounded authenticated catalog GET per active credential. No inference or customer Hold. A model filter must name an existing supplier model; omitted probes all configured models up to the bounded batch limit. A 401/402/403 disables only the affected key and raises a durable alert; 429 cools it; 5xx/network failures apply bounded backoff. This measures catalog latency, not first-token latency. Unknown capability is not healthy inference evidence.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        model?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Probe results, including unavailable providers */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["GatewayProbe"][];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/diagnostics": {
         parameters: {
             query?: never;
@@ -18276,26 +18443,27 @@ export interface paths {
          *     cannot return more than the freeze was computed for and its usage arrives in the final chunk.
          *     The request settles against that usage, capped at the freeze.
          *
-         *     With OXSUM_CHAT_RELAY=true, this endpoint also serves authorized Anthropic
-         *     channels under legacy billing terms. oxsum translates text, system messages,
-         *     function tools, tool results, temperature, top_p, stop and output limits.
-         *     Unsupported options are refused with 400 before reservation or dispatch when
-         *     an eligible route needs translation. Each supplier call is one attempt in
-         *     the same operation. Original Anthropic usage remains billing evidence;
-         *     translated Chat usage is a client representation. Success requires
-         *     message_stop and confirmed settlement. Interruption emits an error without
-         *     [DONE]. Provider-reported text policies and semantic caching are not enabled
-         *     for translated calls. Protocol-native endpoints remain available.
+         *     Agentgateway owns native protocol translation. Chat and Messages clients can use
+         *     OpenAI, Anthropic and Gemini suppliers; Responses clients can use OpenAI and Gemini.
+         *     Gemini clients require Gemini suppliers. Unsupported pairs refuse before a Hold.
+         *     Every paid request dispatches at most once. A refusal or ambiguous transport failure
+         *     never replays the POST; credential cooldown and passive eviction protect later calls.
+         *     Supplier errors preserve the proxy's HTTP status but redact private error details.
          *
          *     A complete synchronous success requires confirmed durable financial closure,
          *     including a valid zero charge. If closure is pending or cannot be confirmed,
          *     the gateway returns 503 SETTLEMENT_UNCONFIRMED with the same request ID.
          *     Consult the charge receipt and retry only with the original Idempotency-Key;
          *     the provider may already have executed and durably observed work can be billed.
-         *     Never resubmit with a new key merely because this response was unsuccessful.
+         *     A repeated key returns 409 while closure is pending, then replays the
+         *     stored response or durable receipt once settled. Never resubmit with a
+         *     new key merely because this response was unsuccessful.
          *     Streaming content remains incremental. Success terminal events (including
          *     finish_reason, protocol completion events and [DONE]) are withheld until
-         *     closure; failure emits an error without a normal success terminator. Terminal
+         *     closure; failure aborts the stream without a normal success terminator. A
+         *     proxy transport interruption cannot always distinguish client cancellation
+         *     from supplier disconnect; receipts report an incomplete execution without
+         *     claiming delivery. Terminal
          *     buffering is bounded at 256 KiB. HTTP 200 on an already-started stream is
          *     not proof of successful completion. This orders success after commitment;
          *     it does not guarantee client receipt or exactly-once delivery.
@@ -18305,7 +18473,7 @@ export interface paths {
          *     unchanged. Enabled, malformed or extended thinking settings are refused
          *     before admission; this exception does not enable reasoning billing.
          *
-         *     Normal and cache-hit calls enforce current key state, model access,
+         *     All admitted calls enforce current key state, model access,
          *     organization manual/dunning/archive restrictions, mandate validity and
          *     concurrent-request limits even when prepaid quota covers the complete
          *     charge. Plan-statement dunning restricts wallet overage only; previously
@@ -18327,23 +18495,21 @@ export interface paths {
          *     force when the request started, the token counts and the prices that produced the charge, so a
          *     bill can be verified down to the arithmetic years later.
          *
-         *     Request content is text-only in v1: a message whose `content` is an array containing anything
-         *     but text is refused with 400, because the input upper bound must be computable for the freeze
-         *     promise to hold.
-         *
-         *     A `stream: true` response ends with `data: [DONE]`. If upstream reports usage, the last frame
-         *     before it carries the `usage` object, and that is what was billed. If the client disconnects,
-         *     the upstream call is cancelled and the turn settles on local estimation, marked as estimated
-         *     in the settlement description; if upstream is unreachable or answers with an error before
-         *     emitting anything, the whole freeze is released and nothing is charged.
+         *     Image/audio/document inputs require explicitly published aggregate media terms and
+         *     a hard context ceiling. Admission reserves that full ceiling plus bounded output;
+         *     unpriced media and unsupported video refuse with 400 before supplier dispatch.
+         *     Missing or invalid reported usage never becomes a local-estimate charge. Whole
+         *     responses without confirmed billable usage return 502 after zero-charge closure.
+         *     Partial streams may have already sent HTTP 200; missing completion cannot acquire
+         *     a synthetic success marker. Inspect the request's durable charge receipt.
          *
          *     Explicitly accepted provider-reported-text-v2 covers nonstream and SSE
          *     single-choice plain-text chat. It uses only valid correlated reported
          *     usage, including permitted partial/cancelled use; missing or conflicting
          *     components remain unknown and are waived at bounded closure. No local
-         *     estimate or paid retry is made. V1 and legacy stream terms are unchanged.
+         *     estimate or paid retry is made. All ingress uses the direct financial processor.
          *     A strict stream requires a valid finish frame and [DONE] for normal
-         *     completion. Premature EOF, timeout or invalid frames emit an SSE error
+         *     completion. Premature EOF, timeout or invalid frames abort the stream
          *     without a manufactured [DONE]; use the receipt for the financial result.
          *     Streaming v2 permits stream_options only as {"include_usage":true}.
          *
@@ -18356,12 +18522,11 @@ export interface paths {
          *     releases the key, so retrying a corrected request is always possible; a key expires
          *     24 hours after it was first claimed.
          *
-         *     Every answer that took the hold — a completion or an upstream refusal — carries
-         *     `x-oxsum-freeze-minor` (the reserved bound) on the response head. Customer-wide
-         *     balances are not disclosed to consumption keys. The settled charge rides as
-         *     `x-oxsum-charged-minor`: a header on a non-streamed answer and on a refusal that
-         *     settled `Charge::Nothing`, and — because the head goes out before a streamed turn
-         *     settles — an HTTP trailer on a streamed answer, announced by `Trailer`.
+         *     `x-oxsum-freeze-minor` carries the reserved bound. A confirmed whole response
+         *     or post-hold refusal also carries `x-oxsum-charged-minor`. Streams expose the
+         *     request ID and freeze on their head; the pinned transport does not emit charge
+         *     trailers. Read the durable receipt using the request ID for the final charge.
+         *     Pending financial closure never claims a zero-charge result.
          */
         post: {
             parameters: {
@@ -18387,9 +18552,6 @@ export interface paths {
                         "x-oxsum-request-id": components["headers"]["RequestId"];
                         "x-oxsum-freeze-minor": components["headers"]["FreezeMinor"];
                         "x-oxsum-charged-minor": components["headers"]["ChargedMinor"];
-                        "x-oxsum-cache": components["headers"]["CacheStatus"];
-                        /** @description on a streamed answer, announces the settled charge arrives as a trailer */
-                        Trailer?: string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -18444,11 +18606,10 @@ export interface paths {
          *     `input` is a string or the items list: a `message` item's `input_text`
          *     parts contribute their text to the input bound, a structured item — a
          *     `function_call`, `function_call_output`, `reasoning` record — contributes
-         *     its serialized JSON, and a media part (`input_image`, `input_file`,
-         *     `input_audio`) is refused 400 like every surface's media. The forwarded
+         *     its serialized JSON. Media parts require published aggregate media terms. The forwarded
          *     body always carries `max_output_tokens` set to the freeze's bound, and a
-         *     stream carries `stream_options.include_usage = true`, because the terminal
-         *     `response.completed` event is where the usage report rides. Errors answer
+         *     stream reports usage natively in `response.completed`; Chat-only
+         *     `stream_options` are not forwarded on this endpoint. Errors answer
          *     in OpenAI's envelope, the same as `/v1/chat/completions`.
          *
          *     Usage normalization follows the Responses report: `usage.input_tokens` is
@@ -18484,8 +18645,6 @@ export interface paths {
                         "x-oxsum-request-id": components["headers"]["RequestId"];
                         "x-oxsum-freeze-minor": components["headers"]["FreezeMinor"];
                         "x-oxsum-charged-minor": components["headers"]["ChargedMinor"];
-                        /** @description on a streamed answer, announces the settled charge arrives as a trailer */
-                        Trailer?: string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -18743,14 +18902,14 @@ export interface paths {
          *
          *     Content is text-computable: a `text` block contributes its `text`, a
          *     `tool_use`/`tool_result`/`thinking` block contributes its serialized JSON, and a
-         *     media block (`image`, `document`, `audio`, `video`) has no computable bound and is
-         *     refused 400. `system` accepts a string or an array of `text` blocks. Attributing a
+         *     image/document/audio block requires published aggregate media terms. Video
+         *     is refused 400. `system` accepts a string or an array of `text` blocks. Attributing a
          *     turn is `metadata.user_id`, which lands on the usage record's `endUser`.
          *
          *     A `stream: true` response relays Anthropic's event stream unchanged and ends with
          *     `message_stop`. The cost headers are `x-oxsum-freeze-minor` on the head
-         *     and `x-oxsum-charged-minor` on a non-streamed head
-         *     or a streamed trailer. `Idempotency-Key` behaves exactly as it does on
+         *     and `x-oxsum-charged-minor` on a confirmed non-streamed head.
+         *     Streamed charges are read from the durable receipt; charge trailers are unsupported. `Idempotency-Key` behaves exactly as it does on
          *     `/v1/chat/completions`.
          */
         post: {
@@ -18781,8 +18940,6 @@ export interface paths {
                         "x-oxsum-request-id": components["headers"]["RequestId"];
                         "x-oxsum-freeze-minor": components["headers"]["FreezeMinor"];
                         "x-oxsum-charged-minor": components["headers"]["ChargedMinor"];
-                        /** @description on a streamed answer, announces the settled charge arrives as a trailer */
-                        Trailer?: string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -18832,14 +18989,14 @@ export interface paths {
          *     contacted, and settles against `usage.prompt_tokens` afterward, capped at the freeze.
          *
          *     There is no output side: `stream` is refused, and no `max_tokens` is injected into the
-         *     forwarded body. The failover, bounded `Retry-After`, `Idempotency-Key` and
-         *     cost-header contract is the shared pipeline's — `x-oxsum-freeze-minor` on the
+         *     forwarded body. The no-POST-replay, `Idempotency-Key` and
+         *     cost-header contract is the direct processor's — `x-oxsum-freeze-minor` on the
          *     head and `x-oxsum-charged-minor` once the turn settles. Customer balance is
          *     never returned to a gateway caller.
          *
          *     Upstream is called at `{baseUrl}/embeddings` with the channel credential as
-         *     `Authorization: Bearer`. A response without a usage report settles `estimated`,
-         *     priced from the request's own input bound.
+         *     `Authorization: Bearer`. A response without valid usage closes with zero charge and returns 502;
+         *     local input estimates are only admission bounds.
          */
         post: {
             parameters: {
@@ -18911,10 +19068,10 @@ export interface paths {
          *     text gives the input bound. The turn freezes that bound plus the flat fee under a
          *     `mode: rerank` price and settles against `usage.total_tokens`, capped at the freeze.
          *
-         *     The failover, bounded `Retry-After`, `Idempotency-Key` and cost-header contract is the
-         *     shared pipeline's, unchanged. Upstream is called at `{baseUrl}/rerank` with the
+         *     Paid POST replay is forbidden; `Idempotency-Key` and cost headers follow the
+         *     direct processor's contract. Upstream is called at `{baseUrl}/rerank` with the
          *     channel credential as `Authorization: Bearer`; a response without a usage report
-         *     settles `estimated` from the request's own input bound.
+         *     closes with zero charge and returns 502; no local estimate is billed.
          */
         post: {
             parameters: {
@@ -18946,6 +19103,82 @@ export interface paths {
                         "application/json": components["schemas"]["RerankResponse"];
                     };
                 };
+                503: components["responses"]["GatewayError"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/audio/speech": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Text-to-speech synthesis, billed deterministically from input text bounds and settled after binary audio delivery
+         * @description Successful completion follows confirmed durable financial closure, as on
+         *     `/v1/chat/completions`. Pending or unknown closure is
+         *     SETTLEMENT_UNCONFIRMED; inspect the receipt using the request ID and retain
+         *     the original Idempotency-Key.
+         *
+         *     OpenAI-compatible speech synthesis (`POST /v1/audio/speech`) requires a
+         *     channel supporting the `openai` or `azure` protocol with published
+         *     `media.audioOutput: true` terms whose `inputContextTokens` covers the
+         *     computed input bound. The turn freezes the full input bound plus any
+         *     flat request fee, forwards the JSON request without injecting output
+         *     token limits, settles deterministically against the bounded input count
+         *     plus `costPerRequest` when upstream returns non-empty audio bytes, and
+         *     returns raw binary audio with `x-oxsum-freeze-minor` and
+         *     `x-oxsum-charged-minor`. Streaming (`stream: true` or `stream_format: sse`)
+         *     and empty audio responses are rejected without billing.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description makes a retried request the same turn: the same key under the same request body replays the first response, under a different body it is refused 422, and while the first turn is still running it is refused 409 */
+                    "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+                    /** @description a signed spend mandate (issue #262): base64url of the canonical-JSON body plus its Ed25519 signature, minted by `POST /api/v1/org/keys/{keyId}/mandates`. Presented on `/v1/*`, it binds the request inside the mandate's `capMinor`, `models` and validity window — a refusal reads `invalid_mandate`, `mandate_expired` or `mandate_exceeded`, distinct from the key's own limits */
+                    "X-Oxsum-Mandate"?: components["parameters"]["Mandate"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AudioSpeechRequest"];
+                };
+            };
+            responses: {
+                /** @description Upstream's synthesized audio bytes, passed through unchanged — or, for a replayed `Idempotency-Key`, the settled JSON receipt marked `Idempotent-Replayed: true` */
+                200: {
+                    headers: {
+                        "x-oxsum-request-id": components["headers"]["RequestId"];
+                        "x-oxsum-freeze-minor": components["headers"]["FreezeMinor"];
+                        "x-oxsum-charged-minor": components["headers"]["ChargedMinor"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "audio/mpeg": string;
+                        "application/octet-stream": string;
+                    };
+                };
+                400: components["responses"]["GatewayError"];
+                401: components["responses"]["GatewayError"];
+                402: components["responses"]["GatewayError"];
+                403: components["responses"]["GatewayError"];
+                409: components["responses"]["GatewayError"];
+                422: components["responses"]["GatewayError"];
+                429: components["responses"]["GatewayError"];
+                500: components["responses"]["GatewayError"];
+                502: components["responses"]["GatewayError"];
                 503: components["responses"]["GatewayError"];
             };
         };
@@ -19072,13 +19305,16 @@ export interface paths {
          *     the original Idempotency-Key. Streaming success markers are withheld
          *     until closure; an HTTP 200 header alone is not successful completion.
          *
+         *     This endpoint requires `?alt=sse`; omitted, duplicate or other `alt` modes
+         *     are refused with 400 before reservation and dispatch. JSON-array streaming
+         *     is not supported by the financial usage decoder.
          *     The streaming action of the Gemini surface (issue #494): everything the
          *     `generateContent` entry documents applies, and upstream is called at
          *     `{baseUrl}/models/{model}:streamGenerateContent?alt=sse` instead. The
          *     answer is Gemini's event stream passed through unchanged; the last event
          *     carries a candidate `finishReason`, and the socket close is the close —
-         *     there is no `[DONE]` sentinel on this protocol. The settled charge still
-         *     arrives as the `x-oxsum-charged-minor` trailer the other surfaces use.
+         *     there is no `[DONE]` sentinel on this protocol. Read the settled charge from
+         *     the durable receipt using `x-oxsum-request-id`; charge trailers are unsupported.
          */
         post: {
             parameters: {
@@ -19106,8 +19342,6 @@ export interface paths {
                     headers: {
                         "x-oxsum-request-id": components["headers"]["RequestId"];
                         "x-oxsum-freeze-minor": components["headers"]["FreezeMinor"];
-                        /** @description announces the settled charge arrives as a trailer */
-                        Trailer?: string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -20809,12 +21043,13 @@ export interface components {
             /** @description the admin billing credential the upstream-bill-sync pass reads the provider's cost API under (issue #283) — sealed beside the metering keys, deliberately separate so a relay credential never reads the org's bill. Omit to leave any stored billing key untouched; explicit null clears it. */
             billKey?: string | null;
             /**
-             * @description the upstream protocol the channel speaks, which selects the usage adapter its reports are normalized by and which surface serves its models: `/v1/*` for `openai` and `anthropic`, `/v1beta/*` for `gemini`; defaults to `openai` — any other name is VALIDATION_ERROR
+             * @description the upstream protocol or cloud provider the channel speaks (`openai`, `anthropic`, `gemini`, `bedrock`, `vertex`, `azure`); defaults to `openai` — any other name is VALIDATION_ERROR
              * @enum {string}
              */
-            protocol?: "openai" | "anthropic" | "gemini";
+            protocol?: "openai" | "anthropic" | "gemini" | "bedrock" | "vertex" | "azure";
             destinationPolicy?: components["schemas"]["ProviderDestinationPolicy"];
-            /** @description the channel's semantic response cache policy (issue #497): `{enabled, ttlSeconds?, excludeSystem?}` — `enabled` gates the whole feature; `ttlSeconds` bounds a stored answer's lifetime (absent means no expiry); `excludeSystem` is deprecated and ignored; system/instructions always participate in the complete request digest. Omit to leave the stored policy untouched; explicit null clears `settings.semanticCache`; a non-object or a malformed policy is VALIDATION_ERROR. */
+            cloudProvider?: components["schemas"]["CloudProviderConfig"];
+            /** @description Historical response-cache policy retained for configuration compatibility. It has no serving effect on the Agentgateway data plane. Omit to retain, null to clear; malformed values still refuse with VALIDATION_ERROR. */
             semanticCache?: ({
                 enabled?: boolean;
                 /** Format: int64 */
@@ -20827,6 +21062,63 @@ export interface components {
             } & {
                 [key: string]: unknown;
             }) | null;
+        };
+        GatewayProtectionPolicy: {
+            consecutiveFailures: number;
+            evictionSeconds: number;
+            requestsPerMinute: number | null;
+            tokensPerMinute: number | null;
+        };
+        GatewayRoutingDisclosure: {
+            /** @constant */
+            mode: "passiveEvictionNextRequest";
+            /** @constant */
+            paidPostReplay: false;
+            /** @constant */
+            crossModelFallback: "wholesaleOnly";
+            /** @constant */
+            mediaInputBound: "publishedContextCeiling";
+        };
+        GatewayProbe: {
+            /** Format: uuid */
+            channelId: string;
+            channel: string;
+            /** Format: uuid */
+            credentialId: string;
+            model: string;
+            /** @enum {string} */
+            state: "healthy" | "quarantined" | "cooldown" | "backoff" | "unavailable";
+            status: number | null;
+            /** Format: int64 */
+            latencyMs: number;
+            /** Format: date-time */
+            checkedAt: string;
+        };
+        GatewayAlert: {
+            /** Format: uuid */
+            channelId: string;
+            channel: string;
+            /** Format: uuid */
+            credentialId: string;
+            /** @enum {string} */
+            reason: "http_401" | "http_402" | "http_403";
+            /** Format: date-time */
+            observedAt: string;
+        };
+        GatewayMetrics: {
+            /** @enum {string} */
+            state: "available" | "unavailable" | "disabled";
+            /** @description Finite numeric counter/gauge totals aggregated across labels; raw labels and payloads are never returned. */
+            samples: {
+                [key: string]: number;
+            };
+        };
+        GatewayHealth: {
+            metrics: components["schemas"]["GatewayMetrics"];
+            probes: components["schemas"]["GatewayProbe"][];
+            alerts: components["schemas"]["GatewayAlert"][];
+            policy: components["schemas"]["GatewayProtectionPolicy"];
+            routing: components["schemas"]["GatewayRoutingDisclosure"];
         };
         ChannelCredential: {
             /** Format: uuid */
@@ -20872,6 +21164,7 @@ export interface components {
             /** @description The channel's settings (issue #497); business reads redact unsupported fields. An absent destinationPolicy means public. */
             settings: {
                 destinationPolicy?: components["schemas"]["ProviderDestinationPolicy"];
+                cloudProvider?: components["schemas"]["CloudProviderConfig"];
             } & {
                 [key: string]: unknown;
             };
@@ -21052,6 +21345,7 @@ export interface components {
         };
         /** @description Existing whole-set conditional rating. Chat requires positive maxOutputTokens; embeddings/rerank require zero output and maximum; event requires zero maximum. */
         SalePrice: {
+            media?: components["schemas"]["MediaPricing"];
             /** Format: int64 */
             inputPricePerMillion: number;
             /** Format: int64 */
@@ -21363,6 +21657,21 @@ export interface components {
             /** Format: int64 */
             chargeMinor: number;
         };
+        /** @description Explicit aggregate-token pricing for media. Enabled modality tokens are subsets of the provider's total input/output counts and use the same published input/output rates, including conditional rules. The operator must declare the supplier model's hard input context ceiling. Admission reserves that entire ceiling for any media request; output uses maxOutputTokens. Missing or invalid usage is waived, never inferred from the media payload. Omitted modalities are unpriced and refused before dispatch. These terms do not authorize binary, duration-only or per-image-unit billing without token usage. */
+        MediaPricing: {
+            /** Format: int64 */
+            inputContextTokens: number;
+            /** @default false */
+            imageInput: boolean;
+            /** @default false */
+            audioInput: boolean;
+            /** @default false */
+            documentInput: boolean;
+            /** @default false */
+            imageOutput: boolean;
+            /** @default false */
+            audioOutput: boolean;
+        };
         /** @description the rates one request bills at under one mode. `outputPricePerMillion` and `maxOutputTokens` are required on a `chat` price and absent or zero on the input-only modes (`embeddings`, `rerank`) — there is no output side to price. */
         PriceSet: {
             /**
@@ -21445,6 +21754,7 @@ export interface components {
             price: components["schemas"]["PriceSet"];
         };
         ModelPrice: components["schemas"]["PriceSet"] & {
+            media?: components["schemas"]["MediaPricing"];
             model: string;
             /** @description counted per model from 1; a settlement names the version that priced it */
             version: number;
@@ -21464,6 +21774,7 @@ export interface components {
             createdAt: string;
         };
         PriceRequest: components["schemas"]["PriceSet"] & {
+            media?: components["schemas"]["MediaPricing"];
             model: string;
             /**
              * @description the route's relative preference for leading a request; absent means 100
@@ -25665,6 +25976,19 @@ export interface components {
             /** Format: uuid */
             nextCursor: string | null;
         };
+        /** @description Non-secret cloud routing parameters for `bedrock`, `vertex`, and `azure` channels; forbidden for `openai`, `anthropic`, `gemini`, and `tasks`. */
+        CloudProviderConfig: {
+            awsRegion?: string;
+            /** @enum {string} */
+            bedrockEndpointPreference?: "runtimePreferred" | "mantlePreferred" | "mantleOnly" | "runtimeOnly";
+            vertexRegion?: string;
+            vertexProject?: string;
+            azureResourceName?: string;
+            /** @enum {string} */
+            azureResourceType?: "openAI" | "aiServices" | "foundry";
+            azureApiVersion?: string;
+            azureProjectName?: string;
+        };
         /** @description Public requires HTTPS and globally routable IPs. Internal permits HTTP(S) only to the exact allowedIps explicitly approved by the business owner or deployment recovery authority. All DNS answers must satisfy policy, and the transport uses those addresses without a second resolution. Metadata/link-local, unspecified, multicast and reserved destinations are always refused. Redirects and environment proxies are disabled. Existing channels default to public until explicitly reauthorized. */
         ProviderDestinationPolicy: {
             /** @enum {string} */
@@ -25705,10 +26029,12 @@ export interface components {
                  */
                 baseUrl: string;
                 /** @enum {string} */
-                protocol: "openai" | "anthropic" | "gemini" | "tasks";
+                protocol: "openai" | "anthropic" | "gemini" | "bedrock" | "vertex" | "azure" | "tasks";
                 apiKeys?: string[] | null;
                 /** @description Omitted preserves policy only at the same endpoint/protocol; new or changed connections default to public. Internal approval must be resupplied when repointing. */
                 destinationPolicy?: components["schemas"]["ProviderDestinationPolicy"];
+                /** @description Required non-secret region/resource parameters when protocol is `bedrock`, `vertex`, or `azure`. */
+                cloudProvider?: components["schemas"]["CloudProviderConfig"];
             };
         };
         BusinessProviderCredentialRequest: {
@@ -26494,8 +26820,8 @@ export interface components {
             [key: string]: unknown;
         };
         /**
-         * @description Upstream's response, passed through unchanged. The only field oxsum reads is `usage`; without it
-         *     the turn settles on local estimation.
+         * @description The native client-protocol response. Reported `usage` drives settlement;
+         *     missing usage never authorizes a local-estimate charge.
          */
         ChatCompletion: {
             id?: string;
@@ -26576,9 +26902,9 @@ export interface components {
             [key: string]: unknown;
         };
         /**
-         * @description Upstream's response, passed through unchanged. The only field oxsum reads is
-         *     `usage` (on the body, or on `response` inside a terminal stream event);
-         *     without it the turn settles on local estimation.
+         * @description The native client-protocol response. Reported `usage` (on the body, or on
+         *     `response` inside a terminal stream event) drives settlement; missing
+         *     usage never authorizes a local-estimate charge.
          */
         Response: {
             id?: string;
@@ -26733,8 +27059,8 @@ export interface components {
             }[] | null;
         };
         /**
-         * @description Upstream's response, passed through unchanged. The only field oxsum reads is `usage`;
-         *     without it the turn settles on local estimation.
+         * @description The native client-protocol response. Reported `usage` drives settlement;
+         *     missing usage never authorizes a local-estimate charge.
          */
         AnthropicMessage: {
             id?: string;
@@ -26809,8 +27135,8 @@ export interface components {
             }[] | null;
         };
         /**
-         * @description Upstream's response, passed through unchanged. The only field oxsum reads is
-         *     `usageMetadata`; without it the turn settles on local estimation.
+         * @description The native client-protocol response. Reported `usageMetadata` drives settlement;
+         *     missing usage never authorizes a local-estimate charge.
          */
         GeminiGenerateResponse: {
             candidates?: Record<string, never>[];
@@ -26870,7 +27196,7 @@ export interface components {
         };
         /**
          * @description Upstream's response, passed through unchanged. The only field oxsum reads is `usage`;
-         *     without it the turn settles `estimated` from the request's own input bound.
+         *     without it the turn refunds the reservation and does not report successful completion.
          */
         EmbeddingsResponse: {
             object?: string;
@@ -26927,7 +27253,7 @@ export interface components {
         };
         /**
          * @description Upstream's response, passed through unchanged. The only field oxsum reads is `usage`;
-         *     without it the turn settles `estimated` from the request's own input bound.
+         *     without it the turn refunds the reservation and does not report successful completion.
          */
         RerankResponse: {
             model?: string;
@@ -26941,6 +27267,41 @@ export interface components {
                 /** Format: int64 */
                 total_tokens?: number;
             };
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * @description OpenAI-compatible text-to-speech synthesis request. Everything beyond
+         *     oxsum's validated admission fields is forwarded upstream unchanged.
+         */
+        AudioSpeechRequest: {
+            /** @description must resolve to a chat-mode model with published `media.audioOutput: true` terms */
+            model: string;
+            /** @description the text to synthesize into speech; contributes to the input token bound */
+            input: string;
+            /** @description the target voice identifier */
+            voice: string;
+            /** @description optional voice style instructions; non-empty text contributes to the input bound */
+            instructions?: string | null;
+            /** @description audio container format such as `mp3`, `opus`, `aac`, `flac`, `wav`, or `pcm` */
+            response_format?: string | null;
+            /** @description playback speed multiplier between 0.25 and 4.0 */
+            speed?: number | null;
+            /**
+             * @description speech streaming is not supported; `true` is rejected with 400
+             * @default false
+             */
+            stream: boolean | null;
+            /**
+             * @description only `audio` is admitted; `sse` or any other value is rejected with 400
+             * @enum {string|null}
+             */
+            stream_format?: "audio" | null;
+            user?: string | null;
+            metadata?: {
+                [key: string]: string;
+            } | null;
+            service_tier?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -27051,9 +27412,9 @@ export interface components {
          * @description Retired in 0.105.0: consumption credentials do not disclose the customer's balance. This header is omitted.
          */
         BalanceMinor: number;
-        /** @description minor units the settled turn actually charged — a header on non-streamed answers and post-hold refusals, a trailer on streamed ones */
+        /** @description minor units the durably settled turn charged; a header on confirmed whole answers and post-hold refusals. Streams use the durable receipt and do not emit charge trailers */
         ChargedMinor: number;
-        /** @description `hit` when the semantic cache answered instead of upstream (issue #497): the stored body re-served, billed at the cache-read rate, the settlement's v10 `cache` block naming the original turn's entry. Absent on a miss, a stream, or a channel that never opted in. */
+        /** @description Historical response-cache marker; the Agentgateway data plane does not emit this header. */
         CacheStatus: "hit";
     };
     pathItems: never;

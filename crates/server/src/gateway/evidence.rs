@@ -12,7 +12,7 @@ use uuid::Uuid;
 const CACHE_SIMILARITY_ENVELOPE: f64 = f64::MIN_POSITIVE;
 
 /// Immutable route fields that can enter this turn's final settlement.
-pub(super) struct RouteEvidence<'a> {
+pub(crate) struct RouteEvidence<'a> {
     pub request: &'a str,
     pub channel: &'a str,
     pub requested_model: &'a str,
@@ -27,7 +27,7 @@ pub(super) struct RouteEvidence<'a> {
 /// Use the actual writer with every optional field and numeric/collection width.
 /// These bounds describe current gateway output; the maximal schema test pins
 /// encoder keys so new fields cannot silently bypass this admission contract.
-pub(super) fn preflight(route: &RouteEvidence<'_>) -> Result<(), WalletError> {
+pub(crate) fn preflight(route: &RouteEvidence<'_>) -> Result<(), WalletError> {
     let description = upper_envelope(route)?;
     oxsum_core::validate_gateway_description(&description)
 }

@@ -1,6 +1,5 @@
 //! A03/A07: adding business routing ownership does not rewrite sealed keys/prices.
 use oxsum_core::{Db, SecretKey};
-use serde_json::json;
 use sqlx::Executor;
 #[tokio::test]
 async fn old_provider_identities_sealed_credentials_and_prices_survive_upgrade() {
@@ -42,18 +41,11 @@ async fn old_provider_identities_sealed_credentials_and_prices_survive_upgrade()
     )
     .await
     .unwrap();
-    for m in ["legacy-a", "legacy-b"] {
-        db.append_price(
-            "legacy",
-            m,
-            serde_json::from_value(
-                json!({"inputPricePerMillion":1,"outputPricePerMillion":2,"maxOutputTokens":100}),
-            )
-            .unwrap(),
-            100,
-        )
-        .await
-        .unwrap();
+    // Seed the historical schema using its own columns; the current writer
+    // deliberately requires the latest migration (including media terms).
+    for model in ["legacy-a", "legacy-b"] {
+        sqlx::query("INSERT INTO oxsum.channel_prices (channel_id,model,version,input_price_per_million,output_price_per_million,max_output_tokens,weight) SELECT channel_id,$1,1,1,2,100,100 FROM oxsum.channels WHERE name='legacy'")
+            .bind(model).execute(db.pool()).await.unwrap();
     }
     db.create_alias("legacy", "legacy-alias", "legacy-a")
         .await
@@ -69,8 +61,13 @@ async fn old_provider_identities_sealed_credentials_and_prices_survive_upgrade()
     .fetch_all(db.pool())
     .await
     .unwrap();
-    let prices = serde_json::to_value(db.channel_prices("legacy").await.unwrap()).unwrap();
-    let snapshot = db.servings("legacy-a", &key).await.unwrap();
+    let prices: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(p) FROM oxsum.channel_prices p WHERE channel_id=$1 ORDER BY model,version",
+    )
+    .bind(id)
+    .fetch_all(db.pool())
+    .await
+    .unwrap();
     db.migrate().await.unwrap();
     db.migrate().await.unwrap();
     assert_eq!(db.channel_id_named("legacy").await.unwrap().unwrap(), id);
@@ -82,10 +79,10 @@ async fn old_provider_identities_sealed_credentials_and_prices_survive_upgrade()
     .await
     .unwrap();
     assert_eq!(before, after);
-    assert_eq!(
-        prices,
-        serde_json::to_value(db.channel_prices("legacy").await.unwrap()).unwrap()
-    );
+    let upgraded: Vec<serde_json::Value> = sqlx::query_scalar("SELECT to_jsonb(p)-'media_terms' FROM oxsum.channel_prices p WHERE channel_id=$1 ORDER BY model,version")
+        .bind(id).fetch_all(db.pool()).await.unwrap();
+    assert_eq!(prices, upgraded);
+    let snapshot = db.servings("legacy-a", &key).await.unwrap();
     assert_eq!(
         db.fallbacks_for("legacy-a").await.unwrap(),
         vec!["legacy-b"]

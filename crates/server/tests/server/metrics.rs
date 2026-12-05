@@ -225,13 +225,13 @@ async fn a_scrape_counts_requests_and_reports_the_pool() {
     )
     .expect("the health request was counted");
     assert_eq!(value(health), 1.0, "{health}");
-    let holds = sample(
+    let turns = sample(
         &body,
-        "oxsum_http_requests_total",
-        &["route=\"/v1/chat/completions\"", "status=\"200\""],
+        "oxsum_gateway_settlements_total",
+        &["kind=\"usage\""],
     )
-    .expect("the gateway request was counted under its route pattern");
-    assert_eq!(value(holds), 1.0, "{holds}");
+    .expect("the ExtProc settlement shares the control-plane recorder");
+    assert_eq!(value(turns), 1.0, "{turns}");
     // The scrape-time gauges are there. Their values are the shared database's, so the
     // assertion is on presence — the gateway suite's scrape pins what they say.
     assert!(
@@ -266,7 +266,7 @@ async fn the_solana_pass_refreshes_the_rails_operator_gauges() {
     let db = Db::from_pool(pool.clone());
     db.migrate().await.expect("migrates");
     oxsum_testkit::set_registration_fixture(db.pool(), true).await;
-    let (app, _events, metrics) = oxsum_server::app_with_billing(
+    let (app, _events, metrics) = crate::support::app_with_billing(
         db.clone(),
         Config::new(Signup::Open, None)
             .with_admin_token(OPERATOR_TOKEN)

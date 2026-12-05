@@ -323,6 +323,7 @@ fn arb_price() -> impl Strategy<Value = Price> {
                     output_price_per_million: Some(output / 2),
                     ..UpstreamPrices::default()
                 }),
+                media: None,
                 mode: BillingMode::Chat,
                 rules: rule_input
                     .map(|rule_input| {

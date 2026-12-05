@@ -336,6 +336,7 @@ async fn the_catalog_omits_a_model_whose_sale_terms_are_not_yet_active() {
     .await;
     mutate(json!({"operation":"publishDraft","bookId":book,"draftRevision":1})).await;
     mutate(json!({"operation":"scheduleDefault","bookId":book,"version":1})).await;
+    crate::support::await_database_clock(db.pool()).await;
 
     let (_, list) = call(&app, "/v1/models", None, &customer.api_key.secret, false).await;
     assert_eq!(

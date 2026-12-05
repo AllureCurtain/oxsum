@@ -621,6 +621,7 @@ async fn explicit_legacy_snapshot_preserves_version_identity_and_removes_all_sup
                 protocol: "openai".into(),
                 api_keys: Some(vec!["not-a-live-provider-key".into()]),
                 destination_policy: None,
+                cloud_provider: None,
             },
         },
         &key,

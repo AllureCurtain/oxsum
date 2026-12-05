@@ -1173,6 +1173,7 @@ mod tests {
             price: crate::billing::Price {
                 input_price_per_million: 1_000_000,
                 output_price_per_million: 2_000_000,
+                media: None,
                 max_output_tokens: 8_000,
                 cache_read_price_per_million: Some(100_000),
                 cache_write_5m_price_per_million: None,

@@ -1,6 +1,6 @@
 # TODO
 
-Updated: 2026-12-03
+Updated: 2026-12-04
 
 Open GitHub issues are the queue. This file is only the index. One row per open issue, title copied from the issue. Do not append test transcripts, evidence paths, or a second row for the same issue. The narrative log that used to grow here is frozen at [docs/history/TODO-log.md](docs/history/TODO-log.md).
 
@@ -10,7 +10,7 @@ Open GitHub issues are the queue. This file is only the index. One row per open 
 
 | Issue | Title |
 | --- | --- |
-| [#1232](https://github.com/AllureCurtain/oxsum/issues/1232) | refactor: migrate the Solana browser stack to the Kit line (web3.js 3.x, spl-token, wallet adapters) |
+| [#1311](https://github.com/AllureCurtain/oxsum/issues/1311) | refactor: finish the Agentgateway data plane and architectural acceptance |
 | [#1117](https://github.com/AllureCurtain/oxsum/issues/1117) | direction: crypto top-up rail first, full on-chain vault later (Solana) |
 | [#1048](https://github.com/AllureCurtain/oxsum/issues/1048) | Self-hosted Hyperswitch on the 82.* server — feasibility and deployment |
 | [#746](https://github.com/AllureCurtain/oxsum/issues/746) | ci: Publication and deployment, if selected (N20) |

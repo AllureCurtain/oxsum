@@ -1,0 +1,293 @@
+{
+  "config": {
+    "adminAddr": "off",
+    "readinessAddr": "127.0.0.1:0",
+    "session": {
+      "key": "f8e8cc0e8bfa0f1b9b9c1124a5cef72643756a0b8eea2e01bc1fc646218e1530"
+    },
+    "statsAddr": "127.0.0.1:0"
+  },
+  "gateways": {
+    "default": {
+      "bindAddress": "127.0.0.1",
+      "port": 18080
+    },
+    "models": {
+      "bindAddress": "127.0.0.1",
+      "port": 51610
+    }
+  },
+  "llm": {
+    "gateways": [
+      "models"
+    ],
+    "models": [
+      {
+        "auth": {
+          "key": "synthetic-upstream-secret"
+        },
+        "authorization": {
+          "rules": [
+            {
+              "allow": "request.headers['x-oxsum-admitted-routes'].contains('|eb5015a04c7474856de65593cfda83ceb9572a6d3cd2e71e98bb6fbe876636b7|')"
+            }
+          ]
+        },
+        "health": {
+          "eviction": {
+            "consecutiveFailures": 3,
+            "duration": "30s"
+          },
+          "unhealthyExpression": "response.code in [401, 402, 403, 429] || response.code >= 500"
+        },
+        "name": "oxsum-38a660355e9f58a8a01b9986b5a3843b",
+        "params": {
+          "baseUrl": "https://provider.example/v1",
+          "model": "supplier-backup"
+        },
+        "provider": "gemini",
+        "requestHeaders": {
+          "remove": [
+            "x-oxsum-backend",
+            "x-oxsum-processor-token",
+            "x-oxsum-admitted-routes",
+            "x-oxsum-route",
+            "x-oxsum-route-seed"
+          ]
+        },
+        "responseHeaders": {
+          "set": {
+            "x-oxsum-backend": "00000000-0000-0000-0000-000000000004",
+            "x-oxsum-route": "eb5015a04c7474856de65593cfda83ceb9572a6d3cd2e71e98bb6fbe876636b7"
+          }
+        },
+        "visibility": "internal"
+      },
+      {
+        "auth": {
+          "key": "synthetic-upstream-secret"
+        },
+        "authorization": {
+          "rules": [
+            {
+              "allow": "request.headers['x-oxsum-admitted-routes'].contains('|08581104a6c36e45de2fa9f075c7da94351afad8f71b1c15466462c7a4c138ed|')"
+            }
+          ]
+        },
+        "health": {
+          "eviction": {
+            "consecutiveFailures": 3,
+            "duration": "30s"
+          },
+          "unhealthyExpression": "response.code in [401, 402, 403, 429] || response.code >= 500"
+        },
+        "name": "oxsum-521ea5f15aa95f8ab2daaddf3f1cdf53",
+        "params": {
+          "baseUrl": "https://provider.example/v1",
+          "model": "supplier-shared"
+        },
+        "provider": "openAI",
+        "requestHeaders": {
+          "remove": [
+            "x-oxsum-backend",
+            "x-oxsum-processor-token",
+            "x-oxsum-admitted-routes",
+            "x-oxsum-route",
+            "x-oxsum-route-seed"
+          ]
+        },
+        "responseHeaders": {
+          "set": {
+            "x-oxsum-backend": "00000000-0000-0000-0000-000000000002",
+            "x-oxsum-route": "08581104a6c36e45de2fa9f075c7da94351afad8f71b1c15466462c7a4c138ed"
+          }
+        },
+        "visibility": "internal"
+      },
+      {
+        "auth": {
+          "key": "synthetic-upstream-secret"
+        },
+        "authorization": {
+          "rules": [
+            {
+              "allow": "request.headers['x-oxsum-admitted-routes'].contains('|ba14fc9bc1b036e628aa699412b015717c14661aef383a3a33dc8999e86ef151|')"
+            }
+          ]
+        },
+        "health": {
+          "eviction": {
+            "consecutiveFailures": 3,
+            "duration": "30s"
+          },
+          "unhealthyExpression": "response.code in [401, 402, 403, 429] || response.code >= 500"
+        },
+        "name": "oxsum-71880ad42fb9543081211eb8687745a4",
+        "params": {
+          "baseUrl": "https://provider.example/v1",
+          "model": "supplier-shared"
+        },
+        "provider": "anthropic",
+        "requestHeaders": {
+          "remove": [
+            "x-oxsum-backend",
+            "x-oxsum-processor-token",
+            "x-oxsum-admitted-routes",
+            "x-oxsum-route",
+            "x-oxsum-route-seed"
+          ]
+        },
+        "responseHeaders": {
+          "set": {
+            "x-oxsum-backend": "00000000-0000-0000-0000-000000000003",
+            "x-oxsum-route": "ba14fc9bc1b036e628aa699412b015717c14661aef383a3a33dc8999e86ef151"
+          }
+        },
+        "visibility": "internal"
+      }
+    ],
+    "policies": {
+      "localRateLimit": [
+        {
+          "fillInterval": "60s",
+          "maxTokens": 60,
+          "tokensPerFill": 60,
+          "type": "requests"
+        },
+        {
+          "fillInterval": "60s",
+          "maxTokens": 12000,
+          "tokensPerFill": 12000,
+          "type": "tokens"
+        }
+      ],
+      "retry": {
+        "attempts": 1,
+        "backoff": "100ms",
+        "codes": [
+          429,
+          502,
+          503,
+          504
+        ],
+        "precondition": "request.method == 'GET' || request.method == 'HEAD'"
+      }
+    },
+    "virtualModels": [
+      {
+        "name": "oxsum-pool-95c7b6fbe0ba52cab7220a38031370a5",
+        "routing": {
+          "failover": {
+            "targets": [
+              {
+                "model": "oxsum-38a660355e9f58a8a01b9986b5a3843b",
+                "priority": 0
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "backup",
+        "routing": {
+          "weighted": {
+            "targets": [
+              {
+                "model": "oxsum-pool-95c7b6fbe0ba52cab7220a38031370a5",
+                "weight": 100
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "shared",
+        "routing": {
+          "conditional": {
+            "targets": [
+              {
+                "model": "oxsum-authorized-80c0f10c0cd259a28bc0bf4038348f61",
+                "when": "request.headers['x-oxsum-admitted-routes'].contains('|08581104a6c36e45de2fa9f075c7da94351afad8f71b1c15466462c7a4c138ed|') && request.headers['x-oxsum-admitted-routes'].contains('|ba14fc9bc1b036e628aa699412b015717c14661aef383a3a33dc8999e86ef151|') && request.headers['x-oxsum-admitted-routes'].contains('|eb5015a04c7474856de65593cfda83ceb9572a6d3cd2e71e98bb6fbe876636b7|')"
+              },
+              {
+                "model": "oxsum-521ea5f15aa95f8ab2daaddf3f1cdf53",
+                "when": "request.headers['x-oxsum-admitted-routes'].contains('|08581104a6c36e45de2fa9f075c7da94351afad8f71b1c15466462c7a4c138ed|') && (int(request.headers['x-oxsum-route-seed']) % ((request.headers['x-oxsum-admitted-routes'].contains('|08581104a6c36e45de2fa9f075c7da94351afad8f71b1c15466462c7a4c138ed|') ? 1 : 0) + (request.headers['x-oxsum-admitted-routes'].contains('|ba14fc9bc1b036e628aa699412b015717c14661aef383a3a33dc8999e86ef151|') ? 1 : 0))) >= (0) && (int(request.headers['x-oxsum-route-seed']) % ((request.headers['x-oxsum-admitted-routes'].contains('|08581104a6c36e45de2fa9f075c7da94351afad8f71b1c15466462c7a4c138ed|') ? 1 : 0) + (request.headers['x-oxsum-admitted-routes'].contains('|ba14fc9bc1b036e628aa699412b015717c14661aef383a3a33dc8999e86ef151|') ? 1 : 0))) < (0 + (request.headers['x-oxsum-admitted-routes'].contains('|08581104a6c36e45de2fa9f075c7da94351afad8f71b1c15466462c7a4c138ed|') ? 1 : 0))"
+              },
+              {
+                "model": "oxsum-71880ad42fb9543081211eb8687745a4",
+                "when": "request.headers['x-oxsum-admitted-routes'].contains('|ba14fc9bc1b036e628aa699412b015717c14661aef383a3a33dc8999e86ef151|') && (int(request.headers['x-oxsum-route-seed']) % ((request.headers['x-oxsum-admitted-routes'].contains('|08581104a6c36e45de2fa9f075c7da94351afad8f71b1c15466462c7a4c138ed|') ? 1 : 0) + (request.headers['x-oxsum-admitted-routes'].contains('|ba14fc9bc1b036e628aa699412b015717c14661aef383a3a33dc8999e86ef151|') ? 1 : 0))) >= (0 + (request.headers['x-oxsum-admitted-routes'].contains('|08581104a6c36e45de2fa9f075c7da94351afad8f71b1c15466462c7a4c138ed|') ? 1 : 0)) && (int(request.headers['x-oxsum-route-seed']) % ((request.headers['x-oxsum-admitted-routes'].contains('|08581104a6c36e45de2fa9f075c7da94351afad8f71b1c15466462c7a4c138ed|') ? 1 : 0) + (request.headers['x-oxsum-admitted-routes'].contains('|ba14fc9bc1b036e628aa699412b015717c14661aef383a3a33dc8999e86ef151|') ? 1 : 0))) < (0 + (request.headers['x-oxsum-admitted-routes'].contains('|08581104a6c36e45de2fa9f075c7da94351afad8f71b1c15466462c7a4c138ed|') ? 1 : 0) + (request.headers['x-oxsum-admitted-routes'].contains('|ba14fc9bc1b036e628aa699412b015717c14661aef383a3a33dc8999e86ef151|') ? 1 : 0))"
+              },
+              {
+                "model": "oxsum-38a660355e9f58a8a01b9986b5a3843b",
+                "when": "request.headers['x-oxsum-admitted-routes'].contains('|eb5015a04c7474856de65593cfda83ceb9572a6d3cd2e71e98bb6fbe876636b7|') && (int(request.headers['x-oxsum-route-seed']) % ((request.headers['x-oxsum-admitted-routes'].contains('|eb5015a04c7474856de65593cfda83ceb9572a6d3cd2e71e98bb6fbe876636b7|') ? 1 : 0))) >= (0) && (int(request.headers['x-oxsum-route-seed']) % ((request.headers['x-oxsum-admitted-routes'].contains('|eb5015a04c7474856de65593cfda83ceb9572a6d3cd2e71e98bb6fbe876636b7|') ? 1 : 0))) < (0 + (request.headers['x-oxsum-admitted-routes'].contains('|eb5015a04c7474856de65593cfda83ceb9572a6d3cd2e71e98bb6fbe876636b7|') ? 1 : 0))"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "oxsum-authorized-80c0f10c0cd259a28bc0bf4038348f61",
+        "routing": {
+          "failover": {
+            "targets": [
+              {
+                "model": "oxsum-521ea5f15aa95f8ab2daaddf3f1cdf53",
+                "priority": 0
+              },
+              {
+                "model": "oxsum-71880ad42fb9543081211eb8687745a4",
+                "priority": 0
+              },
+              {
+                "model": "oxsum-38a660355e9f58a8a01b9986b5a3843b",
+                "priority": 1
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "routes": [
+    {
+      "backends": [
+        {
+          "host": "127.0.0.1:51610"
+        }
+      ],
+      "gateways": [
+        "default"
+      ],
+      "name": "financial-ingress",
+      "policies": {
+        "extProc": {
+          "failureMode": "failClosed",
+          "host": "127.0.0.1:18095",
+          "metadataContext": {
+            "agentgateway.dev.grpc_initial_metadata": {
+              "x-oxsum-processor-token": "'PhaseOneSyntheticProcessorToken1234567890'"
+            }
+          },
+          "processingOptions": {
+            "allowModeOverride": false,
+            "requestBodyMode": "buffered",
+            "requestHeaderMode": "send",
+            "responseBodyMode": "fullDuplexStreamed",
+            "responseHeaderMode": "send"
+          }
+        },
+        "retry": {
+          "attempts": 1,
+          "backoff": "100ms",
+          "codes": [
+            429,
+            502,
+            503,
+            504
+          ],
+          "precondition": "request.method == 'GET' || request.method == 'HEAD'"
+        }
+      }
+    }
+  ]
+}

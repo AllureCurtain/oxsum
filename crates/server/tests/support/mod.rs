@@ -13,18 +13,24 @@ use oxsum_server::{BillingEvent, Config, Metrics};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
+mod dataplane;
 
 pub fn app(db: Db, config: Config) -> Router {
-    let router = oxsum_server::app(db.clone(), config);
-    with_funding(router, db)
+    app_with_billing(db, config).0
 }
 
 pub fn app_with_billing(
     db: Db,
     config: Config,
 ) -> (Router, broadcast::Sender<BillingEvent>, Metrics) {
-    let (router, billing, metrics) = oxsum_server::app_with_billing(db.clone(), config);
-    (with_funding(router, db), billing, metrics)
+    let runtime = oxsum_server::FinancialRuntime::new(db.clone(), config.clone());
+    let router = oxsum_server::app_with_runtime(runtime.clone());
+    let router = dataplane::attach(router, db.clone(), config, runtime.clone());
+    (
+        with_funding(router, db),
+        runtime.billing(),
+        runtime.metrics(),
+    )
 }
 
 fn with_funding(router: Router, db: Db) -> Router {
@@ -329,4 +335,20 @@ pub async fn login(app: &Router, email: &str, password: &str) -> String {
         .strip_prefix("oxsum_session=")
         .unwrap()
         .to_owned()
+}
+
+/// Let the application clock reach a database fixture's publication instant.
+/// Kiri can lead the host by a fraction of a second; no financial dates change.
+pub async fn await_database_clock(pool: &sqlx::PgPool) {
+    let published: time::OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while time::OffsetDateTime::now_utc() < published {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("fixture clocks converge within two seconds");
 }

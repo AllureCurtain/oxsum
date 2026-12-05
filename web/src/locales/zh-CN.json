@@ -2138,9 +2138,22 @@
       "importHelp": {
         "openai": "粘贴 OpenAI 平台 API 密钥（sk-…）。OpenAI 订阅无法 OAuth 导入 —— 该密钥即是受支持的凭据。",
         "anthropic": "粘贴 Anthropic Console API 密钥。Anthropic 支持真正的 OAuth 与 API 密钥；该密钥即是凭据。",
-        "gemini": "上传用于 Vertex AI 的 Google 服务账号 JSON 密钥，或 Gemini API 密钥。这是自带 GCP 凭据，而非 OAuth。",
-        "azure": "粘贴 Azure OpenAI 租户或服务主体凭据，以及你的部署接入地址。",
+        "gemini": "粘贴用于 Google AI Studio 的 Gemini API 密钥。",
+        "vertex": "提供 Google Vertex AI 凭据，并配置 GCP 区域与项目 ID。",
+        "bedrock": "提供 AWS Bedrock 凭据，并配置 AWS 区域。",
+        "azure": "粘贴 Azure OpenAI 密钥，并配置 Azure 资源名称与资源类型。",
         "custom": "粘贴 OpenAI 兼容上游的 API 密钥或令牌及其接入地址。"
+      },
+      "cloud": {
+        "awsRegion": "AWS 区域",
+        "bedrockEndpointPreference": "Bedrock 端点偏好",
+        "vertexRegion": "Vertex AI 区域",
+        "vertexProject": "Vertex AI 项目 ID",
+        "azureResourceName": "Azure 资源名称",
+        "azureResourceType": "Azure 资源类型",
+        "azureApiVersion": "Azure API 版本（选填）",
+        "azureProjectName": "Azure Foundry 项目名（选填）",
+        "defaultOption": "默认"
       },
       "edit": "编辑连接",
       "credential": "添加凭据",

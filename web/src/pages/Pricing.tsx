@@ -53,6 +53,7 @@ function Catalog() {
         { label: t("pricing.colOutput"), align: "right" },
         { label: t("pricing.colMaxOut"), align: "right" },
         { label: t("pricing.colCached"), align: "right" },
+        "Media context ceiling",
       ]}
       loading={pricing.isLoading ? 8 : 0}
     >
@@ -70,10 +71,11 @@ function Catalog() {
           <Td mono align="right">{formatRate(m.outputPricePerMillion, perMtok)}</Td>
           <Td mono align="right">{m.maxOutputTokens?.toLocaleString() ?? "—"}</Td>
           <Td mono align="right">{formatRate(m.cacheReadPricePerMillion, perMtok)}</Td>
+          <Td mono align="right">{m.media ? m.media.inputContextTokens.toLocaleString() : "Not priced"}</Td>
         </tr>
       ))}
       {!pricing.isLoading && models.length === 0 ? (
-        <EmptyRows colSpan={9} icon={<Tags />}>{t("pricing.noRoutes")}</EmptyRows>
+        <EmptyRows colSpan={10} icon={<Tags />}>{t("pricing.noRoutes")}</EmptyRows>
       ) : null}
     </TableShell>
   );
@@ -267,6 +269,11 @@ export function Pricing() {
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-bold">{t("pricing.title")}</h1>
+      <Card title="Routing and reservation terms">
+        <p className="text-sm text-ink-secondary">Paid requests execute once. Failed or interrupted requests are never automatically replayed; channel eviction changes subsequent requests. Cross-model fallback is available only under wholesale terms. Customer sale terms stay on their published model.</p>
+        <p className="mt-4 text-sm text-ink-secondary">Media requests require explicit aggregate token pricing. The full published input context ceiling and bounded output are reserved before execution; unused credit is released at settlement. Quota availability, account credit and key limits still apply.</p>
+        <a className="mt-4 inline-block text-primary underline" href="/app/plans">Review quota and renewal controls</a>
+      </Card>
       <Card title={t("pricing.catalog")} actions={<span className="text-xs text-muted">{t("pricing.catalogNote")}</span>}>
         <Catalog />
       </Card>

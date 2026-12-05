@@ -75,29 +75,21 @@ attributed through the current member roster.
 The accepted [design](roadmap/self-hosted-v1/DESIGN.md) (#591) retains existing Organization IDs as customer billing accounts; the Cala candidate creates a fresh proof generation and adds separate Business ownership/staff scope. There is no second commercial wallet or project wholesale charge. Durable single-customer operations coordinate financial and entitlement effects; sale prices remain independent of provider expense. These changes are planned until their [implementation issues](roadmap/self-hosted-v1/STATUS.md) integrate. [Baseline reconciliation](roadmap/self-hosted-v1/BASELINE.md) records the current source and compatibility boundaries.
 
 
-## Optional development relay
+## Inference ingress
 
-The [Agentgateway integration](../examples/agentgateway/README.md) uses the existing
-channel destination boundary: oxsum's provider HTTP client calls a loopback
-Agentgateway v1.8.0 listener, which forwards to one fixed supplier. Admission and
-reported-usage attempt persistence precede this hop; the existing relay/recovery
-code owns usage checkpoints and confirmed financial closure. SSE content remains
-streamed through oxsum, with terminal success withheld until settlement confirms.
-There is no second accounting writer or external billing API. Destination policy
-checks the first hop; the second hop is trusted, explicitly configured relay
-egress. Clients enter through oxsum on this relay route.
-
-On the [external processor route](../examples/agentgateway/PROCESSOR.md), the
-client connects to Agentgateway, which owns the supplier connection. A per-request
-transport in the normal oxsum chat pipeline passes the admitted request to the
-processor and feeds the raw response back into oxsum settlement.
+[Agentgateway](../examples/agentgateway/README.md) is the sole synchronous AI
+HTTP data plane. The public financial ingress calls authenticated private ExtProc;
+a private native LLM listener owns provider translation and dispatch. ExtProc
+reserves and settles through core/Cala, parses client-protocol usage, and gates
+terminal success on confirmed financial closure. Management HTTP serves the portal,
+commercial APIs and asynchronous tasks. Supplier egress remains deployment policy.
 
 ## Overview
 
 ```
 Browser ──→ React dashboard /app (Vite build, rust-embed'd)         │
           ──→ /verify, server-rendered skeleton + wasm verifier (Topcoat) │
-LLM clients ──→ Gateway /v1/chat/completions, /v1/messages, ───────┤  one process, one binary
+LLM clients ──→ Gateway /v1/chat/completions, /v1/messages, ───────┤  Agentgateway + private ExtProc
                 /v1/embeddings, /v1/rerank                          │
 API callers ──→ axum /api/v1 ──────────────────────────────────────┤
                                                                    ▼
@@ -140,7 +132,7 @@ model price versions and customer access rules.
 | proof | `crates/verify/src/` (`bundle`, `bill`, `head`, `witness`, `price`, `sale`, `anchor`, `usage_report`, `charge`), re-exported by `crates/core/src/proof.rs` | Proof bundle structure and the client-side verify functions: `verify_bundle` on the `/verify` page, `verify_signed_head`/`verify_consistency` for the bills page's archived-head check, and `verify_charge` — the version-dispatched recompute of a settlement description's arithmetic (issue #106) |
 | Tree heads | `crates/core/src/heads.rs`, `Wallet::{signed_head, consistency}` | The operator's signed tree heads: the per-tenant origin (`oxsum/ledgers/<tenant_id>`), the C2SP signed-note signed under `oxsum/tree-heads`, and the key publication. The seed is `OXSUM_HEAD_SIGNING_KEY`; signing is on demand and stateless. See docs/decisions.md |
 | HTTP | `crates/server/src/` | Routing, API-key middleware, error mapping, the dashboard's own routes outside `/api/v1` (the billing WebSocket and the bills export), and the unauthenticated operational endpoints (issue #619): `/healthz` liveness, `/readyz` readiness (200 only when the database answers and `oxsum._migrations` has reached `Db::latest_schema_version`), `GET /api/v1/version` (the binary's package version, build SHA via `crates/server/build.rs`, schema level) |
-| Gateway | `crates/server/src/gateway/` | The `/v1` surface: model list, `chat/completions` in OpenAI's shapes, `messages` in Anthropic's, the input-only `embeddings`/`rerank` surfaces in OpenAI's, and `responses` under the same `openai` protocol — each surface serves only the channels that declare its protocol *and* price the model under the surface's billing mode, and errors come back in the shape that surface's SDK parses. The relay that freezes before upstream and settles however the turn ends is shared by all four. Its own auth middleware, because a refusal here has to look like the client's own protocol's. It resolves the model's routes from the rows in `crates/core` once per request — one per channel, each a `(channel, version, weight, price)` plus the channel's healthy credentials — orders them with a weighted pick followed by descending weight (`route_order_stats`, cost-aware inside an equal weight tier since #438, health-aware since #499 — a process-local `RouteStats` EMA of time-to-first-byte and error rate scales each serving's effective weight, so a slow-but-alive channel counts as a fraction and an erroring one is dropped for a 60 s cool-down, the stats a routing hint on `Db`, never a billing fact), and freezes the dearest candidate's bound so whichever route answers stays inside the hold. A key's request group narrows the resolved serving candidates at admission, before routing, cache lookup and fallback. Ungrouped keys retain access to all channels; a group with no channels denies all. The admission snapshot remains in force for the in-flight request. A refusal before the first answer byte (unreachable, 429, 5xx) rotates to the next attempt — the picked channel's own credential pool first (issue #444: a credential-produced 429/5xx cools that key for a bounded minute while the turn retries on the pool's next key, same model same price), then the next route; a last route's 429 naming a short `Retry-After` is waited out once; a refusal after bytes flow is never retried. When every route of the requested model is exhausted the request may fall to a configured fallback model (issue #500): `oxsum.model_fallbacks` holds the ordered chain per model — mutable config replaced atomically, not ledger, because `channel_prices` is append-only — and the attempt loop walks the flattened `(model, route, credential)` triples, re-judging the key's allowlist, a mandate's `models` and the tier's allowlist for each fallback name (a denied model is skipped, never a refusal). The freeze bounds the dearest serving across the whole chain. The settlement records the answering channel and version plus `upstreamAttempts` (description v5) and, from v12, `requestedModel`/`servedModel` — which credential inside the channel answered stays operational detail, never a billing input — which credential inside the channel answered stays operational detail, never a billing input, and the surface's `(protocol, endpoint)` pair resolves into the `UsageAdapter` that reads its usage reports — `embeddings` reads `usage.prompt_tokens`, `rerank` reads `usage.total_tokens`. Pricing is in core, see docs/decisions.md. It notes each hold in the sweeper's watch table before taking it, and clears the row when the turn settles |
+| Gateway financial hook | `crates/server/src/processor/`, `gateway/billing/` | Direct authenticated admission and Cala settlement. Native Agentgateway owns paid HTTP forwarding, translation and passive eviction. Persisted key governance changes later selections; paid POSTs never replay. Client-protocol usage and response attribution drive evidence, and terminal success waits for durable closure. |
 | Task relay | `crates/server/src/tasks.rs`, `crates/core/src/tasks.rs` | The `/v1/tasks` surface (issue #503): `POST` submits a long-running upstream job — a turn on a minutes timescale — freezing the declared bound and relaying `{baseUrl}/tasks`, `GET` reads the row back (the caller's poll is never a second upstream call), `POST …/cancel` asks upstream to stop and releases the hold either way. `oxsum.tasks` (migration 0061) carries the billing side: `hold_key`, `freeze_minor`, `state` (`submitted`/`running`/`succeeded`/`failed`/`cancelled`), `result_json`, `error_json`, `usage_json`. A `poll-tasks` periodic pass asks each open task's `{baseUrl}/tasks/{externalTaskId}` every 30s and settles on the terminal answer through `settle_task` — `succeeded` itemizes the result's `usage` against the channel's price, `failed`/`cancelled` release at zero as `released`, and the webhook (`task.succeeded`/`task.failed`) rides the same transaction. The hold is an ordinary `req-<task id>:hold`, so the sweeper's timeout is the backstop for a task upstream never finishes |
 | Hold sweeper | `crates/core/src/holds.rs`, run by the jobs worker | The `sweep-holds` periodic job, two passes: the original settles watched holds older than `OXSUM_HOLD_TIMEOUT` at 0 with kind `swept`, releasing the whole freeze; the second walks `operations_past_lease` — an operation whose lease lapsed without settling — claims it under the `sweeper` owner (the CAS means only one worker does), sweeps the bound `hold_key` through the same `sweep_one`, and closes the operation `timed_out` at 0. The watch table (`oxsum.open_holds`) is a finding aid only: the ledger stays the source of truth, and the derived settlement key is the atomic guard against a late settlement landing alongside the sweep. See docs/decisions.md |
 | Request operations | `crates/core/src/operations.rs`, `oxsum.request_operations` + `oxsum.request_attempts` (migration 0086) | The durable parent of every billable turn (issue #601): one `request_operations` row per gateway call or task submit, written before the hold binds under the unique `(organization_id, fingerprint)` — a replayed request re-reads the same operation, so a retry never mints a second turn record. The lifecycle `created → leased → running` is CAS-driven: `bind_hold` leases the row to the serving `AppState::instance_id` for `LEASE_SECS`, the turn's heartbeat extends it every 15 s, `note_running` marks upstream contact, and `settle_operation` closes it `succeeded`/`failed`/`cancelled` once — a raced double-settle answers `AlreadySettled`, never a second charge. One `request_attempts` row per upstream try is the failover audit: `record_attempt` opens it, `complete_attempt` ends it `answered` (carrying the winning usage), `refused` or `unreachable`. Read by `GET /api/v1/operations` (member, org-scoped — a consumption key sees only the operations it admitted), `GET /api/v1/operations/{operationId}` (with attempts) and `GET /api/v1/admin/operations` (all-orgs). Every write is best-effort after the idempotency claim — a lost operation row never fails a request, the sweeper's second pass is what a stranded one is for |
@@ -281,7 +273,7 @@ Principle: **domain logic belongs in core; the gateway does protocol and orchest
    - A turn whose freeze the subscription covered whole holds no wallet reservation to release: `usage_receipt` writes an evidence-only marker with an empty transaction list carrying the same `Settlement` description, so the turn is recorded and provable while no balance, hold or revenue figure moves (issue #602).
    - `FinancialOp` owns Cala's hook-capable `DbOp` and sole COMMIT. Borrowed `_in` helpers use its connection; actual Cala entries are read and validated before evidence is appended. Post failures poison the operation. Customer queue permits span COMMIT; customer SQL guards remain the distributed authority. No helper acquires a second pool connection while holding source locks.
    - The same limit checks the release as a backstop, so the amount it gives back cannot exceed what holds reserved. The pairing itself is one-to-one: a settlement names the hold it releases, and the hold's entry is the amount — see docs/decisions.md.
-   - The gateway settles when the relayed stream ends, and the settlement is awaited before the stream closes, so a client that read a stream to its end reads a settled bill. The write runs in a task of its own, so a client that hangs up while it is being appended cannot cancel it; a client that hangs up before that cancels the upstream call and settles what had been forwarded from a local estimate.
+   - The gateway settles when the relayed stream ends, and the settlement is awaited before the stream closes, so a client that read a stream to its end reads a settled bill. The write runs in a task of its own, so a client that hangs up while it is being appended cannot cancel it; a disconnect closes from valid reported usage only; missing counts refund through the durable recovery path.
    - Inside the settle's transaction, the same path writes the turn's normalized usage row to `oxsum.usage_records` (`crates/core/src/usage.rs`, issue #102): the full dimensions pricing looks at, the caller's attribution, and `usage_details.provider_raw` — the mutable-store data an immutable entry description cannot hold. The entry stays the source of truth; a failed row write rolls the settlement back with it, and the sweeper retries what the turn could not finish.
    - After the settle commits, the turn also writes one `oxsum.request_log` row (issue #505): the per-request operational record a billing dispute or an SRE query actually reads — request id, the settlement `entry_id` it joins, requested and served model, channel, `admissionOutcome`, token counts, `ttft`/`total` latency, charge and `upstreamAttempts`. The write is deliberately *not* inside `record_usage_in`'s transaction — it rides beside the settle's success but free to fail, a logging failure traced and dropped, never a failed request (`crates/core/src/request_log.rs`). A request admission turned away before a hold logs a `refused` row off `record_refusal` — `admissionOutcome: refused`, zero charge, `error_kind` naming the cause — so the surface answers "which requests were turned away" without a ledger join. The retention job sweeps rows past `OXSUM_RETENTION_REQUEST_LOG_DAYS`.
    - The same write also rolls the turn into `oxsum.usage_daily` in the same transaction (issue #126): one row per `(tenant, booking day, key, channel, model)` sums turns, tokens and charge. The day key is the settlement entry's `booking_date` — the ledger's day, not the write's instant — so the rollup agrees with the statement period's seam. A replayed usage write inserts no row and rolls nothing; a usage row whose settlement entry is missing aggregates nothing and stays reconciler-visible drift.
@@ -1366,12 +1358,81 @@ doubleentry canonical/Merkle/signature helpers remain; its PostgreSQL engine is
 test-only. The integration branch stays nondeployable until the separately
 reported correctness, screening and review gates finish.
 
-## Agentgateway and Rig evaluation
+## Protocol translation and supplier attribution
 
-The evaluation branch places Agentgateway on customer ingress and on a loopback supplier relay. The external processor uses the authenticated gateway router. Each allowed retry uses the selected channel and a new durable attempt. The task worker keeps its pinned supplier endpoint. Rig can encode synchronous provider requests within the existing checked transport. See [gateway comparison](../examples/agentgateway/COMPARISON.md).
+Agentgateway's native provider layer owns supported cross-protocol translation.
+The Rust Chat bridge, Rig encoder, legacy relay and in-process routing health
+store have been deleted. Public aliases retain independently pinned supplier
+models; current authorization narrows route grants before a Hold. Response
+attribution records the actual channel and attempt without exposing supplier
+credentials. Owner diagnostics remain separate from customer-safe receipts.
 
-## Optional cross-protocol Chat relay (#1302)
+## Agentgateway control-plane compiler (Phase 1, #1311)
 
-Channel aliases now resolve to a set of `Serving` records with independent pinned upstream models. Credential opening follows customer/key/channel/target filtering; mandates narrow the same candidates. The HTTP gateway owns the bounded Chat-to-Messages mapping in `gateway/chat_bridge.rs`. The selected supplier dialect controls path, authentication, optional Rig encoding and raw usage parsing. The relay feeds original SSE events to the supplier adapter, then translates only client output. Agentgateway remains transport-only. Retail price snapshots, reservation, attempts, settlement and recovery retain their existing owners. Translated responses bypass semantic cache and explicitly accepted provider-reported text terms are rejected before dispatch.
+On the isolated dataplane branch, `core::gateway_config` reads one Business's
+channels, available credentials, aliases, weights, fallback lists and protection
+policy under repeatable read. `server::gateway_config` compiles pinned v1.8.0
+JSON and publishes validated private candidates through `GatewayConfigSync`.
+Post-commit PostgreSQL notifications accelerate a two-second reconciliation
+worker; same-directory atomic replacement lets existing Agentgateway streams
+retain their original route while new calls use the replacement. A lifetime file
+lock gives one publisher ownership of the private directory. Shared directory
+mounts preserve rename visibility across the Kiri/Compose boundary.
 
-Gateway attempts pin `upstreamModel` and `protocol` before dispatch. The Business-wide charge lookup additionally returns owner-only `supplierAttempts`, separate from the customer-safe financial receipt and its export. Historical attempts may lack these fields. Shared-alias funding previews consider all authorized targets.
+Concrete models are internal, carry the exact supplier model and channel UUID
+response attribution, and are addressed by public weighted/failover virtual
+models. The compiler preserves each requested model's own fallback list without
+expanding other models' lists. ExtProc conditionally requests usage for streamed
+Chat only and strips internal attribution. Phase 1 introduced the authenticated
+hook address; the direct financial implementation follows below. Automatic
+paid POST retries stay disabled because the pinned proxy also retries ambiguous
+transport errors. Passive health eviction still changes subsequent route picks.
+The historical Phase 1 delivery retained the relay and Rig; Phase 2 removes Rig
+and Phase 4 deletes the superseded forwarding. See [Phase 1 operation](roadmap/agentgateway-dataplane/PHASE-1.md).
+
+## Direct Agentgateway data plane (Phase 2)
+
+`processor/` now owns authenticated admission and response accounting directly
+against core. `gateway/billing/` holds reusable request classification, bounded
+SSE parsing, pinned financial turns and settlement confirmation. It does not
+forward HTTP requests. HTTP management and ExtProc share `FinancialRuntime` for
+billing events, metrics and customer rate windows. The legacy HTTP transport
+is deprecated during this branch transition.
+
+The flow is customer → public Agentgateway HTTP listener → private Agentgateway
+LLM listener → supplier. The public listener invokes ExtProc exactly once. The
+inner hop ensures locally generated translation/authorization failures are also
+observed and cleaned by the financial hook. Header grants bind admitted routes
+to current credentials and settings; the response fingerprint identifies the
+actual credential, model and channel. Both proxy hops exclude POST retries.
+Candidate billing terms are durable before dispatch. For ordinary policy calls,
+the concrete attempt is recorded when the attributed response arrives; a lost
+response does not establish a guessed winning supplier. Accepted native OpenAI
+provider-reported policies retain their pre-dispatch recovery attempt.
+
+Whole responses and success SSE suffixes wait for confirmed settlement. Missing
+usage, interrupted streams and dropped clients follow zero-charge closure or
+durable pending recovery; no success marker implies an outstanding Hold. Usage
+is taken from client-protocol bodies, never only from ExtProc metadata. Published
+media terms reserve the full model input context plus bounded output. See the
+explicit support matrix and aggregate-pricing limits in `unsupported.md`.
+
+### Gateway operational observations
+
+ExtProc records attributed outcomes against the current credential and endpoint.
+Credential quarantine, cooldown and backoff are database state consumed by the
+compiler. `gateway_probes` holds catalog observations; `gateway_alerts` holds
+bounded bad-key reasons. Neither participates in money or proof construction.
+The probe worker uses database leases, bounded concurrency and checked HTTP GET;
+manual probes share that path. Admin health aggregates private proxy counters
+and stored observations. Adding a pool key does not multiply channel weight.
+
+## Leaf module boundaries (Phase 4)
+
+`server/config/` separates settings, environment policy, provider clients,
+witness and payment-rail configuration. `core/billing/` separates prices/rules,
+usage, records, serialization and historical proof formats. `core/channels/`
+separates credential sealing, catalog, configuration, aliases and selection.
+`core/solana/` separates locked terms, chain verification, arithmetic, intents,
+settlement, polling, exception and refund handling. Parent modules re-export the
+established public paths; no Cala or vendored accounting implementation moved.

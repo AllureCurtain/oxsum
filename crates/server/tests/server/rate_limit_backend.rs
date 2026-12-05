@@ -121,6 +121,7 @@ async fn world(database_url: &str) -> World {
             reasoning_price_per_million: None,
             cost_per_request: None,
             upstream: None,
+            media: None,
             mode: oxsum_core::BillingMode::Chat,
             rules: vec![],
         },

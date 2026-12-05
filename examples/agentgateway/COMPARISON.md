@@ -1,5 +1,8 @@
 # Gateway integration comparison
 
+> Historical evaluation evidence. The relay, Rig encoder and processor profiles
+> described here are retired. See [current data-plane setup](../../docs/development.md#agentgateway-data-plane-conformance).
+
 Issue #1300 keeps four configurations on one branch for the adoption decision. The synthetic supplier implements the actual HTTP protocols. The database, admission, credentials, prices, attempts, refunds, receipts and recovery come from oxsum. Each configuration executes a fresh copy of the workload with isolated customer funds.
 
 | Configuration | Customer endpoint | Supplier request encoding | Transport |

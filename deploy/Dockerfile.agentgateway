@@ -1,0 +1,15 @@
+# Pinned binary is supplied by the checksum-verified installer as a named context.
+FROM debian:bookworm-slim
+ARG TARGETARCH
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=agentgateway-binaries /agentgateway-linux-${TARGETARCH} /usr/local/bin/agentgateway
+RUN case "$TARGETARCH" in \
+      amd64) digest=9f10f53a1b376a67bdcd9cd7b0457d26efc6f0abd8cc108b8082baa696dd640e ;; \
+      arm64) digest=a797d8d74f7536ba93b3622208e4e868f792f35999c9e1fa7ca4af09fab91e42 ;; \
+      *) exit 1 ;; \
+    esac \
+    && printf '%s  %s\n' "$digest" /usr/local/bin/agentgateway | sha256sum -c - \
+    && chmod 0755 /usr/local/bin/agentgateway
+ENTRYPOINT ["/usr/local/bin/agentgateway"]

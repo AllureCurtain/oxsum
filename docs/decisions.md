@@ -5606,3 +5606,169 @@ Use one absolute and one activity-based deadline per authenticated processor exc
 Extend alias uniqueness to `(alias, channel_id)` within one Business, retaining collision checks under the existing configuration lock. Preserve per-route upstream identity instead of applying one model target to the entire candidate set. The opt-in Chat relay lives in oxsum, before optional Rig provider encoding and after raw supplier evidence observation. Agentgateway transports the resulting stream without commercial or retry authority. A bounded translator rejects unsupported request fields before admission and refuses unknown stream states without a success terminator. Keep legacy billing policy behavior; do not silently apply the OpenAI-only provider-reported recovery contract to Anthropic. Translated responses bypass semantic caching. The separate evaluation database and dependent draft PR retain the native/comparison deployment for the adoption decision.
 
 This supersedes the single-channel alias restriction recorded on 2026-10-19. Gateway attempt insertion now requires a durable supplier model/protocol before dispatch. Owner-only supplier observations are returned separately from the customer-safe receipt; customer exports and other staff roles retain their existing disclosure scope.
+
+## 2026-12-04 — Compile and atomically synchronize the Agentgateway control plane (#1311)
+
+Phase 1 of the locked dataplane specification lives only on
+`refactor/agentgateway-dataplane`. Read channel/credential/alias/price/fallback
+inputs and the additive deployment protection policy in one read-only
+repeatable-read snapshot. PostgreSQL statement triggers notify after commit;
+a two-second repair poll covers reconnect gaps and cooldown expiry. The Rust
+compiler emits internal concrete models, public virtual models, protocol-specific
+base URLs, backend attribution, passive eviction, local protection limits and a
+separate authenticated fail-closed ExtProc endpoint. Keep accounting, the legacy
+processor and Rig unchanged until their assigned phases.
+
+Publish through a transport trait backed by a private, single-writer directory.
+Validate a 0600 same-directory candidate with pinned Agentgateway v1.8.0 before
+atomic rename and directory fsync. Reject symlink output paths and public modes;
+never include validator diagnostics containing credentials in logs. Mount the
+directory, not a single file inode, into Agentgateway. Supply a domain-separated
+session key and disable the proxy admin interface: live testing showed that an
+absent session key makes this binary rewrite JSON as YAML during startup.
+
+The pinned proxy retries transport failures and upstream timeouts independently
+of the retry status list. That cannot enforce the specified ban on replaying an
+uncertain paid POST. Phase 1 restricts retries to GET/HEAD; ordered failover and
+health eviction still select routes on subsequent client requests. Real-process
+tests prove that a consumed POST with a lost response is executed once, and an
+SSE stream is never retried after content. Safe same-request paid failover is an
+explicit Phase 2 review requirement, not a reason to loosen this gate. Synthetic
+processing fixtures exercise only transport and strip internal headers; they do
+not constitute a financial hook or release evidence.
+
+The Kiri-compatible Compose overlay uses one verified Linux binary for validation
+and execution, a private shared configuration directory, and the oxsum network
+namespace for the future v2 hook. The AI listener is not published on the host in
+Phase 1. Download/checksum verification occurs on the host, then a named build
+context supplies the binary; the image build verifies it again. This avoids
+relying on GitHub TLS connectivity inside the development VM. No production
+release, Phase 2 implementation or main merge is authorized by this change.
+
+## 2026-12-04 — Drain the config publisher with serving tasks; scope streaming usage injection
+
+The integrated publisher participates in the same `try_join!` as HTTP and the
+processor. A single signal listener cancels their shared token, and the drain
+deadline remains the only normal cancellation backstop. An optional or stopped
+publisher must not discard in-flight financial work. Regression tests keep both
+serving futures pending after the publisher returns, and retain the deadline.
+
+Pinned Agentgateway v1.8.0 forwarded unconditional model `defaults`/`overrides`
+for `stream_options` into a non-streaming OpenAI request in a real-process test.
+Remove both unconditional settings. The Phase 2 processor will inject streaming
+usage only for streaming Chat requests. Until that hook exists, synthetic Phase 1
+streaming fixtures explicitly request usage; they are not financial certification.
+
+## 2026-12-04 — Direct financial ExtProc and bounded media pricing (#1311)
+
+Agentgateway v1.8.0 owns protocol conversion and supplier dispatch. The private,
+authenticated ExtProc service calls core admission directly, binds immutable
+billing terms and reserves Cala funds before releasing the request. It reads
+client-protocol whole/SSE usage, validates concrete channel/credential route
+fingerprints, settles through the existing atomic evidence path and withholds
+terminal success until financial closure is confirmed. A dropped or timed-out
+exchange uses the existing durable recovery path. No local usage estimate or
+same-request paid POST retry is introduced. Rig is removed; the old Axum
+forwarder is deprecated for deletion after replacement coverage is accepted.
+
+Use a public outer HTTP listener and a private loopback LLM listener within the
+same Agentgateway process. The pinned proxy skips response ExtProc for its own
+locally generated errors, even when concrete-model response headers have been
+attached. Sending those errors through the outer hop makes them upstream
+responses to the financial hook, enabling cleanup and header stripping. The
+inner listener requires a request-specific admitted-route fingerprint; changes
+to credential, protocol, URL or model invalidate stale grants. The processor and
+inner listener remain private, and both hops forbid POST retry. This is one
+supplier dispatch and one financial admission, not an additional protocol bridge.
+
+Media terms are an explicit opt-in to aggregate input/output token rates. A
+published hard model input-context ceiling is the conservative input Hold bound
+for image/audio/document requests, combined with a bounded output limit. This
+avoids trusting caller-supplied media dimensions or fetching media. Subcounts
+must fit the corresponding totals to count as priced; existing unsupported
+billing dimensions remain flagged. The new nullable price field preserves old
+canonical JSON when absent and is included in new immutable price/sale snapshots.
+Image generations and audio transcriptions require complete token reports;
+duration/binary-only pricing and video are refused. The pinned conversion matrix
+and cache TTL aggregation limits are disclosed in `docs/unsupported.md`.
+
+## 2026-12-04 — Persist gateway key governance and expose bounded operations (#1311)
+
+Compile every active, non-cooled credential into an internal concrete model.
+Weighted public models select channel pools so adding keys does not multiply a
+channel's commercial weight; equal-priority keys inside a pool use Agentgateway
+health selection. Attributed 401/402/403 responses quarantine only the winning
+key and persist a sanitized operator alert. 429 applies a sixty-second cooldown;
+5xx and transport probe failures use exponential five-to-three-hundred-second
+backoff. Stale credential/endpoint observations are ignored. Success cannot undo
+a concurrent cooldown or quarantine; explicit operator reactivation clears them.
+These operations affect later requests, never replay an uncertain paid POST.
+
+A bounded worker and operator endpoint issue authenticated catalog GET requests
+for configured channel/model pairs. A database lease and thirty-second spacing
+serialize manual and background probes across instances; a pass selects sixteen
+oldest routes with at most four requests in flight. Catalog latency is explicitly
+not inference latency or first-token speed. Unsupported catalog capabilities stay
+unavailable. Probes use the checked destination transport and create no customer
+Hold. The private Agentgateway metrics reader bounds time, bytes and names and
+aggregates numeric counters without labels or provider diagnostics. The portal
+shows isolation alerts, probes, protection controls and customer routing/media
+pricing disclosures. Processor, inner LLM and stats listeners remain loopback;
+the public listener can bind a container interface with an explicit host publish.
+
+## 2026-12-04 — Retire the legacy gateway and preserve financial regressions (#1311)
+
+Delete the deprecated Axum paid forwarders, hand-written protocol bridge, stream
+relay and processor reinjection, and remove the process-local RouteStats store.
+Agentgateway is the sole synchronous inference ingress. Asynchronous tasks keep
+their separate lifecycle; ordinary weighted selection remains available there.
+Split configuration, billing, channels and Solana implementations into focused
+leaf modules with stable public re-exports; preserve historical receipt formats.
+
+Financial integration tests use a test-only entry adapter that starts the pinned
+proxy and production processor. It has no financial decisions or translation.
+Legacy tests of automatic paid retries, local-estimate charges and synthetic
+terminators now assert one dispatch, reported-only charges and durable closure.
+Keep refusal evidence, request IDs, exact idempotency, scoped access, guardrails,
+quota, cost exposure and proof checks across this new transport. Whole-response
+post-call refunds retain real provider usage/cost; an absent report remains
+untracked. A streamed post-call block is recorded after delivered content and
+retains its reported charge. Unknown closure never fabricates a zero charge.
+
+The pinned transport does not implement charge trailers. Streams expose the
+request ID and reserved bound; the durable receipt is the final financial read.
+Semantic-response cache forwarding is retired; settings and historical receipts
+remain readable, while only Idempotency-Key replay avoids new supplier work.
+Gemini JSON-array streaming is outside the decoder's support: require `alt=sse`
+and refuse other modes before reservation. Its native provider appends the
+versioned API path to the configured base prefix and uses bearer authentication.
+Responses never receives Chat-only stream options. Historical relay/Rig benchmark
+documents remain archival and the old comparison command reports its retirement.
+
+Phase 4 regression evidence also found that v1.8.0 weighted virtual models
+select a pool before model authorization. The compiler now emits native CEL
+conditional weight intervals over admitted pools, using a processor-generated
+random seed that is stripped before supplier dispatch. This preserves channel
+weights without random authorization failures for scoped keys. Interrupted
+ExtProc transport is recorded as incomplete rather than claiming a reliable
+client-versus-supplier disconnect diagnosis. Missing provider counts do not
+manufacture a known zero supplier cost.
+
+Native failover also selects before authorization. Fully admitted pools retain
+native health selection; restricted subsets use native conditional priority
+groups over admitted routes. Their later-request availability follows durable
+credential cooldown/quarantine publication. This avoids selecting an unauthorized
+key or fallback and never retries the current paid request.
+
+## 2026-12-04 — Migrate the Solana browser wallet stack to `@solana/kit` and Wallet Standard (#1232)
+
+Replaced `@solana/web3.js` 1.x, `@solana/spl-token` 0.4.x, `@solana/wallet-adapter-base`,
+`@solana/wallet-standard-wallet-adapter-react`, and the browser `buffer` polyfill
+(`web/src/lib/bufferPolyfill.ts`) with `@solana/kit`, `@solana-program/system`,
+`@solana-program/token`, and direct `@wallet-standard/app` + `@solana/wallet-standard-features`
+integration (`web/src/lib/solanaTx.ts`, `web/src/lib/solanaWallets.ts`, and
+`web/src/components/SolanaWalletPay.tsx`). Preserved read-only non-signer `reference`
+account roles on both SOL and SPL transfers, off-curve Squads v4 vault PDA associated
+token account derivation (`#1180`), and cluster-mismatch / non-mainnet unconfigured
+RPC refusals (`#1181`) while eliminating legacy `Buffer` globals and trimming the lazy
+`SolanaWalletPay` bundle to ~70 kB.

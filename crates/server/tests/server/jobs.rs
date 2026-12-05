@@ -356,6 +356,7 @@ async fn a_price_sync_run_opens_drift_and_chains_a_day_out() {
                     output_price_per_million: Some(2),
                     ..UpstreamPrices::default()
                 }),
+                media: None,
                 mode: oxsum_core::BillingMode::Chat,
                 rules: Vec::new(),
             },

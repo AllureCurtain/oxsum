@@ -1,5 +1,8 @@
 # External billing processor
 
+> Historical evaluation evidence. The relay, Rig encoder and processor profiles
+> described here are retired. See [current data-plane setup](../../docs/development.md#agentgateway-data-plane-conformance).
+
 The local development route accepts POST /v1/chat/completions. Agentgateway v1.8.0 forwards one paid request to a fixed loopback supplier. The oxsum process hosts an optional loopback Envoy v3 ExternalProcessor listener. Configure the same supplier socket in both processes. A dedicated shared secret in gRPC initial metadata authenticates the configured proxy. Possession of the customer consumption key remains necessary for admission.
 
 Each HTTP request owns one full-duplex processing stream. The processor collects up to 2 MiB of customer input before acknowledging headers. The existing authenticated oxsum chat route builds the supplier request and commits the reservation and recovery attempt. The processor checks the approved destination, replaces the customer headers and body with the admitted request and releases them to the proxy. Replay and refusal return an immediate HTTP response. Only the explicitly accepted provider-reported policy and a single supplier are supported.

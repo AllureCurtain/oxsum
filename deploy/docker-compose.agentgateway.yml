@@ -1,0 +1,62 @@
+# Add to docker-compose.core.yml for direct financial Agentgateway ingress.
+# Both processes share the oxsum network namespace for private ExtProc and metrics.
+services:
+  agentgateway-init:
+    image: oxsum-agentgateway:v1.8.0
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.agentgateway
+      additional_contexts:
+        agentgateway-binaries: ${OXSUM_AGENTGATEWAY_TOOLS_DIR:?set the directory containing the verified Linux binary}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        cp /usr/local/bin/agentgateway /tools/agentgateway
+        chmod 0755 /tools/agentgateway
+        chmod 0700 /config
+    volumes:
+      - gateway-tools:/tools
+      - gateway-config:/config
+    restart: "no"
+
+  oxsum:
+    ports:
+      - "${OXSUM_GATEWAY_HOST_BIND:-127.0.0.1}:18080:18080"
+    environment:
+      OXSUM_GATEWAY_CONFIG_FILE: /var/lib/oxsum/gateway/config.json
+      OXSUM_GATEWAY_CONFIG_BIN: /opt/agentgateway/agentgateway
+      OXSUM_GATEWAY_CONFIG_LISTENER: 0.0.0.0:18080
+      OXSUM_GATEWAY_CONFIG_INTERNAL_ADDR: 127.0.0.1:18081
+      OXSUM_GATEWAY_STATS_ADDR: 127.0.0.1:18096
+      OXSUM_GATEWAY_PROBE_SECS: 60
+      OXSUM_GATEWAY_CONFIG_PROCESSOR_ADDR: 127.0.0.1:18095
+      OXSUM_GATEWAY_CONFIG_PROCESSOR_TOKEN: ${OXSUM_GATEWAY_CONFIG_PROCESSOR_TOKEN:?set a dedicated random alphanumeric token}
+    volumes:
+      - gateway-tools:/opt/agentgateway:ro
+      - gateway-config:/var/lib/oxsum/gateway
+    depends_on:
+      agentgateway-init:
+        condition: service_completed_successfully
+
+  agentgateway:
+    image: oxsum-agentgateway:v1.8.0
+    network_mode: service:oxsum
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        until test -s /config/config.json; do sleep 1; done
+        /usr/local/bin/agentgateway --validate-only -f /config/config.json
+        exec /usr/local/bin/agentgateway -f /config/config.json
+    volumes:
+      # Mount the directory: an individual file bind would retain the old inode.
+      - gateway-config:/config:ro
+    depends_on:
+      oxsum:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+
+volumes:
+  gateway-tools:
+  gateway-config:

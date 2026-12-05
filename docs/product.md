@@ -311,9 +311,9 @@ When relaying a streaming request, the gateway always writes `stream_options.inc
 | --- | --- | --- |
 | Completed normally, usage received | usage × the price version from request start | `usage` |
 | Upstream returned an error before emitting anything | 0, full release of the hold | `upstream_error` |
-| Could not connect or timed out, no response received | 0, full release | `upstream_unreachable` |
-| Answer ended (completed or truncated) with no usage report | The locally-estimated input only — output is never billed when nobody counted it | `estimated` |
-| Client disconnected mid-stream | Cancel the upstream call immediately; estimate locally from what was forwarded | `client_cancelled` |
+| Could not connect or timed out, no usable report received | 0, full release at durable closure | `upstream_error` (historical receipts may use `upstream_unreachable`) |
+| Answer ended (completed or truncated) with no usable report | 0; refund the reservation, without successful completion | `upstream_error` |
+| Client disconnected mid-stream | Close against valid reported usage, capped at the Hold; missing counts are waived | `upstream_error`; the proxy cannot reliably distinguish which peer disconnected |
 | Usage-priced cost exceeds the freeze | Charge the freeze only; record the excess as an anomaly for admin review | `capped` |
 | Hold timed out with no settlement (e.g. the gateway crashed) | 0, full release, recorded as an anomaly | `swept` |
 | Usage names a dimension the price book cannot bill (a tool call, a media token, a foreign event kind) | Charge the part the book covers, capped by the freeze; the unpriced rest is the platform's flagged loss — never a silent zero, never folded into a rate it does not belong to | `unpriced` |
@@ -323,20 +323,20 @@ When relaying a streaming request, the gateway always writes `stream_options.inc
 
 - Terminal status on billing records (issue #233): every record carries `status` — `settled` for every settled outcome including the anomalous kinds, `errored` for the turns that served nothing after their hold (`upstream_error`, `upstream_unreachable`, `swept`), `refused` for the requests admission turned away — plus a `failureReason` when the turn has one, in the caller-facing words the answer already gave. A refused request writes a evidence-only marker event (debit and credit of the same minor unit on the adjustments account, like the statement anchor) whose description is a settlement record of kind `refused` — so a 400 or 429 is a row on the billing page that proves like every other record, instead of existing only in server logs.
 
-- Local estimation: count input and forwarded output with tiktoken's `o200k_base`; the result never exceeds the freeze. The bill is explicitly marked "estimated".
-- The degraded settle (issue #230): a turn upstream answered but never counted bills only the locally-estimated input side — output was forwarded but cannot be counted, and a charge for uncounted tokens is a charge for nothing. It lands as `kind: estimated` (marked, never a silent zero), the usage row records the estimate under `local_*` columns with `local_output_tokens` NULL — "not counted" rather than a fabricated zero — and `usage_details.estimation` keeps the estimate's own paper trail (method, `input-only` or `forwarded-prefix` scope, reason). A client-cancelled turn is the neighbouring doctrine, not this one: it pays what was delivered, and the forwarded prefix is countable text, so its local estimate stands on both sides. Every degraded settle enqueues `anomaly.detected` for asynchronous reconciliation.
+- Input estimates bound admission Holds. The data plane never charges a local estimate; historical `estimated` receipts remain verifiable.
+- Missing or malformed provider counts close at zero charge without fabricated token provenance. A whole response fails with 502; an incomplete stream cannot acquire a success terminator.
 - The user never pays more than the freeze — that is the gateway's promise. Underestimates, missing usage and upstream overcharges are the platform's cost.
 - **Upstream token padding** (observed in the field, issue #1054): some providers count more `prompt_tokens` than the client sent — the relay prepends system or reasoning scaffolding before billing. The freeze is sized from the caller's own bytes, so upstream's padded count exceeds it and the settlement clamps to `capped`: the platform absorbs the difference between what the client sent and what upstream bills. `capped` is the honest signal that a channel's `inputPricePerMillion` was priced against the client's counting, not the upstream's — an operator seeing repeated `capped` settlements on one channel should raise that channel's input rate to match the padding, not treat it as a defect.
 - The hold timeout defaults to 30 minutes and must exceed the longest possible single request. A background job sweeps timed-out holds. The sweeper and normal settlement share the same idempotency key, so both cannot succeed; whichever lands first wins. A hold whose sweep keeps failing is counted and, at ten failures, dead-lettered: it keeps retrying hourly, carries its last error, and shows on the in-flight page and in the reconciliation report (issue #140).
 - Every response carries an `x-oxsum-request-id` header; the bills page's settlement rows lead with that same request id, so a row joins the header a client logged to the ledger entry that billed it.
-- A caller learns what a request cost from the response itself: every answer that took the hold carries `x-oxsum-freeze-minor` (the most it can cost), and the settled charge arrives as `x-oxsum-charged-minor` — a header on a non-streamed answer or a post-hold refusal, an HTTP trailer on a streamed one.
+- Confirmed whole responses and post-Hold refusals expose `x-oxsum-charged-minor`; stream heads expose the request ID and `x-oxsum-freeze-minor`. Final stream charges are read from the durable receipt. Charge trailers are unsupported.
 - An organization can hear about each settled turn without polling: register an HTTPS endpoint (HTTP only to localhost) through `POST /api/v1/webhooks`, subscribe it to `request.settled` — and, since #162, `org.suspended`, which fires once when the platform suspends the organization's spend — and every event is POSTed there signed: `x-oxsum-signature` is `t=<unix>,v1=<hmac>` over `"{t}.{body}"` with the `whsec-` secret shown once at creation. Deliveries retry on a backoff until a ten-attempt budget runs out, and the last fifty per endpoint are listed back for inspection (issue #144). The full catalog ships since #200: `deposit.credited` (money in, with `rail`/`paymentRef`), `deposit.failed`/`deposit.reversed`/`deposit.disputed` (for the rails that report them — `deposit.disputed` fires when a rail's `dispute_opened` lands, issue #360), `balance.low` armed per endpoint by `balanceLowMinor` and firing once per crossing, `statement.finalized`/`statement.payment_overdue`/`statement.payment_status_updated` for the billing documents, `anomaly.detected` for the odd settlement kinds plus upstream price drift (issue #222 — platform scope, every subscribed endpoint, `data` naming `channel`/`model`/`field` and both rates), `budget.exhaustion_forecast` for a periodically-limited key whose projected spend crosses its cap inside the current window (issue #220), and `org.credit_limit_exceeded` when a credit-lined organization hits its line.
 - Own key-attributed data is readable as JSON under a consumption key: `GET /api/v1/usage` (the daily rollup), `GET /api/v1/billing-records` (settled turns, cursor-paged), `POST /api/v1/estimate-price` (what a declared token shape would freeze at — the gateway's own arithmetic) and `GET /api/v1/pricing` (the public catalog: every model's current price version, never a channel credential). A member session sees its own keys' rows plus the shared unattributed ones, as on the pages (issue #146).
 
 Two settled trade-offs:
 
-- On client disconnect, cancel the upstream call immediately. Rationale: users must not pay for content they never received; letting upstream keep running means the platform pays upstream for nothing. The cost is settling on local estimation, marked on the bill.
-- On mid-stream interruption with no usage, settle degraded — the locally-estimated input only — rather than copying sandbase's free-transaction approach. Free is friendliest to users but rewards deliberately cutting the connection; the platform's cost becomes an exploitable loophole. Billing the one countable side and flagging the anomaly is the honest middle ground. The never-pay-more-than-the-freeze promise still holds.
+- On client disconnect, cancel the supplier exchange and retain only reported usage for closure. Terminal success requires a durable financial result; HTTP 200 alone does not prove completion.
+- On interruption without usage, release the reservation. Passive health and credential governance protect subsequent requests; never replay the uncertain paid POST.
 
 ### How one request is booked (shipped)
 
@@ -1205,8 +1205,7 @@ successful finish and DONE end the response without waiting for socket EOF.
 An interrupted, timed-out or cancelled stream, or a lost worker, may settle valid
 independently priceable reported components under the accepted v2 terms, but its
 operation remains failed or cancelled. Structural invalidity waives the charge.
-Failures emit a named SSE error when the customer is still connected and never
-manufacture DONE. Receipts explain charged interrupted streams separately from
+Failures abort the stream and never manufacture DONE. Receipts explain charged interrupted streams separately from
 financial closure. No receipt or protocol marker proves complete client delivery.
 
 ## Shared Cala accounting and customer evidence
@@ -1237,8 +1236,31 @@ artifact verification is preserved through the separate legacy decoder.
 
 A business can enable a fixed-supplier Agentgateway entry point for provider-reported text chat. It uses the existing customer key, agreed terms and charge receipt. See the [processor configuration and run instructions](../examples/agentgateway/PROCESSOR.md).
 
-### Optional Chat relay (#1302)
+### Shared model aliases
 
-`OXSUM_CHAT_RELAY=true` lets an OpenAI Chat client use authorized Anthropic Messages channels through one public model alias. oxsum maps text, tools, tool results and supported generation controls, retaining the original supplier usage for billing. Unmapped options fail before reservation or dispatch. Legacy billing terms govern cancellation and missing usage; provider-reported text policies are refused for translated routes. Each operation reserves once and records every actual supplier attempt. Eligible HTTP refusals before response content may fail over; an accepted response body is never replayed. Success markers wait for both provider completion and financial closure. See the [relay walkthrough](../examples/agentgateway/CHAT-RELAY.md).
+A public alias may resolve to authorized OpenAI, Anthropic or Gemini suppliers.
+Native Agentgateway translation serves the supported client/provider matrix.
+There is no chat-relay feature flag. Prices and customer grants still constrain
+each supplier model; actual supplier details remain owner-only diagnostics.
 
-Gateway attempts pin `upstreamModel` and `protocol` before dispatch. The Business-wide charge lookup additionally returns owner-only `supplierAttempts`, separate from the customer-safe financial receipt and its export. Historical attempts may lack these fields. Shared-alias funding previews consider all authorized targets.
+## Agentgateway media and retry terms
+
+On the Agentgateway data plane, image/audio/document requests require published
+media pricing. These terms include modality tokens in the displayed total
+input/output token rates and declare the model's hard input context ceiling.
+Admission reserves that whole input ceiling plus bounded output, then refunds
+unused credit from reported usage. A missing price returns 400 and insufficient
+available funds return 402 before the supplier is called. Image generation is
+limited to one JSON result; audio transcription requires JSON token usage.
+
+A paid request is sent once. If the supplier fails or a stream is interrupted,
+passive eviction may select another channel for a subsequent independent request.
+An idempotency replay returns the saved outcome without another supplier call.
+A terminal success follows confirmed financial closure; receipts expose pending
+recovery when closure is not yet confirmed. Supported protocol pairs and cache
+aggregation limits are listed in `docs/unsupported.md`.
+
+The operator gateway panel exposes catalog connectivity and latency, isolated
+credential alerts, proxy health and instance protection limits. Customers see
+published media Hold bounds, routing disclosures, quota/renewal controls and API
+key budgets. Probe latency is not advertised as inference or first-token latency.

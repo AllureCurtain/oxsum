@@ -176,8 +176,6 @@ mod reconcile;
 mod reconciliation_upgrade;
 #[path = "core/refunds.rs"]
 mod refunds;
-#[path = "core/routing_stats.rs"]
-mod routing_stats;
 #[path = "core/sale_books.rs"]
 mod sale_books;
 #[path = "core/sale_heads.rs"]

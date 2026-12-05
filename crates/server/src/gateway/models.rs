@@ -82,7 +82,7 @@ pub(super) async fn models(
 /// exist without one, so this is the "the wallet is running, the gateway is not configured" case.
 /// A credential that will not open is [`oxsum_core::WalletError::Misconfigured`], which becomes a
 /// 500: the operator's mistake, not the caller's.
-pub(super) async fn servings_named(
+pub(crate) async fn servings_named(
     state: &AppState,
     model: &str,
     access: &oxsum_core::ServingAccess,

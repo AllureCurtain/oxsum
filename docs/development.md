@@ -1950,32 +1950,96 @@ overwritten evidence. See the
 blocked 2026-11-30 preflight, and continuation commands. Health, SQL and resource
 readiness must pass together before any new persistent preparation.
 
-## Agentgateway relay conformance
+## Agentgateway data-plane conformance
 
-Use `python3 scripts/agentgateway.py install` to download and checksum-verify the
-pinned platform binary under the main checkout's `.worktrees/agentgateway-tools/`.
-With an explicit `DATABASE_URL`, run `python3 scripts/agentgateway.py test`. It
-runs the ignored `operations::agentgateway` suite serially with a real relay,
-local synthetic provider and scratch PostgreSQL/Cala database. It rejects missing
-prerequisites; ordinary integration runs do not implicitly certify the relay.
-CI's `test-extras` runs the same cases from the existing nextest archive.
-`--binary` selects a checksum-matching binary; `--archive` selects a prebuilt
-nextest archive. Python 3.11+ is required. See the [example](../examples/agentgateway/README.md)
-for topology, ports and channel setup. The runner sets the test-only
-`OXSUM_AGENTGATEWAY_BIN` process variable; it is not a server deployment option.
+Install the checksum-pinned v1.8.0 binary with `python3 scripts/agentgateway.py install`.
+An explicit `DATABASE_URL` is required for `python3 scripts/agentgateway.py test`
+and `test-config`. Both run real Agentgateway processes, production ExtProc and
+isolated PostgreSQL/Cala databases. `test-config` also includes compiler library
+checks. `--binary` selects a checksum-matching executable; `--archive` uses a
+prebuilt nextest archive. Python 3.11+ is required.
 
-## External Agentgateway chat
+Ordinary financial integration tests now dispatch paid calls through the same
+real data plane using a test-only entry adapter. Install the binary first or set
+`OXSUM_AGENTGATEWAY_BIN` to its absolute path; CI installs it before each shard.
+The adapter contains no billing or translation logic. Tests of management-only
+handlers can continue to use the ordinary Axum application directly.
 
-Synchronous ExtProc exchanges share one idle deadline and one absolute deadline across all admitted attempts. Configure `OXSUM_GATEWAY_IDLE_SECS` (default 120) and `OXSUM_GATEWAY_TOTAL_SECS` (default 1800) as positive whole seconds with idle at most total. The same values configure read and request timeouts for direct HTTP supplier calls under provider-reported billing, including requests negotiating charge trailers. The checked supplier client's connect timeout remains 10 seconds. See the [comparison runbook](../examples/agentgateway/COMPARISON.md) for timing boundaries and a reproducible load test.
+ExtProc shares one idle deadline and one absolute deadline across an admitted
+exchange. `OXSUM_GATEWAY_IDLE_SECS` defaults to 120 and
+`OXSUM_GATEWAY_TOTAL_SECS` to 1800; both are positive and idle cannot exceed total.
+The old processor profiles, Rig encoder, chat-relay flag and comparison runner
+are retired. Their historical evidence remains under `examples/agentgateway/`;
+use the current compiler/ExtProc settings below for serving.
 
-The pinned Agentgateway conformance runner also exercises the external processor against a real proxy, a local supplier and PostgreSQL. Set OXSUM_PROCESSOR_ADDR, OXSUM_PROCESSOR_SUPPLIER and OXSUM_PROCESSOR_TOKEN together to enable the processor on a development server. See the [processor configuration and run instructions](../examples/agentgateway/PROCESSOR.md).
+## Agentgateway configuration compiler and ExtProc
 
-## Agentgateway and Rig evaluation
+The compiler publishes native proxy configuration while ExtProc admits and settles
+paid calls directly through core/Cala. [The Phase 1 runbook](roadmap/agentgateway-dataplane/PHASE-1.md)
+records the initial publication design; current settings and operational boundaries
+are specified here and in the phases 2–4 review report.
+The compiler restricts automatic retries to GET/HEAD because v1.8.0 otherwise
+replays ambiguous transport failures as well as the configured response codes.
 
-Use `python3 scripts/gateway-comparison.py all --output /tmp/oxsum-gateway-comparison` with the development `DATABASE_URL`. The runner verifies the pinned binary and retains conformance logs, per-request latency samples and the capacity accounting report. Separate phases are `conformance`, `latency` and `capacity`. See [gateway comparison](../examples/agentgateway/COMPARISON.md) for `OXSUM_PROVIDER_ADAPTER` and `OXSUM_PROCESSOR_PROFILE`.
+Docker Desktop is not required. On the Kiri development host, first run
+`kiri engine status`; if stopped run `kiri engine start`, then
+`/Users/yao/.kiri/bin/docker compose up -d`. `docker compose` remains the deployment
+interface. Install the verified native executable with `python3
+scripts/agentgateway.py install`; `install --platform linux-arm64` or
+`--platform linux-amd64` installs the matching container executable. Set
+`OXSUM_AGENTGATEWAY_TOOLS_DIR` to that installation directory for the Compose
+build's named binary context.
 
-## Chat relay evaluation (#1302)
+The required configuration file, binary, listener, processor address and token
+settings must be supplied together. The internal listener has a private default. An absent group leaves
+the worker disabled. `DATABASE_URL` and `OXSUM_SECRET_KEY` retain their existing
+meanings. Retired `OXSUM_PROCESSOR_*` settings no longer configure a service.
 
-`OXSUM_CHAT_RELAY` is `false` by default; set it to `true` for Chat-to-Messages translation under legacy billing terms. Apply migration 0151 through `--migrate-only` before starting the new binary. The new alias key is `(alias, channel_id)`; a database with shared aliases cannot be used by an older binary without first removing all but one mapping per public name. Use a separate evaluation database for comparison branches.
+| Variable | Meaning |
+| --- | --- |
+| `OXSUM_GATEWAY_CONFIG_FILE` | Absolute generated JSON path; its existing parent must have mode 0700. |
+| `OXSUM_GATEWAY_CONFIG_BIN` | Absolute checksum-verified Agentgateway v1.8.0 executable used for validation. |
+| `OXSUM_GATEWAY_CONFIG_LISTENER` | Public financial ingress; may bind `0.0.0.0:18080`. |
+| `OXSUM_GATEWAY_CONFIG_INTERNAL_ADDR` | Private loopback LLM hop in the same proxy. Defaults to `127.0.0.1` on the ingress port plus one. Must differ from ingress and processor. |
+| `OXSUM_GATEWAY_CONFIG_PROCESSOR_ADDR` | Separate loopback ExtProc v2 socket, such as `127.0.0.1:18095`. |
+| `OXSUM_GATEWAY_CONFIG_PROCESSOR_TOKEN` | Dedicated random alphanumeric gRPC token, at least 32 characters. |
 
-Run `cargo nextest run -p oxsum-server --test server -E 'test(/^chat_relay::native/)'` against the development PostgreSQL cluster. Install the pinned proxy with `python3 scripts/agentgateway.py install`, set `OXSUM_AGENTGATEWAY_BIN` to its reported path, then run the ignored combined test with `--run-ignored only -E 'test(/^chat_relay::combined/)'`. The ignored `chat_relay::matched_stream_latency` test writes its measured JSON to `OXSUM_RELAY_REPORT` when set.
+`oxsum --gateway-config-sync` runs only configuration synchronization against an
+already migrated database; normal serving can host the worker with the same
+settings. Neither path runs DDL. The worker holds one extra database connection
+for LISTEN, takes repeatable-read snapshots, and reconciles every two seconds.
+`python3 scripts/agentgateway.py test-config` requires an explicit `DATABASE_URL`,
+verifies the binary checksum, and executes the library and aggregate integration
+cases including the real-process tests. Test-only `OXSUM_GATEWAY_CONFIG_SAMPLE`
+optionally writes a synthetic generated sample to an absolute path. Never use a
+live configuration path for that test output.
+
+## Direct financial conformance
+
+With an explicit disposable PostgreSQL `DATABASE_URL`, run
+`python3 scripts/agentgateway.py test` for the real-process direct ExtProc suite.
+`test-config` runs the same tests plus library publication validation; set
+`OXSUM_GATEWAY_CONFIG_SAMPLE` to regenerate the synthetic configuration example.
+Both commands verify the pinned binary checksum. The old Rig runner flag is
+retired. Filtered tests are reported separately from executed process tests.
+
+The compiler can bind a public ingress such as `0.0.0.0:18080`. The authenticated
+processor and inner LLM listener remain loopback-only. Set
+`OXSUM_GATEWAY_CONFIG_INTERNAL_ADDR` explicitly for deployment; its default uses
+a distinct adjacent ingress port. Network egress policy remains the operator's
+responsibility: Agentgateway owns supplier connections and oxsum's legacy DNS
+pinning transport is not on this path. See `docs/unsupported.md` for the tested
+protocol matrix and refusal boundaries.
+
+## Gateway operations
+
+Set `OXSUM_GATEWAY_STATS_ADDR=127.0.0.1:18096` to compile the private Prometheus
+listener and enable sanitized aggregation at `/api/v1/admin/gateway/health`.
+The address must differ from ingress, inner LLM and processor sockets. Metrics
+are unavailable on read failure, never replaced by invented zeroes.
+`OXSUM_GATEWAY_PROBE_SECS` defaults to 60 (30..3600). With the gateway publisher
+running, a worker probes model catalog GET endpoints in bounded batches; the
+operator may also POST `{model?: string}` to `/api/v1/admin/channels/{name}/probe`.
+Catalog latency is not inference latency. Repeated probes are limited to once
+per credential/model per 30 seconds across processes. Bad keys are disabled with
+a durable alert; only explicit operator reactivation clears their quarantine.

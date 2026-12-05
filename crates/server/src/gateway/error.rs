@@ -17,14 +17,9 @@ pub const REQUEST_ID: &str = "x-oxsum-request-id";
 pub const FREEZE_MINOR: &str = "x-oxsum-freeze-minor";
 
 /// What the settled turn actually charged. A header on a non-streamed answer and on a refusal
-/// that settled after the hold; a trailer on a streamed answer, because the head is already
-/// out when the settlement lands.
+/// that durably settled after the hold. Streams expose their final charge through
+/// the request's durable receipt; the pinned data plane does not emit charge trailers.
 pub const CHARGED_MINOR: &str = "x-oxsum-charged-minor";
-
-/// `hit` on an answer the semantic cache served instead of upstream (issue
-/// #497): the bill it settles under carries the `cache` block naming the
-/// original turn's entry, so the header only has to say the replay happened.
-pub const CACHE_STATUS: &str = "x-oxsum-cache";
 
 /// An error a gateway request can end in.
 #[derive(Debug)]
@@ -175,16 +170,6 @@ impl GatewayError {
             | Self::PoolBusy
             | Self::SettlementUnconfirmed
             | Self::Internal => None,
-        }
-    }
-
-    /// The caller-facing message this error carries — the settlement's own
-    /// `failureReason` for a turn that errored after its hold (issue #233):
-    /// an upstream error's bill proves the refusal upstream gave.
-    pub fn reason(&self) -> Option<&str> {
-        match self {
-            Self::Upstream { message, .. } => Some(message),
-            _ => self.refusal_reason(),
         }
     }
 

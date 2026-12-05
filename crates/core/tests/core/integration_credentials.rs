@@ -285,6 +285,7 @@ async fn metering_customer_credential_finalization_and_label_isolation() {
     .unwrap();
     let mut price = Price {
         input_price_per_million: 1_000_000,
+        media: None,
         mode: BillingMode::Event,
         output_price_per_million: 0,
         max_output_tokens: 0,

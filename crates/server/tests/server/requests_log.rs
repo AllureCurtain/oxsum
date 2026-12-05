@@ -147,6 +147,7 @@ async fn world(database_url: &str) -> World {
             reasoning_price_per_million: None,
             cost_per_request: None,
             upstream: None,
+            media: None,
             mode: oxsum_core::BillingMode::Chat,
             rules: vec![],
         },
@@ -553,9 +554,9 @@ async fn the_cursor_walks_the_log_without_repeating_a_row() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
-/// Disabled credentials fail after a hold, before any SSE response starts.
+/// Disabled credentials are refused before a hold or supplier dispatch.
 #[tokio::test]
-async fn disabled_credentials_record_the_returned_status_and_release_the_hold() {
+async fn disabled_credentials_refuse_before_holding_or_dispatching() {
     let world = world_or_skip!();
     let db = Db::from_pool(world.pool.clone());
     let credentials = db
@@ -577,11 +578,11 @@ async fn disabled_credentials_record_the_returned_status_and_release_the_hold() 
             &[],
         )
         .await;
-        assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
-        let (_, records) = requests(&world, "?status=errored").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let (_, records) = requests(&world, "?status=refused").await;
         let row = &records["data"]["rows"][0];
         assert_eq!(row["httpStatus"], u64::from(status.as_u16()));
-        assert_eq!(row["admissionOutcome"], "admitted");
+        assert_eq!(row["admissionOutcome"], "refused");
         assert_eq!(row["chargeMinor"], 0);
         assert_eq!(row["upstreamAttempts"], 0);
         let wallet = oxsum_core::Tenants::new(world.pool.clone())
@@ -603,7 +604,7 @@ async fn disabled_credentials_record_the_returned_status_and_release_the_hold() 
 #[tokio::test]
 async fn response_status_tracks_upstream_refusal_invalid_json_and_body_failure() {
     for (text, stream, expected) in [
-        ("rejected", false, StatusCode::BAD_GATEWAY),
+        ("rejected", false, StatusCode::IM_A_TEAPOT),
         ("invalid-json", false, StatusCode::BAD_GATEWAY),
         ("broken-body", false, StatusCode::BAD_GATEWAY),
         ("broken-stream", true, StatusCode::OK),
@@ -620,7 +621,17 @@ async fn response_status_tracks_upstream_refusal_invalid_json_and_body_failure()
         )
         .await;
         assert_eq!(status, expected, "{text}");
-        let (_, records) = requests(&world, "").await;
+        let records = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let (_, records) = requests(&world, "").await;
+                if !records["data"]["rows"].as_array().unwrap().is_empty() {
+                    break records;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
         let rows = records["data"]["rows"].as_array().unwrap();
         assert_eq!(rows.len(), 1, "{text}: {records}");
         assert_eq!(rows[0]["httpStatus"], u64::from(status.as_u16()), "{text}");

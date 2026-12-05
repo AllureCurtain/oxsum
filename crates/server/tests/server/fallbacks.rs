@@ -441,10 +441,8 @@ async fn set_fallbacks(world: &World, model: &str, fallbacks: &[&str]) -> Status
 
 // ── the cases ────────────────────────────────────────────────────────────────
 
-/// A requested model whose only channel refuses falls to its configured
-/// fallback: the fallback answers, and the settlement records the served name.
 #[tokio::test]
-async fn a_failed_model_falls_back_to_the_next() {
+async fn a_failed_model_is_not_replayed_to_its_fallback() {
     let world = world!(10_000_000);
     let requested = world.model("req");
     let fallback = world.model("fall-a");
@@ -468,33 +466,22 @@ async fn a_failed_model_falls_back_to_the_next() {
     );
 
     let response = chat(&world.app, &world.key, None, simple(&requested)).await;
-    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
     let id = request_id(&response);
-    // The body must be read so the turn settles.
-    let _ = response.into_body().collect().await.unwrap().to_bytes();
-
-    // The requested model was tried, then the fallback answered.
-    assert_eq!(
-        world.script.seen(),
-        vec![requested.clone(), fallback.clone()],
-        "the chain walked in order"
-    );
+    let _ = response.into_body().collect().await.unwrap();
+    assert_eq!(world.script.seen(), vec![requested.clone()]);
     let record = world.settlement_within(&id).await;
-    assert_eq!(record["requestedModel"], requested);
-    assert_eq!(record["servedModel"], fallback);
-    assert_eq!(record["model"], fallback, "model stays the served name");
-    assert!(
-        record["upstreamAttempts"].as_i64().unwrap() >= 2,
-        "every try counted: {record}"
+    assert_eq!(
+        record.get("requestedModel").unwrap_or(&record["model"]),
+        &json!(requested)
     );
+    assert_eq!(record["servedModel"], requested);
+    assert_eq!(record["upstreamAttempts"], 1);
+    assert_eq!(record["charged"], 0);
 }
 
-/// A model whose own channel answers `404 model_not_found` falls to its
-/// configured fallback: upstream says the model name does not exist, so the
-/// turn walks the chain instead of failing fast (issue #500). The settlement
-/// records the served name and every tried route.
 #[tokio::test]
-async fn a_model_not_found_falls_back_to_the_next() {
+async fn a_missing_supplier_model_does_not_replay_the_paid_body() {
     let world = world!(10_000_000);
     let requested = world.model("req");
     let fallback = world.model("fall-a");
@@ -520,23 +507,18 @@ async fn a_model_not_found_falls_back_to_the_next() {
     );
 
     let response = chat(&world.app, &world.key, None, simple(&requested)).await;
-    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let id = request_id(&response);
-    let _ = response.into_body().collect().await.unwrap().to_bytes();
-
-    // The requested model was tried, then the fallback answered.
-    assert_eq!(
-        world.script.seen(),
-        vec![requested.clone(), fallback.clone()],
-        "the chain walked in order"
-    );
+    let _ = response.into_body().collect().await.unwrap();
+    assert_eq!(world.script.seen(), vec![requested.clone()]);
     let record = world.settlement_within(&id).await;
-    assert_eq!(record["requestedModel"], requested);
-    assert_eq!(record["servedModel"], fallback);
-    assert!(
-        record["upstreamAttempts"].as_i64().unwrap() >= 2,
-        "every try counted: {record}"
+    assert_eq!(
+        record.get("requestedModel").unwrap_or(&record["model"]),
+        &json!(requested)
     );
+    assert_eq!(record["servedModel"], requested);
+    assert_eq!(record["upstreamAttempts"], 1);
+    assert_eq!(record["charged"], 0);
 }
 
 /// A model whose own channel answers `404 model_not_found` with no fallback
@@ -555,7 +537,7 @@ async fn a_model_not_found_without_a_fallback_still_fails() {
     );
 
     let response = chat(&world.app, &world.key, None, simple(&requested)).await;
-    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let id = request_id(&response);
     let _ = response.into_body().collect().await.unwrap().to_bytes();
     let record = world.settlement_within(&id).await;
@@ -621,10 +603,8 @@ async fn a_mandate_denied_fallback_is_skipped_not_served() {
     );
 }
 
-/// A chain walks its configured order: `req` fails, `fall-a` fails, `fall-b`
-/// answers, and the served model is the last one tried.
 #[tokio::test]
-async fn a_chain_walks_its_models_in_order() {
+async fn a_fallback_chain_never_replays_one_paid_body() {
     let world = world!(10_000_000);
     let requested = world.model("req");
     let first = world.model("fall-a");
@@ -647,18 +627,18 @@ async fn a_chain_walks_its_models_in_order() {
     );
 
     let response = chat(&world.app, &world.key, None, simple(&requested)).await;
-    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
     let id = request_id(&response);
-    let _ = response.into_body().collect().await.unwrap().to_bytes();
-
-    assert_eq!(
-        world.script.seen(),
-        vec![requested.clone(), first.clone(), second.clone()],
-        "the chain walked req → fall-a → fall-b"
-    );
+    let _ = response.into_body().collect().await.unwrap();
+    assert_eq!(world.script.seen(), vec![requested.clone()]);
     let record = world.settlement_within(&id).await;
-    assert_eq!(record["servedModel"], second);
-    assert_eq!(record["requestedModel"], requested);
+    assert_eq!(
+        record.get("requestedModel").unwrap_or(&record["model"]),
+        &json!(requested)
+    );
+    assert_eq!(record["servedModel"], requested);
+    assert_eq!(record["upstreamAttempts"], 1);
+    assert_eq!(record["charged"], 0);
 }
 
 /// A chain naming a model nothing serves is refused at write time: an unserved
@@ -769,16 +749,18 @@ async fn a_fallback_alias_cannot_widen_the_keys_model_grant() {
     )
     .await
     .unwrap();
-    let response = chat(&world.app, &world.key, None, simple(&requested)).await;
+    // An independent request to the alias is now authorized. The failed
+    // primary POST is never replayed or silently sent to another model.
+    let response = chat(&world.app, &world.key, None, simple(&alias)).await;
     assert_eq!(response.status(), StatusCode::OK);
     let id = request_id(&response);
     let _ = response.into_body().collect().await.unwrap();
-    assert_eq!(
-        world.script.seen(),
-        vec![requested.clone(), requested.clone(), target.clone()]
-    );
+    assert_eq!(world.script.seen(), vec![requested, target.clone()]);
     let record = world.settlement_within(&id).await;
-    assert_eq!(record["requestedModel"], requested);
+    assert_eq!(
+        record.get("requestedModel").unwrap_or(&record["model"]),
+        &json!(alias)
+    );
     assert_eq!(record["servedModel"], alias);
     assert_eq!(record["upstreamModel"], target);
 }

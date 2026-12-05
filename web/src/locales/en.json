@@ -2138,9 +2138,22 @@
       "importHelp": {
         "openai": "Paste an OpenAI platform API key (sk-…). OpenAI subscriptions are not OAuth-importable — the key is the supported credential.",
         "anthropic": "Paste an Anthropic Console API key. Anthropic supports real OAuth and API keys; the key is the credential.",
-        "gemini": "Upload a Google service-account JSON key for Vertex AI or a Gemini API key. This is bring-your-own-GCP-credential, not OAuth.",
-        "azure": "Paste an Azure OpenAI tenant or service-principal credential and your deployment endpoint URL.",
+        "gemini": "Paste a Gemini API key for Google AI Studio endpoints.",
+        "vertex": "Supply a Google Vertex AI credential and configure the GCP region and project ID.",
+        "bedrock": "Supply an AWS Bedrock credential and configure the AWS region.",
+        "azure": "Paste an Azure OpenAI key and configure the Azure resource name and resource type.",
         "custom": "Paste the API key or token for an OpenAI-compatible upstream and its base URL."
+      },
+      "cloud": {
+        "awsRegion": "AWS region",
+        "bedrockEndpointPreference": "Bedrock endpoint preference",
+        "vertexRegion": "Vertex AI region",
+        "vertexProject": "Vertex AI project ID",
+        "azureResourceName": "Azure resource name",
+        "azureResourceType": "Azure resource type",
+        "azureApiVersion": "Azure API version (optional)",
+        "azureProjectName": "Azure Foundry project (optional)",
+        "defaultOption": "Default"
       },
       "edit": "Edit connection",
       "credential": "Add credential",
