@@ -2623,7 +2623,7 @@
     "completeTitle": "Business setup",
     "intro": "Accept the deployment invitation to become the business owner. Public registration never grants business ownership.",
     "token": "Setup token",
-    "tokenHint": "Paste the token privately supplied by the deployer. It expires after 30 minutes and is kept only on this page.",
+    "tokenHint": "Paste the token privately supplied by the deployer before its stated expiry. It is kept only on this page.",
     "businessName": "Business name",
     "emailHint": "Use the exact email address the deployer invited.",
     "identity": "Accepting as {{email}}",

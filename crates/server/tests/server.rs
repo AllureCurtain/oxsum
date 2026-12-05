@@ -96,6 +96,8 @@ mod customer_lifecycle;
 mod customer_readiness;
 #[path = "server/dashboard.rs"]
 mod dashboard;
+#[path = "server/db_bootstrap.rs"]
+mod db_bootstrap;
 #[path = "server/device.rs"]
 mod device;
 #[path = "server/display_currency.rs"]
