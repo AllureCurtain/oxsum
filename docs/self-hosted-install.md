@@ -265,7 +265,9 @@ email-bound owner invitation. An existing private env file is reused without
 rotating secrets. Omit `--public-url` for local `http://localhost:3000` use.
 A cold source build downloads and compiles dependencies and may take much longer
 than two minutes; cached images remove that build cost. This profile builds local
-source and is not a release promotion or exact-image certification.
+source with two compiler jobs and without LTO to bound memory on an 8 GiB
+builder. It is not a release promotion or exact-image certification; normal
+Dockerfile builds retain the release optimization defaults.
 
 There are three persistent containers (PostgreSQL 17, oxsum, Agentgateway) and
 two one-shot containers (migration/provisioning and the gateway binary/config

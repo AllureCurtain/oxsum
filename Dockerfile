@@ -76,6 +76,11 @@ RUN bash scripts/build-verify-wasm.sh
 # ---------- builder ----------
 FROM rust:bookworm AS builder
 
+# Release promotion retains full LTO; local quickstart may bound build memory.
+ARG CARGO_PROFILE_RELEASE_LTO=true
+ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+ARG CARGO_BUILD_JOBS=4
+
 # The commit the image is built from, baked into the binary for
 # `GET /api/v1/version` — .git is not in the build context, so the caller
 # passes it (`docker build --build-arg GIT_SHA=$(git rev-parse HEAD) .`) and
@@ -111,8 +116,10 @@ RUN mkdir -p crates/doubleentry/src crates/core/src crates/verify/src \
     && echo "" > crates/server/src/lib.rs \
     && echo 'fn main() {}' > crates/server/src/main.rs \
     && cargo build --release --workspace \
-    && rm -rf target
+    && cargo clean --release -p doubleentry -p oxsum-core -p oxsum-verify \
+        -p oxsum-server -p oxsum-web -p oxsum-integrations -p oxsum-testkit
 
+# Remove only the workspace stubs above; preserve compiled third-party dependencies.
 # Real sources. Only this layer and below rebuild when .rs files change.
 COPY . .
 # The built React app lands over the committed placeholder so rust-embed

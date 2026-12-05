@@ -11,7 +11,7 @@ type SetupResult = components["schemas"]["BusinessSetupResult"];
 type SetupRequest = components["schemas"]["BusinessSetupRequest"];
 type RegistrationRequest = components["schemas"]["BusinessSetupRegistrationRequest"];
 
-/** The deployment invitation stays in component memory, never in a URL or storage. */
+/** Consume the private invitation fragment and retain its token only in component memory. */
 export function Setup() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();

@@ -5786,7 +5786,11 @@ component memory and immediately removes it without persisting it.
 
 Agentgateway standard builds fetch the pinned, checksum-verified release binary;
 a named build context remains available for offline builds. Both paths verify
-the runtime executable. The quickstart has three persistent containers and two
+the runtime executable. The source-image dependency layer removes only workspace
+stubs, preserving compiled third-party dependencies for the actual source build.
+Quickstart selects two build jobs and disables LTO after the default release
+link exhausted an 8 GiB builder; ordinary release builds retain their defaults.
+The quickstart has three persistent containers and two
 one-shot initialization services. A source build does not promise a two-minute
 cold compile or replace exact-artifact release promotion. Host egress filtering
 is an explicit operator step because Compose networks alone do not prevent
