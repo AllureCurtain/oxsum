@@ -27,7 +27,7 @@ Technical operators can collect a [sanitized deployment report](operator-diagnos
 
 ## Accept initial business ownership
 
-The deployer gives the intended owner a short-lived setup token. Open `/app/setup`, enter the token and business name, and explicitly accept ownership. New users register with the invited email and a password; existing users sign in first, including their normal second factor, and accept as the displayed identity. The token is kept only in the current page, so paste it again after leaving or refreshing.
+The deployer gives the intended owner a short-lived setup token. Open `/app/setup`, enter the token and business name, and explicitly accept ownership. New users register with the invited email and a password; existing users sign in first, including their normal second factor, and accept as the displayed identity. A deployment setup link prefills the token from its URL fragment and immediately removes that fragment. The token is kept only in the current page, so reopen the private link or paste it again after leaving or refreshing. CLI invitations expire after 15 minutes; administrator API invitations expire after 30 minutes.
 
 On success, sign in and open business setup. Customer registration stays invitation-only. If a response was lost, reopen setup while signed in to check your business access. An invalid, expired or wrong-email token grants nothing; ask the deployer for a new token only when setup is still incomplete. A personal customer consumption key returned during registration is separate from business authority.
 

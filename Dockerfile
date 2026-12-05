@@ -29,16 +29,23 @@ RUN npm run codegen && npm run build
 # The CLI is the prebuilt release binary whose version must equal the
 # wasm-bindgen crate's (Cargo.lock) — the generated module embeds a schema
 # version the CLI validates.
-FROM rust:bookworm AS wasm
+FROM --platform=$BUILDPLATFORM rust:bookworm AS wasm
 
 ARG WASM_BINDGEN_VERSION=0.2.129
 # The CLI is a toolchain-independent binary, so its download keeps a layer of
 # its own: a manifest or source edit never re-fetches it.
-RUN curl -fsSL \
-        "https://github.com/rustwasm/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
-        | tar -xz --strip-components=1 \
-            -C /usr/local/bin \
-            "wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl/wasm-bindgen"
+ARG BUILDARCH
+RUN case "$BUILDARCH" in \
+      amd64) triple=x86_64-unknown-linux-musl ;; \
+      arm64) triple=aarch64-unknown-linux-musl ;; \
+      *) echo "Unsupported WASM build architecture: $BUILDARCH" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL \
+        "https://github.com/rustwasm/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/wasm-bindgen-${WASM_BINDGEN_VERSION}-${triple}.tar.gz" \
+        -o /tmp/wasm-bindgen.tar.gz \
+    && tar -xzf /tmp/wasm-bindgen.tar.gz --strip-components=1 \
+        -C /usr/local/bin "wasm-bindgen-${WASM_BINDGEN_VERSION}-${triple}/wasm-bindgen" \
+    && rm /tmp/wasm-bindgen.tar.gz
 
 WORKDIR /app
 # .cargo/config.toml is deliberately not copied: it pins mold for Linux

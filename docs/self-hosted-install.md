@@ -169,7 +169,7 @@ The `token` is the invitation; it expires and it is shown once.
 
 ### 5.2 Accept ownership in the browser
 
-Open `http://127.0.0.1:3000/app/setup`. Supply the setup token privately to the intended owner; do not put it in a link, screenshot or log. The token is email-bound, expires after 30 minutes and can initialize the business only once.
+Open `http://127.0.0.1:3000/app/setup`. Supply the setup token privately to the intended owner. The CLI may supply a private fragment link as documented below; never publish it or include it in a screenshot. The token is email-bound, expires after 30 minutes and can initialize the business only once.
 
 A new owner enters the business name, invited email and a password of at least 12 characters, then explicitly accepts ownership. An existing user chooses **Already have an account? Sign in first**, completes the normal password/TOTP flow, and returns to setup to paste the token and accept as the displayed identity. Public signup never selects an owner.
 
@@ -249,3 +249,116 @@ executed. See [backup/restore](operator-backup-restore.md) for local-URL mode an
 the strict manifest contract. The dump contains live
 secrets — encrypt at rest. `scripts/restore.sh` and
 `docs/self-hosted-upgrade.md` cover the restore half.
+
+## Source-build quickstart and initial owner link
+
+From a fresh checkout, run:
+
+```bash
+scripts/quickstart.sh --owner-email owner@example.com --public-url https://wallet.example.com
+```
+
+Docker Compose and Python 3 are required. The script creates `deploy/.env` with
+mode 0600 using operating-system randomness, runs
+`deploy/docker-compose.quickstart.yml`, waits for readiness, and prints the
+email-bound owner invitation. An existing private env file is reused without
+rotating secrets. Omit `--public-url` for local `http://localhost:3000` use.
+A cold source build downloads and compiles dependencies and may take much longer
+than two minutes; cached images remove that build cost. This profile builds local
+source and is not a release promotion or exact-image certification.
+
+There are three persistent containers (PostgreSQL 17, oxsum, Agentgateway) and
+two one-shot containers (migration/provisioning and the gateway binary/config
+initializer). PostgreSQL has no host port and uses an internal network. oxsum
+and Agentgateway share a network namespace so the financial processor, inner
+LLM listener and metrics stay on loopback. Only 3000 and 18080 publish on host
+loopback by default. Never expose 18081, 18095 or 18096.
+
+The migrator runs `--migrate-only --provision-runtime-role` with the database
+owner. It creates or refreshes `OXSUM_RUNTIME_DB_USER` (default `oxsum_runtime`)
+using `OXSUM_RUNTIME_DB_PASSWORD`, then applies exactly the grants in
+`scripts/accounting-runtime-role.sql`. Privileged existing roles, ownership,
+memberships and ambient CREATE access are refused. Serving prefers
+`OXSUM_RUNTIME_DATABASE_URL`; the Compose service clears the owner and runtime
+provisioning passwords. Role provisioning is never accepted as a serving flag.
+
+`OXSUM_OWNER_EMAIL` supplies deployment intent. With `OXSUM_AUTO_SETUP_LINK=true`
+(the default), the first serving boot prints one invitation if the business is
+uninitialized and has never had a setup invitation. Restarting or letting it
+expire does not create another secret. To issue a fresh invitation explicitly:
+
+```bash
+docker compose --env-file deploy/.env -f deploy/docker-compose.quickstart.yml exec oxsum setup-link --email owner@example.com
+```
+
+CLI invitations expire in 15 minutes and can be accepted once. The token is in
+`/app/setup#token=…`; the browser loads it into memory and removes the fragment
+from the address bar. Fragments are not sent in HTTP requests or Referer headers.
+The deployment's console/container logs contain the initial invitation and must
+remain private. Disable automatic printing with `OXSUM_AUTO_SETUP_LINK=false`
+when operator log readers must not see it, then invoke the CLI privately.
+The administrator setup-token HTTP API retains its existing 30-minute lifetime.
+Neither path grants ownership to the first public registrant.
+
+Copy `deploy/Caddyfile.example` into your host Caddy configuration and replace
+the hostname. Caddy obtains TLS certificates and routes `/v1/*` and `/v1beta/*`
+to Agentgateway; all other paths go to oxsum. Set `OXSUM_PUBLIC_URL` to the HTTPS
+origin and `OXSUM_SESSION_COOKIE_SECURE=true` before serving public traffic.
+
+Standard Agentgateway builds fetch and SHA-256 verify the pinned v1.8.0 raw
+release executable for amd64 or arm64. An offline build can override the download
+stage with the directory produced by `scripts/agentgateway.py install --platform
+linux-arm64` (or `linux-amd64`):
+
+```bash
+docker buildx build --load -t oxsum-agentgateway:v1.8.0 -f deploy/Dockerfile.agentgateway \
+  --build-context agentgateway-binaries=/absolute/verified/tools .
+```
+
+The offline executable is checksum-verified again inside the runtime stage. Base
+images and package layers must also be cached for a fully air-gapped build.
+
+### Required outbound network policy
+
+An internal database network does not filter the egress bridge. Before allowing
+untrusted catalog URLs, enforce outbound destination policy on the **Docker
+host** (inside the Linux VM when using Docker Desktop/Kiri), or an equivalent
+cloud/container firewall. Block IPv4 private ranges `10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`, link-local `169.254.0.0/16`, loopback
+`127.0.0.0/8`, and carrier-grade NAT `100.64.0.0/10` from `oxsum_egress`.
+This includes cloud metadata services such as `169.254.169.254`. Keep public
+DNS and HTTPS provider/payment traffic available. If IPv6 egress is enabled,
+apply equivalent `ip6tables`/nftables rules for `fc00::/7`, `fe80::/10` and `::1/128`
+and your provider's metadata destinations; IPv4 rules alone do not cover IPv6.
+
+For a standard Linux Docker bridge, derive the actual bridge interface with
+`docker network inspect oxsum-quickstart_oxsum_egress` (the default is `br-` plus
+the first 12 characters of its network ID). Add a dedicated, persistent
+`DOCKER-USER` chain jump scoped to `-i <egress-bridge>`; accept
+`ESTABLISHED,RELATED` replies first, then reject those destination ranges.
+For example, after substituting the observed bridge interface:
+
+```bash
+# Run on the Linux Docker host; integrate these rules into its persistent policy.
+OXSUM_EGRESS_BRIDGE=br-REPLACE_WITH_NETWORK_ID_PREFIX
+sudo iptables -N OXSUM_EGRESS
+sudo iptables -A OXSUM_EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+for cidr in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 127.0.0.0/8 100.64.0.0/10; do
+  sudo iptables -A OXSUM_EGRESS -d "$cidr" -j REJECT
+done
+sudo iptables -A OXSUM_EGRESS -j RETURN
+sudo iptables -I DOCKER-USER 1 -i "$OXSUM_EGRESS_BRIDGE" -j OXSUM_EGRESS
+sudo iptables -I INPUT 1 -i "$OXSUM_EGRESS_BRIDGE" -j OXSUM_EGRESS
+```
+
+The named chain must be new; on subsequent runs update the existing policy
+instead of adding duplicate jumps. These rules cover both forwarded destinations
+and host services reached through that bridge. Do not replace the host's firewall
+or flush Docker's rules. The explicit PostgreSQL connection on `oxsum_internal`
+is separate; restrict that bridge to the required PostgreSQL port if other
+containers share it. Agentgateway and oxsum intentionally share loopback, so
+network policy supplements their authenticated private financial hook.
+
+Verify policy from an attached test container: public HTTPS succeeds while a
+private-address HTTP listener and the metadata address fail. Repeat after Docker
+or firewall restarts. Compose does not silently install host firewall rules.

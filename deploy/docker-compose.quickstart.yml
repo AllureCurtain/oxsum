@@ -1,0 +1,115 @@
+# Local source build. Production promotion still uses an exact verified image.
+name: oxsum-quickstart
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    shm_size: 1gb
+    command: [postgres, -c, max_locks_per_transaction=1024]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/quickstart.sh}
+      POSTGRES_DB: ${POSTGRES_DB:-oxsum}
+    networks: [oxsum_internal]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-oxsum}']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  oxsum-migrate:
+    image: oxsum-quickstart:local
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: [--migrate-only, --provision-runtime-role]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-oxsum}
+      OXSUM_RUNTIME_DB_USER: ${OXSUM_RUNTIME_DB_USER:-oxsum_runtime}
+      OXSUM_RUNTIME_DB_PASSWORD: ${OXSUM_RUNTIME_DB_PASSWORD:?run scripts/quickstart.sh}
+    networks: [oxsum_internal]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  agentgateway-init:
+    image: oxsum-agentgateway:v1.8.0
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.agentgateway
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        cp /usr/local/bin/agentgateway /tools/agentgateway
+        chmod 0755 /tools/agentgateway
+        chmod 0700 /config
+    volumes: [gateway-tools:/tools, gateway-config:/config]
+    network_mode: none
+    restart: 'no'
+
+  oxsum:
+    image: oxsum-quickstart:local
+    env_file: [.env]
+    environment:
+      DATABASE_URL: ${OXSUM_RUNTIME_DATABASE_URL:?run scripts/quickstart.sh}
+      OXSUM_RUNTIME_DATABASE_URL: ${OXSUM_RUNTIME_DATABASE_URL:?run scripts/quickstart.sh}
+      POSTGRES_PASSWORD: ''
+      OXSUM_RUNTIME_DB_PASSWORD: ''
+      OXSUM_ADDR: 0.0.0.0:3000
+      OXSUM_GATEWAY_CONFIG_FILE: /var/lib/oxsum/gateway/config.json
+      OXSUM_GATEWAY_CONFIG_BIN: /opt/agentgateway/agentgateway
+      OXSUM_GATEWAY_CONFIG_LISTENER: 0.0.0.0:18080
+      OXSUM_GATEWAY_CONFIG_INTERNAL_ADDR: 127.0.0.1:18081
+      OXSUM_GATEWAY_STATS_ADDR: 127.0.0.1:18096
+      OXSUM_GATEWAY_CONFIG_PROCESSOR_ADDR: 127.0.0.1:18095
+      OXSUM_GATEWAY_CONFIG_PROCESSOR_TOKEN: ${OXSUM_GATEWAY_CONFIG_PROCESSOR_TOKEN:?run scripts/quickstart.sh}
+    networks: [oxsum_internal, oxsum_egress]
+    ports:
+      - '${OXSUM_BIND:-127.0.0.1}:${OXSUM_PORT:-3000}:3000'
+      - '${OXSUM_GATEWAY_HOST_BIND:-127.0.0.1}:18080:18080'
+    volumes: [gateway-tools:/opt/agentgateway:ro, gateway-config:/var/lib/oxsum/gateway]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      oxsum-migrate:
+        condition: service_completed_successfully
+      agentgateway-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, curl, -fsS, -o, /dev/null, 'http://127.0.0.1:3000/readyz']
+      interval: 3s
+      timeout: 3s
+      retries: 40
+      start_period: 15s
+    stop_grace_period: 25s
+    restart: unless-stopped
+
+  agentgateway:
+    image: oxsum-agentgateway:v1.8.0
+    network_mode: service:oxsum
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        until test -s /config/config.json; do sleep 1; done
+        /usr/local/bin/agentgateway --validate-only -f /config/config.json
+        exec /usr/local/bin/agentgateway -f /config/config.json
+    volumes: [gateway-config:/config:ro]
+    depends_on:
+      oxsum:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    stop_grace_period: 25s
+
+networks:
+  oxsum_internal:
+    internal: true
+  oxsum_egress:
+    driver: bridge
+volumes:
+  pgdata:
+  gateway-tools:
+  gateway-config:

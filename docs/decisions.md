@@ -5772,3 +5772,26 @@ account roles on both SOL and SPL transfers, off-curve Squads v4 vault PDA assoc
 token account derivation (`#1180`), and cluster-mismatch / non-mainnet unconfigured
 RPC refusals (`#1181`) while eliminating legacy `Buffer` globals and trimming the lazy
 `SolanaWalletPay` bundle to ~70 kB.
+
+## 2026-12-05 — Explicit deployment bootstrap with restricted runtime access (#1313)
+
+Quickstart uses a separate one-shot migrator to provision a restricted login.
+The CLI executes the existing reviewed runtime ACL script, including its
+ownership/membership/ambient-privilege refusals, inside the role transaction.
+Serving only checks schema readiness and performs DML. Automatic owner setup
+requires an explicit deployment email, serializes on the singleton Business,
+and never reissues after an invitation exists. CLI tokens use 15 minutes;
+existing HTTP automation retains 30 minutes. Setup reads a URL fragment into
+component memory and immediately removes it without persisting it.
+
+Agentgateway standard builds fetch the pinned, checksum-verified release binary;
+a named build context remains available for offline builds. Both paths verify
+the runtime executable. The quickstart has three persistent containers and two
+one-shot initialization services. A source build does not promise a two-minute
+cold compile or replace exact-artifact release promotion. Host egress filtering
+is an explicit operator step because Compose networks alone do not prevent
+provider destinations from reaching private or cloud-metadata addresses.
+
+A public origin alone no longer enables SMTP validation; setting either SMTP
+URL or sender still requires the entire mailer configuration. This lets an
+invite-only installation issue owner setup links without configuring email.

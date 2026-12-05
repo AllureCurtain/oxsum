@@ -34,7 +34,10 @@ database, credentials, experiment records and binaries separate.
 
 The Compose profile uses `POSTGRES_*` for its privileged migrator and requires
 `OXSUM_RUNTIME_DATABASE_URL` for serving. Provision the runtime role and grants
-between migration and first serving start. Compose clears the migration password
+between migration and first serving start. The quickstart profile automates this
+with `oxsum --migrate-only --provision-runtime-role`, `OXSUM_RUNTIME_DB_USER` and
+`OXSUM_RUNTIME_DB_PASSWORD`; it executes the same grant policy and refuses
+privileged existing roles. Compose clears the migration password
 from the serving container's inherited environment. No `latest` image fallback
 or candidate promotion is introduced.
 
