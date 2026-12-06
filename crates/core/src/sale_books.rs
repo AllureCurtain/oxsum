@@ -2,8 +2,14 @@
 //!
 //! The book is the commercial price group. Request groups remain channel authority.
 //! Gateway/proof adoption is separate; these APIs never change existing channel prices.
+mod bulk;
 mod store;
 mod types;
+pub use bulk::{
+    SaleBookSyncOptions, SaleBulkDerivePreviewRow, SaleBulkDeriveRequest, SaleBulkDeriveResult,
+    SaleBulkDeriveSource,
+};
+pub(crate) use bulk::{sync_model_to_default_book_in, upstream_from_price};
 pub(crate) use store::read_effective_in;
 pub use types::*;
 

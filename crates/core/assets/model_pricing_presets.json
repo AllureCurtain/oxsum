@@ -1,0 +1,483 @@
+[
+  {
+    "provider": "openai",
+    "model": "gpt-4o",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "vision", "cache"],
+    "price": {
+      "inputPricePerMillion": 2500000,
+      "outputPricePerMillion": 10000000,
+      "maxOutputTokens": 16384,
+      "cacheReadPricePerMillion": 1250000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 128000,
+        "imageInput": true
+      }
+    },
+    "sourceUrl": "https://openai.com/api/pricing/",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "openai",
+    "model": "gpt-4o-mini",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "vision", "cache"],
+    "price": {
+      "inputPricePerMillion": 150000,
+      "outputPricePerMillion": 600000,
+      "maxOutputTokens": 16384,
+      "cacheReadPricePerMillion": 75000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 128000,
+        "imageInput": true
+      }
+    },
+    "sourceUrl": "https://openai.com/api/pricing/",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "openai",
+    "model": "gpt-4.1",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "vision", "cache"],
+    "price": {
+      "inputPricePerMillion": 2000000,
+      "outputPricePerMillion": 8000000,
+      "maxOutputTokens": 32768,
+      "cacheReadPricePerMillion": 500000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 1047576,
+        "imageInput": true
+      }
+    },
+    "sourceUrl": "https://openai.com/api/pricing/",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "openai",
+    "model": "gpt-4.1-mini",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "vision", "cache"],
+    "price": {
+      "inputPricePerMillion": 400000,
+      "outputPricePerMillion": 1600000,
+      "maxOutputTokens": 32768,
+      "cacheReadPricePerMillion": 100000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 1047576,
+        "imageInput": true
+      }
+    },
+    "sourceUrl": "https://openai.com/api/pricing/",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "openai",
+    "model": "gpt-4.1-nano",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "vision", "cache"],
+    "price": {
+      "inputPricePerMillion": 100000,
+      "outputPricePerMillion": 400000,
+      "maxOutputTokens": 32768,
+      "cacheReadPricePerMillion": 25000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 1047576,
+        "imageInput": true
+      }
+    },
+    "sourceUrl": "https://openai.com/api/pricing/",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "openai",
+    "model": "o3",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "reasoning", "vision", "cache"],
+    "price": {
+      "inputPricePerMillion": 2000000,
+      "outputPricePerMillion": 8000000,
+      "maxOutputTokens": 100000,
+      "cacheReadPricePerMillion": 500000,
+      "reasoningPricePerMillion": 8000000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 200000,
+        "imageInput": true
+      }
+    },
+    "sourceUrl": "https://openai.com/api/pricing/",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "openai",
+    "model": "o4-mini",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "reasoning", "vision", "cache"],
+    "price": {
+      "inputPricePerMillion": 1100000,
+      "outputPricePerMillion": 4400000,
+      "maxOutputTokens": 100000,
+      "cacheReadPricePerMillion": 275000,
+      "reasoningPricePerMillion": 4400000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 200000,
+        "imageInput": true
+      }
+    },
+    "sourceUrl": "https://openai.com/api/pricing/",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "openai",
+    "model": "text-embedding-3-small",
+    "billingMode": "embeddings",
+    "modalities": ["embeddings"],
+    "price": {
+      "inputPricePerMillion": 20000,
+      "outputPricePerMillion": 0,
+      "maxOutputTokens": 0,
+      "mode": "embeddings"
+    },
+    "sourceUrl": "https://openai.com/api/pricing/",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "openai",
+    "model": "text-embedding-3-large",
+    "billingMode": "embeddings",
+    "modalities": ["embeddings"],
+    "price": {
+      "inputPricePerMillion": 130000,
+      "outputPricePerMillion": 0,
+      "maxOutputTokens": 0,
+      "mode": "embeddings"
+    },
+    "sourceUrl": "https://openai.com/api/pricing/",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "openai",
+    "model": "gpt-image-1",
+    "billingMode": "chat",
+    "modalities": ["image"],
+    "price": {
+      "inputPricePerMillion": 5000000,
+      "outputPricePerMillion": 40000000,
+      "maxOutputTokens": 16384,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 32000,
+        "imageInput": true,
+        "imageOutput": true
+      }
+    },
+    "sourceUrl": "https://openai.com/api/pricing/",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "openai",
+    "model": "tts-1",
+    "billingMode": "chat",
+    "modalities": ["audio"],
+    "price": {
+      "inputPricePerMillion": 15000000,
+      "outputPricePerMillion": 0,
+      "maxOutputTokens": 4096,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 4096,
+        "audioOutput": true
+      }
+    },
+    "sourceUrl": "https://openai.com/api/pricing/",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "openai",
+    "model": "whisper-1",
+    "billingMode": "chat",
+    "modalities": ["audio"],
+    "price": {
+      "inputPricePerMillion": 6000000,
+      "outputPricePerMillion": 0,
+      "maxOutputTokens": 4096,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 32000,
+        "audioInput": true
+      }
+    },
+    "sourceUrl": "https://openai.com/api/pricing/",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "anthropic",
+    "model": "claude-sonnet-4-5",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "vision", "cache", "reasoning"],
+    "price": {
+      "inputPricePerMillion": 3000000,
+      "outputPricePerMillion": 15000000,
+      "maxOutputTokens": 64000,
+      "cacheReadPricePerMillion": 300000,
+      "cacheWrite5mPricePerMillion": 3750000,
+      "cacheWrite1hPricePerMillion": 6000000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 200000,
+        "imageInput": true,
+        "documentInput": true
+      }
+    },
+    "sourceUrl": "https://www.anthropic.com/pricing",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "anthropic",
+    "model": "claude-opus-4-5",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "vision", "cache", "reasoning"],
+    "price": {
+      "inputPricePerMillion": 5000000,
+      "outputPricePerMillion": 25000000,
+      "maxOutputTokens": 64000,
+      "cacheReadPricePerMillion": 500000,
+      "cacheWrite5mPricePerMillion": 6250000,
+      "cacheWrite1hPricePerMillion": 10000000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 200000,
+        "imageInput": true,
+        "documentInput": true
+      }
+    },
+    "sourceUrl": "https://www.anthropic.com/pricing",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "anthropic",
+    "model": "claude-haiku-4-5",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "vision", "cache"],
+    "price": {
+      "inputPricePerMillion": 1000000,
+      "outputPricePerMillion": 5000000,
+      "maxOutputTokens": 64000,
+      "cacheReadPricePerMillion": 100000,
+      "cacheWrite5mPricePerMillion": 1250000,
+      "cacheWrite1hPricePerMillion": 2000000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 200000,
+        "imageInput": true,
+        "documentInput": true
+      }
+    },
+    "sourceUrl": "https://www.anthropic.com/pricing",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "anthropic",
+    "model": "claude-3-7-sonnet-20250219",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "vision", "cache", "reasoning"],
+    "price": {
+      "inputPricePerMillion": 3000000,
+      "outputPricePerMillion": 15000000,
+      "maxOutputTokens": 64000,
+      "cacheReadPricePerMillion": 300000,
+      "cacheWrite5mPricePerMillion": 3750000,
+      "cacheWrite1hPricePerMillion": 6000000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 200000,
+        "imageInput": true,
+        "documentInput": true
+      }
+    },
+    "sourceUrl": "https://www.anthropic.com/pricing",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "anthropic",
+    "model": "claude-3-5-haiku-20241022",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "cache"],
+    "price": {
+      "inputPricePerMillion": 800000,
+      "outputPricePerMillion": 4000000,
+      "maxOutputTokens": 8192,
+      "cacheReadPricePerMillion": 80000,
+      "cacheWrite5mPricePerMillion": 1000000,
+      "cacheWrite1hPricePerMillion": 1600000,
+      "mode": "chat"
+    },
+    "sourceUrl": "https://www.anthropic.com/pricing",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "gemini",
+    "model": "gemini-2.5-pro",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "vision", "audio", "cache", "reasoning"],
+    "price": {
+      "inputPricePerMillion": 1250000,
+      "outputPricePerMillion": 10000000,
+      "maxOutputTokens": 65536,
+      "cacheReadPricePerMillion": 312500,
+      "reasoningPricePerMillion": 10000000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 1048576,
+        "imageInput": true,
+        "audioInput": true,
+        "documentInput": true
+      }
+    },
+    "sourceUrl": "https://ai.google.dev/gemini-api/docs/pricing",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "gemini",
+    "model": "gemini-2.5-flash",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "vision", "audio", "cache", "reasoning"],
+    "price": {
+      "inputPricePerMillion": 150000,
+      "outputPricePerMillion": 600000,
+      "maxOutputTokens": 65536,
+      "cacheReadPricePerMillion": 37500,
+      "reasoningPricePerMillion": 3500000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 1048576,
+        "imageInput": true,
+        "audioInput": true,
+        "documentInput": true
+      }
+    },
+    "sourceUrl": "https://ai.google.dev/gemini-api/docs/pricing",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "gemini",
+    "model": "gemini-2.0-flash",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "vision", "audio", "cache"],
+    "price": {
+      "inputPricePerMillion": 100000,
+      "outputPricePerMillion": 400000,
+      "maxOutputTokens": 8192,
+      "cacheReadPricePerMillion": 25000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 1048576,
+        "imageInput": true,
+        "audioInput": true,
+        "documentInput": true
+      }
+    },
+    "sourceUrl": "https://ai.google.dev/gemini-api/docs/pricing",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "deepseek",
+    "model": "deepseek-chat",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "cache"],
+    "price": {
+      "inputPricePerMillion": 270000,
+      "outputPricePerMillion": 1100000,
+      "maxOutputTokens": 8192,
+      "cacheReadPricePerMillion": 70000,
+      "mode": "chat"
+    },
+    "sourceUrl": "https://api-docs.deepseek.com/quick_start/pricing",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "deepseek",
+    "model": "deepseek-reasoner",
+    "billingMode": "chat",
+    "modalities": ["text", "reasoning", "cache"],
+    "price": {
+      "inputPricePerMillion": 550000,
+      "outputPricePerMillion": 2190000,
+      "maxOutputTokens": 65536,
+      "cacheReadPricePerMillion": 140000,
+      "reasoningPricePerMillion": 2190000,
+      "mode": "chat"
+    },
+    "sourceUrl": "https://api-docs.deepseek.com/quick_start/pricing",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "bedrock",
+    "model": "anthropic.claude-sonnet-4-5-20250929-v1:0",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "vision", "cache"],
+    "price": {
+      "inputPricePerMillion": 3000000,
+      "outputPricePerMillion": 15000000,
+      "maxOutputTokens": 64000,
+      "cacheReadPricePerMillion": 300000,
+      "cacheWrite5mPricePerMillion": 3750000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 200000,
+        "imageInput": true,
+        "documentInput": true
+      }
+    },
+    "sourceUrl": "https://aws.amazon.com/bedrock/pricing/",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "vertex",
+    "model": "publishers/google/models/gemini-2.5-pro",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "vision", "audio", "cache", "reasoning"],
+    "price": {
+      "inputPricePerMillion": 1250000,
+      "outputPricePerMillion": 10000000,
+      "maxOutputTokens": 65536,
+      "cacheReadPricePerMillion": 312500,
+      "reasoningPricePerMillion": 10000000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 1048576,
+        "imageInput": true,
+        "audioInput": true,
+        "documentInput": true
+      }
+    },
+    "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+    "updatedAt": "2026-12-01"
+  },
+  {
+    "provider": "azure",
+    "model": "azure/gpt-4o",
+    "billingMode": "chat",
+    "modalities": ["text", "tools", "vision", "cache"],
+    "price": {
+      "inputPricePerMillion": 2500000,
+      "outputPricePerMillion": 10000000,
+      "maxOutputTokens": 16384,
+      "cacheReadPricePerMillion": 1250000,
+      "mode": "chat",
+      "media": {
+        "inputContextTokens": 128000,
+        "imageInput": true
+      }
+    },
+    "sourceUrl": "https://azure.microsoft.com/en-us/pricing/details/cognitive-services/openai-service/",
+    "updatedAt": "2026-12-01"
+  }
+]

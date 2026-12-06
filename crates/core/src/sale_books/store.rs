@@ -38,7 +38,7 @@ fn schedule(row: &PgRow) -> Result<SaleSchedule, WalletError> {
         created_at: row.try_get("created_at")?,
     })
 }
-async fn owned_book(
+pub(super) async fn owned_book(
     tx: &mut crate::FinancialOp,
     business: Uuid,
     id: Uuid,
@@ -125,7 +125,7 @@ async fn end(
     .await?;
     Ok(())
 }
-async fn add_schedule(
+pub(super) async fn add_schedule(
     tx: &mut crate::FinancialOp,
     business: Uuid,
     next: SaleSchedule,
@@ -182,7 +182,7 @@ async fn add_schedule(
     sqlx::query("INSERT INTO oxsum.sale_schedules (business_id,schedule_id,kind,organization_id,model,book_id,version,terms,effective_from,scheduled_until) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)").bind(business).bind(next.id).bind(next.kind).bind(next.organization_id).bind(next.model).bind(next.book_id).bind(next.version).bind(next.terms.map(|t|json!(t))).bind(next.effective_from).bind(next.scheduled_until).execute(tx.connection()).await?;
     Ok(next.id)
 }
-fn new_schedule(
+pub(super) fn new_schedule(
     kind: &str,
     start: Option<OffsetDateTime>,
     until: Option<OffsetDateTime>,
