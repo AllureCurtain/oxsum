@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Trans, useTranslation } from "react-i18next";
+import { Check, CreditCard, Coins, ShieldCheck, Ticket } from "lucide-react";
 import {
   ApiError,
   useAirwallexTopup,
@@ -16,6 +17,12 @@ import {
   type SolanaExceptionDeposit,
   type SolanaIntent,
 } from "../api/hooks";
+import { useCreateOrder } from "../api/hooks/orders";
+import { useCollectionTerms } from "../api/hooks/collection";
+import { useCheckoutChoice } from "../components/checkout-choice";
+import { EvmDirectPay } from "../components/EvmDirectPay";
+import { Badge } from "../components/ui";
+import { cn } from "../lib/utils";
 import { isSolanaAddress } from "../lib/solana";
 import { Button } from "../components/ui";
 import { TextInput } from "../components/ui";
@@ -847,12 +854,224 @@ function HyperswitchReturn({ baseline }: { baseline: number | null }) {
   return <Banner tone="info">{t("topup.paymentWaiting")}</Banner>;
 }
 
+const UNIFIED_PRESETS = ["10", "25", "50", "100"] as const;
+
+function estimateCreditsMinor(fiatMinor: number, ratePerCredit: string | undefined): number | null {
+  if (!ratePerCredit || !/^\d+(?:\.\d{1,8})?$/.test(ratePerCredit)) return null;
+  const [w, f = ""] = ratePerCredit.split(".");
+  const denom = 100n * BigInt(w + f);
+  if (denom === 0n) return null;
+  const num = BigInt(fiatMinor) * 1_000_000n * 10n ** BigInt(f.length);
+  const est = num / denom;
+  return est <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(est) : null;
+}
+
+function railMetaKey(rail: string): string {
+  switch (rail) {
+    case "creem":
+      return "creem";
+    case "dodo":
+      return "dodo";
+    case "epay":
+      return "epay";
+    case "stripe":
+      return "stripe";
+    case "nowpayments":
+      return "nowpayments";
+    case "airwallex":
+      return "airwallex";
+    case "hyperswitch":
+      return "hyperswitch";
+    default:
+      return "other";
+  }
+}
+
+function UnifiedCheckoutRail() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const checkout = useCheckoutChoice();
+  const terms = useCollectionTerms();
+  const create = useCreateOrder();
+  const display = useDisplay();
+
+  const [amount, setAmount] = useState("25");
+  const [validation, setValidation] = useState<string | null>(null);
+  const intentRef = useRef<{ payload: string; key: string } | null>(null);
+
+  const currency = terms.data?.currency?.code ?? "USD";
+  const minor = decimalMinor(amount, 2);
+  const estCredits = minor != null ? estimateCreditsMinor(minor, terms.data?.currency?.ratePerCredit) : null;
+  const availableRoutes = (checkout.query.data ?? []).filter((r) => r.available);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    setValidation(null);
+    if (!terms.data?.ready) {
+      setValidation(t("orders.collectionNotConfigured"));
+      return;
+    }
+    if (minor == null || minor <= 0) {
+      setValidation(t("topup.unified.invalidAmount"));
+      return;
+    }
+    if (!checkout.choice) {
+      setValidation(t("topup.unified.selectMethod"));
+      return;
+    }
+    const body = {
+      ...checkout.choice,
+      purpose: "walletTopup" as const,
+      displayAmountMinor: minor,
+      displayCurrency: currency,
+      expectedCollectionRevision: terms.data.revision,
+    };
+    const serialized = JSON.stringify(body);
+    if (intentRef.current?.payload !== serialized) {
+      intentRef.current = { payload: serialized, key: crypto.randomUUID() };
+    }
+    create.mutate(
+      { ...body, idempotencyKey: intentRef.current.key },
+      {
+        onSuccess: (result) => {
+          intentRef.current = null;
+          if (result.checkoutUrl && !result.clientSecret) {
+            window.location.assign(result.checkoutUrl);
+          } else {
+            navigate(`/orders/${result.order.orderId}`);
+          }
+        },
+      },
+    );
+  }
+
+  return (
+    <form className="flex flex-col gap-5" onSubmit={submit}>
+      <p className="text-sm text-muted">{t("topup.unified.intro")}</p>
+
+      {/* Preset amount chips + custom input */}
+      <div className="flex flex-col gap-2">
+        <span className="text-xs font-medium text-muted">
+          {t("topup.unified.amountLabel", { currency })}
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {UNIFIED_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => {
+                intentRef.current = null;
+                setAmount(preset);
+              }}
+              className={cn(
+                "tnum min-h-9 rounded-lg border px-3.5 py-1.5 text-xs font-medium transition-colors",
+                amount === preset
+                  ? "border-primary bg-primary-soft text-primary"
+                  : "border-line bg-surface text-muted hover:text-ink",
+              )}
+            >
+              {preset} {currency}
+            </button>
+          ))}
+        </div>
+        <TextInput
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => {
+            intentRef.current = null;
+            setAmount(e.target.value);
+          }}
+          trailingSlot={<span className="text-xs font-medium text-muted">{currency}</span>}
+          required
+        />
+        {estCredits != null ? (
+          <p className="text-xs text-muted">
+            {t("topup.unified.creditPreview")}:{" "}
+            <Cr minor={estCredits} currency={display} />
+          </p>
+        ) : null}
+      </div>
+
+      {/* Payment method cards */}
+      <div className="flex flex-col gap-2">
+        <span className="text-xs font-medium text-muted">{t("topup.unified.methodsLabel")}</span>
+        {checkout.query.isLoading ? (
+          <p className="text-xs text-muted">{t("common.loading")}</p>
+        ) : availableRoutes.length === 0 ? (
+          <Banner tone="info">{t("topup.unified.noHostedMethods")}</Banner>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {availableRoutes.map((route) => {
+              const id = checkout.identity(route);
+              const selected =
+                checkout.selected != null && checkout.identity(checkout.selected) === id;
+              const key = railMetaKey(route.rail);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => {
+                    intentRef.current = null;
+                    checkout.setSelected(route);
+                  }}
+                  className={cn(
+                    "flex items-start justify-between gap-3 rounded-xl border p-3.5 text-left transition-colors",
+                    selected
+                      ? "border-primary bg-primary-soft/60 ring-1 ring-primary/30"
+                      : "border-line bg-surface hover:bg-canvas/60",
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <CreditCard className="h-4 w-4 text-primary" aria-hidden />
+                      <span className="text-sm font-semibold text-ink">
+                        {t(`topup.unified.railTitles.${key}`)}
+                      </span>
+                      <Badge tone="secondary">
+                        {t(`topup.unified.railTags.${key}`)}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-xs text-muted">
+                      {route.name ?? route.rail} · {t(`biz.merchant.${route.mode ?? "live"}`)}
+                    </p>
+                  </div>
+                  {selected ? (
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {validation ? <Banner tone="error">{validation}</Banner> : null}
+      {create.error instanceof ApiError ? (
+        <Banner tone="error">{create.error.message}</Banner>
+      ) : null}
+
+      <Consequence>{t("topup.unified.consequence")}</Consequence>
+      <div>
+        <Button
+          type="submit"
+          isLoading={create.isPending}
+          disabled={availableRoutes.length === 0 || !terms.data?.ready}
+        >
+          {t("topup.unified.payNow")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 export function Topup() {
   const { t } = useTranslation();
   const balance = useBalance();
   const display = useDisplay();
   const [params, setParams] = useSearchParams();
   const returned = params.get("hyperswitch") === "return";
+  const [cryptoTab, setCryptoTab] = useState<"evm" | "solana">("evm");
   // Snapshot the balance the first time a return is seen: the credit showing
   // above it is what "confirmed" means. A user who already had balance never
   // sees a false success — only a real increase counts.
@@ -917,38 +1136,84 @@ export function Topup() {
         </div>
       ) : null}
       <Banner tone="info">{t("topup.paymentRequired")}</Banner>
-      <Tabs defaultValue="hyperswitch">
-        <TabsList variant="pill">
-          <TabsTrigger value="stripe">{t("topup.stripe")}</TabsTrigger>
-          <TabsTrigger value="airwallex">{t("topup.airwallex")}</TabsTrigger>
-          <TabsTrigger value="hyperswitch">{t("topup.hyperswitch")}</TabsTrigger>
-          <TabsTrigger value="solana">{t("topup.solana")}</TabsTrigger>
-          <TabsTrigger value="redeem">{t("topup.redeemCode")}</TabsTrigger>
+      <Tabs defaultValue={returned ? "legacy" : "checkout"}>
+        <TabsList variant="pill" className="w-full flex-nowrap overflow-x-auto sm:w-fit sm:flex-wrap">
+          <TabsTrigger value="checkout" className="flex-none gap-1.5">
+            <CreditCard className="h-3.5 w-3.5" aria-hidden />
+            {t("topup.unified.tabCheckout")}
+          </TabsTrigger>
+          <TabsTrigger value="crypto" className="flex-none gap-1.5">
+            <Coins className="h-3.5 w-3.5" aria-hidden />
+            {t("topup.unified.tabCrypto")}
+          </TabsTrigger>
+          <TabsTrigger value="redeem" className="flex-none gap-1.5">
+            <Ticket className="h-3.5 w-3.5" aria-hidden />
+            {t("topup.redeemCode")}
+          </TabsTrigger>
+          <TabsTrigger value="legacy" className="flex-none gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
+            {t("topup.unified.tabDirect")}
+          </TabsTrigger>
         </TabsList>
-        <TabsContent value="stripe" className="mt-4">
-          <Card title={t("topup.stripeCheckout")}>
-            <StripeRail />
+
+        <TabsContent value="checkout" className="mt-4">
+          <Card title={t("topup.unified.checkoutTitle")}>
+            <UnifiedCheckoutRail />
           </Card>
         </TabsContent>
-        <TabsContent value="airwallex" className="mt-4">
-          <Card title={t("topup.airwallexPage")}>
-            <AirwallexRail />
+
+        <TabsContent value="crypto" className="mt-4">
+          <Card
+            title={t("topup.unified.cryptoTitle")}
+            actions={
+              <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5">
+                <button
+                  type="button"
+                  aria-pressed={cryptoTab === "evm"}
+                  onClick={() => setCryptoTab("evm")}
+                  className={cn(
+                    "min-h-8 rounded-md px-3 py-1 text-xs font-medium transition-colors",
+                    cryptoTab === "evm" ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink",
+                  )}
+                >
+                  {t("topup.unified.cryptoEvm")}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={cryptoTab === "solana"}
+                  onClick={() => setCryptoTab("solana")}
+                  className={cn(
+                    "min-h-8 rounded-md px-3 py-1 text-xs font-medium transition-colors",
+                    cryptoTab === "solana" ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink",
+                  )}
+                >
+                  {t("topup.solana")}
+                </button>
+              </div>
+            }
+          >
+            {cryptoTab === "evm" ? <EvmDirectPay /> : <SolanaRail />}
           </Card>
         </TabsContent>
-        <TabsContent value="hyperswitch" className="mt-4">
-          <Card title={t("topup.hyperswitchCheckout")}>
-            <HyperswitchRail />
-          </Card>
-        </TabsContent>
-        <TabsContent value="solana" className="mt-4">
-          <Card title={t("topup.solanaCard")}>
-            <SolanaRail />
-          </Card>
-        </TabsContent>
+
         <TabsContent value="redeem" className="mt-4">
           <Card title={t("topup.redeemACode")}>
             <RedeemRail />
           </Card>
+        </TabsContent>
+
+        <TabsContent value="legacy" className="mt-4">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <Card title={t("topup.stripeCheckout")}>
+              <StripeRail />
+            </Card>
+            <Card title={t("topup.airwallexPage")}>
+              <AirwallexRail />
+            </Card>
+            <Card title={t("topup.hyperswitchCheckout")}>
+              <HyperswitchRail />
+            </Card>
+          </div>
         </TabsContent>
       </Tabs>
     </div>

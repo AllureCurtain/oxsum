@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   ChartColumn,
+  Coins,
   FileText,
   Landmark,
   Layers,
@@ -16,6 +17,7 @@ import {
   ScrollText,
   ShieldCheck,
   Tags,
+  Ticket,
   Users,
   Wallet,
   Wrench,
@@ -41,6 +43,8 @@ import { BusinessPayments } from "./business/payments";
 import { BusinessRefunds, BusinessDisputes } from "./business/refunds";
 import { BusinessReceivables, BusinessStatements } from "./business/statements";
 import { BusinessExceptions, BusinessReports } from "./business/reports";
+import { BusinessRedemptions } from "./business/redemptions";
+import { BusinessCryptoOps } from "./business/crypto-ops";
 import { BusinessAudit, BusinessIntegrations, BusinessStaffSection } from "./business/staff";
 
 // ---------------------------------------------------------------------------
@@ -86,6 +90,8 @@ const SECTION_GROUPS: { group: string; items: Section[] }[] = [
       { key: "disputes", labelKey: "disputes", Icon: ShieldCheck, cap: "refundsWrite" },
       { key: "statements", labelKey: "statements", Icon: FileText, cap: "reportsRead" },
       { key: "receivables", labelKey: "receivables", Icon: Receipt, cap: "reportsRead" },
+      { key: "redemptions", labelKey: "redemptions", Icon: Ticket, cap: "reportsRead" },
+      { key: "crypto-ops", labelKey: "cryptoOps", Icon: Coins, cap: "reportsRead" },
     ],
   },
   {
@@ -131,6 +137,10 @@ function SectionBody({ name }: { name: string }) {
       return <BusinessStatements />;
     case "receivables":
       return <BusinessReceivables />;
+    case "redemptions":
+      return <BusinessRedemptions />;
+    case "crypto-ops":
+      return <BusinessCryptoOps />;
     case "reports":
       return <BusinessReports />;
     case "exceptions":
