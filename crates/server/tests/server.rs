@@ -24,6 +24,8 @@ mod account_deletion;
 mod admin;
 #[path = "server/airwallex.rs"]
 mod airwallex;
+#[path = "server/analytics_catalog.rs"]
+mod analytics_catalog;
 #[path = "server/antibot.rs"]
 mod antibot;
 #[path = "server/api.rs"]
