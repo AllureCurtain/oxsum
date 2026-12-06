@@ -1022,6 +1022,41 @@ async fn nowpayments_checkout_ipn_hmac_and_partial_payment_protection() {
         "actually_paid": "12.0",
         "order_id": payment2_id,
     });
+    // Intermediate confirmation and incomplete signed success events cannot
+    // credit the wallet. A later complete `finished` event still settles once.
+    for (field, value, expected_status) in [
+        ("payment_status", json!("confirmed"), StatusCode::OK),
+        ("pay_amount", Value::Null, StatusCode::BAD_REQUEST),
+        ("actually_paid", Value::Null, StatusCode::BAD_REQUEST),
+    ] {
+        let mut premature = full_payload.clone();
+        premature[field] = value;
+        let signature = sign_nowpayments_ipn(ipn_secret, &premature);
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(&webhook_path)
+                    .header("content-type", "application/json")
+                    .header("x-nowpayments-sig", signature)
+                    .body(Body::from(premature.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected_status);
+        run_reconcile(&db).await;
+        let (_, balance) = call_json(
+            &app,
+            "GET",
+            "/api/v1/balance",
+            Value::Null,
+            Some(&customer_cookie),
+        )
+        .await;
+        assert_eq!(balance["data"]["availableMinor"], 0);
+    }
     let full_sig = sign_nowpayments_ipn(ipn_secret, &full_payload);
     for _ in 0..2 {
         let resp = app

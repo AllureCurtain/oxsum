@@ -45,12 +45,12 @@ pub fn canonicalize_json(value: &Value) -> Value {
 
 /// Parses exact decimal string/number JSON value into scaled 12-decimal integer base units (`10^-12`)
 /// without using floating-point arithmetic.
-fn parse_decimal_12(value: &Value) -> Option<i128> {
-    let raw = match value {
-        Value::String(s) => s.trim().to_owned(),
-        Value::Number(n) => n.to_string(),
-        _ => return None,
-    };
+fn parse_decimal_12(value: &serde_json::value::RawValue) -> Option<i128> {
+    let raw = value.get();
+    let raw = raw
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(raw);
     if raw.is_empty() || raw.starts_with('-') || raw.starts_with('+') {
         return None;
     }
@@ -61,6 +61,7 @@ fn parse_decimal_12(value: &Value) -> Option<i128> {
         || whole_str.is_empty()
         || !whole_str.bytes().all(|b| b.is_ascii_digit())
         || !frac_str.bytes().all(|b| b.is_ascii_digit())
+        || frac_str.trim_end_matches('0').len() > 12
     {
         return None;
     }
@@ -74,13 +75,8 @@ fn parse_decimal_12(value: &Value) -> Option<i128> {
 }
 
 /// Parses `price_amount` (in major fiat currency like USD `"12.50"`) into integer cents (`1250`).
-fn parse_decimal_minor_cents(value: &Value) -> Option<i64> {
-    let raw = match value {
-        Value::String(s) => s.trim().to_owned(),
-        Value::Number(n) => n.to_string(),
-        _ => return None,
-    };
-    crate::merchant_events::decimal_minor_text(&raw)
+fn parse_decimal_minor_cents(value: &serde_json::value::RawValue) -> Option<i64> {
+    crate::merchant_events::decimal_minor_text(value.get())
 }
 
 /// Creates a NOWPayments hosted multi-chain invoice (`POST /v1/invoice`).
@@ -216,11 +212,24 @@ pub(crate) fn normalize_ipn(
     };
 
     let order_uuid = text(&value["order_id"]).and_then(|s| Uuid::parse_str(s.trim()).ok());
-    let amount_minor = parse_decimal_minor_cents(&value["price_amount"]);
+    // Preserve wire decimals; parsing through `Value::Number` can round them
+    // before the exact amount and underpayment checks run.
+    #[derive(serde::Deserialize)]
+    struct Amounts {
+        price_amount: Option<Box<serde_json::value::RawValue>>,
+        pay_amount: Option<Box<serde_json::value::RawValue>>,
+        actually_paid: Option<Box<serde_json::value::RawValue>>,
+    }
+    let amounts: Amounts =
+        serde_json::from_slice(body).map_err(|_| MerchantEventError::Malformed)?;
+    let amount_minor = amounts
+        .price_amount
+        .as_deref()
+        .and_then(parse_decimal_minor_cents);
     let currency = text(&value["price_currency"]).map(|c| c.to_ascii_uppercase());
 
     let mut kind = match status {
-        "finished" | "confirmed" => Kind::Succeeded,
+        "finished" => Kind::Succeeded,
         "partially_paid" => Kind::PartiallyPaid,
         "failed" => Kind::Failed,
         "expired" => Kind::Expired,
@@ -228,15 +237,22 @@ pub(crate) fn normalize_ipn(
         _ => Kind::Unsupported,
     };
 
-    // Guard against `"finished"` / `"confirmed"` callbacks where `actually_paid < pay_amount`.
-    if kind == Kind::Succeeded
-        && let (Some(pay_amt), Some(actually_paid)) = (
-            parse_decimal_12(&value["pay_amount"]),
-            parse_decimal_12(&value["actually_paid"]),
-        )
-        && actually_paid < pay_amt
-    {
-        kind = Kind::PartiallyPaid;
+    if kind == Kind::Succeeded {
+        let pay_amt = amounts
+            .pay_amount
+            .as_deref()
+            .and_then(parse_decimal_12)
+            .filter(|amount| *amount > 0)
+            .ok_or(MerchantEventError::Malformed)?;
+        let actually_paid = amounts
+            .actually_paid
+            .as_deref()
+            .and_then(parse_decimal_12)
+            .filter(|amount| *amount > 0)
+            .ok_or(MerchantEventError::Malformed)?;
+        if actually_paid < pay_amt {
+            kind = Kind::PartiallyPaid;
+        }
     }
 
     let event = VerifiedMerchantEvent {
@@ -328,5 +344,43 @@ mod tests {
         assert_eq!(ev3.kind, Kind::Succeeded);
         assert_eq!(ev3.amount_minor, Some(1000));
         assert_eq!(ev3.currency.as_deref(), Some("USD"));
+    }
+
+    #[test]
+    fn only_finished_with_complete_positive_payment_amounts_can_succeed() {
+        let payload = json!({
+            "payment_id": "55504",
+            "invoice_id": "inv_4",
+            "payment_status": "finished",
+            "pay_amount": "10.00",
+            "actually_paid": "10.00"
+        });
+        let mut confirmed = payload.clone();
+        confirmed["payment_status"] = json!("confirmed");
+        let (event, _) = normalize_ipn(&confirmed, confirmed.to_string().as_bytes()).unwrap();
+        assert_eq!(event.kind, Kind::Unsupported);
+
+        for field in ["pay_amount", "actually_paid"] {
+            for invalid in [Value::Null, json!("invalid"), json!("0"), json!("-1")] {
+                let mut malformed = payload.clone();
+                malformed[field] = invalid;
+                assert!(normalize_ipn(&malformed, malformed.to_string().as_bytes()).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn payment_precision_must_not_round_underpayment_up_to_full_payment() {
+        let payload = json!({
+            "payment_id": "55505",
+            "payment_status": "finished",
+            "pay_amount": "1.0000000000001",
+            "actually_paid": "1.0000000000000"
+        });
+        assert!(normalize_ipn(&payload, payload.to_string().as_bytes()).is_err());
+
+        let raw = br#"{"payment_id":"55506","payment_status":"finished","pay_amount":1.000000000000000001,"actually_paid":1}"#;
+        let parsed: Value = serde_json::from_slice(raw).unwrap();
+        assert!(normalize_ipn(&parsed, raw).is_err());
     }
 }

@@ -5799,3 +5799,16 @@ provider destinations from reaching private or cloud-metadata addresses.
 A public origin alone no longer enables SMTP validation; setting either SMTP
 URL or sender still requires the entire mailer configuration. This lets an
 invite-only installation issue owner setup links without configuring email.
+
+## 2026-12-06 — Require completed NOWPayments settlement and exact amounts (#1318)
+
+Only a signed `finished` IPN may fulfill an order; intermediate `confirmed`
+events are acknowledged without financial effect. Both `pay_amount` and
+`actually_paid` must be present, positive and parseable before comparing them.
+Read decimal amounts from their raw JSON tokens, avoiding floating-point
+rounding through a generic JSON number. Amounts with more than 12 nonzero
+fractional places, scientific notation or overflow are refused instead of
+truncated; underpaid completed events enter the existing partial-payment path.
+A malformed success callback makes no credit and does not prevent a later
+complete signed callback from being processed. This tightens the new adapter's
+software boundary without claiming provider sandbox or live-payment acceptance.
