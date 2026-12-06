@@ -126,6 +126,8 @@ impl Airwallex {
                 sdk_url: None,
                 checkout_url: Some(self.checkout_url.clone()),
                 destination_policy,
+                rail_options: serde_json::json!({}),
+                min_order_minor: None,
             },
         }
     }
