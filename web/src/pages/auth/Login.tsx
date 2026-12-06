@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { useAuthMethods, useLogin, useTotpLogin } from "../../api/hooks";
+import { useAuthMethods, useLogin, usePublicPricing, useTotpLogin } from "../../api/hooks";
 import { Button, Field, TextInput } from "../../components/ui";
 import { AuthCard, ErrorText } from "./shared";
 
@@ -10,6 +10,7 @@ export function Login() {
   const login = useLogin();
   const totp = useTotpLogin();
   const methods = useAuthMethods();
+  const publicPricing = usePublicPricing();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const offeredReturn = params.get("returnTo") ?? "";
@@ -134,6 +135,13 @@ export function Login() {
           {t("auth.register")}
         </Link>
       </p>
+      {publicPricing.data ? (
+        <p className="mt-3 border-t border-line pt-3 text-center text-xs">
+          <Link to="/catalog" className="text-muted hover:text-primary">
+            {t("catalog.viewPricing")}
+          </Link>
+        </p>
+      ) : null}
     </AuthCard>
   );
 }

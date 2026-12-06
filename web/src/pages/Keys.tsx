@@ -1,16 +1,23 @@
 import { useMemo, useState } from "react";
-import { KeyRound } from "lucide-react";
+import { KeyRound, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { ApiKey } from "../api/hooks";
 import type { DisplayCurrency } from "../components/ui";
 import { useBudget, useCreateKey, useDisplay, useEntitlement, useKeys, usePatchKey, useRevokeKey } from "../api/hooks";
+import { ClientConnectCard } from "../components/ClientConnectCard";
 import {
   Badge,
   Banner,
   Button,
   Card,
   Cr,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   EmptyRows,
   Field,
   NumberInput,
@@ -42,6 +49,7 @@ export function Keys() {
   const [models, setModels] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const [secret, setSecret] = useState<string | null>(null);
+  const [connectOpen, setConnectOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
 
   const committedByKey = useMemo(() => {
@@ -83,18 +91,52 @@ export function Keys() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-bold">{t("keys.title")}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">{t("keys.title")}</h1>
+        <Button type="button" tone="ghost" onClick={() => setConnectOpen(true)}>
+          <Terminal className="h-4 w-4" aria-hidden />
+          {t("keys.quickConnect")}
+        </Button>
+      </div>
 
-      {secret ? (
-        <Banner tone="success">
-          {t("keys.createdNote")}
-          <code className="mono ml-2">{secret}</code>
-          <CopyButton value={secret} aria-label={t("keys.copySecret")} />
-          <Button tone="ghost" className="ml-3" onClick={() => setSecret(null)}>
-            {t("keys.done")}
-          </Button>
-        </Banner>
-      ) : null}
+      <Dialog open={secret !== null} onOpenChange={(open) => { if (!open) setSecret(null); }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{t("keys.createdDialogTitle")}</DialogTitle>
+            <DialogDescription>{t("keys.createdNote")}</DialogDescription>
+          </DialogHeader>
+          {secret ? (
+            <div className="flex flex-col gap-4">
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-success/40 bg-success/10 px-3 py-2.5">
+                <code className="mono break-all text-xs font-semibold text-ink">{secret}</code>
+                <CopyButton value={secret} aria-label={t("keys.copySecret")} className="shrink-0" />
+              </div>
+              <ClientConnectCard apiKey={secret} compact />
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button type="button" onClick={() => setSecret(null)}>
+              {t("keys.done")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={connectOpen} onOpenChange={setConnectOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{t("connect.title")}</DialogTitle>
+            <DialogDescription>{t("connect.subtitle")}</DialogDescription>
+          </DialogHeader>
+          <ClientConnectCard compact />
+          <DialogFooter>
+            <Button type="button" tone="ghost" onClick={() => setConnectOpen(false)}>
+              {t("keys.done")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {create.error instanceof ApiError ? <Banner tone="error">{create.error.message}</Banner> : null}
 
       <Card title={t("keys.createKey")}>

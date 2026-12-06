@@ -16,3 +16,4 @@ export * from "./providers";
 
 export * from "./profile";
 export * from "./collection";
+export * from "./catalog";

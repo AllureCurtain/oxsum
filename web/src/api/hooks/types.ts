@@ -31,6 +31,13 @@ export type Receipt = components["schemas"]["Receipt"];
 export type BillRow = components["schemas"]["BillRow"];
 export type VerifyingKey = components["schemas"]["VerifyingKey"];
 export type DisplayCurrencyType = components["schemas"]["DisplayCurrency"];
+export type PublicPricingCatalog = components["schemas"]["PublicPricingCatalog"];
+export type PublicPricingBusiness = components["schemas"]["PublicPricingBusiness"];
+export type PublicPricingModel = components["schemas"]["PublicPricingModel"];
+export type GatewayConnectInfo = components["schemas"]["GatewayConnectInfo"];
+export type GatewayConnectUrls = components["schemas"]["GatewayConnectUrls"];
+export type GatewayConnectModel = components["schemas"]["GatewayConnectModel"];
+export type SalePrice = components["schemas"]["SalePrice"];
 
 /** Renamed to the schema's names — `OpenHold`/`LogEntryRow`/`PricedModel`
  * were the scaffold's hand labels; the wire types are `OpenHoldView`,

@@ -19,6 +19,7 @@ import {
   useUsage,
 } from "../api/hooks";
 import { Progress } from "../components/ui";
+import { ClientConnectCard } from "../components/ClientConnectCard";
 import { GettingStartedCard } from "../components/GettingStartedCard";
 import {
   Cr,
@@ -284,6 +285,8 @@ export function Overview() {
           </Card>
         </div>
       </div>
+
+      <ClientConnectCard />
 
       {/* The grid of working surfaces: in-flight turns beside the ledger's
           latest entries — the live half and the recorded half, side by side. */}
