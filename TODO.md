@@ -10,7 +10,6 @@ Open GitHub issues are the queue. This file is only the index. One row per open 
 
 | Issue | Title |
 | --- | --- |
-| [#1319](https://github.com/AllureCurtain/oxsum/issues/1319) | docs: close commercial-v2 backend documentation and local acceptance |
 | [#1311](https://github.com/AllureCurtain/oxsum/issues/1311) | refactor: finish the Agentgateway data plane and architectural acceptance |
 | [#1117](https://github.com/AllureCurtain/oxsum/issues/1117) | direction: crypto top-up rail first, full on-chain vault later (Solana) |
 | [#1048](https://github.com/AllureCurtain/oxsum/issues/1048) | Self-hosted Hyperswitch on the 82.* server — feasibility and deployment |
