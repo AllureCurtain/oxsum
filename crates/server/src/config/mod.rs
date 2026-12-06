@@ -4,6 +4,7 @@
 //! a request is handled. Everything else the server needs is an environment variable read
 //! once at startup, in main.rs.
 
+mod evm;
 mod policy;
 mod providers;
 mod rails;

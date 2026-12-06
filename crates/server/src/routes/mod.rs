@@ -39,6 +39,7 @@ mod charge_receipts;
 mod customer_readiness;
 mod device;
 mod evidence;
+mod evm;
 mod experiments;
 mod financial_facts;
 mod gateway_connect;
@@ -202,6 +203,9 @@ pub fn router(state: AppState) -> Router {
             "/topups/solana/{deposit_id}/refund-address",
             post(billing::solana_refund_address),
         )
+        .route("/topups/evm", post(evm::open_evm_topup))
+        .route("/topups/evm/confirm", post(evm::confirm_evm_topup))
+        .route("/topups/evm/deposits", get(evm::list_evm_topups))
         .route("/redemptions", post(billing::redeem))
         .route("/bundles", get(bundles::catalog))
         .route("/checkout-options", get(merchants::checkout_options))
@@ -461,6 +465,10 @@ pub fn router(state: AppState) -> Router {
         .route("/webhooks/creem", post(merchant_events::creem_webhook))
         .route("/webhooks/dodo", post(merchant_events::dodo_webhook))
         .route(
+            "/webhooks/nowpayments",
+            post(merchant_events::nowpayments_webhook),
+        )
+        .route(
             "/webhooks/epay",
             get(merchant_events::epay_env_get).post(merchant_events::epay_env_post),
         )
@@ -571,6 +579,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/business/payment-reconciliation",
             get(orders::reconciliation),
+        )
+        .route(
+            "/business/crypto/exceptions",
+            get(evm::business_crypto_exceptions),
+        )
+        .route(
+            "/business/crypto/reconciliation.csv",
+            get(evm::business_crypto_reconciliation_csv),
         )
         // The staff finance surface: refund resolution, corrections and
         // contested charges (issue #608).

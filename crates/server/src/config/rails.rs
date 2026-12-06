@@ -9,12 +9,13 @@ use crate::stripe::Stripe;
 use std::sync::Arc;
 
 /// Environment-configured merchant version inputs for rails managed exclusively
-/// through the `merchants` / `orders` tables (Creem, Dodo, EPay).
+/// through the `merchants` / `orders` tables (Creem, Dodo, EPay, NOWPayments).
 #[derive(Default)]
 pub(super) struct MerchantEnvConfigs {
     pub(super) creem: Option<oxsum_core::MerchantVersionInput>,
     pub(super) dodo: Option<oxsum_core::MerchantVersionInput>,
     pub(super) epay: Option<oxsum_core::MerchantVersionInput>,
+    pub(super) nowpayments: Option<oxsum_core::MerchantVersionInput>,
 }
 
 fn mor_env_config(
@@ -121,22 +122,66 @@ fn epay_env_config() -> Result<Option<oxsum_core::MerchantVersionInput>, String>
     }))
 }
 
+fn nowpayments_env_config() -> Result<Option<oxsum_core::MerchantVersionInput>, String> {
+    let api_key = types::var("OXSUM_NOWPAYMENTS_API_KEY");
+    let ipn_secret = types::var("OXSUM_NOWPAYMENTS_IPN_SECRET");
+    if api_key.is_none() && ipn_secret.is_none() {
+        return Ok(None);
+    }
+    let public_url = types::var("OXSUM_PUBLIC_URL");
+    let (Some(api_key), Some(ipn_secret), Some(_public_url)) = (api_key, ipn_secret, public_url)
+    else {
+        return Err(
+            "OXSUM_NOWPAYMENTS_API_KEY, OXSUM_NOWPAYMENTS_IPN_SECRET and OXSUM_PUBLIC_URL \
+             are set together, or none of them"
+                .into(),
+        );
+    };
+    let api_url = types::var("OXSUM_NOWPAYMENTS_API_URL")
+        .unwrap_or_else(|| "https://api.nowpayments.io".to_owned());
+    let mut rail_options = serde_json::Map::new();
+    if let Some(currencies) = types::var("OXSUM_NOWPAYMENTS_PAY_CURRENCIES") {
+        let list: Vec<serde_json::Value> = currencies
+            .split(',')
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .map(serde_json::Value::String)
+            .collect();
+        if !list.is_empty() {
+            rail_options.insert(
+                "payCurrencyWhitelist".to_owned(),
+                serde_json::Value::Array(list),
+            );
+        }
+    }
+    Ok(Some(oxsum_core::MerchantVersionInput {
+        api_url,
+        api_key,
+        webhook_secret: ipn_secret,
+        client_id: None,
+        publishable_key: None,
+        sdk_url: None,
+        checkout_url: None,
+        destination_policy: oxsum_core::ProviderDestinationPolicy::default(),
+        rail_options: serde_json::Value::Object(rail_options),
+        min_order_minor: None,
+    }))
+}
+
 pub(super) fn merchant_env_configs_of() -> Result<MerchantEnvConfigs, String> {
     Ok(MerchantEnvConfigs {
         creem: mor_env_config("OXSUM_CREEM", "https://api.creem.io")?,
         dodo: mor_env_config("OXSUM_DODO", "https://live.dodopayments.com")?,
         epay: epay_env_config()?,
+        nowpayments: nowpayments_env_config()?,
     })
 }
 
 /// Cross-checks `OXSUM_RAILS` (issue #619): the comma-separated deposit rails
 /// the operator declares — `stripe`, `airwallex`, `hyperswitch`, `creem`,
-/// `dodo`, `epay`, `x402`, `solana` — must match the rails the environment
-/// actually completes. Naming a rail whose `OXSUM_<RAIL>_*` set is absent or
-/// partial fails the boot with the rail named, and *configuring* a rail the list
-/// omits also fails: a rail that is on without the operator meaning it is the
-/// worse half of the same contradiction. `None` means no declaration — every
-/// configured rail stands, the single-binary default.
+/// `dodo`, `epay`, `nowpayments`, `x402`, `solana`, `crypto-evm` — must match
+/// the rails the environment actually completes.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn rails_intent_of(
     raw: Option<&str>,
     stripe: Option<&Stripe>,
@@ -144,20 +189,27 @@ pub(super) fn rails_intent_of(
     hyperswitch: Option<&Hyperswitch>,
     x402: Option<&Arc<dyn oxsum_core::RailVerifier>>,
     solana: Option<&Arc<oxsum_core::SolanaRailVerifier>>,
+    evm: Option<&Arc<oxsum_core::EvmRailVerifier>>,
     extra: &MerchantEnvConfigs,
 ) -> Result<(), String> {
     let Some(raw) = raw else {
         return Ok(());
     };
-    let configured: [(&str, bool); 8] = [
-        ("stripe", stripe.is_some()),
-        ("airwallex", airwallex.is_some()),
-        ("hyperswitch", hyperswitch.is_some()),
-        ("creem", extra.creem.is_some()),
-        ("dodo", extra.dodo.is_some()),
-        ("epay", extra.epay.is_some()),
-        ("x402", x402.is_some()),
-        ("solana", solana.is_some()),
+    let configured: [(&str, &str, bool); 10] = [
+        ("stripe", "OXSUM_STRIPE", stripe.is_some()),
+        ("airwallex", "OXSUM_AIRWALLEX", airwallex.is_some()),
+        ("hyperswitch", "OXSUM_HYPERSWITCH", hyperswitch.is_some()),
+        ("creem", "OXSUM_CREEM", extra.creem.is_some()),
+        ("dodo", "OXSUM_DODO", extra.dodo.is_some()),
+        ("epay", "OXSUM_EPAY", extra.epay.is_some()),
+        (
+            "nowpayments",
+            "OXSUM_NOWPAYMENTS",
+            extra.nowpayments.is_some(),
+        ),
+        ("x402", "OXSUM_X402", x402.is_some()),
+        ("solana", "OXSUM_SOLANA", solana.is_some()),
+        ("crypto-evm", "OXSUM_EVM", evm.is_some()),
     ];
     let declared: Vec<&str> = raw
         .split(',')
@@ -165,25 +217,23 @@ pub(super) fn rails_intent_of(
         .filter(|s| !s.is_empty())
         .collect();
     for rail in &declared {
-        let Some((_, on)) = configured.iter().find(|(name, _)| name == rail) else {
+        let Some((_, prefix, on)) = configured.iter().find(|(name, _, _)| name == rail) else {
             return Err(format!(
                 "OXSUM_RAILS entry {rail:?} is not a deposit rail: \
-                 expected stripe, airwallex, hyperswitch, creem, dodo, epay, x402 or solana"
+                 expected stripe, airwallex, hyperswitch, creem, dodo, epay, nowpayments, x402, solana or crypto-evm"
             ));
         };
         if !on {
             return Err(format!(
-                "OXSUM_RAILS declares {rail:?} but its OXSUM_{} set is not complete",
-                rail.to_uppercase()
+                "OXSUM_RAILS declares {rail:?} but its {prefix} set is not complete"
             ));
         }
     }
-    for (name, on) in configured {
+    for (name, prefix, on) in configured {
         if on && !declared.contains(&name) {
             return Err(format!(
-                "OXSUM_{} is configured but OXSUM_RAILS does not declare {name:?} — \
-                 add it to the list or remove the credentials",
-                name.to_uppercase()
+                "{prefix} is configured but OXSUM_RAILS does not declare {name:?} — \
+                 add it to the list or remove the credentials"
             ));
         }
     }
@@ -256,6 +306,7 @@ pub(super) fn merchant_bootstraps_of(
         ("OXSUM_CREEM", extra.creem.is_some()),
         ("OXSUM_DODO", extra.dodo.is_some()),
         ("OXSUM_EPAY", extra.epay.is_some()),
+        ("OXSUM_NOWPAYMENTS", extra.nowpayments.is_some()),
     ] {
         let account = types::var(&format!("{prefix}_MERCHANT_ACCOUNT_ID"));
         let mode = types::var(&format!("{prefix}_MERCHANT_MODE"));
@@ -308,11 +359,21 @@ pub(super) fn merchant_bootstraps_of(
                     config,
                 }
             }),
-            _ => extra.epay.as_ref().map(|c| {
+            "OXSUM_EPAY" => extra.epay.as_ref().map(|c| {
                 let mut config = c.clone();
                 config.destination_policy = policy;
                 oxsum_core::MerchantBootstrap {
                     rail: oxsum_core::MerchantRail::Epay,
+                    mode,
+                    account_id: account,
+                    config,
+                }
+            }),
+            _ => extra.nowpayments.as_ref().map(|c| {
+                let mut config = c.clone();
+                config.destination_policy = policy;
+                oxsum_core::MerchantBootstrap {
+                    rail: oxsum_core::MerchantRail::Nowpayments,
                     mode,
                     account_id: account,
                     config,

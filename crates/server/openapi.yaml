@@ -4516,6 +4516,96 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /api/v1/topups/evm:
+    post:
+      x-consumption-key-access: denied
+      security: [{ sessionCookie: [] }]
+      summary: Open a non-custodial EVM stablecoin deposit intent
+      description: |
+        Allocates a unique deterministic BIP-32 watch-only deposit address (`0/{index}`)
+        for the configured chain (`base`, `arbitrum`, `polygon`, `optimism`, `bsc`,
+        `ethereum`) and stablecoin (`usdc`, `usdt`) at exact 1:1 USD parity. Returns
+        503 when `OXSUM_EVM_XPUB` is unset.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EvmTopupRequest" }
+      responses:
+        "200":
+          description: The opened (or idempotently replayed) EVM deposit intent
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/EvmIntent" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/topups/evm/confirm:
+    post:
+      x-consumption-key-access: denied
+      security: [{ sessionCookie: [] }]
+      summary: Verify on-chain EVM transfer confirmations and settle idempotently
+      description: |
+        Scans bounded ERC-20 `Transfer` logs to the intent's dedicated HD address,
+        checks receipt finality and sender sanctions screening, and credits the ledger
+        at most once under `evm:{chainId}:{txHash}:{logIndex}`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EvmConfirmRequest" }
+      responses:
+        "200":
+          description: Confirmation progress or settled deposit credit
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/EvmConfirmOutcome" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/topups/evm/deposits:
+    get:
+      x-consumption-key-access: denied
+      security: [{ sessionCookie: [] }]
+      summary: List the organization's EVM deposit intents
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, format: int64, minimum: 1, maximum: 200 }
+      responses:
+        "200":
+          description: The organization's EVM deposit intents, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/EvmDepositSummary" }
+        "401": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/v1/webhooks/stripe:
     post:
       summary: Stripe's deposit and subscription callback
@@ -4707,6 +4797,16 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /api/v1/webhooks/nowpayments:
+    post:
+      summary: Global NOWPayments IPN callback
+      description: Verifies the sorted-JSON HMAC-SHA512 `x-nowpayments-sig` header against the environment NOWPayments IPN secret before recording events (`finished`, `partially_paid`, `failed`, `expired`, `refunded`).
+      security: []
+      responses:
+        "200": { description: acknowledged }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/webhooks/solana:
     post:
       summary: The Solana rail's optional Helius push — accelerate, never trust
@@ -9147,6 +9247,58 @@ paths:
                 properties:
                   data: { $ref: "#/components/schemas/PaymentReconciliation" }
         "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/v1/business/crypto/exceptions:
+    get:
+      summary: List crypto deposit exceptions across Solana and EVM
+      description: Current business staff with report-read capability; personal session only.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: rail
+          in: query
+          required: false
+          schema: { type: string, enum: [solana, crypto-evm] }
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [underpaid, overpaid, late, flagged] }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, format: int64, minimum: 1, maximum: 500 }
+      responses:
+        "200":
+          description: Matching crypto exception rows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/CryptoExceptionRow" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/v1/business/crypto/reconciliation.csv:
+    get:
+      summary: Download crypto deposits reconciliation CSV
+      description: Current business staff with report-read capability; returns formula-safe RFC 4180 CSV rows across Solana and EVM deposits.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, format: int64, minimum: 1, maximum: 5000 }
+      responses:
+        "200":
+          description: Reconciliation CSV export
+          content:
+            text/csv:
+              schema: { type: string }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
@@ -19499,6 +19651,111 @@ components:
             credited — and `delivered` on `underpaid`/`late`/`flagged`. Null
             while no refund is open.
         refundSignature: { type: string, nullable: true, description: the multisig payout's on-chain signature — the refund's proof }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    EvmTopupRequest:
+      type: object
+      additionalProperties: false
+      required: [chain, asset, amountMinor]
+      properties:
+        chain: { type: string, minLength: 1 }
+        asset: { type: string, minLength: 1 }
+        amountMinor: { type: integer, format: int64, minimum: 1 }
+        idempotencyKey: { type: string, nullable: true }
+    EvmIntent:
+      type: object
+      required:
+        - depositId
+        - chain
+        - chainId
+        - asset
+        - tokenContract
+        - tokenDecimals
+        - payTo
+        - amountBaseUnits
+        - amountDisplay
+        - minConfirmations
+        - currentConfirmations
+        - expiresAt
+      properties:
+        depositId: { type: string, format: uuid }
+        chain: { type: string }
+        chainId: { type: integer, format: int64 }
+        asset: { type: string }
+        tokenContract: { type: string }
+        tokenDecimals: { type: integer, format: int32 }
+        payTo: { type: string }
+        amountBaseUnits: { type: string }
+        amountDisplay: { type: string }
+        minConfirmations: { type: integer, format: int32 }
+        currentConfirmations: { type: integer, format: int32 }
+        expiresAt: { type: string, format: date-time }
+    EvmConfirmRequest:
+      type: object
+      additionalProperties: false
+      required: [depositId]
+      properties:
+        depositId: { type: string, format: uuid }
+        txHash: { type: string, nullable: true }
+    EvmConfirmOutcome:
+      type: object
+      required: [depositId, status, currentConfirmations, minConfirmations, amountMinor]
+      properties:
+        depositId: { type: string, format: uuid }
+        status: { type: string }
+        currentConfirmations: { type: integer, format: int32 }
+        minConfirmations: { type: integer, format: int32 }
+        amountMinor: { type: integer, format: int64 }
+        entryId: { type: string, format: uuid, nullable: true }
+        txHash: { type: string, nullable: true }
+    EvmDepositSummary:
+      type: object
+      required:
+        - depositId
+        - chain
+        - chainId
+        - asset
+        - tokenContract
+        - payTo
+        - amountBaseUnits
+        - amountDisplay
+        - amountMinor
+        - status
+        - minConfirmations
+        - currentConfirmations
+        - expiresAt
+        - createdAt
+      properties:
+        depositId: { type: string, format: uuid }
+        chain: { type: string }
+        chainId: { type: integer, format: int64 }
+        asset: { type: string }
+        tokenContract: { type: string }
+        payTo: { type: string }
+        amountBaseUnits: { type: string }
+        amountDisplay: { type: string }
+        amountMinor: { type: integer, format: int64 }
+        receivedMinor: { type: integer, format: int64, nullable: true }
+        status: { type: string }
+        minConfirmations: { type: integer, format: int32 }
+        currentConfirmations: { type: integer, format: int32 }
+        txHash: { type: string, nullable: true }
+        expiresAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+    CryptoExceptionRow:
+      type: object
+      required: [depositId, organizationId, organization, rail, status, amountMinor, meta, createdAt, updatedAt]
+      properties:
+        depositId: { type: string, format: uuid }
+        organizationId: { type: string, format: uuid }
+        organization: { type: string }
+        rail: { type: string }
+        status: { type: string }
+        amountMinor: { type: integer, format: int64 }
+        receivedMinor: { type: integer, format: int64, nullable: true }
+        txHash: { type: string, nullable: true }
+        senderAddress: { type: string, nullable: true }
+        meta: { type: object }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     SolanaRefundRequest:

@@ -70,6 +70,9 @@ pub struct JobContext {
     /// to find-and-validate each `pending` intent's paying transaction. `None`
     /// — the rail unconfigured — schedules no `solana-deposits` runs.
     pub solana: Option<Arc<oxsum_core::SolanaRailVerifier>>,
+    /// Direct non-custodial EVM deposit verifier (`crypto-evm`). `None`
+    /// schedules no `evm-deposits` runs.
+    pub evm: Option<Arc<oxsum_core::EvmRailVerifier>>,
 }
 
 /// The background task: startup enqueues whatever periodic kinds have nothing
@@ -120,6 +123,9 @@ pub fn spawn_worker_with_shutdown(
         }
         if ctx.solana.is_some() {
             periodic.push(kinds::SOLANA_DEPOSITS);
+        }
+        if ctx.evm.is_some() {
+            periodic.push(kinds::EVM_DEPOSITS);
         }
         for kind in periodic {
             match db.enqueue_job(kind, OffsetDateTime::now_utc()).await {
@@ -564,6 +570,29 @@ async fn run_one(
                 info!(
                     checked,
                     credited, expired, queued, "the solana deposit-poll pass ran"
+                );
+            }
+        }
+        kinds::EVM_DEPOSITS => {
+            let Some(verifier) = &ctx.evm else {
+                return Err(oxsum_core::WalletError::Misconfigured(
+                    "evm-deposits has no evm rail configured".into(),
+                ));
+            };
+            let summary = db
+                .poll_evm_deposits(
+                    verifier.as_ref(),
+                    &tenants,
+                    OffsetDateTime::now_utc().date(),
+                )
+                .await?;
+            if summary.checked > 0 || summary.expired > 0 || summary.exceptions > 0 {
+                info!(
+                    checked = summary.checked,
+                    credited = summary.credited,
+                    expired = summary.expired,
+                    exceptions = summary.exceptions,
+                    "the evm deposit-poll pass ran"
                 );
             }
         }

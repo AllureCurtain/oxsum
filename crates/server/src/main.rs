@@ -143,6 +143,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .await
             .map_err(|e| format!("the solana rail's mint audit refused the boot: {e}"))?;
     }
+    if let Some(evm) = config.evm() {
+        evm.verify_boot()
+            .await
+            .map_err(|e| format!("the evm rail's boot audit refused startup: {e}"))?;
+    }
 
     // `oxsum seed` fills the database with the demo world and exits — it shares this boot path so
     // a seeded deployment looks exactly like one the server has been running on.
@@ -235,6 +240,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             // The solana deposit-poll needs the rail's verifier; a missing
             // `OXSUM_SOLANA_*` set schedules no `solana-deposits` runs.
             solana: config.solana().map(|v| Arc::new(v.clone())),
+            // Direct non-custodial EVM deposit poller (`crypto-evm`).
+            evm: config.evm().cloned(),
         },
         jobs_shutdown.clone(),
     );
