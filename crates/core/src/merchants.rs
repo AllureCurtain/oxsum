@@ -539,8 +539,10 @@ fn version(row: &PgRow) -> Result<MerchantVersion, WalletError> {
         checkout_url: row.try_get("checkout_url")?,
         destination_policy: serde_json::from_value(row.try_get("destination_policy")?)
             .map_err(|_| invalid("invalid stored merchant destination policy"))?,
-        rail_options: row.try_get("rail_options")?,
-        min_order_minor: row.try_get("min_order_minor")?,
+        rail_options: row
+            .try_get("rail_options")
+            .unwrap_or_else(|_| empty_rail_options()),
+        min_order_minor: row.try_get("min_order_minor").unwrap_or(None),
         source: row.try_get("source")?,
         validation_status: "locallyValidated",
         created_at: row.try_get("created_at")?,
@@ -572,13 +574,23 @@ fn merchant(row: &PgRow) -> Result<Merchant, WalletError> {
         current_version: version(row)?,
     })
 }
-async fn insert_version(
+async fn has_version_expansion_columns(conn: &mut sqlx::PgConnection) -> Result<bool, WalletError> {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='oxsum' AND c.relname='merchant_versions' AND a.attname='rail_options' AND NOT a.attisdropped)",
+    )
+    .fetch_one(conn)
+    .await
+    .map_err(Into::into)
+}
+
+async fn insert_version_with_source(
     tx: &mut crate::FinancialOp,
     merchant: Uuid,
     id: Uuid,
     revision: i64,
     input: &MerchantVersionInput,
     secret: &SecretKey,
+    source: &str,
 ) -> Result<(), WalletError> {
     let sealed = secret.seal(
         &serde_json::to_string(&Credentials {
@@ -588,14 +600,30 @@ async fn insert_version(
         })
         .map_err(|_| invalid("invalid merchant credentials"))?,
     )?;
-    let rail_options = if input.rail_options.is_null() {
-        empty_rail_options()
+    if has_version_expansion_columns(tx.connection()).await? {
+        let rail_options = if input.rail_options.is_null() {
+            empty_rail_options()
+        } else {
+            input.rail_options.clone()
+        };
+        sqlx::query("INSERT INTO oxsum.merchant_versions(version_id,merchant_id,revision,api_url,publishable_key,sdk_url,checkout_url,destination_policy,rail_options,min_order_minor,credentials_sealed,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)")
+            .bind(id).bind(merchant).bind(revision).bind(&input.api_url).bind(&input.publishable_key).bind(&input.sdk_url).bind(&input.checkout_url).bind(json!(input.destination_policy)).bind(rail_options).bind(input.min_order_minor).bind(sealed).bind(source).execute(tx.connection()).await?;
     } else {
-        input.rail_options.clone()
-    };
-    sqlx::query("INSERT INTO oxsum.merchant_versions(version_id,merchant_id,revision,api_url,publishable_key,sdk_url,checkout_url,destination_policy,rail_options,min_order_minor,credentials_sealed,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'owner')")
-        .bind(id).bind(merchant).bind(revision).bind(&input.api_url).bind(&input.publishable_key).bind(&input.sdk_url).bind(&input.checkout_url).bind(json!(input.destination_policy)).bind(rail_options).bind(input.min_order_minor).bind(sealed).execute(tx.connection()).await?;
+        sqlx::query("INSERT INTO oxsum.merchant_versions(version_id,merchant_id,revision,api_url,publishable_key,sdk_url,checkout_url,destination_policy,credentials_sealed,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
+            .bind(id).bind(merchant).bind(revision).bind(&input.api_url).bind(&input.publishable_key).bind(&input.sdk_url).bind(&input.checkout_url).bind(json!(input.destination_policy)).bind(sealed).bind(source).execute(tx.connection()).await?;
+    }
     Ok(())
+}
+
+async fn insert_version(
+    tx: &mut crate::FinancialOp,
+    merchant: Uuid,
+    id: Uuid,
+    revision: i64,
+    input: &MerchantVersionInput,
+    secret: &SecretKey,
+) -> Result<(), WalletError> {
+    insert_version_with_source(tx, merchant, id, revision, input, secret, "owner").await
 }
 async fn result(
     tx: &mut crate::FinancialOp,
@@ -1008,20 +1036,16 @@ impl Db {
         let merchant = Uuid::new_v4();
         let version = Uuid::new_v4();
         sqlx::query("INSERT INTO oxsum.merchant_accounts(merchant_id,business_id,name,rail,mode,account_id,current_version_id,enabled) VALUES($1,$2,$3,$4,$5,$6,$7,true)").bind(merchant).bind(business).bind(format!("environment-{}",input.rail.as_str())).bind(input.rail.as_str()).bind(input.mode.as_str()).bind(&input.account_id).bind(version).execute(tx.connection()).await?;
-        let sealed = secret.seal(
-            &serde_json::to_string(&Credentials {
-                api_key: input.config.api_key.clone(),
-                webhook_secret: input.config.webhook_secret.clone(),
-                client_id: input.config.client_id.clone(),
-            })
-            .map_err(|_| invalid("invalid merchant credentials"))?,
-        )?;
-        let rail_options = if input.config.rail_options.is_null() {
-            empty_rail_options()
-        } else {
-            input.config.rail_options.clone()
-        };
-        sqlx::query("INSERT INTO oxsum.merchant_versions(version_id,merchant_id,revision,api_url,publishable_key,sdk_url,checkout_url,destination_policy,rail_options,min_order_minor,credentials_sealed,source) VALUES($1,$2,1,$3,$4,$5,$6,$7,$8,$9,$10,'environment')").bind(version).bind(merchant).bind(&input.config.api_url).bind(&input.config.publishable_key).bind(&input.config.sdk_url).bind(&input.config.checkout_url).bind(json!(input.config.destination_policy)).bind(rail_options).bind(input.config.min_order_minor).bind(sealed).execute(tx.connection()).await?;
+        insert_version_with_source(
+            &mut tx,
+            merchant,
+            version,
+            1,
+            &input.config,
+            secret,
+            "environment",
+        )
+        .await?;
         sqlx::query("INSERT INTO oxsum.merchant_environment_bootstrap(rail,merchant_id,version_id) VALUES($1,$2,$3)").bind(input.rail.as_str()).bind(merchant).bind(version).execute(tx.connection()).await?;
         // Explicit bootstrap attributes existing single-rail commitments to the
         // deployment's declared merchant. Preserve their UUID/amount/ledger key.
