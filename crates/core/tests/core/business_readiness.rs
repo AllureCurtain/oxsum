@@ -130,7 +130,7 @@ async fn solo_payg_uses_matching_current_configuration_without_staff_or_plans() 
     )
     .await;
     provider(&db, &owner, &secret, ProviderChange::Price { channel:"first-chat".into(),config:Box::new(ProviderPriceInput {
-        model:"first-model".into(),price:serde_json::from_value(json!({"inputPricePerMillion":100,"outputPricePerMillion":200,"maxOutputTokens":32})).unwrap(),weight:1,
+        model:"first-model".into(),price:Some(serde_json::from_value(json!({"inputPricePerMillion":100,"outputPricePerMillion":200,"maxOutputTokens":32})).unwrap()),weight:1,apply_preset_cost:false,sync_to_default_sale_book:None,
     })}).await;
     let supply = db
         .business_readiness(&owner, Some(&secret), true)
@@ -328,7 +328,7 @@ async fn solo_payg_uses_matching_current_configuration_without_staff_or_plans() 
     )
     .await;
     provider(&db, &owner, &secret, ProviderChange::Price { channel: "alternate-chat".into(), config: Box::new(ProviderPriceInput {
-        model: "first-model".into(), price: serde_json::from_value(json!({"inputPricePerMillion":100,"outputPricePerMillion":200,"maxOutputTokens":32})).unwrap(), weight: 1,
+        model: "first-model".into(), price: Some(serde_json::from_value(json!({"inputPricePerMillion":100,"outputPricePerMillion":200,"maxOutputTokens":32})).unwrap()), weight: 1, apply_preset_cost: false, sync_to_default_sale_book: None,
     })}).await;
     let alternate = db
         .business_channels(&owner, None, 10)

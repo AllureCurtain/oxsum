@@ -4,8 +4,9 @@ mod setup;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use axum::routing::get;
 use http_body_util::BodyExt;
-use oxsum_core::{Db, NewUser};
+use oxsum_core::{Db, NewUser, ProviderDestinationPolicy, ProviderNetwork, SecretKey};
 use oxsum_server::{Config, Signup};
 use serde_json::{Value, json};
 use time::format_description::well_known::Rfc3339;
@@ -461,4 +462,306 @@ async fn a_sale_window_accepts_an_effective_from_at_the_current_instant() {
         json!({"operation":"scheduleDefault","bookId":book2,"version":1}),
     )
     .await;
+}
+
+#[tokio::test]
+async fn pricing_presets_fetch_bulk_derive_and_channel_sync_http_surface() {
+    let Some(url) = oxsum_testkit::suite_db_url("pricing_presets_http") else {
+        return;
+    };
+    let db = Db::connect(&url, 12).await.unwrap();
+    db.migrate().await.unwrap();
+    let owner = setup::owner(&db).await;
+    let user = db
+        .register(NewUser {
+            email: format!("{}@example.com", Uuid::new_v4()),
+            password: "customer preset fixture".into(),
+            organization_name: None,
+        })
+        .await
+        .unwrap();
+    let customer = db
+        .login(&user.user.email, "customer preset fixture")
+        .await
+        .unwrap()
+        .into_session()
+        .token;
+    let org = user.organization.id;
+    let secret = SecretKey::from_bytes([17; 32]);
+
+    // 1. Preset listing + unconfigured fetch (503).
+    let app = oxsum_server::app(
+        db.clone(),
+        Config::new(Signup::Invite, None).with_secret(secret.clone()),
+    );
+    let (status, presets) = call(
+        &app,
+        "GET",
+        "/api/v1/business/pricing-presets?provider=openai&q=gpt-4o",
+        Value::Null,
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{presets}");
+    assert!(
+        presets["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["model"] == "gpt-4o")
+    );
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            "/api/v1/business/pricing-presets",
+            Value::Null,
+            Some(&customer),
+            None,
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/business/pricing-presets/fetch",
+            Value::Null,
+            Some(&owner),
+            None,
+        )
+        .await
+        .0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+
+    // 2. Stub preset feed: blocked under Public policy, succeeds under Internal policy.
+    let mut feed_presets = oxsum_core::list_presets(Some("deepseek"), None);
+    feed_presets[0].price.input_price_per_million += 50_000;
+    let mut added = feed_presets[0].clone();
+    added.model = "deepseek-v4-preview".into();
+    feed_presets.push(added);
+    let feed_json = serde_json::to_string(&feed_presets).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let stub = Router::new().route(
+        "/presets.json",
+        get(move || {
+            let body = feed_json.clone();
+            async move { (StatusCode::OK, body) }
+        }),
+    );
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, stub).await;
+    });
+    let feed_url = format!("http://{addr}/presets.json");
+
+    let blocked_app = oxsum_server::app(
+        db.clone(),
+        Config::new(Signup::Invite, None)
+            .with_secret(secret.clone())
+            .with_pricing_preset_url(&feed_url, ProviderDestinationPolicy::default()),
+    );
+    assert_eq!(
+        call(
+            &blocked_app,
+            "POST",
+            "/api/v1/business/pricing-presets/fetch",
+            Value::Null,
+            Some(&owner),
+            None,
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+
+    let allowed_policy = ProviderDestinationPolicy {
+        network: ProviderNetwork::Internal,
+        allowed_ips: vec![addr.ip()],
+    };
+    let fetch_app = oxsum_server::app(
+        db.clone(),
+        Config::new(Signup::Invite, None)
+            .with_secret(secret.clone())
+            .with_pricing_preset_url(&feed_url, allowed_policy),
+    );
+    let (status, preview) = call(
+        &fetch_app,
+        "POST",
+        "/api/v1/business/pricing-presets/fetch",
+        Value::Null,
+        Some(&owner),
+        None,
+    )
+    .await;
+    handle.abort();
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["data"]["totalPresets"], 3);
+    assert_eq!(preview["data"]["unchangedCount"], 1);
+    assert_eq!(preview["data"]["diffs"].as_array().unwrap().len(), 2);
+
+    // 3. Decimal USD/1M string input + disagreement rejection + preset-sync.
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/business/channels",
+        json!({
+            "idempotencyKey": Uuid::new_v4().to_string(),
+            "reason": "create channel for decimal pricing",
+            "config": {
+                "name": "fast-openai",
+                "baseUrl": "https://api.openai.com/v1",
+                "protocol": "openai",
+                "apiKeys": ["sk-test-fixture-key"]
+            }
+        }),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Disagreeing integer & decimal fields must fail.
+    let (status, bad_decimal) = call(
+        &app,
+        "POST",
+        "/api/v1/business/channels/fast-openai/prices",
+        json!({
+            "idempotencyKey": Uuid::new_v4().to_string(),
+            "reason": "disagreeing price",
+            "config": {
+                "model": "custom-decimal",
+                "weight": 100,
+                "price": {
+                    "inputPricePerMillion": 1_000_000,
+                    "inputUsdPerMillion": "2.00",
+                    "outputUsdPerMillion": "8.00",
+                    "maxOutputTokens": 4096
+                }
+            }
+        }),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert!(
+        status == StatusCode::BAD_REQUEST || status == StatusCode::UNPROCESSABLE_ENTITY,
+        "{status} {bad_decimal}"
+    );
+
+    let (status, dec_ok) = call(
+        &app,
+        "POST",
+        "/api/v1/business/channels/fast-openai/prices",
+        json!({
+            "idempotencyKey": Uuid::new_v4().to_string(),
+            "reason": "decimal USD/1M string price",
+            "config": {
+                "model": "custom-decimal",
+                "weight": 100,
+                "price": {
+                    "inputUsdPerMillion": "2.00",
+                    "outputUsdPerMillion": "8.00",
+                    "maxOutputTokens": 4096,
+                    "upstream": {
+                        "inputUsdPerMillion": "2.00",
+                        "outputUsdPerMillion": "8.00"
+                    }
+                }
+            }
+        }),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{dec_ok}");
+
+    // 4. Bulk-derive dryRun -> commit -> replay -> conflict -> sale-price-preview.
+    let bulk_key = Uuid::new_v4().to_string();
+    let bulk_body = json!({
+        "idempotencyKey": bulk_key,
+        "reason": "apply 1.25x markup",
+        "source": "channelSupplierPrices",
+        "models": ["custom-decimal"],
+        "markupBps": 12_500,
+        "roundingMode": "ceil",
+        "createDefaultBook": true,
+        "mergeExisting": true,
+        "autoPublish": true,
+        "scheduleAsDefault": true,
+        "dryRun": false
+    });
+    let (status, bulk_res) = call(
+        &app,
+        "POST",
+        "/api/v1/business/prices/bulk-derive",
+        bulk_body.clone(),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{bulk_res}");
+    assert_eq!(bulk_res["data"]["applied"], true);
+    assert_eq!(
+        bulk_res["data"]["rows"][0]["derivedSaleTerms"]["price"]["inputPricePerMillion"],
+        2_500_000
+    );
+    assert_eq!(
+        bulk_res["data"]["rows"][0]["derivedSaleTerms"]["price"]["outputPricePerMillion"],
+        10_000_000
+    );
+
+    let (status, replay_res) = call(
+        &app,
+        "POST",
+        "/api/v1/business/prices/bulk-derive",
+        bulk_body,
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(replay_res, bulk_res);
+
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/business/prices/bulk-derive",
+        json!({
+            "idempotencyKey": bulk_key,
+            "reason": "apply 1.25x markup",
+            "source": "channelSupplierPrices",
+            "models": ["custom-decimal"],
+            "markupBps": 15_000,
+            "createDefaultBook": true,
+            "autoPublish": true,
+            "scheduleAsDefault": true,
+            "dryRun": false
+        }),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let (status, quote) = call(
+        &app,
+        "POST",
+        "/api/v1/business/sale-price-preview",
+        json!({
+            "organizationId": org,
+            "model": "custom-decimal",
+            "usage": { "inputTokens": 1_000_000, "outputTokens": 1_000_000 },
+            "source": { "kind": "effective" }
+        }),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{quote}");
+    assert_eq!(quote["data"]["chargeMinor"], 12_500_000);
 }
