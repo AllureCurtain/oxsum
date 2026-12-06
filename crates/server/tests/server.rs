@@ -120,6 +120,8 @@ mod experiments;
 mod fallbacks;
 #[path = "server/faults.rs"]
 mod faults;
+#[path = "server/fiat_rails.rs"]
+mod fiat_rails;
 #[path = "server/financial_authority.rs"]
 mod financial_authority;
 #[path = "server/financial_facts.rs"]
