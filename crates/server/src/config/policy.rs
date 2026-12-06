@@ -215,3 +215,23 @@ pub(super) fn hold_timeout_of(raw: String) -> Result<Duration, String> {
     }
     Ok(timeout)
 }
+
+/// Parses `OXSUM_PRICING_PRESET_URL`: optional allowlisted feed URL for
+/// operator-triggered official pricing preset preview fetches.
+pub(super) fn pricing_preset_url_of() -> Result<Option<String>, String> {
+    let Some(raw) = types::var("OXSUM_PRICING_PRESET_URL") else {
+        return Ok(None);
+    };
+    let parsed = reqwest::Url::parse(&raw)
+        .map_err(|_| format!("OXSUM_PRICING_PRESET_URL must be an http(s) URL, got {raw:?}"))?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(format!(
+            "OXSUM_PRICING_PRESET_URL must be an http(s) URL without credentials or fragment, got {raw:?}"
+        ));
+    }
+    Ok(Some(raw))
+}

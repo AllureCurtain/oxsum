@@ -595,6 +595,7 @@ Copy `.env.example` to `.env` and the server and the tests pick it up automatica
 | `OXSUM_RAILS` | Optional operator declaration (issue #619); comma-separated deposit rails the deployment intends — `stripe`, `airwallex`, `hyperswitch`, `x402`, `solana`. Set and the boot refuses either half of a mismatch: a listed rail whose `OXSUM_<RAIL>_*` set is incomplete, or a configured rail the list omits. Unset declares nothing |
 | `OXSUM_CUSTOMER_SELF_REGISTER` | Optional operator declaration (issue #619); `true`/`1` requires the mailer set — a deployment that could never send verification mail refuses to boot. Unset or `false` declares nothing; the business's registration policy is what opens signup |
 | `OXSUM_DEMO_SEED` | Optional; `true`/`1` is the explicit opt-in `oxsum seed` requires (issue #619). Unset, the subcommand refuses — a fresh deployment never carries demo data. The seed still refuses a database that already holds organizations |
+| `OXSUM_PRICING_PRESET_URL` | Optional; allowlisted HTTP(S) JSON feed URL fetched by `POST /api/v1/business/pricing-presets/fetch` for read-only diff previews against built-in official model pricing presets. Subject to `ProviderHttp` SSRF checks; unset answers 503 |
 
 #### A witness sidecar beside the deployment
 

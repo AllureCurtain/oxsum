@@ -500,6 +500,15 @@ pub fn router(state: AppState) -> Router {
             "/business/bundles/{bundle_version_id}/retire",
             post(bundles::retire),
         )
+        .route("/business/pricing-presets", get(business_prices::presets))
+        .route(
+            "/business/pricing-presets/fetch",
+            post(business_prices::fetch_presets),
+        )
+        .route(
+            "/business/prices/bulk-derive",
+            post(business_prices::bulk_derive),
+        )
         .route("/business/sale-books", get(business_prices::books))
         .route(
             "/business/sale-books/{book_id}",

@@ -9279,6 +9279,85 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
+  /api/v1/business/pricing-presets:
+    get:
+      summary: List built-in official model pricing presets
+      description: |
+        Current owner/admin/finance in business context. Machine credentials are refused.
+        Returns embedded official pricing presets in exact integer minor units (`1 credit = 1_000_000`), optionally filtered by `provider` and substring `q`.
+      security: [{ sessionCookie: [] }]
+      x-consumption-key-access: denied
+      parameters:
+        - { name: provider, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Authorized result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/PricingPreset" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/v1/business/pricing-presets/fetch:
+    post:
+      summary: Preview official pricing preset feed updates
+      description: |
+        Current owner/admin with catalogWrite in business context. Machine credentials are refused.
+        Fetches the configured `OXSUM_PRICING_PRESET_URL` through the SSRF-checked outbound client and returns a validated diff preview against embedded presets without mutating stored prices. Returns 503 when `OXSUM_PRICING_PRESET_URL` is unset.
+      security: [{ sessionCookie: [] }]
+      x-consumption-key-access: denied
+      responses:
+        "200":
+          description: Authorized diff preview
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/PricingPresetFetchPreview" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/v1/business/prices/bulk-derive:
+    post:
+      summary: Preview or atomically derive a sale book using integer basis-point markup
+      description: |
+        Current owner/admin with catalogWrite in business context. Machine credentials are refused.
+        Scales channel supplier prices or built-in official presets by `markupBps` (`10000` = `1.00x`) using checked integer arithmetic. When `dryRun` is `true`, returns a per-model preview with zero database writes. When `dryRun` is `false`, writes a new draft revision and optionally publishes and schedules it as the active default book under `idempotencyKey`.
+      security: [{ sessionCookie: [] }]
+      x-consumption-key-access: denied
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SaleBulkDeriveRequest" }
+      responses:
+        "200":
+          description: Authorized preview or applied derivation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/SaleBulkDeriveResult" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
   /api/v1/business/sale-books:
     get:
       summary: List customer sale books
@@ -15919,6 +15998,90 @@ components:
         draftRevision: { type: integer, format: int64, minimum: 1 }
         models: { type: object, minProperties: 1, maxProperties: 500, additionalProperties: { $ref: "#/components/schemas/SaleTerms" } }
         publishedAt: { type: string, format: date-time }
+    PricingPreset:
+      type: object
+      additionalProperties: false
+      required: [provider, model, billingMode, modalities, price, sourceUrl, updatedAt]
+      properties:
+        provider: { type: string }
+        model: { type: string }
+        billingMode: { type: string, enum: [chat, embeddings, rerank, event] }
+        modalities: { type: array, items: { type: string } }
+        price: { $ref: "#/components/schemas/SalePrice" }
+        sourceUrl: { type: string }
+        updatedAt: { type: string }
+    PricingPresetDiff:
+      type: object
+      additionalProperties: false
+      required: [provider, model, change, proposed]
+      properties:
+        provider: { type: string }
+        model: { type: string }
+        change: { type: string, enum: [added, updated] }
+        currentPrice: { $ref: "#/components/schemas/SalePrice" }
+        proposed: { $ref: "#/components/schemas/PricingPreset" }
+    PricingPresetFetchPreview:
+      type: object
+      additionalProperties: false
+      required: [totalPresets, unchangedCount, diffs]
+      properties:
+        totalPresets: { type: integer, minimum: 0 }
+        unchangedCount: { type: integer, minimum: 0 }
+        diffs: { type: array, items: { $ref: "#/components/schemas/PricingPresetDiff" } }
+    MarkupRoundingMode:
+      type: string
+      enum: [ceil, floor, halfUp]
+    SaleBookSyncOptions:
+      type: object
+      additionalProperties: false
+      required: [markupBps]
+      properties:
+        markupBps: { type: integer, format: int64, minimum: 1, maximum: 1000000 }
+        roundingMode: { $ref: "#/components/schemas/MarkupRoundingMode", default: ceil }
+        discountPercent: { type: integer, format: int64, minimum: 0, maximum: 100, default: 0 }
+        autoPublish: { type: boolean, default: false }
+    SaleBulkDeriveRequest:
+      type: object
+      additionalProperties: false
+      required: [source, markupBps]
+      properties:
+        idempotencyKey: { type: [string, "null"], minLength: 1, maxLength: 200 }
+        reason: { type: [string, "null"], minLength: 1, maxLength: 500 }
+        source: { type: string, enum: [channelSupplierPrices, officialPresets] }
+        channelIds: { type: [array, "null"], items: { type: string, format: uuid } }
+        models: { type: [array, "null"], items: { type: string, minLength: 1, maxLength: 200 } }
+        markupBps: { type: integer, format: int64, minimum: 1, maximum: 1000000 }
+        roundingMode: { $ref: "#/components/schemas/MarkupRoundingMode", default: ceil }
+        discountPercent: { type: integer, format: int64, minimum: 0, maximum: 100, default: 0 }
+        targetBookId: { type: [string, "null"], format: uuid }
+        createDefaultBook: { type: boolean, default: false }
+        mergeExisting: { type: boolean, default: true }
+        autoPublish: { type: boolean, default: false }
+        scheduleAsDefault: { type: boolean, default: false }
+        dryRun: { type: boolean, default: false }
+    SaleBulkDerivePreviewRow:
+      type: object
+      additionalProperties: false
+      required: [model, billingMode, supplierPrice, derivedSaleTerms, estimatedMarginBps]
+      properties:
+        model: { type: string }
+        billingMode: { type: string, enum: [chat, embeddings, rerank, event] }
+        supplierPrice: { $ref: "#/components/schemas/SalePrice" }
+        derivedSaleTerms: { $ref: "#/components/schemas/SaleTerms" }
+        estimatedMarginBps: { type: [integer, "null"], format: int64 }
+    SaleBulkDeriveResult:
+      type: object
+      additionalProperties: false
+      required: [applied, mutationId, bookId, draftRevision, publishedVersion, defaultScheduleId, rows]
+      properties:
+        applied: { type: boolean }
+        mutationId: { type: [string, "null"], format: uuid }
+        bookId: { type: [string, "null"], format: uuid }
+        draftRevision: { type: [integer, "null"], format: int64 }
+        publishedVersion: { type: [integer, "null"], format: int64 }
+        defaultScheduleId: { type: [string, "null"], format: uuid }
+        rows: { type: array, items: { $ref: "#/components/schemas/SaleBulkDerivePreviewRow" } }
+        publishedAt: { type: string, format: date-time }
     SaleSchedule:
       type: object
       additionalProperties: false
@@ -19974,18 +20137,34 @@ components:
         config:
           type: object
           additionalProperties: false
-          required: [model, price, weight]
+          required: [model, weight]
           properties:
             model: { type: string, minLength: 1, maxLength: 200 }
             price:
-              allOf:
-                - { $ref: "#/components/schemas/PriceSet" }
-                - type: object
-                  required: [inputPricePerMillion, outputPricePerMillion, maxOutputTokens]
-                  properties:
-                    mode: { type: string, enum: [chat, embeddings, rerank, event], default: chat }
-                    rules: { type: array, items: { $ref: "#/components/schemas/PriceRule" } }
+              type: object
+              properties:
+                inputPricePerMillion: { type: integer, format: int64, minimum: 0 }
+                outputPricePerMillion: { type: integer, format: int64, minimum: 0 }
+                maxOutputTokens: { type: integer, format: int64, minimum: 0 }
+                cacheReadPricePerMillion: { type: integer, format: int64, minimum: 0 }
+                cacheWrite5mPricePerMillion: { type: integer, format: int64, minimum: 0 }
+                cacheWrite1hPricePerMillion: { type: integer, format: int64, minimum: 0 }
+                reasoningPricePerMillion: { type: integer, format: int64, minimum: 0 }
+                costPerRequest: { type: integer, format: int64, minimum: 0 }
+                inputUsdPerMillion: { type: string }
+                outputUsdPerMillion: { type: string }
+                cacheReadUsdPerMillion: { type: string }
+                cacheWrite5mUsdPerMillion: { type: string }
+                cacheWrite1hUsdPerMillion: { type: string }
+                reasoningUsdPerMillion: { type: string }
+                costPerRequestUsd: { type: string }
+                upstream: { $ref: "#/components/schemas/UpstreamPrices" }
+                media: { $ref: "#/components/schemas/MediaPricing" }
+                mode: { type: string, enum: [chat, embeddings, rerank, event], default: chat }
+                rules: { type: array, items: { $ref: "#/components/schemas/PriceRule" } }
             weight: { type: integer, minimum: 1, maximum: 1000 }
+            applyPresetCost: { type: boolean, description: "Defaults to false." }
+            syncToDefaultSaleBook: { $ref: "#/components/schemas/SaleBookSyncOptions" }
     BusinessProviderFallbackRequest:
       type: object
       additionalProperties: false
