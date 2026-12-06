@@ -34,6 +34,10 @@ async fn read(
         MerchantRail::Hyperswitch => hyperswitch_read(context, http, id).await,
         MerchantRail::Airwallex => airwallex_read(context, http, id).await,
         MerchantRail::Stripe => stripe_read(context, http, id).await,
+        MerchantRail::Creem
+        | MerchantRail::Dodo
+        | MerchantRail::Epay
+        | MerchantRail::Nowpayments => Err(UnknownRefund),
     }
 }
 
@@ -50,6 +54,10 @@ async fn create(
         MerchantRail::Hyperswitch => hyperswitch_create(context, target, http, id).await,
         MerchantRail::Airwallex => airwallex_create(context, target, http, id).await,
         MerchantRail::Stripe => stripe_create(context, target, http, id).await,
+        MerchantRail::Creem
+        | MerchantRail::Dodo
+        | MerchantRail::Epay
+        | MerchantRail::Nowpayments => Err(UnknownRefund),
     }
 }
 
@@ -71,6 +79,10 @@ fn validated(
             airwallex_validated(target, id, body).map(ValidatedRefund::handle)
         }
         MerchantRail::Stripe => stripe_validated(target, body),
+        MerchantRail::Creem
+        | MerchantRail::Dodo
+        | MerchantRail::Epay
+        | MerchantRail::Nowpayments => Err(UnknownRefund),
     }
 }
 

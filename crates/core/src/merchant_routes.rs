@@ -136,6 +136,10 @@ async fn routes_in(
         MerchantRail::Hyperswitch,
         MerchantRail::Stripe,
         MerchantRail::Airwallex,
+        MerchantRail::Creem,
+        MerchantRail::Dodo,
+        MerchantRail::Epay,
+        MerchantRail::Nowpayments,
     ] {
         routes.push(route_in(tx, business, rail).await?);
     }

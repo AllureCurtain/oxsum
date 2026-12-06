@@ -155,7 +155,7 @@ pub(super) async fn event_in(
     receipt: Uuid,
     allow_legacy: bool,
 ) -> Result<serde_json::Value, WalletError> {
-    let row = sqlx::query("SELECT e.*,b.payment_id AS bound_payment,b.organization_id AS bound_organization FROM oxsum.merchant_event_inbox e LEFT JOIN oxsum.merchant_payment_refs r ON r.merchant_id=e.merchant_id AND r.provider_payment_id=e.normalized->>'providerPaymentId' LEFT JOIN oxsum.merchant_payment_bindings b ON b.payment_id=r.payment_id AND b.merchant_id=e.merchant_id AND b.version_id=e.version_id WHERE e.receipt_id=$1")
+    let row = sqlx::query("SELECT e.*,m.rail,b.payment_id AS bound_payment,b.organization_id AS bound_organization FROM oxsum.merchant_event_inbox e JOIN oxsum.merchant_accounts m ON m.merchant_id=e.merchant_id LEFT JOIN oxsum.merchant_payment_refs r ON r.merchant_id=e.merchant_id AND r.provider_payment_id=e.normalized->>'providerPaymentId' LEFT JOIN oxsum.merchant_payment_bindings b ON b.payment_id=r.payment_id AND b.merchant_id=e.merchant_id AND b.version_id=e.version_id WHERE e.receipt_id=$1")
         .bind(receipt).fetch_optional(tx.connection()).await?.ok_or_else(|| review("exact success receipt is missing"))?;
     let normalized: serde_json::Value = row.try_get("normalized")?;
     let mut event: VerifiedMerchantEvent =
@@ -168,6 +168,17 @@ pub(super) async fn event_in(
     if event.organization_id.is_none() {
         event.organization_id = customer;
     }
+    let stripe_session_refund = row.try_get::<String, _>("rail")? == crate::RAIL_STRIPE
+        && source
+            .provider_payment_id
+            .as_deref()
+            .is_some_and(|p| p.starts_with("cs_"))
+        && event
+            .provider_payment_id
+            .as_deref()
+            .is_some_and(|p| p.starts_with("pi_"))
+        && source.provider_refund_id.is_some()
+        && event.refund_id == source.provider_refund_id;
     if !matches!(
         row.try_get::<String, _>("state")?.as_str(),
         "accepted" | "applied"
@@ -177,9 +188,10 @@ pub(super) async fn event_in(
         || event.kind != MerchantEventKind::RefundSucceeded
         || event.payment_id != Some(source.order_id)
         || event.organization_id != Some(source.organization_id)
-        || payment != Some(source.order_id)
-        || customer != Some(source.organization_id)
-        || event.provider_payment_id != source.provider_payment_id
+        || (!stripe_session_refund
+            && (payment != Some(source.order_id)
+                || customer != Some(source.organization_id)
+                || event.provider_payment_id != source.provider_payment_id))
         || event.amount_minor != Some(source.display_amount)
         || event.currency.as_deref() != Some(source.currency.as_str())
     {

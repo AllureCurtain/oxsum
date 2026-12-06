@@ -4650,6 +4650,63 @@ paths:
           description: acknowledged — every verified event is answered 200 whether the deposit moved or not
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/webhooks/creem:
+    post:
+      summary: Creem Merchant-of-Record callback
+      description: Verifies `creem-signature` HMAC-SHA256 over the exact raw request body against the environment Creem merchant configuration and records the normalized event.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: Creem webhook event envelope. }
+      responses:
+        "200": { description: acknowledged }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/webhooks/dodo:
+    post:
+      summary: Dodo Payments Merchant-of-Record callback
+      description: Verifies Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`) against the environment Dodo Payments merchant configuration and records the normalized event.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: Dodo Payments webhook event envelope. }
+      responses:
+        "200": { description: acknowledged }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/webhooks/epay:
+    get:
+      summary: Global EPay HTTP GET callback
+      description: Verifies the EPay MD5 signature across sorted parameters and optionally confirms order state via server-to-server `act=order` lookup before crediting.
+      security: []
+      responses:
+        "200":
+          description: plain-text `success` acknowledgment
+          content:
+            text/plain:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Global EPay HTTP POST callback
+      description: Form-urlencoded variant of the global EPay callback.
+      security: []
+      responses:
+        "200":
+          description: plain-text `success` acknowledgment
+          content:
+            text/plain:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/v1/webhooks/solana:
     post:
       summary: The Solana rail's optional Helius push — accelerate, never trust
@@ -8529,6 +8586,10 @@ paths:
         - { name: Stripe-Signature, in: header, schema: { type: string }, description: Stripe timestamped signature; five-minute freshness window. }
         - { name: x-timestamp, in: header, schema: { type: string }, description: Airwallex Unix milliseconds; five-minute freshness window. }
         - { name: x-signature, in: header, schema: { type: string }, description: Airwallex HMAC-SHA256 over timestamp plus exact request bytes. }
+        - { name: creem-signature, in: header, schema: { type: string }, description: Creem lowercase hex HMAC-SHA256 over exact request bytes. }
+        - { name: webhook-id, in: header, schema: { type: string }, description: Standard Webhooks message id (Dodo Payments). }
+        - { name: webhook-timestamp, in: header, schema: { type: string }, description: Standard Webhooks Unix seconds (Dodo Payments). }
+        - { name: webhook-signature, in: header, schema: { type: string }, description: Standard Webhooks `v1,<base64>` signature (Dodo Payments). }
       requestBody:
         required: true
         content:
@@ -8541,6 +8602,41 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/webhooks/merchants/{merchantId}/versions/{versionId}/epay:
+    get:
+      summary: Scoped EPay HTTP GET callback
+      description: Verifies the EPay MD5 signature against the path-selected EPay version, runs optional `act=order` verification, and fulfills matching orders or deposits.
+      security: []
+      parameters:
+        - { name: merchantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: versionId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: plain-text `success` acknowledgment
+          content:
+            text/plain:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Scoped EPay HTTP POST callback
+      description: Form-urlencoded variant of the scoped EPay callback.
+      security: []
+      parameters:
+        - { name: merchantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: versionId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: plain-text `success` acknowledgment
+          content:
+            text/plain:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /api/v1/business/merchants/{merchantId}/events:
     get:
@@ -15954,7 +16050,7 @@ components:
         route: { $ref: "#/components/schemas/CheckoutRoute" }
     MerchantRail:
       type: string
-      enum: [hyperswitch, stripe, airwallex]
+      enum: [hyperswitch, stripe, airwallex, creem, dodo, epay, nowpayments]
     MerchantMode:
       type: string
       enum: [test, live]
@@ -15962,7 +16058,7 @@ components:
       type: object
       additionalProperties: false
       required: [apiUrl, apiKey, webhookSecret]
-      description: Complete configuration for one immutable version. Hyperswitch requires publishableKey and sdkUrl; Airwallex requires clientId and checkoutUrl. Fields belonging only to another rail are rejected. API destination rules are shared with provider connections; browser SDK/checkout URLs must be public HTTPS URLs without user info, query or fragment. Secrets are encrypted together and never returned.
+      description: Complete configuration for one immutable version. Hyperswitch requires publishableKey and sdkUrl; Airwallex requires clientId and checkoutUrl; EPay requires clientId (pid). Fields belonging only to another rail are rejected. API destination rules are shared with provider connections; browser SDK/checkout URLs must be public HTTPS URLs without user info, query or fragment. Secrets are encrypted together and never returned.
       properties:
         apiUrl: { type: string, format: uri }
         apiKey: { type: string, minLength: 8, maxLength: 8192, writeOnly: true }
@@ -15972,6 +16068,8 @@ components:
         sdkUrl: { type: [string, "null"], format: uri }
         checkoutUrl: { type: [string, "null"], format: uri }
         destinationPolicy: { $ref: "#/components/schemas/ProviderDestinationPolicy" }
+        railOptions: { type: object, additionalProperties: true }
+        minOrderMinor: { type: [integer, "null"], format: int64, minimum: 1 }
     MerchantCreateRequest:
       type: object
       additionalProperties: false
@@ -16011,7 +16109,7 @@ components:
         enabled: { type: boolean }
     MerchantVersion:
       type: object
-      required: [id, merchantId, revision, apiUrl, publishableKey, sdkUrl, checkoutUrl, destinationPolicy, source, validationStatus, createdAt]
+      required: [id, merchantId, revision, apiUrl, publishableKey, sdkUrl, checkoutUrl, destinationPolicy, railOptions, minOrderMinor, source, validationStatus, createdAt]
       properties:
         id: { type: string, format: uuid }
         merchantId: { type: string, format: uuid }
@@ -16021,6 +16119,8 @@ components:
         sdkUrl: { type: [string, "null"], format: uri }
         checkoutUrl: { type: [string, "null"], format: uri }
         destinationPolicy: { $ref: "#/components/schemas/ProviderDestinationPolicy" }
+        railOptions: { type: object, additionalProperties: true }
+        minOrderMinor: { type: [integer, "null"], format: int64, minimum: 1 }
         source: { type: string, enum: [owner, environment] }
         validationStatus: { type: string, enum: [locallyValidated], description: Shape and destination syntax validated; external credentials and payments remain uncertified. }
         createdAt: { type: string, format: date-time }
@@ -18916,7 +19016,7 @@ components:
         organization: { type: string, description: the organization's display name }
         rail:
           type: string
-          enum: [manual, redemption, stripe, crypto-evm, x402, airwallex, hyperswitch, solana]
+          enum: [manual, redemption, stripe, crypto-evm, x402, airwallex, hyperswitch, solana, creem, dodo, epay, nowpayments]
           description: the rail that carried the payment
         paymentRef: { type: string, description: "the rail's reference — an idempotency key, a charge id, a code id" }
         amountMinor: { type: integer, format: int64, minimum: 1, description: the amount the deposit was opened for }

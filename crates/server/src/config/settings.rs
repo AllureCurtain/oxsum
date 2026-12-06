@@ -302,10 +302,12 @@ impl Config {
         let stripe = providers::stripe_of()?;
         let airwallex = providers::airwallex_of()?;
         let hyperswitch = providers::hyperswitch_of()?;
+        let merchant_env = rails::merchant_env_configs_of()?;
         let merchant_bootstraps = rails::merchant_bootstraps_of(
             stripe.as_ref(),
             airwallex.as_ref(),
             hyperswitch.as_ref(),
+            &merchant_env,
         )?;
         let rate_limit_backend = policy::rate_limit_backend_of()?;
         let retention = oxsum_core::Retention {
@@ -352,6 +354,7 @@ impl Config {
             hyperswitch.as_ref(),
             x402.as_ref(),
             solana.as_ref(),
+            &merchant_env,
         )?;
         rails::self_register_intent_of(
             types::var("OXSUM_CUSTOMER_SELF_REGISTER").as_deref(),

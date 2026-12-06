@@ -390,6 +390,10 @@ pub fn router(state: AppState) -> Router {
             "/webhooks/merchants/{merchant}/versions/{version}",
             post(merchant_events::webhook),
         )
+        .route(
+            "/webhooks/merchants/{merchant}/versions/{version}/epay",
+            get(merchant_events::epay_version_get).post(merchant_events::epay_version_post),
+        )
         // Dual-auth reads: a staff session or a granted service credential
         // (`customers`/`customer` branch on `has_machine_credential`), and the
         // service-only `billingRead` (issue #788).
@@ -452,6 +456,14 @@ pub fn router(state: AppState) -> Router {
         // The Hyperswitch switch's webhook (issue #319): the HMAC over the
         // raw body (`X-Webhook-Signature-512`) is the credential.
         .route("/webhooks/hyperswitch", post(billing::hyperswitch_webhook))
+        // Merchant of Record & EPay compatibility webhooks (PR-4): signature
+        // verification precedes normalization and binding mutation.
+        .route("/webhooks/creem", post(merchant_events::creem_webhook))
+        .route("/webhooks/dodo", post(merchant_events::dodo_webhook))
+        .route(
+            "/webhooks/epay",
+            get(merchant_events::epay_env_get).post(merchant_events::epay_env_post),
+        )
         // The Solana rail's optional Helius push (issue #1150): the shared
         // `Authorization` secret Helius echoes is the credential — and even a
         // verified push only *triggers* a re-verify on the chain; it never

@@ -118,6 +118,8 @@ impl Hyperswitch {
                 sdk_url: Some(self.sdk_url.clone()),
                 checkout_url: None,
                 destination_policy,
+                rail_options: serde_json::json!({}),
+                min_order_minor: None,
             },
         }
     }

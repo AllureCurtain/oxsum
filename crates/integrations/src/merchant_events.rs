@@ -12,7 +12,7 @@ pub enum MerchantEventError {
     Signature,
     Malformed,
 }
-fn decode_hex(value: &str) -> Option<Vec<u8>> {
+pub(crate) fn decode_hex(value: &str) -> Option<Vec<u8>> {
     if !value.len().is_multiple_of(2) {
         return None;
     }
@@ -103,9 +103,37 @@ pub fn verify(
                 signature,
             )
         }
+        MerchantRail::Creem => {
+            crate::creem::verify_signature(context.webhook_secret(), signature, body)
+        }
+        MerchantRail::Dodo | MerchantRail::Epay | MerchantRail::Nowpayments => false,
     }
 }
-fn text(value: &Value) -> Option<String> {
+
+/// Verifies Standard Webhooks signatures (`webhook-id`, `webhook-timestamp`,
+/// `webhook-signature`) used by Dodo Payments.
+pub fn verify_dodo(
+    context: &MerchantSigningContext,
+    webhook_id: &str,
+    webhook_timestamp: &str,
+    webhook_signature: &str,
+    body: &[u8],
+    now: i64,
+) -> bool {
+    if context.rail != MerchantRail::Dodo {
+        return false;
+    }
+    crate::dodo::verify_standard_webhook(
+        context.webhook_secret(),
+        webhook_id,
+        webhook_timestamp,
+        webhook_signature,
+        body,
+        now,
+    )
+}
+
+pub(crate) fn text(value: &Value) -> Option<String> {
     value.as_str().filter(|s| !s.is_empty()).map(str::to_owned)
 }
 fn id(value: &Value) -> Option<Uuid> {
@@ -158,11 +186,47 @@ fn airwallex_minor(body: &[u8]) -> Option<i64> {
     decimal_minor_text(event.data.object.amount.get())
 }
 
+pub(crate) fn parse_metadata_ids(
+    metadata: &Value,
+) -> Result<(Option<Uuid>, Option<Uuid>), MerchantEventError> {
+    // Invalid supplied IDs are not missing metadata. In particular they must
+    // not be replaced by the trusted provider-reference recovery path.
+    for field in ["payment_id", "deposit_id", "organization_id"] {
+        if metadata
+            .get(field)
+            .is_some_and(|value| !value.is_null() && id(value).is_none())
+        {
+            return Err(MerchantEventError::Malformed);
+        }
+    }
+    let payment_id = id(&metadata["payment_id"]).or_else(|| id(&metadata["deposit_id"]));
+    Ok((payment_id, id(&metadata["organization_id"])))
+}
+
+/// Normalizes a verified provider event when all identity/metadata sits in the body.
 pub fn normalize(
     context: &MerchantSigningContext,
     body: &[u8],
 ) -> Result<(VerifiedMerchantEvent, [u8; 32]), MerchantEventError> {
+    normalize_with_headers(context, None, body)
+}
+
+/// Normalizes a verified provider event, also accepting the `webhook-id` header
+/// when a rail carries event identity out-of-band (Standard Webhooks / Dodo).
+pub fn normalize_with_headers(
+    context: &MerchantSigningContext,
+    webhook_id: Option<&str>,
+    body: &[u8],
+) -> Result<(VerifiedMerchantEvent, [u8; 32]), MerchantEventError> {
     let value: Value = serde_json::from_slice(body).map_err(|_| MerchantEventError::Malformed)?;
+    match context.rail {
+        MerchantRail::Creem => return crate::creem::normalize_event(&value, body),
+        MerchantRail::Dodo => return crate::dodo::normalize_event(&value, webhook_id, body),
+        MerchantRail::Epay | MerchantRail::Nowpayments => {
+            return Err(MerchantEventError::Malformed);
+        }
+        MerchantRail::Hyperswitch | MerchantRail::Stripe | MerchantRail::Airwallex => {}
+    }
     let (event_id, kind, object) = match context.rail {
         MerchantRail::Hyperswitch => {
             let kind = match value["event_type"].as_str() {
@@ -193,7 +257,14 @@ pub fn normalize(
                     Kind::Succeeded
                 }
                 Some("checkout.session.expired") => Kind::Expired,
-                Some("refund.updated" | "charge.refund.updated") => Kind::RefundSucceeded,
+                Some("refund.updated" | "charge.refund.updated") => {
+                    match value["data"]["object"]["status"].as_str() {
+                        Some("succeeded") => Kind::RefundSucceeded,
+                        Some("failed" | "canceled") => Kind::RefundFailed,
+                        _ => Kind::Unsupported,
+                    }
+                }
+                Some("charge.dispute.created") => Kind::Dispute,
                 Some("refund.created") => Kind::Unsupported,
                 _ => Kind::Unsupported,
             };
@@ -218,20 +289,14 @@ pub fn normalize(
             };
             (text(&value["id"]), kind, &value["data"]["object"])
         }
+        MerchantRail::Creem
+        | MerchantRail::Dodo
+        | MerchantRail::Epay
+        | MerchantRail::Nowpayments => unreachable!("handled above"),
     };
     let metadata = &object["metadata"];
-    // Invalid supplied IDs are not missing metadata. In particular they must
-    // not be replaced by the trusted provider-reference recovery path.
-    for field in ["payment_id", "deposit_id", "organization_id"] {
-        if metadata
-            .get(field)
-            .is_some_and(|value| !value.is_null() && id(value).is_none())
-        {
-            return Err(MerchantEventError::Malformed);
-        }
-    }
-    let payment_id = id(&metadata["payment_id"])
-        .or_else(|| id(&metadata["deposit_id"]))
+    let (meta_payment_id, organization_id) = parse_metadata_ids(metadata)?;
+    let payment_id = meta_payment_id
         .or_else(|| id(&object["client_reference_id"]))
         .or_else(|| id(&object["merchant_order_id"]));
     // A refund object names itself `id` (`rfd_…`/`re_…`) and its parent payment
@@ -249,7 +314,12 @@ pub fn normalize(
         {
             text(&object["payment_intent_id"]).or_else(|| text(&object["payment_id"]))
         }
-        MerchantRail::Stripe if matches!(kind, Kind::RefundSucceeded | Kind::RefundFailed) => {
+        MerchantRail::Stripe
+            if matches!(
+                kind,
+                Kind::RefundSucceeded | Kind::RefundFailed | Kind::Dispute
+            ) =>
+        {
             text(&object["payment_intent"])
         }
         _ => text(&object["id"]),
@@ -264,6 +334,10 @@ pub fn normalize(
                 .or_else(|| object["amount"].as_i64())
         }
         MerchantRail::Airwallex => airwallex_minor(body),
+        MerchantRail::Creem
+        | MerchantRail::Dodo
+        | MerchantRail::Epay
+        | MerchantRail::Nowpayments => unreachable!("handled above"),
     };
     let account = match context.rail {
         MerchantRail::Hyperswitch => {
@@ -273,6 +347,10 @@ pub fn normalize(
         MerchantRail::Airwallex => {
             text(&value["account_id"]).or_else(|| text(&object["account_id"]))
         }
+        MerchantRail::Creem
+        | MerchantRail::Dodo
+        | MerchantRail::Epay
+        | MerchantRail::Nowpayments => unreachable!("handled above"),
     };
     let mode = value["livemode"]
         .as_bool()
@@ -301,10 +379,10 @@ pub fn normalize(
         {
             return Err(MerchantEventError::Malformed);
         }
-        // An Airwallex dispute object carries its own `id` (`dst_…`) rather than
-        // a `dispute_id`/`refund_id` field.
+        // Airwallex and Stripe dispute objects carry their own `id` (`dst_…` / `dp_…`)
+        // rather than a `dispute_id`/`refund_id` field.
         case.or(legacy).or_else(|| {
-            (context.rail == MerchantRail::Airwallex)
+            matches!(context.rail, MerchantRail::Airwallex | MerchantRail::Stripe)
                 .then(|| text(&object["id"]))
                 .flatten()
         })
@@ -322,7 +400,7 @@ pub fn normalize(
         kind,
         payment_id,
         provider_payment_id,
-        organization_id: id(&metadata["organization_id"]),
+        organization_id,
         provider_account_id: account,
         mode,
         amount_minor,

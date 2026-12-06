@@ -51,58 +51,54 @@ pub async fn create(
             })).await?
         }
         MerchantRail::Stripe => {
-            let response = http
-                .request(Method::POST, base, policy, &["v1", "checkout", "sessions"])
-                .await
-                .map_err(|_| MerchantCheckoutError)?
-                .bearer_auth(context.api_key())
-                .header("idempotency-key", payment.payment_id.to_string())
-                .form(&[
-                    ("mode", "payment".into()),
-                    ("client_reference_id", payment.payment_id.to_string()),
-                    ("metadata[payment_id]", payment.payment_id.to_string()),
-                    (
-                        "metadata[organization_id]",
-                        payment.organization_id.to_string(),
-                    ),
-                    (
-                        "success_url",
-                        format!(
-                            "{}/app/topup?session=success",
-                            public_url.trim_end_matches('/')
-                        ),
-                    ),
-                    (
-                        "cancel_url",
-                        format!(
-                            "{}/app/topup?session=cancel",
-                            public_url.trim_end_matches('/')
-                        ),
-                    ),
-                    ("line_items[0][quantity]", "1".into()),
-                    ("line_items[0][price_data][currency]", "usd".into()),
-                    (
-                        "line_items[0][price_data][unit_amount]",
-                        payment.amount_minor.to_string(),
-                    ),
-                    (
-                        "line_items[0][price_data][product_data][name]",
-                        "oxsum credits".into(),
-                    ),
-                ])
-                .send()
-                .await
-                .map_err(|_| MerchantCheckoutError)?;
-            if !response.status().is_success() {
-                return Err(MerchantCheckoutError);
-            }
-            let result: Value = response.json().await.map_err(|_| MerchantCheckoutError)?;
-            MerchantCheckoutHandle {
-                provider_payment_id: field(&result, "id")?,
-                client_secret: None,
-                checkout_url: Some(field(&result, "url")?),
-            }
+            stripe_checkout(
+                context,
+                payment,
+                "oxsum credits",
+                http,
+                format!(
+                    "{}/app/topup?session=success",
+                    public_url.trim_end_matches('/')
+                ),
+                format!(
+                    "{}/app/topup?session=cancel",
+                    public_url.trim_end_matches('/')
+                ),
+            )
+            .await?
         }
+        MerchantRail::Creem => {
+            crate::creem::create_checkout(
+                context,
+                payment,
+                http,
+                public_url,
+                &ReturnUrls::default(),
+            )
+            .await?
+        }
+        MerchantRail::Dodo => {
+            crate::dodo::create_checkout(
+                context,
+                payment,
+                http,
+                public_url,
+                &ReturnUrls::default(),
+            )
+            .await?
+        }
+        MerchantRail::Epay => {
+            crate::epay::create_checkout(
+                context,
+                payment,
+                "oxsum credits",
+                http,
+                public_url,
+                &ReturnUrls::default(),
+            )
+            .await?
+        }
+        MerchantRail::Nowpayments => return Err(MerchantCheckoutError),
         MerchantRail::Airwallex => {
             let login = http
                 .request(
@@ -184,8 +180,110 @@ pub async fn create(
     };
     Ok(result)
 }
+
+async fn stripe_checkout(
+    context: &MerchantSigningContext,
+    payment: &MerchantPaymentBinding,
+    description: &str,
+    http: &ProviderHttp,
+    success_url: String,
+    cancel_url: String,
+) -> Result<MerchantCheckoutHandle, MerchantCheckoutError> {
+    let mut form: Vec<(String, String)> = vec![
+        ("mode".into(), "payment".into()),
+        ("client_reference_id".into(), payment.payment_id.to_string()),
+        (
+            "metadata[payment_id]".into(),
+            payment.payment_id.to_string(),
+        ),
+        (
+            "metadata[organization_id]".into(),
+            payment.organization_id.to_string(),
+        ),
+        ("success_url".into(), success_url),
+        ("cancel_url".into(), cancel_url),
+        ("line_items[0][quantity]".into(), "1".into()),
+        (
+            "line_items[0][price_data][currency]".into(),
+            payment.currency.to_lowercase(),
+        ),
+        (
+            "line_items[0][price_data][unit_amount]".into(),
+            payment.amount_minor.to_string(),
+        ),
+        (
+            "line_items[0][price_data][product_data][name]".into(),
+            description.to_string(),
+        ),
+    ];
+    match context
+        .version
+        .rail_options
+        .get("paymentMethodMode")
+        .and_then(|v| v.as_str())
+    {
+        Some("cardOnly") => {
+            form.push(("payment_method_types[0]".into(), "card".into()));
+        }
+        Some("explicit") => {
+            let mut has_wechat = false;
+            let mut count = 0usize;
+            if let Some(methods) = context
+                .version
+                .rail_options
+                .get("paymentMethodTypes")
+                .and_then(|v| v.as_array())
+            {
+                for method in methods.iter().filter_map(|v| v.as_str()).map(str::trim) {
+                    if method.is_empty() {
+                        continue;
+                    }
+                    if method == "wechat_pay" {
+                        has_wechat = true;
+                    }
+                    form.push((format!("payment_method_types[{count}]"), method.to_owned()));
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                form.push(("payment_method_types[0]".into(), "card".into()));
+            }
+            if has_wechat {
+                form.push((
+                    "payment_method_options[wechat_pay][client]".into(),
+                    "web".into(),
+                ));
+            }
+        }
+        _ => {}
+    }
+    let response = http
+        .request(
+            Method::POST,
+            &context.version.api_url,
+            &context.version.destination_policy,
+            &["v1", "checkout", "sessions"],
+        )
+        .await
+        .map_err(|_| MerchantCheckoutError)?
+        .bearer_auth(context.api_key())
+        .header("idempotency-key", payment.payment_id.to_string())
+        .form(&form)
+        .send()
+        .await
+        .map_err(|_| MerchantCheckoutError)?;
+    if !response.status().is_success() {
+        return Err(MerchantCheckoutError);
+    }
+    let result: Value = response.json().await.map_err(|_| MerchantCheckoutError)?;
+    Ok(MerchantCheckoutHandle {
+        provider_payment_id: field(&result, "id")?,
+        client_secret: None,
+        checkout_url: Some(field(&result, "url")?),
+    })
+}
+
 /// The return/cancel overrides a create may carry (issue #607): absent, the
-/// provider returns the browser to the order's own `/app/orders?order={id}`
 /// page. An absolute http(s) URL is used as given; a site-absolute path
 /// (`/...`) resolves under the deployment's public URL; anything else is
 /// refused by the route before it reaches here.
@@ -199,7 +297,7 @@ impl ReturnUrls {
     /// The provider's return destination: the override, or the order's own
     /// status page. `suffix` carries the rail's distinguishing query (the
     /// switch's `hyperswitch=return`, Stripe's `session=success`).
-    fn resolve(&self, public_url: &str, payment_id: uuid::Uuid, suffix: &str) -> String {
+    pub(crate) fn resolve(&self, public_url: &str, payment_id: uuid::Uuid, suffix: &str) -> String {
         let base = public_url.trim_end_matches('/');
         let default = format!("{base}/app/orders?order={payment_id}{suffix}");
         match self.return_url.as_deref() {
@@ -213,7 +311,7 @@ impl ReturnUrls {
 
     /// Stripe's separate cancel destination: the override, or the return
     /// resolution with the cancel suffix.
-    fn resolve_cancel(&self, public_url: &str, payment_id: uuid::Uuid) -> String {
+    pub(crate) fn resolve_cancel(&self, public_url: &str, payment_id: uuid::Uuid) -> String {
         let base = public_url.trim_end_matches('/');
         match self.cancel_url.as_deref() {
             Some(url) if url.starts_with("http://") || url.starts_with("https://") => {
@@ -391,6 +489,10 @@ pub async fn create_refund(
                 status: result["status"].as_str().unwrap_or("pending").to_owned(),
             }
         }
+        MerchantRail::Creem
+        | MerchantRail::Dodo
+        | MerchantRail::Epay
+        | MerchantRail::Nowpayments => return Err(RefundRequestError::Refused),
     };
     Ok(result)
 }
@@ -435,49 +537,19 @@ pub async fn create_order(
         MerchantRail::Stripe => {
             let success_url = urls.resolve(public_url, payment.payment_id, "&session=success");
             let cancel_url = urls.resolve_cancel(public_url, payment.payment_id);
-            let response = http
-                .request(Method::POST, base, policy, &["v1", "checkout", "sessions"])
-                .await
-                .map_err(|_| MerchantCheckoutError)?
-                .bearer_auth(context.api_key())
-                .header("idempotency-key", payment.payment_id.to_string())
-                .form(&[
-                    ("mode", "payment".into()),
-                    ("client_reference_id", payment.payment_id.to_string()),
-                    ("metadata[payment_id]", payment.payment_id.to_string()),
-                    (
-                        "metadata[organization_id]",
-                        payment.organization_id.to_string(),
-                    ),
-                    ("success_url", success_url),
-                    ("cancel_url", cancel_url),
-                    ("line_items[0][quantity]", "1".into()),
-                    (
-                        "line_items[0][price_data][currency]",
-                        payment.currency.to_lowercase(),
-                    ),
-                    (
-                        "line_items[0][price_data][unit_amount]",
-                        payment.amount_minor.to_string(),
-                    ),
-                    (
-                        "line_items[0][price_data][product_data][name]",
-                        description.to_string(),
-                    ),
-                ])
-                .send()
-                .await
-                .map_err(|_| MerchantCheckoutError)?;
-            if !response.status().is_success() {
-                return Err(MerchantCheckoutError);
-            }
-            let result: Value = response.json().await.map_err(|_| MerchantCheckoutError)?;
-            MerchantCheckoutHandle {
-                provider_payment_id: field(&result, "id")?,
-                client_secret: None,
-                checkout_url: Some(field(&result, "url")?),
-            }
+            stripe_checkout(context, payment, description, http, success_url, cancel_url).await?
         }
+        MerchantRail::Creem => {
+            crate::creem::create_checkout(context, payment, http, public_url, urls).await?
+        }
+        MerchantRail::Dodo => {
+            crate::dodo::create_checkout(context, payment, http, public_url, urls).await?
+        }
+        MerchantRail::Epay => {
+            crate::epay::create_checkout(context, payment, description, http, public_url, urls)
+                .await?
+        }
+        MerchantRail::Nowpayments => return Err(MerchantCheckoutError),
         MerchantRail::Airwallex => {
             let login = http
                 .request(

@@ -6052,6 +6052,162 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhooks/creem": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Creem Merchant-of-Record callback
+         * @description Verifies `creem-signature` HMAC-SHA256 over the exact raw request body against the environment Creem merchant configuration and records the normalized event.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description acknowledged */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/dodo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dodo Payments Merchant-of-Record callback
+         * @description Verifies Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`) against the environment Dodo Payments merchant configuration and records the normalized event.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description acknowledged */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/epay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Global EPay HTTP GET callback
+         * @description Verifies the EPay MD5 signature across sorted parameters and optionally confirms order state via server-to-server `act=order` lookup before crediting.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description plain-text `success` acknowledgment */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": string;
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /**
+         * Global EPay HTTP POST callback
+         * @description Form-urlencoded variant of the global EPay callback.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description plain-text `success` acknowledgment */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": string;
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks/solana": {
         parameters: {
             query?: never;
@@ -11219,6 +11375,14 @@ export interface paths {
                     "x-timestamp"?: string;
                     /** @description Airwallex HMAC-SHA256 over timestamp plus exact request bytes. */
                     "x-signature"?: string;
+                    /** @description Creem lowercase hex HMAC-SHA256 over exact request bytes. */
+                    "creem-signature"?: string;
+                    /** @description Standard Webhooks message id (Dodo Payments). */
+                    "webhook-id"?: string;
+                    /** @description Standard Webhooks Unix seconds (Dodo Payments). */
+                    "webhook-timestamp"?: string;
+                    /** @description Standard Webhooks `v1 */
+                    "webhook-signature"?: string;
                 };
                 path: {
                     merchantId: string;
@@ -11244,6 +11408,82 @@ export interface paths {
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
                 500: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/merchants/{merchantId}/versions/{versionId}/epay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scoped EPay HTTP GET callback
+         * @description Verifies the EPay MD5 signature against the path-selected EPay version, runs optional `act=order` verification, and fulfills matching orders or deposits.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    merchantId: string;
+                    versionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description plain-text `success` acknowledgment */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": string;
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /**
+         * Scoped EPay HTTP POST callback
+         * @description Form-urlencoded variant of the scoped EPay callback.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    merchantId: string;
+                    versionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description plain-text `success` acknowledgment */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": string;
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
                 503: components["responses"]["Error"];
             };
         };
@@ -21742,10 +21982,10 @@ export interface components {
             route: components["schemas"]["CheckoutRoute"];
         };
         /** @enum {string} */
-        MerchantRail: "hyperswitch" | "stripe" | "airwallex";
+        MerchantRail: "hyperswitch" | "stripe" | "airwallex" | "creem" | "dodo" | "epay" | "nowpayments";
         /** @enum {string} */
         MerchantMode: "test" | "live";
-        /** @description Complete configuration for one immutable version. Hyperswitch requires publishableKey and sdkUrl; Airwallex requires clientId and checkoutUrl. Fields belonging only to another rail are rejected. API destination rules are shared with provider connections; browser SDK/checkout URLs must be public HTTPS URLs without user info, query or fragment. Secrets are encrypted together and never returned. */
+        /** @description Complete configuration for one immutable version. Hyperswitch requires publishableKey and sdkUrl; Airwallex requires clientId and checkoutUrl; EPay requires clientId (pid). Fields belonging only to another rail are rejected. API destination rules are shared with provider connections; browser SDK/checkout URLs must be public HTTPS URLs without user info, query or fragment. Secrets are encrypted together and never returned. */
         MerchantVersionInput: {
             /** Format: uri */
             apiUrl: string;
@@ -21758,6 +21998,11 @@ export interface components {
             /** Format: uri */
             checkoutUrl?: string | null;
             destinationPolicy?: components["schemas"]["ProviderDestinationPolicy"];
+            railOptions?: {
+                [key: string]: unknown;
+            };
+            /** Format: int64 */
+            minOrderMinor?: number | null;
         };
         MerchantCreateRequest: {
             idempotencyKey: string;
@@ -21805,6 +22050,11 @@ export interface components {
             /** Format: uri */
             checkoutUrl: string | null;
             destinationPolicy: components["schemas"]["ProviderDestinationPolicy"];
+            railOptions: {
+                [key: string]: unknown;
+            };
+            /** Format: int64 */
+            minOrderMinor: number | null;
             /** @enum {string} */
             source: "owner" | "environment";
             /**
@@ -24808,7 +25058,7 @@ export interface components {
              * @description the rail that carried the payment
              * @enum {string}
              */
-            rail: "manual" | "redemption" | "stripe" | "crypto-evm" | "x402" | "airwallex" | "hyperswitch" | "solana";
+            rail: "manual" | "redemption" | "stripe" | "crypto-evm" | "x402" | "airwallex" | "hyperswitch" | "solana" | "creem" | "dodo" | "epay" | "nowpayments";
             /** @description the rail's reference — an idempotency key, a charge id, a code id */
             paymentRef: string;
             /**
