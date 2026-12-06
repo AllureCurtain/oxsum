@@ -1,25 +1,16 @@
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import type { LucideIcon } from "lucide-react";
 import {
-  ArrowLeftRight,
   ChartColumn,
   ChevronRight,
-  CreditCard,
-  FileText,
   KeyRound,
   Landmark,
-  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
   MessageSquare,
-  Newspaper,
-  Receipt,
-  ScrollText,
   Settings,
   ShieldCheck,
-  ShoppingCart,
-  Tags,
   Users,
   Wallet,
   Webhook,
@@ -30,6 +21,7 @@ import {
   useCreateOrganization,
   useLogout,
   useOrganizations,
+  usePublicPricing,
   useSession,
   useSessionContext,
   useSwitchOrganization,
@@ -45,63 +37,100 @@ import { Banner, Button, IconButton, PageState, TextInput } from "./ui";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { LiveIsland } from "./LiveIsland";
 import { BillingSocketProvider } from "../api/ws";
+import { CatalogView } from "../pages/Catalog";
 
 // Nav labels are i18n keys under `nav.*`, resolved with `t()` at render so the
-// rail follows the header's language switch.
-const NAV_GROUPS = [
+// rail follows the header's language switch. Consolidated into 6 core items +
+// 3 workspace items; sibling routes sit inside SectionSubnav and matchPrefixes
+// keeps the parent rail item highlighted.
+const NAV_GROUPS: readonly {
+  labelKey: string;
+  items: readonly NavItem[];
+}[] = [
   {
-    labelKey: "nav.main",
+    labelKey: "nav.core",
     items: [
       { to: "/", labelKey: "nav.overview", end: true, Icon: LayoutDashboard },
-      { to: "/topup", labelKey: "nav.topup", Icon: Wallet },
-      { to: "/orders", labelKey: "nav.orders", Icon: ShoppingCart },
-      { to: "/bills", labelKey: "nav.bills", Icon: Receipt },
-      { to: "/requests", labelKey: "nav.requests", Icon: ArrowLeftRight },
-      { to: "/usage", labelKey: "nav.usage", Icon: ChartColumn },
-    ],
-  },
-  {
-    labelKey: "nav.configure",
-    items: [
+      { to: "/chat", labelKey: "nav.playground", Icon: MessageSquare },
       { to: "/keys", labelKey: "nav.apiKeys", Icon: KeyRound },
-      { to: "/members", labelKey: "nav.members", Icon: Users },
-      { to: "/webhooks", labelKey: "nav.webhooks", Icon: Webhook },
-      { to: "/pricing", labelKey: "nav.pricing", Icon: Tags },
-      { to: "/plans", labelKey: "nav.plans", Icon: Layers },
+      {
+        to: "/topup",
+        labelKey: "nav.billingTopup",
+        Icon: Wallet,
+        matchPrefixes: ["/topup", "/plans", "/orders"],
+      },
+      {
+        to: "/usage",
+        labelKey: "nav.usageRequests",
+        Icon: ChartColumn,
+        matchPrefixes: ["/usage", "/requests", "/bills", "/pricing"],
+      },
+      {
+        to: "/statements",
+        labelKey: "nav.statementsTrust",
+        Icon: ShieldCheck,
+        matchPrefixes: ["/statements", "/billing", "/reports", "/evidence", "/log"],
+      },
     ],
   },
   {
-    labelKey: "nav.account",
+    labelKey: "nav.workspace",
     items: [
-      { to: "/billing", labelKey: "nav.billing", Icon: CreditCard },
-      { to: "/statements", labelKey: "nav.statements", Icon: FileText },
-      { to: "/reports", labelKey: "nav.reports", Icon: Newspaper },
-      { to: "/evidence", labelKey: "nav.evidence", Icon: ShieldCheck },
-      { to: "/log", labelKey: "nav.log", Icon: ScrollText },
-      { to: "/chat", labelKey: "nav.chat", Icon: MessageSquare },
+      { to: "/members", labelKey: "nav.teamLimits", Icon: Users },
+      { to: "/webhooks", labelKey: "nav.webhooks", Icon: Webhook },
       { to: "/settings", labelKey: "nav.settings", Icon: Settings },
     ],
   },
-] as const;
+];
 
 const ADMIN_ITEM = { to: "/admin", labelKey: "nav.admin", Icon: ShieldCheck } as const;
 const BUSINESS_ITEM = { to: "/business", labelKey: "nav.business", Icon: Landmark } as const;
 
-type NavItem = { to: string; labelKey: string; end?: boolean; Icon: LucideIcon };
+type NavItem = {
+  to: string;
+  labelKey: string;
+  end?: boolean;
+  Icon: LucideIcon;
+  matchPrefixes?: readonly string[];
+};
 
-// One flat index the breadcrumb and the drawer both resolve against — keys,
-// resolved to text by `t()` where the crumbs render.
-const NAV_INDEX: Record<string, { labelKey: string; parent?: string }> = Object.fromEntries(
-  NAV_GROUPS.flatMap((g) => g.items.map((i) => [i.to, { labelKey: i.labelKey }])),
-);
-NAV_INDEX["/device"] = { labelKey: "nav.device" };
-NAV_INDEX["/getting-started"] = { labelKey: "nav.gettingStarted" };
-NAV_INDEX["/admin"] = { labelKey: "nav.admin" };
-NAV_INDEX["/business"] = { labelKey: "nav.business" };
-NAV_INDEX["/statements/:id"] = { labelKey: "nav.statement", parent: "/statements" };
-NAV_INDEX["/orders/new"] = { labelKey: "nav.orderNew", parent: "/orders" };
-NAV_INDEX["/orders/:id"] = { labelKey: "nav.order", parent: "/orders" };
-NAV_INDEX["/billing/:id"] = { labelKey: "nav.billingStatement", parent: "/billing" };
+function matchesNavItem(pathname: string, item: NavItem, routerActive: boolean): boolean {
+  if (routerActive) return true;
+  if (!item.matchPrefixes) return false;
+  const clean = pathname.replace(/^\/app(?=\/|$)/, "") || "/";
+  return item.matchPrefixes.some((prefix) => clean === prefix || clean.startsWith(`${prefix}/`));
+}
+
+// One flat index the breadcrumb resolves against — keeps every top-level and
+// consolidated sub-page route mapped so crumbs render accurately everywhere.
+const NAV_INDEX: Record<string, { labelKey: string; parent?: string }> = {
+  "/": { labelKey: "nav.overview" },
+  "/chat": { labelKey: "nav.playground" },
+  "/keys": { labelKey: "nav.apiKeys" },
+  "/topup": { labelKey: "nav.topup" },
+  "/plans": { labelKey: "nav.plans" },
+  "/orders": { labelKey: "nav.orders" },
+  "/orders/new": { labelKey: "nav.orderNew", parent: "/orders" },
+  "/orders/:id": { labelKey: "nav.order", parent: "/orders" },
+  "/usage": { labelKey: "nav.usage" },
+  "/requests": { labelKey: "nav.requests" },
+  "/bills": { labelKey: "nav.bills" },
+  "/pricing": { labelKey: "nav.pricing" },
+  "/statements": { labelKey: "nav.statements" },
+  "/statements/:id": { labelKey: "nav.statement", parent: "/statements" },
+  "/billing": { labelKey: "nav.billing" },
+  "/billing/:id": { labelKey: "nav.billingStatement", parent: "/billing" },
+  "/reports": { labelKey: "nav.reports" },
+  "/evidence": { labelKey: "nav.evidence" },
+  "/log": { labelKey: "nav.log" },
+  "/members": { labelKey: "nav.teamLimits" },
+  "/webhooks": { labelKey: "nav.webhooks" },
+  "/settings": { labelKey: "nav.settings" },
+  "/device": { labelKey: "nav.device" },
+  "/getting-started": { labelKey: "nav.gettingStarted" },
+  "/admin": { labelKey: "nav.admin" },
+  "/business": { labelKey: "nav.business" },
+};
 
 /** Pathname (+hash) → breadcrumb trail, e.g. /statements/s_123 → [Statements, s_123]. */
 function breadcrumb(
@@ -205,9 +234,10 @@ function OrgSwitcher() {
 
 function NavItems({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation();
-  const navLink = ({ isActive }: { isActive: boolean }) =>
+  const { pathname } = useLocation();
+  const navLinkClass = (active: boolean) =>
     `flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] transition-colors ${
-      isActive
+      active
         ? "bg-primary font-medium text-white"
         : "text-rail-ink hover:bg-rail-2 hover:text-rail-ink-active"
     }`;
@@ -220,25 +250,28 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
               {t(group.labelKey)}
             </p>
             <div className="flex flex-col gap-0.5">
-              {group.items.map(({ to, labelKey, Icon, ...rest }: NavItem & { end?: boolean }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  end={rest.end}
-                  className={navLink}
-                  onClick={onNavigate}
-                >
-                  <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
-                  {t(labelKey)}
-                </NavLink>
-              ))}
+              {group.items.map((item) => {
+                const { to, labelKey, Icon, end } = item;
+                return (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={end}
+                    className={({ isActive }) => navLinkClass(matchesNavItem(pathname, item, isActive))}
+                    onClick={onNavigate}
+                  >
+                    <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
+                    {t(labelKey)}
+                  </NavLink>
+                );
+              })}
             </div>
           </div>
         ))}
       </div>
-      <BusinessNavItem navLink={navLink} onNavigate={onNavigate} t={t} />
+      <BusinessNavItem navLink={({ isActive }) => navLinkClass(isActive)} onNavigate={onNavigate} t={t} />
       <div className="mt-4 border-t border-white/6 pt-3">
-        <NavLink to={ADMIN_ITEM.to} className={navLink} onClick={onNavigate}>
+        <NavLink to={ADMIN_ITEM.to} className={({ isActive }) => navLinkClass(isActive)} onClick={onNavigate}>
           <ADMIN_ITEM.Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
           {t(ADMIN_ITEM.labelKey)}
         </NavLink>
@@ -277,14 +310,26 @@ export function AppShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useTranslation();
+  const isUnauth = context.error instanceof ApiError && context.error.status === 401;
+  const isRoot = location.pathname === "/" || location.pathname === "";
+  const publicPricing = usePublicPricing(isUnauth && isRoot);
   const surface = context.data ? surfaceForContext(context.data) : undefined;
+
   useEffect(() => {
-    if (context.error instanceof ApiError && context.error.status === 401) {
+    if (isUnauth && !isRoot) {
+      navigate("/login", { replace: true });
+    } else if (isUnauth && isRoot && publicPricing.isError) {
       navigate("/login", { replace: true });
     } else if (surface === "business" && location.pathname !== "/business") {
       navigate("/business", { replace: true });
     }
-  }, [context.error, surface, location.pathname, navigate]);
+  }, [isUnauth, isRoot, publicPricing.isError, surface, location.pathname, navigate]);
+
+  if (isUnauth && isRoot) {
+    if (publicPricing.data) return <CatalogView catalog={publicPricing.data} />;
+    if (publicPricing.isLoading) return <p className="p-8 text-muted">{t("common.loading")}</p>;
+    return null;
+  }
   if (!context.data) return <p className="p-8 text-muted">{t("common.loading")}</p>;
   if (surface === "revoked") return <RevokedShell email={context.data.user.email} />;
   return surface === "business" ? <BusinessShell /> : <CustomerShell />;
@@ -412,7 +457,7 @@ function CustomerShell() {
   // their own sockets.
   return (
     <BillingSocketProvider>
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen overflow-x-clip">
       {/* ---- mobile drawer (<640px) ---- */}
       {drawerOpen ? (
         <div className="fixed inset-0 z-40 sm:hidden">
@@ -551,29 +596,37 @@ function CustomerShell() {
 /** 640–1024px: icon-only strip, labels in the tooltip/title. */
 function CollapsedNav() {
   const { t } = useTranslation();
-  const navLink = ({ isActive }: { isActive: boolean }) =>
+  const { pathname } = useLocation();
+  const navLinkClass = (active: boolean) =>
     `flex min-h-11 items-center justify-center rounded-lg p-2 transition-colors lg:hidden ${
-      isActive
+      active
         ? "bg-primary text-white"
         : "text-rail-ink hover:bg-rail-2 hover:text-rail-ink-active"
     }`;
   return (
     <div className="flex flex-1 flex-col">
-      {NAV_GROUPS.flatMap<NavItem>((g) => [...g.items]).map(({ to, labelKey, Icon, end }) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={end}
-          title={t(labelKey)}
-          className={navLink}
-        >
-          <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
-          <span className="sr-only">{t(labelKey)}</span>
-        </NavLink>
-      ))}
-      <BusinessCollapsed navLink={navLink} t={t} />
+      {NAV_GROUPS.flatMap((g) => [...g.items]).map((item) => {
+        const { to, labelKey, Icon, end } = item;
+        return (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            title={t(labelKey)}
+            className={({ isActive }) => navLinkClass(matchesNavItem(pathname, item, isActive))}
+          >
+            <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
+            <span className="sr-only">{t(labelKey)}</span>
+          </NavLink>
+        );
+      })}
+      <BusinessCollapsed navLink={({ isActive }) => navLinkClass(isActive)} t={t} />
       <div className="mt-4 border-t border-white/6 pt-3">
-        <NavLink to={ADMIN_ITEM.to} title={t(ADMIN_ITEM.labelKey)} className={navLink}>
+        <NavLink
+          to={ADMIN_ITEM.to}
+          title={t(ADMIN_ITEM.labelKey)}
+          className={({ isActive }) => navLinkClass(isActive)}
+        >
           <ADMIN_ITEM.Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
           <span className="sr-only">{t(ADMIN_ITEM.labelKey)}</span>
         </NavLink>

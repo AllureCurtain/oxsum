@@ -3,6 +3,7 @@ import { ApplicationLink } from "./pages/auth/ApplicationLink";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { PageBoundary } from "./components/PageBoundary";
+import { SectionLayout } from "./components/SectionSubnav";
 import { withChunkRecovery } from "./lib/chunk-reload";
 import {
   Device,
@@ -15,6 +16,7 @@ import {
   VerifyEmail,
 } from "./pages/auth";
 import { Overview } from "./pages/Overview";
+import { Catalog } from "./pages/Catalog";
 
 // Code splitting (issue #1092): every page inside the shell except the
 // overview and device pages lazy-loads, so the ~1 MB single chunk becomes an
@@ -127,29 +129,36 @@ export function App() {
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/verify-email" element={<VerifyEmail />} />
+      <Route path="/catalog" element={<Catalog />} />
       <Route element={<AppShell />}>
         <Route index element={<Overview />} />
         <Route path="getting-started" element={L(<GettingStarted />)} />
-        <Route path="topup" element={L(<Topup />)} />
-        <Route path="pricing" element={L(<Pricing />)} />
-        <Route path="plans" element={L(<Plans />)} />
-        <Route path="billing" element={L(<Billing />)} />
-        <Route path="billing/:id" element={L(<BillingStatement />)} />
+        <Route element={<SectionLayout section="billing" />}>
+          <Route path="topup" element={L(<Topup />)} />
+          <Route path="plans" element={L(<Plans />)} />
+          <Route path="orders" element={L(<Orders />)} />
+          <Route path="orders/new" element={L(<OrderNew />)} />
+          <Route path="orders/:id" element={L(<OrderDetail />)} />
+        </Route>
+        <Route element={<SectionLayout section="usage" />}>
+          <Route path="usage" element={L(<Usage />)} />
+          <Route path="requests" element={L(<Requests />)} />
+          <Route path="bills" element={L(<Bills />)} />
+          <Route path="pricing" element={L(<Pricing />)} />
+        </Route>
+        <Route element={<SectionLayout section="trust" />}>
+          <Route path="statements" element={L(<Statements />)} />
+          <Route path="statements/:id" element={L(<StatementDetail />)} />
+          <Route path="billing" element={L(<Billing />)} />
+          <Route path="billing/:id" element={L(<BillingStatement />)} />
+          <Route path="reports" element={L(<Reports />)} />
+          <Route path="evidence" element={L(<Evidence />)} />
+          <Route path="log" element={L(<Log />)} />
+        </Route>
         <Route path="settings" element={L(<Settings />)} />
-        <Route path="bills" element={L(<Bills />)} />
-        <Route path="evidence" element={L(<Evidence />)} />
-        <Route path="requests" element={L(<Requests />)} />
-        <Route path="usage" element={L(<Usage />)} />
         <Route path="keys" element={L(<Keys />)} />
         <Route path="members" element={L(<Members />)} />
         <Route path="webhooks" element={L(<Webhooks />)} />
-        <Route path="statements" element={L(<Statements />)} />
-        <Route path="statements/:id" element={L(<StatementDetail />)} />
-        <Route path="orders" element={L(<Orders />)} />
-        <Route path="orders/new" element={L(<OrderNew />)} />
-        <Route path="orders/:id" element={L(<OrderDetail />)} />
-        <Route path="reports" element={L(<Reports />)} />
-        <Route path="log" element={L(<Log />)} />
         <Route path="chat" element={L(<Chat />)} />
         <Route path="device" element={<Device />} />
         <Route path="admin" element={L(<Admin />)} />
