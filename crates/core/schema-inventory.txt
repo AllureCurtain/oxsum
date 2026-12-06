@@ -50,6 +50,9 @@ email_tokens
 evidence_bundles
 evidence_mint_inputs
 evidence_share_tokens
+evm_deposit_addresses
+evm_hd_cursors
+evm_scan_cursors
 experiments
 finance_audit
 financial_event_rows

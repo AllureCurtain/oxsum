@@ -49,6 +49,7 @@ mod email_tokens;
 mod entitlement;
 mod error;
 mod evidence;
+pub mod evm;
 mod experiments;
 mod financial_evidence;
 mod financial_facts;
@@ -229,6 +230,13 @@ pub use evidence::{
     EvidenceBundleRow, EvidenceEntryBundle, EvidenceKind, EvidenceManifestV1, EvidenceScope,
     EvidenceShare, ManifestEntry, MintedEvidenceShare, ResolvedEvidenceShare,
     evidence_artifact_digest, evidence_manifest_digest,
+};
+pub use evm::{
+    CryptoExceptionRow, CryptoReconciliationRow, DEFAULT_EVM_INTENT_TTL_SECS, EvmAddressDeriver,
+    EvmAssetTerms, EvmChainClient, EvmChainTerms, EvmConfirmOutcome, EvmCredit, EvmDepositSummary,
+    EvmIntent, EvmPollSummary, EvmRailVerifier, EvmRpcError, EvmTerms, EvmTransferLog,
+    EvmTxReceipt, RAIL_CRYPTO_EVM, base_units_to_usd_minor, format_base_units_display,
+    usd_minor_to_base_units,
 };
 pub use experiments::{Experiment, ExperimentBinding, Variant, VariantResult, pick_variant};
 pub use financial_facts::{

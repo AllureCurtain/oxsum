@@ -118,6 +118,10 @@ pub mod kinds {
     /// replays under `solana:<signature>`, so two workers racing one intent
     /// produce a wasted RPC call, never a second credit.
     pub const SOLANA_DEPOSITS: &str = "solana-deposits";
+    /// The EVM stablecoin deposit-poll pass: scans bounded ERC-20 Transfer
+    /// logs across configured chains, checks confirmations + sanctions, and
+    /// credits matched deposits once under `evm:<chain_id>:<tx_hash>:<log_index>`.
+    pub const EVM_DEPOSITS: &str = "evm-deposits";
 }
 
 /// How long a claimed run may take before another worker's claim assumes the
@@ -279,10 +283,10 @@ pub fn next_run(kind: &str) -> Option<Duration> {
         // Stuck x402 credits should heal promptly once whatever broke the
         // ledger credit clears; a no-op pass is one indexed SELECT.
         RECOVER_DEPOSIT_CREDITS => Duration::seconds(30),
-        // A pending solana intent is payable for a bounded window; a ~15 s
+        // A pending solana/evm intent is payable for a bounded window; a ~15 s
         // cadence lands a just-confirmed transfer within a few seconds without
         // hammering the RPC.
-        SOLANA_DEPOSITS => Duration::seconds(15),
+        SOLANA_DEPOSITS | EVM_DEPOSITS => Duration::seconds(15),
         // The receivable marks past-due promptly once its terms lapse: the
         // scan is one indexed UPDATE bounded per pass, so a minute cadence
         // costs nothing and a backlog still drains over ticks.
