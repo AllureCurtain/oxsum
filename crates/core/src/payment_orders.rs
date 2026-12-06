@@ -662,6 +662,14 @@ impl Db {
                 plan_payment,
             )
         };
+        if let Some(min_minor) = context.version.min_order_minor
+            && new.display_amount_minor < min_minor
+        {
+            return Err(invalid(&format!(
+                "order amount {} is below merchant minimum {min_minor}",
+                new.display_amount_minor
+            )));
+        }
         let order_id = Uuid::new_v4();
         // The expected payment: the provider will charge the display (fiat)
         // amount, so the binding pins `display_*` for `classify` to match the

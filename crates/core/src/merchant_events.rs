@@ -317,11 +317,27 @@ async fn classify(
     .flatten()
     .as_deref()
         == Some(provider_id);
+    let stripe_order_refund_match = payment.purpose == MerchantPaymentPurpose::Order
+        && matches!(
+            event.kind,
+            MerchantEventKind::RefundSucceeded | MerchantEventKind::RefundFailed
+        )
+        && match event.refund_id.as_deref() {
+            Some(refund_id) => sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM oxsum.refunds WHERE order_id=$1 AND provider_refund_id=$2)",
+            )
+            .bind(id)
+            .bind(refund_id)
+            .fetch_one(tx.connection())
+            .await?,
+            None => false,
+        };
     if payment
         .provider_payment_id
         .as_deref()
         .is_some_and(|p| p != provider_id)
         && !stripe_intent_match
+        && !stripe_order_refund_match
     {
         return Ok(("rejected", Some("providerPaymentMismatch")));
     }
@@ -810,6 +826,10 @@ impl Db {
                 crate::MerchantRail::Hyperswitch => ("hyperswitchClientSecret", "unused"),
                 crate::MerchantRail::Stripe => ("unused", "stripeCheckoutUrl"),
                 crate::MerchantRail::Airwallex => ("airwallexClientSecret", "airwallexCheckoutUrl"),
+                crate::MerchantRail::Creem
+                | crate::MerchantRail::Dodo
+                | crate::MerchantRail::Epay
+                | crate::MerchantRail::Nowpayments => ("unused", "unused"),
             };
             let result = LegacyMerchantCheckout {
                 payment,
