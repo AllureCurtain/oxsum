@@ -90,6 +90,8 @@ mod plan_statements;
 mod plan_usage_corrections;
 mod plans;
 mod pools;
+pub mod pricing_decimal;
+pub mod pricing_presets;
 mod promo_lots;
 mod proof;
 mod provider_destination;
@@ -335,6 +337,15 @@ pub use plans::{
 pub use pools::{
     Affinity, CREDENTIAL_COOLDOWN, ChannelCredential, PoolCredential, order as credential_order,
 };
+pub use pricing_decimal::{
+    BPS_SCALE, MAX_MARKUP_BPS, MarkupRoundingMode, apply_markup_bps, derive_sale_price,
+    estimated_margin_bps, format_minor_as_usd_per_million, parse_usd_per_million_to_minor,
+    supplier_base_price,
+};
+pub use pricing_presets::{
+    PricingPreset, PricingPresetDiff, PricingPresetFetchPreview, find_preset, list_presets,
+    preview_fetched_presets,
+};
 pub use promo_lots::PromoLot;
 pub use proof::{ChargeCheck, ProofBundle, verify_bundle, verify_charge};
 pub use provider_destination::{
@@ -418,9 +429,11 @@ pub use customer_readiness::{CustomerReadyReceipt, CustomerReceiptReadiness};
 pub use customer_serving_readiness::{CustomerServingReadiness, CustomerServingSample};
 
 pub use sale_books::{
-    SaleBook, SaleBookHistory, SaleBookPage, SaleChange, SaleChangeRequest, SaleDraft, SaleGate,
-    SaleModelMap, SaleMutationResult, SalePreviewRequest, SalePreviewSource, SalePreviewUsage,
-    SalePrice, SalePricePreview, SalePriceSnapshot, SaleSchedule, SaleTerms, SaleVersion,
+    SaleBook, SaleBookHistory, SaleBookPage, SaleBookSyncOptions, SaleBulkDerivePreviewRow,
+    SaleBulkDeriveRequest, SaleBulkDeriveResult, SaleBulkDeriveSource, SaleChange,
+    SaleChangeRequest, SaleDraft, SaleGate, SaleModelMap, SaleMutationResult, SalePreviewRequest,
+    SalePreviewSource, SalePreviewUsage, SalePrice, SalePricePreview, SalePriceSnapshot,
+    SaleSchedule, SaleTerms, SaleVersion,
 };
 
 pub use collection_terms::{

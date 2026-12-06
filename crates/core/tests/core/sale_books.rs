@@ -3,7 +3,8 @@
 mod setup;
 use oxsum_core::{
     BillLine, BusinessRole, BusinessStaffRequest, BusinessStaffRevokeRequest, Db, ItemizedCharge,
-    NewUser, Price, ProviderChange, ProviderConnection, ProviderPriceInput, SaleChange,
+    MarkupRoundingMode, NewUser, Price, ProviderChange, ProviderConnection, ProviderPriceInput,
+    SaleBookSyncOptions, SaleBulkDeriveRequest, SaleBulkDeriveSource, SaleChange,
     SaleChangeRequest, SaleModelMap, SaleMutationResult, SalePreviewRequest, SalePreviewSource,
     SalePreviewUsage, SalePriceSnapshot, SaleTerms, SecretKey, SessionContext,
     SessionContextRequest, UsageRecord, WalletError, price_row,
@@ -642,8 +643,10 @@ async fn explicit_legacy_snapshot_preserves_version_identity_and_removes_all_sup
                 channel: channel.clone(),
                 config: Box::new(ProviderPriceInput {
                     model: "model".into(),
-                    price: rate,
+                    price: Some(rate),
                     weight: 100,
+                    apply_preset_cost: false,
+                    sync_to_default_sale_book: None,
                 }),
             },
             &key,
@@ -846,4 +849,226 @@ fn unknown_dimensions_cost_fields_ambiguous_rules_and_numeric_overflow_are_refus
     )
     .unwrap();
     assert!(serde_json::from_value::<SalePreviewUsage>(json).is_ok());
+}
+
+#[tokio::test]
+async fn bulk_derive_supports_presets_dry_run_channel_max_cost_replay_and_merge() {
+    let _guard = SERIAL.lock().await;
+    let Some((db, owner, org)) = fixture().await else {
+        return;
+    };
+    let secret = SecretKey::from_bytes([11; 32]);
+
+    let books_before = db.sale_books(&owner, None, 50).await.unwrap().books.len();
+
+    // 1. Dry-run from official presets writes zero sale books.
+    let dry = db
+        .bulk_derive_sale_terms(
+            &owner,
+            &SaleBulkDeriveRequest {
+                idempotency_key: None,
+                reason: None,
+                source: SaleBulkDeriveSource::OfficialPresets,
+                channel_ids: None,
+                models: Some(vec!["gpt-4o".into(), "claude-sonnet-4-5".into()]),
+                markup_bps: 12_000,
+                rounding_mode: MarkupRoundingMode::Ceil,
+                discount_percent: 0,
+                target_book_id: None,
+                create_default_book: false,
+                merge_existing: true,
+                auto_publish: false,
+                schedule_as_default: false,
+                dry_run: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!dry.applied);
+    assert!(dry.book_id.is_none());
+    assert_eq!(dry.rows.len(), 2);
+    assert_eq!(
+        db.sale_books(&owner, None, 50).await.unwrap().books.len(),
+        books_before
+    );
+
+    // 2. Two channels serving the same model with different supplier costs:
+    // bulk-derive must take the conservative max rate across channels.
+    let suffix = Uuid::new_v4().simple().to_string();
+    let ch_a = format!("ch-a-{}", &suffix[..8]);
+    let ch_b = format!("ch-b-{}", &suffix[..8]);
+    let shared_model = format!("shared-model-{}", &suffix[..8]);
+    for (name, input_up, output_up) in [
+        (&ch_a, 1_000_000_i64, 2_000_000_i64),
+        (&ch_b, 1_500_000_i64, 3_000_000_i64),
+    ] {
+        db.change_business_provider(
+            &owner,
+            &Uuid::new_v4().to_string(),
+            "channel setup",
+            &ProviderChange::Connection {
+                config: ProviderConnection {
+                    name: name.clone(),
+                    base_url: "https://provider.example/v1".into(),
+                    protocol: "openai".into(),
+                    api_keys: Some(vec!["not-a-live-provider-key".into()]),
+                    destination_policy: None,
+                    cloud_provider: None,
+                },
+            },
+            &secret,
+        )
+        .await
+        .unwrap();
+        let p: Price = serde_json::from_value(json!({
+            "inputPricePerMillion": input_up,
+            "outputPricePerMillion": output_up,
+            "maxOutputTokens": 4096,
+            "upstream": {
+                "inputPricePerMillion": input_up,
+                "outputPricePerMillion": output_up
+            }
+        }))
+        .unwrap();
+        db.change_business_provider(
+            &owner,
+            &Uuid::new_v4().to_string(),
+            "channel price",
+            &ProviderChange::Price {
+                channel: name.clone(),
+                config: Box::new(ProviderPriceInput {
+                    model: shared_model.clone(),
+                    price: Some(p),
+                    weight: 100,
+                    apply_preset_cost: false,
+                    sync_to_default_sale_book: None,
+                }),
+            },
+            &secret,
+        )
+        .await
+        .unwrap();
+    }
+
+    // Also test 1-step preset + sync_to_default_sale_book on ch_a.
+    db.change_business_provider(
+        &owner,
+        &Uuid::new_v4().to_string(),
+        "one-step preset sync",
+        &ProviderChange::Price {
+            channel: ch_a.clone(),
+            config: Box::new(ProviderPriceInput {
+                model: "gpt-4o-mini".into(),
+                price: None,
+                weight: 100,
+                apply_preset_cost: true,
+                sync_to_default_sale_book: Some(SaleBookSyncOptions {
+                    markup_bps: 11_000,
+                    rounding_mode: MarkupRoundingMode::Ceil,
+                    discount_percent: 0,
+                    auto_publish: true,
+                }),
+            }),
+        },
+        &secret,
+    )
+    .await
+    .unwrap();
+
+    // 3. Apply bulk-derive from ChannelSupplierPrices onto default book with
+    // mergeExisting = true, autoPublish = true, scheduleAsDefault = true.
+    let key = Uuid::new_v4().to_string();
+    let apply_req = SaleBulkDeriveRequest {
+        idempotency_key: Some(key.clone()),
+        reason: Some("bulk markup 1.2x".into()),
+        source: SaleBulkDeriveSource::ChannelSupplierPrices,
+        channel_ids: None,
+        models: Some(vec![shared_model.clone()]),
+        markup_bps: 12_000,
+        rounding_mode: MarkupRoundingMode::Ceil,
+        discount_percent: 0,
+        target_book_id: None,
+        create_default_book: true,
+        merge_existing: true,
+        auto_publish: true,
+        schedule_as_default: true,
+        dry_run: false,
+    };
+    let applied = db.bulk_derive_sale_terms(&owner, &apply_req).await.unwrap();
+    assert!(applied.applied);
+    assert!(applied.draft_revision.is_some_and(|rev| rev >= 2));
+    assert!(applied.published_version.is_some_and(|ver| ver >= 2));
+    assert!(applied.default_schedule_id.is_some());
+    assert_eq!(applied.rows.len(), 1);
+    assert_eq!(
+        applied.rows[0]
+            .derived_sale_terms
+            .price
+            .price()
+            .input_price_per_million,
+        1_800_000
+    );
+    assert_eq!(
+        applied.rows[0]
+            .derived_sale_terms
+            .price
+            .price()
+            .output_price_per_million,
+        3_600_000
+    );
+    assert_eq!(applied.rows[0].estimated_margin_bps, Some(1666));
+
+    // Exact replay returns identical result.
+    let replayed = db.bulk_derive_sale_terms(&owner, &apply_req).await.unwrap();
+    assert_eq!(replayed, applied);
+
+    // Mutated terms under same idempotencyKey conflict (409).
+    let mut conflict_req = apply_req.clone();
+    conflict_req.markup_bps = 13_000;
+    assert!(matches!(
+        db.bulk_derive_sale_terms(&owner, &conflict_req).await,
+        Err(WalletError::Conflict(_))
+    ));
+
+    // Confirm merged model (`gpt-4o-mini`) survived in the published book.
+    let history = db
+        .sale_book_history(&owner, applied.book_id.unwrap())
+        .await
+        .unwrap();
+    let latest_version = history.versions.last().unwrap();
+    assert_eq!(Some(latest_version.version), applied.published_version);
+    assert_eq!(Some(latest_version.draft_revision), applied.draft_revision);
+    let latest_models = &latest_version.models;
+    assert!(latest_models.contains_key("gpt-4o-mini"));
+    assert!(latest_models.contains_key(&shared_model));
+
+    // Preview under customer confirms default schedule resolved cleanly.
+    let preview = db
+        .preview_sale_price(
+            &owner,
+            &SalePreviewRequest {
+                organization_id: org,
+                model: shared_model,
+                usage: SalePreviewUsage::try_new(
+                    UsageRecord::tokens(1_000_000, 1_000_000).unwrap(),
+                )
+                .unwrap(),
+                source: SalePreviewSource::Effective,
+                at: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(preview.charge_minor, 5_400_000);
+    if let Some(schedule_id) = applied.default_schedule_id {
+        change(
+            &db,
+            &owner,
+            SaleChange::EndSchedule {
+                schedule_id,
+                effective_until: OffsetDateTime::now_utc() + Duration::seconds(5),
+            },
+        )
+        .await;
+    }
 }

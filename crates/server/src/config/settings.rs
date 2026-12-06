@@ -123,6 +123,10 @@ pub struct Config {
     /// scope block's `upstreamCostFigures` exclusion says the figure is not
     /// attested either way.
     evidence_upstream_cost: bool,
+    /// Optional explicit pricing preset feed URL, `OXSUM_PRICING_PRESET_URL`.
+    pricing_preset_url: Option<String>,
+    /// Destination policy governing outbound fetches of `pricing_preset_url`.
+    pricing_preset_policy: oxsum_core::ProviderDestinationPolicy,
 }
 
 impl Config {
@@ -164,6 +168,8 @@ impl Config {
             bill_provider: None,
             branding: Branding::default(),
             evidence_upstream_cost: false,
+            pricing_preset_url: None,
+            pricing_preset_policy: oxsum_core::ProviderDestinationPolicy::default(),
         }
     }
 
@@ -381,6 +387,8 @@ impl Config {
             bill_provider,
             branding: policy::branding_of()?,
             evidence_upstream_cost: policy::evidence_upstream_cost_of()?,
+            pricing_preset_url: policy::pricing_preset_url_of()?,
+            pricing_preset_policy: oxsum_core::ProviderDestinationPolicy::default(),
         })
     }
 
@@ -820,5 +828,29 @@ impl Config {
     #[must_use]
     pub(crate) fn signup_bonus_minor(&self) -> i64 {
         self.signup_bonus_minor
+    }
+
+    /// Optional explicit pricing preset feed URL (`OXSUM_PRICING_PRESET_URL`).
+    #[must_use]
+    pub fn pricing_preset_url(&self) -> Option<&str> {
+        self.pricing_preset_url.as_deref()
+    }
+
+    /// Network destination policy governing `pricing_preset_url` fetches.
+    #[must_use]
+    pub fn pricing_preset_policy(&self) -> &oxsum_core::ProviderDestinationPolicy {
+        &self.pricing_preset_policy
+    }
+
+    /// Configures the pricing preset feed URL and destination policy for tests.
+    #[must_use]
+    pub fn with_pricing_preset_url(
+        mut self,
+        url: &str,
+        policy: oxsum_core::ProviderDestinationPolicy,
+    ) -> Self {
+        self.pricing_preset_url = Some(url.to_owned());
+        self.pricing_preset_policy = policy;
+        self
     }
 }

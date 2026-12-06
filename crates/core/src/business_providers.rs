@@ -91,11 +91,19 @@ pub struct ProviderAliasInput {
 pub struct ProviderPriceInput {
     /// Model name being priced.
     pub model: String,
-    /// Complete price list; all required price fields must be supplied.
-    #[serde(deserialize_with = "explicit_price")]
-    pub price: Price,
+    /// Complete price list; required unless `applyPresetCost` is `true`.
+    #[serde(default, deserialize_with = "explicit_optional_price")]
+    pub price: Option<Price>,
     /// Routing weight, 1 to 1000.
     pub weight: i64,
+    /// Populate supplier `upstream` costs (and base rates if `price` is
+    /// omitted) from the built-in official pricing preset for `model`.
+    #[serde(default)]
+    pub apply_preset_cost: bool,
+    /// Optionally derive and write this model into the business's default sale
+    /// book inside the same transaction.
+    #[serde(default)]
+    pub sync_to_default_sale_book: Option<crate::SaleBookSyncOptions>,
 }
 /// Replaces a model's ordered fallback list.
 #[derive(Serialize, Deserialize)]
@@ -115,8 +123,16 @@ fn required_nullable<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 ) -> Result<Option<T>, D::Error> {
     Option::<T>::deserialize(deserializer)
 }
-fn explicit_price<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Price, D::Error> {
-    let value = Value::deserialize(deserializer)?;
+fn explicit_optional_price<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Price>, D::Error> {
+    let Some(mut value) = Option::<Value>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    if let Some(map) = value.as_object_mut() {
+        crate::pricing_decimal::normalize_price_json_decimals(map)
+            .map_err(serde::de::Error::custom)?;
+    }
     for name in [
         "inputPricePerMillion",
         "outputPricePerMillion",
@@ -126,7 +142,9 @@ fn explicit_price<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<P
             return Err(serde::de::Error::custom(format!("price requires {name}")));
         }
     }
-    serde_json::from_value(value).map_err(serde::de::Error::custom)
+    serde_json::from_value(value)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
 }
 fn cache_policy(policy: &Value) -> Result<(), WalletError> {
     let Some(map) = policy.as_object() else {
@@ -551,7 +569,7 @@ impl Db {
             _ => {
                 let channel = change.channel().ok_or_else(unknown)?;
                 let id = owned_channel(&mut tx, business, channel).await?;
-                apply_channel_change(&mut tx, id, change, secret).await?
+                apply_channel_change(&mut tx, business, id, change, secret).await?
             }
         };
         let receipt = authority::record(
@@ -809,6 +827,7 @@ async fn insert_credential(
 }
 async fn apply_channel_change(
     tx: &mut crate::FinancialOp,
+    business: Uuid,
     id: Uuid,
     change: &ProviderChange,
     secret: &SecretKey,
@@ -880,7 +899,30 @@ async fn apply_channel_change(
         }
         ProviderChange::Price { config, .. } => {
             let model = channels::model_name(&config.model)?;
-            config.price.validate().map_err(WalletError::InvalidInput)?;
+            let effective_price = if config.apply_preset_cost {
+                let preset = crate::pricing_presets::find_preset(model).ok_or_else(|| {
+                    WalletError::InvalidInput(format!(
+                        "no official pricing preset found for {model}"
+                    ))
+                })?;
+                let mut resolved = match &config.price {
+                    Some(provided) => provided.clone(),
+                    None => preset.price.clone(),
+                };
+                if resolved.upstream.is_none() {
+                    resolved.upstream = Some(crate::sale_books::upstream_from_price(&preset.price));
+                }
+                resolved
+            } else {
+                config.price.clone().ok_or_else(|| {
+                    WalletError::InvalidInput(
+                        "price is required unless applyPresetCost is true".into(),
+                    )
+                })?
+            };
+            effective_price
+                .validate()
+                .map_err(WalletError::InvalidInput)?;
             if !(1..=MAX_WEIGHT).contains(&config.weight) {
                 return Err(WalletError::InvalidInput(
                     "weight must be between 1 and 1000".into(),
@@ -892,9 +934,24 @@ async fn apply_channel_change(
                     "model name is already an alias on another channel".into(),
                 ));
             }
-            let version =
-                channels::append_price_in(tx.connection(), id, model, &config.price, config.weight)
-                    .await?;
+            let version = channels::append_price_in(
+                tx.connection(),
+                id,
+                model,
+                &effective_price,
+                config.weight,
+            )
+            .await?;
+            if let Some(sync_opts) = &config.sync_to_default_sale_book {
+                crate::sale_books::sync_model_to_default_book_in(
+                    tx,
+                    business,
+                    model,
+                    &effective_price,
+                    sync_opts,
+                )
+                .await?;
+            }
             return Ok((Some(id), Some(version)));
         }
         ProviderChange::Alias { config, .. } => {

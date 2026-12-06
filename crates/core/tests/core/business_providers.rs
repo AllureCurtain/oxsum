@@ -41,10 +41,14 @@ fn price(model: &str, rate: i64) -> ProviderPriceInput {
     ProviderPriceInput {
         model: model.into(),
         weight: 100,
-        price: serde_json::from_value(
-            json!({"inputPricePerMillion":rate,"outputPricePerMillion":rate,"maxOutputTokens":100}),
-        )
-        .unwrap(),
+        price: Some(
+            serde_json::from_value(
+                json!({"inputPricePerMillion":rate,"outputPricePerMillion":rate,"maxOutputTokens":100}),
+            )
+            .unwrap(),
+        ),
+        apply_preset_cost: false,
+        sync_to_default_sale_book: None,
     }
 }
 async fn change(db: &Db, token: &str, change: ProviderChange) -> ProviderMutationResult {

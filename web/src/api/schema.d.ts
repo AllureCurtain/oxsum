@@ -12647,6 +12647,154 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/business/pricing-presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List built-in official model pricing presets
+         * @description Current owner/admin/finance in business context. Machine credentials are refused.
+         *     Returns embedded official pricing presets in exact integer minor units (`1 credit = 1_000_000`), optionally filtered by `provider` and substring `q`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    provider?: string;
+                    q?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Authorized result */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["PricingPreset"][];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/business/pricing-presets/fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview official pricing preset feed updates
+         * @description Current owner/admin with catalogWrite in business context. Machine credentials are refused.
+         *     Fetches the configured `OXSUM_PRICING_PRESET_URL` through the SSRF-checked outbound client and returns a validated diff preview against embedded presets without mutating stored prices. Returns 503 when `OXSUM_PRICING_PRESET_URL` is unset.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Authorized diff preview */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["PricingPresetFetchPreview"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/business/prices/bulk-derive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview or atomically derive a sale book using integer basis-point markup
+         * @description Current owner/admin with catalogWrite in business context. Machine credentials are refused.
+         *     Scales channel supplier prices or built-in official presets by `markupBps` (`10000` = `1.00x`) using checked integer arithmetic. When `dryRun` is `true`, returns a per-model preview with zero database writes. When `dryRun` is `false`, writes a new draft revision and optionally publishes and schedules it as the active default book under `idempotencyKey`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SaleBulkDeriveRequest"];
+                };
+            };
+            responses: {
+                /** @description Authorized preview or applied derivation */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["SaleBulkDeriveResult"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/business/sale-books": {
         parameters: {
             query?: never;
@@ -21521,6 +21669,98 @@ export interface components {
             /** Format: date-time */
             publishedAt: string;
         };
+        PricingPreset: {
+            provider: string;
+            model: string;
+            /** @enum {string} */
+            billingMode: "chat" | "embeddings" | "rerank" | "event";
+            modalities: string[];
+            price: components["schemas"]["SalePrice"];
+            sourceUrl: string;
+            updatedAt: string;
+        };
+        PricingPresetDiff: {
+            provider: string;
+            model: string;
+            /** @enum {string} */
+            change: "added" | "updated";
+            currentPrice?: components["schemas"]["SalePrice"];
+            proposed: components["schemas"]["PricingPreset"];
+        };
+        PricingPresetFetchPreview: {
+            totalPresets: number;
+            unchangedCount: number;
+            diffs: components["schemas"]["PricingPresetDiff"][];
+        };
+        /** @enum {string} */
+        MarkupRoundingMode: "ceil" | "floor" | "halfUp";
+        SaleBookSyncOptions: {
+            /** Format: int64 */
+            markupBps: number;
+            /** @default ceil */
+            roundingMode: components["schemas"]["MarkupRoundingMode"];
+            /**
+             * Format: int64
+             * @default 0
+             */
+            discountPercent: number;
+            /** @default false */
+            autoPublish: boolean;
+        };
+        SaleBulkDeriveRequest: {
+            idempotencyKey?: string | null;
+            reason?: string | null;
+            /** @enum {string} */
+            source: "channelSupplierPrices" | "officialPresets";
+            channelIds?: string[] | null;
+            models?: string[] | null;
+            /** Format: int64 */
+            markupBps: number;
+            /** @default ceil */
+            roundingMode: components["schemas"]["MarkupRoundingMode"];
+            /**
+             * Format: int64
+             * @default 0
+             */
+            discountPercent: number;
+            /** Format: uuid */
+            targetBookId?: string | null;
+            /** @default false */
+            createDefaultBook: boolean;
+            /** @default true */
+            mergeExisting: boolean;
+            /** @default false */
+            autoPublish: boolean;
+            /** @default false */
+            scheduleAsDefault: boolean;
+            /** @default false */
+            dryRun: boolean;
+        };
+        SaleBulkDerivePreviewRow: {
+            model: string;
+            /** @enum {string} */
+            billingMode: "chat" | "embeddings" | "rerank" | "event";
+            supplierPrice: components["schemas"]["SalePrice"];
+            derivedSaleTerms: components["schemas"]["SaleTerms"];
+            /** Format: int64 */
+            estimatedMarginBps: number | null;
+        };
+        SaleBulkDeriveResult: {
+            applied: boolean;
+            /** Format: uuid */
+            mutationId: string | null;
+            /** Format: uuid */
+            bookId: string | null;
+            /** Format: int64 */
+            draftRevision: number | null;
+            /** Format: int64 */
+            publishedVersion: number | null;
+            /** Format: uuid */
+            defaultScheduleId: string | null;
+            rows: components["schemas"]["SaleBulkDerivePreviewRow"][];
+            /** Format: date-time */
+            publishedAt?: string;
+        };
         /** @description Original schedule and its possibly shortened effective end. An end at the start cancels a future schedule; rows and end events remain immutable. */
         SaleSchedule: {
             /** Format: uuid */
@@ -26088,7 +26328,32 @@ export interface components {
             reason: string;
             config: {
                 model: string;
-                price: components["schemas"]["PriceSet"] & {
+                price?: {
+                    /** Format: int64 */
+                    inputPricePerMillion?: number;
+                    /** Format: int64 */
+                    outputPricePerMillion?: number;
+                    /** Format: int64 */
+                    maxOutputTokens?: number;
+                    /** Format: int64 */
+                    cacheReadPricePerMillion?: number;
+                    /** Format: int64 */
+                    cacheWrite5mPricePerMillion?: number;
+                    /** Format: int64 */
+                    cacheWrite1hPricePerMillion?: number;
+                    /** Format: int64 */
+                    reasoningPricePerMillion?: number;
+                    /** Format: int64 */
+                    costPerRequest?: number;
+                    inputUsdPerMillion?: string;
+                    outputUsdPerMillion?: string;
+                    cacheReadUsdPerMillion?: string;
+                    cacheWrite5mUsdPerMillion?: string;
+                    cacheWrite1hUsdPerMillion?: string;
+                    reasoningUsdPerMillion?: string;
+                    costPerRequestUsd?: string;
+                    upstream?: components["schemas"]["UpstreamPrices"];
+                    media?: components["schemas"]["MediaPricing"];
                     /**
                      * @default chat
                      * @enum {string}
@@ -26097,6 +26362,9 @@ export interface components {
                     rules?: components["schemas"]["PriceRule"][];
                 };
                 weight: number;
+                /** @description Defaults to false. */
+                applyPresetCost?: boolean;
+                syncToDefaultSaleBook?: components["schemas"]["SaleBookSyncOptions"];
             };
         };
         BusinessProviderFallbackRequest: {
