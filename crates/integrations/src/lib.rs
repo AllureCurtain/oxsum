@@ -8,6 +8,9 @@
 //! - [`stripe`]: the Stripe deposit rail client and webhook signature (issue #201).
 //! - [`airwallex`]: the Airwallex deposit rail client and webhook signature (issue #285).
 //! - [`hyperswitch`]: the Hyperswitch switch rail client and HMAC-SHA512 webhook (issue #319).
+//! - [`evm`]: multi-chain EVM JSON-RPC client with cooldown rotation (Base, Arbitrum, BSC).
+//! - [`evm_hd`]: watch-only BIP-32 secp256k1 `xpub` derivation to EIP-55 EVM addresses.
+//! - [`nowpayments`]: NOWPayments multi-chain invoice & sorted-JSON HMAC-SHA512 IPN adapter.
 //! - [`antibot`]: the Cloudflare Turnstile anti-bot check (issue #154).
 //! - [`mail`]: the SMTP mailer for the verification and password-reset flows (issue #150).
 //! - [`facilitator`]: the x402-rs facilitator's verify/settle client (issue #282).
@@ -34,11 +37,14 @@ pub mod creem;
 pub mod deposit_refund;
 pub mod dodo;
 pub mod epay;
+pub mod evm;
+pub mod evm_hd;
 pub mod facilitator;
 pub mod hyperswitch;
 pub mod mail;
 pub mod merchant_checkout;
 pub mod merchant_events;
+pub mod nowpayments;
 pub mod oauth;
 pub mod oidc;
 pub mod openai_costs;

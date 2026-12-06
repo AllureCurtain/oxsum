@@ -98,7 +98,17 @@ pub async fn create(
             )
             .await?
         }
-        MerchantRail::Nowpayments => return Err(MerchantCheckoutError),
+        MerchantRail::Nowpayments => {
+            crate::nowpayments::create_checkout(
+                context,
+                payment,
+                "oxsum credits",
+                http,
+                public_url,
+                &ReturnUrls::default(),
+            )
+            .await?
+        }
         MerchantRail::Airwallex => {
             let login = http
                 .request(
@@ -549,7 +559,17 @@ pub async fn create_order(
             crate::epay::create_checkout(context, payment, description, http, public_url, urls)
                 .await?
         }
-        MerchantRail::Nowpayments => return Err(MerchantCheckoutError),
+        MerchantRail::Nowpayments => {
+            crate::nowpayments::create_checkout(
+                context,
+                payment,
+                description,
+                http,
+                public_url,
+                urls,
+            )
+            .await?
+        }
         MerchantRail::Airwallex => {
             let login = http
                 .request(

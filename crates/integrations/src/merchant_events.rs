@@ -106,7 +106,10 @@ pub fn verify(
         MerchantRail::Creem => {
             crate::creem::verify_signature(context.webhook_secret(), signature, body)
         }
-        MerchantRail::Dodo | MerchantRail::Epay | MerchantRail::Nowpayments => false,
+        MerchantRail::Nowpayments => {
+            crate::nowpayments::verify_ipn_signature(context.webhook_secret(), signature, body)
+        }
+        MerchantRail::Dodo | MerchantRail::Epay => false,
     }
 }
 
@@ -222,8 +225,11 @@ pub fn normalize_with_headers(
     match context.rail {
         MerchantRail::Creem => return crate::creem::normalize_event(&value, body),
         MerchantRail::Dodo => return crate::dodo::normalize_event(&value, webhook_id, body),
-        MerchantRail::Epay | MerchantRail::Nowpayments => {
+        MerchantRail::Epay => {
             return Err(MerchantEventError::Malformed);
+        }
+        MerchantRail::Nowpayments => {
+            return crate::nowpayments::normalize_ipn(&value, body);
         }
         MerchantRail::Hyperswitch | MerchantRail::Stripe | MerchantRail::Airwallex => {}
     }

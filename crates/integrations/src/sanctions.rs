@@ -54,45 +54,67 @@ const CLEAR_TTL: Duration = Duration::from_secs(5 * 60);
 /// no API key. The file documents its own provenance and refresh path
 /// (`OXSUM_SOLANA_SDN_LIST_PATH`); `EMBEDDED_SDN_RAW` keeps its exact bytes.
 const EMBEDDED_SDN_RAW: &str = include_str!("../data/ofac-solana-sdn.txt");
+const EMBEDDED_EVM_SDN_RAW: &str = include_str!("../data/ofac-evm-sdn.txt");
 
 /// A parsed SDN list: the embedded entries plus, when a path is configured,
-/// the file's lines. Matching is exact-string on the base58 address — Solana
-/// addresses are case-sensitive, so no normalization is safe.
+/// the file's lines. Matching is exact-string for Solana base58 or lowercased
+/// case-insensitive for EVM hex (`0x...`) addresses.
 #[derive(Debug, Default)]
 struct SdnList {
     addresses: std::collections::HashSet<String>,
+    case_insensitive: bool,
 }
 
 impl SdnList {
     /// Parses one list document — the embedded bytes or a file's — into the
-    /// set. `#` comments and blank lines parse out; entries match exactly.
-    fn parse(raw: &str, addresses: &mut std::collections::HashSet<String>) {
+    /// set. `#` comments and blank lines parse out.
+    fn parse(raw: &str, addresses: &mut std::collections::HashSet<String>, case_insensitive: bool) {
         for line in raw.lines() {
             let entry = line.trim();
             if entry.is_empty() || entry.starts_with('#') {
                 continue;
             }
-            addresses.insert(entry.to_owned());
+            if case_insensitive {
+                addresses.insert(entry.to_ascii_lowercase());
+            } else {
+                addresses.insert(entry.to_owned());
+            }
         }
+    }
+
+    fn load(path: Option<&str>) -> Result<Self, String> {
+        Self::load_with(EMBEDDED_SDN_RAW, path, "OXSUM_SOLANA_SDN_LIST_PATH", false)
     }
 
     /// The shipped entries plus the file at `path`, when one is configured.
     /// An unreadable file is a hard error — a deployment that named a list
     /// path expects it loaded; silently screening against only the embedded
     /// floor would mask the operator's intent.
-    fn load(path: Option<&str>) -> Result<Self, String> {
+    fn load_with(
+        embedded_raw: &str,
+        path: Option<&str>,
+        env_var: &str,
+        case_insensitive: bool,
+    ) -> Result<Self, String> {
         let mut addresses = std::collections::HashSet::new();
-        Self::parse(EMBEDDED_SDN_RAW, &mut addresses);
+        Self::parse(embedded_raw, &mut addresses, case_insensitive);
         if let Some(path) = path {
-            let raw = std::fs::read_to_string(path)
-                .map_err(|e| format!("OXSUM_SOLANA_SDN_LIST_PATH {path}: {e}"))?;
-            Self::parse(&raw, &mut addresses);
+            let raw =
+                std::fs::read_to_string(path).map_err(|e| format!("{env_var} {path}: {e}"))?;
+            Self::parse(&raw, &mut addresses, case_insensitive);
         }
-        Ok(Self { addresses })
+        Ok(Self {
+            addresses,
+            case_insensitive,
+        })
     }
 
     fn contains(&self, address: &str) -> bool {
-        self.addresses.contains(address)
+        if self.case_insensitive {
+            self.addresses.contains(&address.to_ascii_lowercase())
+        } else {
+            self.addresses.contains(address)
+        }
     }
 }
 
@@ -154,6 +176,25 @@ impl CompositeSanctions {
         sdn_list_path: Option<&str>,
     ) -> Result<Self, String> {
         Self::assemble(http, api_key, SdnList::load(sdn_list_path)?)
+    }
+
+    /// Builds the EVM sanctions screen: embeds OFAC EVM SDN entries (Tornado
+    /// Cash / Lazarus) with case-insensitive `0x...` address matching.
+    pub fn try_new_evm(
+        http: reqwest::Client,
+        api_key: Option<String>,
+        sdn_list_path: Option<&str>,
+    ) -> Result<Self, String> {
+        Self::assemble(
+            http,
+            api_key,
+            SdnList::load_with(
+                EMBEDDED_EVM_SDN_RAW,
+                sdn_list_path,
+                "OXSUM_EVM_SDN_LIST_PATH",
+                true,
+            )?,
+        )
     }
 
     /// The build's guard half, split from `try_new` so a test can hand in an
@@ -339,13 +380,18 @@ impl SanctionsScreen for CompositeSanctions {
                     address: address.to_owned(),
                 };
             }
+            let cache_key = if self.sdn.case_insensitive {
+                address.to_ascii_lowercase()
+            } else {
+                address.to_owned()
+            };
             // A cached verdict stands — flags for a day, clears for the
             // shorter window, unavailables never stored.
-            if let Some(verdict) = self.cached(address) {
+            if let Some(verdict) = self.cached(&cache_key) {
                 return verdict;
             }
             let verdict = self.chainalysis(address).await;
-            self.store(address, verdict.clone());
+            self.store(&cache_key, verdict.clone());
             verdict
         })
     }
@@ -363,6 +409,7 @@ mod tests {
             addresses: ["SanctionedAddr1111111111111111111111111111111".to_owned()]
                 .into_iter()
                 .collect(),
+            case_insensitive: false,
         };
         assert!(list.contains("SanctionedAddr1111111111111111111111111111111"));
         assert!(!list.contains("sanctionedaddr1111111111111111111111111111111"));
@@ -774,5 +821,16 @@ mod tests {
         assert!(flag_ttl > clear_ttl, "{flag_ttl:?} vs {clear_ttl:?}");
         assert!(clear_ttl <= CLEAR_TTL);
         assert!(flag_ttl <= FLAG_TTL);
+    }
+
+    #[tokio::test]
+    async fn evm_sdn_screen_matches_case_insensitively() {
+        let screen = CompositeSanctions::try_new_evm(reqwest::Client::new(), None, None).unwrap();
+        let verdict =
+            SanctionsScreen::screen(&screen, "0x8589427373D6D84E98730D7795D8F6F8731FDA16").await;
+        assert!(
+            matches!(verdict, ScreenVerdict::Flagged { .. }),
+            "{verdict:?}"
+        );
     }
 }
