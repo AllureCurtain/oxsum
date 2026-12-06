@@ -40,8 +40,10 @@ async fn foreign_event_is_absent(db: &Db, tenant: &str, event: doubleentry::Entr
     );
 }
 
-async fn world() -> Option<(Db, String)> {
-    let url = oxsum_testkit::suite_url!()?;
+// Lifecycle tests mutate global readiness/schema or snapshot a whole database.
+// Each needs its own database even when cargo test shares one process.
+async fn world(slug: &str) -> Option<(Db, String)> {
+    let url = oxsum_testkit::suite_db_url(slug)?;
     let db = Db::connect(&url, 8).await.unwrap();
     db.migrate().await.unwrap();
     Some((db, url))
@@ -73,7 +75,7 @@ async fn catalog_object_counts(db: &Db) -> serde_json::Value {
 
 #[tokio::test]
 async fn runtime_role_provisions_posts_reads_and_jobs_without_ddl() {
-    let Some((owner, url)) = world().await else {
+    let Some((owner, url)) = world("cala_runtime_role").await else {
         return;
     };
     let role = format!("cala_runtime_{}", Uuid::new_v4().simple());
@@ -249,7 +251,7 @@ async fn one_thousand_customer_wallets_share_database_objects() {
 
 #[tokio::test]
 async fn incompatible_startup_fails_before_listeners_or_jobs() {
-    let Some((db, _url)) = world().await else {
+    let Some((db, _url)) = world("cala_incompatible_startup").await else {
         return;
     };
     sqlx::query("UPDATE oxsum.accounting_runtime SET readiness='closed'")
@@ -289,7 +291,7 @@ async fn incompatible_startup_fails_before_listeners_or_jobs() {
 
 #[tokio::test]
 async fn restore_preserves_actual_balances_sources_pending_holds_and_proof_roots() {
-    let Some((db, url)) = world().await else {
+    let Some((db, url)) = world("cala_restore_source").await else {
         return;
     };
     let tenant = customer(&db).await;
@@ -506,7 +508,7 @@ async fn restore_preserves_actual_balances_sources_pending_holds_and_proof_roots
 
 #[tokio::test]
 async fn cold_customer_open_does_not_block_another_customer_registry_lookup() {
-    let Some((db, _)) = world().await else {
+    let Some((db, _)) = world("cala_registry_lookup").await else {
         return;
     };
     db.start_accounting().await.unwrap();
@@ -554,7 +556,7 @@ async fn cold_customer_open_does_not_block_another_customer_registry_lookup() {
 
 #[tokio::test]
 async fn actual_cala_bill_exports_for_the_packed_offline_consumer() {
-    let Some((db, _)) = world().await else {
+    let Some((db, _)) = world("cala_packed_consumer").await else {
         return;
     };
     let tenant = customer(&db).await;

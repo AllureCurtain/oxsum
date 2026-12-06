@@ -2378,3 +2378,18 @@ requests are never automatically replayed after ambiguous transport failure;
 configured fallback and key isolation protect subsequent independent requests.
 Plans and API-key controls show quota/renewal choices and per-key budgets. A
 published price alone does not promise every protocol conversion or media format.
+
+## Commercial-v2 backend access
+
+The new pricing, analytics, public catalog, connection metadata and batch
+redemption capabilities are documented as APIs in
+[the integration sequence](integrations.md#commercial-v2-integration-sequence).
+Use a staff session in Business context for operator actions. Customer consumption
+keys cannot manage prices or mint funds. This backend closeout does not ship the
+separate portal redesign or promise corresponding new buttons.
+
+For receiving payments, follow [the rail configuration guide](rails.md): enable a
+merchant and its checkout route, preserve one-time redemption downloads, and
+review partial/late/flagged deposits before acting. Direct EVM has no withdrawal
+or refund signer. Source installations can start with
+[quickstart and the Owner invitation](self-hosted-install.md#source-build-quickstart-and-initial-owner-link).

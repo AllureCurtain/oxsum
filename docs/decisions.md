@@ -5812,3 +5812,36 @@ truncated; underpaid completed events enter the existing partial-payment path.
 A malformed success callback makes no credit and does not prevent a later
 complete signed callback from being processed. This tightens the new adapter's
 software boundary without claiming provider sandbox or live-payment acceptance.
+
+## 2026-12-06 — Commercial-v2 pricing, analytics and payment boundaries (#1319)
+
+Status: accepted; records the shipped PRs #1315–#1318.
+
+Bundled prices and optional fetched feeds are reference inputs. Fetch only
+previews differences. Bulk derivation uses checked integer multipliers and
+rounding, writes immutable sale-book versions, and requires a separate default
+schedule choice to affect new calls. Old reservations keep their pinned terms.
+Analytics separates consumption revenue from collection cash and reports missing
+supplier cost explicitly; margin is computed only over tracked revenue/cost.
+The public catalog is opt-in and contains sale data only. Connect metadata uses
+the caller's model scope. Redemption batches store hashes, return plaintext
+once and cannot reproduce a CSV on replay.
+
+Creem, Dodo, EPay and NOWPayments reuse immutable merchant signing versions,
+order bindings and the durable event inbox. Minimum checkout amounts use the
+order's display-currency minor units, while wallet amounts retain micro-units.
+Stripe's omitted method mode delegates selection to Checkout; explicit card-only
+and method lists remain available. EPay query verification defaults on. An
+adapter's presence makes no claim about account eligibility or live acceptance.
+Hyperswitch stays available for historical compatibility but new commercial-v2
+feature work is frozen.
+
+Solana simple mode supplies defaults without removing finality or mainnet custody
+checks. Direct EVM derives watch-only BIP-32 receiving addresses, pins chain/token
+precision and confirmations, and claims each transfer log once before Cala
+credit. It cannot sign a sweep or refund. Bounded polling, fixed stablecoin USD
+parity and read-only exception/CSV operations are explicit operational limits.
+Hosted NOWPayments orders and facilitator x402 remain separate paths. The EVM
+implementation upgrades k256 to 0.14 and removes the vulnerable elliptic-curve
+0.13 dependency reported as RUSTSEC-2026-0387; the lockfile audit is part of the
+closeout acceptance.

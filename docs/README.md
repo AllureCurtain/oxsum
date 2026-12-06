@@ -14,6 +14,7 @@ Use this page to pick a document. Longer pages disagree with themselves in place
 | Embed gateway or metering | [Integrations](integrations.md) and `examples/` |
 | Run Agentgateway with oxsum | [Development relay](../examples/agentgateway/README.md) and [direct-client billing processor](../examples/agentgateway/PROCESSOR.md) |
 | Connect a provider and serve the first model | [Gateway model onboarding](gateway-model-onboarding.md) |
+| Commercial-v2 backend delivery and local QA | [Closeout evidence](roadmap/operator-launch/evidence/commercial-v2-closeout.md) |
 | Payments | [Rails](rails.md). A local fixture is not a live-money certification |
 | Why a technical choice was made | [Decisions](decisions.md). The **Status** line on an entry wins. Superseded entries stay as history and are not current instructions |
 | Cala integration scope and delivery evidence | [Cala program](cala-integration/README.md) and [P4 delivery report](cala-integration/p4-report.md); screening blocked, release not certified |
