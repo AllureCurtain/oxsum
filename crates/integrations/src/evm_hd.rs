@@ -3,7 +3,7 @@
 
 use hmac::{KeyInit, Mac, SimpleHmac};
 use k256::elliptic_curve::Group as _;
-use k256::elliptic_curve::sec1::ToEncodedPoint;
+use k256::elliptic_curve::sec1::ToSec1Point;
 use k256::{NonZeroScalar, ProjectivePoint, PublicKey};
 use oxsum_core::EvmAddressDeriver;
 use sha2::{Digest, Sha256, Sha512};
@@ -105,7 +105,7 @@ fn ckd_pub(
     if index >= 0x8000_0000 {
         return Err("cannot derive hardened index from public key".to_owned());
     }
-    let compressed = parent.to_encoded_point(true);
+    let compressed = parent.to_sec1_point(true);
     let mut mac = <SimpleHmac<Sha512> as KeyInit>::new_from_slice(chain_code)
         .map_err(|_| "HMAC-SHA512 init failed".to_owned())?;
     mac.update(compressed.as_bytes());
@@ -132,7 +132,7 @@ fn ckd_pub(
 /// Computes the EIP-55 checksummed EVM address for a secp256k1 [`PublicKey`].
 #[must_use]
 pub fn pubkey_to_eip55(pubkey: &PublicKey) -> String {
-    let uncompressed = pubkey.to_encoded_point(false);
+    let uncompressed = pubkey.to_sec1_point(false);
     let mut hasher = Keccak::v256();
     hasher.update(&uncompressed.as_bytes()[1..65]);
     let mut digest = [0u8; 32];
