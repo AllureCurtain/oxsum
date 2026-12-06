@@ -14,6 +14,7 @@ mod accounting;
 #[cfg(feature = "test-fixtures")]
 pub use accounting::test_fixtures;
 mod adapters;
+pub mod analytics;
 mod anomaly;
 mod audit;
 mod billing;
@@ -24,6 +25,7 @@ mod business;
 mod business_profile;
 mod business_providers;
 mod business_readiness;
+mod business_redemptions;
 mod business_setup;
 mod business_staff;
 mod cache;
@@ -142,6 +144,12 @@ pub use adapters::{
     ANTHROPIC, AZURE, BEDROCK, GEMINI, OPENAI, TASKS, UsageAdapter, VERTEX, adapter_for,
     adapter_for_endpoint,
 };
+pub use analytics::{
+    AnalyticsAlert, AnalyticsAlertKind, AnalyticsAlertSeverity, AnalyticsAlerts,
+    AnalyticsBreakdown, AnalyticsBreakdownBy, AnalyticsBreakdownItem, AnalyticsBreakdownQuery,
+    AnalyticsBucket, AnalyticsOverview, AnalyticsSort, AnalyticsTimeseries,
+    AnalyticsTimeseriesPoint, AnalyticsWindowKind, AnalyticsWindowQuery,
+};
 pub use anomaly::{AnomalyFacts, Severity, anomaly_score};
 pub use audit::{AuditEntry, AuditPage, action as audit_action};
 pub use billing::{
@@ -167,6 +175,11 @@ pub use business_providers::{
     ProviderRequest, ProviderStatusInput,
 };
 pub use business_readiness::{BusinessReadiness, BusinessReadinessStep};
+pub use business_redemptions::{
+    BusinessMintRedemptionRequest, BusinessMintRedemptionResult, BusinessRedemptionBatchSummary,
+    BusinessRedemptionCodeItem, BusinessRedemptionList, BusinessRedemptionListQuery,
+    RedemptionCodeStatus,
+};
 pub use business_setup::{
     BusinessSetupRegistrationRequest, BusinessSetupRequest, BusinessSetupResult,
     BusinessSetupToken, BusinessSetupTokenRequest, SetupAuthority,
@@ -429,11 +442,12 @@ pub use customer_readiness::{CustomerReadyReceipt, CustomerReceiptReadiness};
 pub use customer_serving_readiness::{CustomerServingReadiness, CustomerServingSample};
 
 pub use sale_books::{
-    SaleBook, SaleBookHistory, SaleBookPage, SaleBookSyncOptions, SaleBulkDerivePreviewRow,
-    SaleBulkDeriveRequest, SaleBulkDeriveResult, SaleBulkDeriveSource, SaleChange,
-    SaleChangeRequest, SaleDraft, SaleGate, SaleModelMap, SaleMutationResult, SalePreviewRequest,
-    SalePreviewSource, SalePreviewUsage, SalePrice, SalePricePreview, SalePriceSnapshot,
-    SaleSchedule, SaleTerms, SaleVersion,
+    PublicPricingBusiness, PublicPricingCatalog, PublicPricingModel, SaleBook, SaleBookHistory,
+    SaleBookPage, SaleBookSyncOptions, SaleBulkDerivePreviewRow, SaleBulkDeriveRequest,
+    SaleBulkDeriveResult, SaleBulkDeriveSource, SaleChange, SaleChangeRequest, SaleDraft, SaleGate,
+    SaleModelMap, SaleMutationResult, SalePreviewRequest, SalePreviewSource, SalePreviewUsage,
+    SalePrice, SalePricePreview, SalePriceSnapshot, SaleSchedule, SaleTerms, SaleVersion,
+    modalities_for_price,
 };
 
 pub use collection_terms::{

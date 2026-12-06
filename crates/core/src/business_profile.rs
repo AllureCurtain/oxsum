@@ -26,6 +26,9 @@ pub struct PublicBusinessProfile {
     /// Optional absolute HTTP(S) help URL.
     #[serde(deserialize_with = "required_nullable")]
     pub help_url: Option<String>,
+    /// Whether `GET /api/v1/public/pricing` is publicly readable without login.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub public_catalog_enabled: bool,
 }
 
 impl Default for PublicBusinessProfile {
@@ -36,6 +39,7 @@ impl Default for PublicBusinessProfile {
             accent_color: None,
             contact_email: None,
             help_url: None,
+            public_catalog_enabled: false,
         }
     }
 }
@@ -76,6 +80,7 @@ impl PublicBusinessProfile {
             accent_color: self.accent_color.clone(),
             contact_email,
             help_url: self.help_url.as_deref().map(profile_url).transpose()?,
+            public_catalog_enabled: self.public_catalog_enabled,
         })
     }
 }
@@ -146,11 +151,12 @@ pub struct BusinessProfileMutation {
     pub profile: BusinessProfile,
 }
 
-const PROFILE_SELECT: &str = "SELECT business_id,name,initialized_at,profile_revision,contact_email,help_url,logo_url,accent_color,profile_updated_at FROM oxsum.businesses WHERE singleton";
+const PROFILE_SELECT: &str = "SELECT business_id,name,initialized_at,profile_revision,contact_email,help_url,logo_url,accent_color,profile_updated_at,public_catalog_enabled FROM oxsum.businesses WHERE singleton";
 
 fn from_row(row: &PgRow, defaults: &PublicBusinessProfile) -> Result<BusinessProfile, WalletError> {
     let revision: i64 = row.try_get("profile_revision")?;
     let initialized: Option<OffsetDateTime> = row.try_get("initialized_at")?;
+    let public_catalog_enabled: bool = row.try_get("public_catalog_enabled")?;
     let branding = if revision > 0 {
         PublicBusinessProfile {
             name: row.try_get("name")?,
@@ -158,12 +164,14 @@ fn from_row(row: &PgRow, defaults: &PublicBusinessProfile) -> Result<BusinessPro
             help_url: row.try_get("help_url")?,
             logo_url: row.try_get("logo_url")?,
             accent_color: row.try_get("accent_color")?,
+            public_catalog_enabled,
         }
     } else {
         let mut branding = defaults.clone();
         if initialized.is_some() {
             branding.name = row.try_get("name")?;
         }
+        branding.public_catalog_enabled = public_catalog_enabled;
         branding
     };
     Ok(BusinessProfile {
@@ -252,9 +260,9 @@ impl Db {
                 WalletError::Misconfigured("stored business profile receipt is invalid".into())
             });
         }
-        let changed = sqlx::query("UPDATE oxsum.businesses SET name=$2,contact_email=$3,help_url=$4,logo_url=$5,accent_color=$6,profile_revision=profile_revision+1,profile_updated_at=now() WHERE business_id=$1 AND profile_revision=$7")
+        let changed = sqlx::query("UPDATE oxsum.businesses SET name=$2,contact_email=$3,help_url=$4,logo_url=$5,accent_color=$6,public_catalog_enabled=$7,profile_revision=profile_revision+1,profile_updated_at=now() WHERE business_id=$1 AND profile_revision=$8")
             .bind(business).bind(&branding.name).bind(&branding.contact_email).bind(&branding.help_url)
-            .bind(&branding.logo_url).bind(&branding.accent_color).bind(request.expected_revision)
+            .bind(&branding.logo_url).bind(&branding.accent_color).bind(branding.public_catalog_enabled).bind(request.expected_revision)
             .execute(tx.connection()).await?.rows_affected();
         if changed != 1 {
             return Err(WalletError::Conflict(
