@@ -141,6 +141,7 @@ pub(super) fn branding_of() -> Result<Branding, String> {
         accent_color,
         contact_email: None,
         help_url: None,
+        public_catalog_enabled: false,
     }
     .validated()
     .map_err(|error| error.to_string())
@@ -234,4 +235,25 @@ pub(super) fn pricing_preset_url_of() -> Result<Option<String>, String> {
         ));
     }
     Ok(Some(raw))
+}
+
+/// Parses `OXSUM_GATEWAY_PUBLIC_URL`: optional public origin advertised by
+/// `GET /api/v1/gateway/connect-info` for one-click client configuration.
+pub(super) fn gateway_public_url_of() -> Result<Option<String>, String> {
+    let Some(raw) = types::var("OXSUM_GATEWAY_PUBLIC_URL") else {
+        return Ok(None);
+    };
+    let parsed = reqwest::Url::parse(&raw)
+        .map_err(|_| format!("OXSUM_GATEWAY_PUBLIC_URL must be an http(s) URL, got {raw:?}"))?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(format!(
+            "OXSUM_GATEWAY_PUBLIC_URL must be an http(s) URL without credentials or fragment, got {raw:?}"
+        ));
+    }
+    Ok(Some(raw.trim_end_matches('/').to_owned()))
 }

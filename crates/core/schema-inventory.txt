@@ -131,6 +131,7 @@ reconciliation_repairs
 reconciliation_requests
 reconciliation_runs
 reconciliation_snapshots
+redemption_code_batches
 redemption_codes
 refunds
 report_links

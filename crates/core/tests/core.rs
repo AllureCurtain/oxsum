@@ -18,6 +18,8 @@
 #[path = "support/accounting.rs"]
 mod accounting_fixture;
 
+#[path = "core/analytics.rs"]
+mod analytics;
 #[path = "core/application_accounts.rs"]
 mod application_accounts;
 #[path = "core/application_checkout.rs"]

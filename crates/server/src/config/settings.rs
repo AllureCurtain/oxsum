@@ -127,6 +127,8 @@ pub struct Config {
     pricing_preset_url: Option<String>,
     /// Destination policy governing outbound fetches of `pricing_preset_url`.
     pricing_preset_policy: oxsum_core::ProviderDestinationPolicy,
+    /// Optional public origin for gateway clients (`OXSUM_GATEWAY_PUBLIC_URL`).
+    gateway_public_url: Option<String>,
 }
 
 impl Config {
@@ -170,6 +172,7 @@ impl Config {
             evidence_upstream_cost: false,
             pricing_preset_url: None,
             pricing_preset_policy: oxsum_core::ProviderDestinationPolicy::default(),
+            gateway_public_url: None,
         }
     }
 
@@ -389,6 +392,7 @@ impl Config {
             evidence_upstream_cost: policy::evidence_upstream_cost_of()?,
             pricing_preset_url: policy::pricing_preset_url_of()?,
             pricing_preset_policy: oxsum_core::ProviderDestinationPolicy::default(),
+            gateway_public_url: policy::gateway_public_url_of()?,
         })
     }
 
@@ -851,6 +855,20 @@ impl Config {
     ) -> Self {
         self.pricing_preset_url = Some(url.to_owned());
         self.pricing_preset_policy = policy;
+        self
+    }
+
+    /// Optional public origin advertised by `GET /api/v1/gateway/connect-info`
+    /// (`OXSUM_GATEWAY_PUBLIC_URL`), falling back to `OXSUM_PUBLIC_URL` when unset.
+    #[must_use]
+    pub fn gateway_public_url(&self) -> Option<&str> {
+        self.gateway_public_url.as_deref()
+    }
+
+    /// Configures `OXSUM_GATEWAY_PUBLIC_URL` for tests.
+    #[must_use]
+    pub fn with_gateway_public_url(mut self, url: &str) -> Self {
+        self.gateway_public_url = Some(url.trim_end_matches('/').to_owned());
         self
     }
 }

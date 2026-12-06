@@ -19514,6 +19514,385 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/pricing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Unauthenticated published model pricing catalog
+         * @description Public model pricing catalog derived from the Business's currently active default sale book.
+         *     Returns 404 when `publicCatalogEnabled` is false on the Business profile. Never exposes
+         *     upstream supplier costs, channel names, credentials, or internal IDs.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Public model pricing catalog */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["PublicPricingCatalog"];
+                        };
+                    };
+                };
+                404: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gateway/connect-info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Client one-click gateway connection metadata
+         * @description Returns canonical protocol base URLs (`openaiBaseUrl`, `anthropicBaseUrl`, `geminiBaseUrl`)
+         *     and the caller's authorized model list with supported protocols, billing mode, and modalities
+         *     for configuring SDKs and desktop clients.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Canonical gateway URLs and authorized models */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["GatewayConnectInfo"];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/business/analytics/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Real-time Business revenue, upstream cost, margin, and cash overview
+         * @description Requires current personal Business session with `reportsRead` (`machine credentials are refused`).
+         *     Settled turns missing recorded upstream supplier cost are counted separately under `untrackedCostTurns`
+         *     and excluded from `trackedRevenueMinor` and `grossMarginBps` without fabricating zero costs.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    window?: "24h" | "7d" | "30d" | "custom";
+                    from?: string;
+                    to?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Analytics overview snapshot */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AnalyticsOverview"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/business/analytics/timeseries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Hourly or daily revenue, cost, margin, and token timeseries
+         * @description Requires current personal Business session with `reportsRead`. Machine credentials are refused.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    window?: "24h" | "7d" | "30d" | "custom";
+                    from?: string;
+                    to?: string;
+                    bucket?: "hour" | "day";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Bucketed analytics timeseries */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AnalyticsTimeseries"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/business/analytics/breakdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Revenue and margin breakdown by model, channel, or customer
+         * @description Requires current personal Business session with `reportsRead`. Machine credentials are refused.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    by?: "model" | "channel" | "customer";
+                    window?: "24h" | "7d" | "30d" | "custom";
+                    from?: string;
+                    to?: string;
+                    sort?: "marginAsc" | "marginDesc" | "revenueDesc" | "costDesc" | "requestsDesc";
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Grouped analytics breakdown */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AnalyticsBreakdown"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/business/analytics/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Real-time Business operational alerts
+         * @description Requires current personal Business session with `reportsRead`. Machine credentials are refused.
+         *     Surfaces negative-margin models/customers, quarantined credentials (`401`/`402`/`403`),
+         *     unhealthy probes/channels, missing supplier cost turns, and pending finance/deposit queues.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Active operational alerts */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AnalyticsAlerts"];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/business/redemption-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Business redemption batches and redacted code statuses
+         * @description Requires current personal Business session with `reportsRead`. Machine credentials are refused.
+         *     Never returns plaintext redemption codes or SHA-256 hashes.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    batchId?: string;
+                    status?: "active" | "redeemed" | "expired";
+                    limit?: number;
+                    offset?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Redemption batches and paginated code status rows */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["BusinessRedemptionList"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /**
+         * Mint a Business-scoped batch of redemption codes
+         * @description Requires current personal Business session with `fundsWrite`. Machine credentials are refused.
+         *     Mints `count` SHA-256 hashed `oxr-` codes idempotently under `idempotencyKey`, returning
+         *     plaintext codes once (`format=json` default, or `format=csv` download on initial mint only).
+         */
+        post: {
+            parameters: {
+                query?: {
+                    format?: "json" | "csv";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BusinessMintRedemptionRequest"];
+                };
+            };
+            responses: {
+                /** @description Minted redemption code batch (JSON envelope or CSV export) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["BusinessMintRedemptionResult"];
+                        };
+                        "text/csv": string;
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -19842,6 +20221,8 @@ export interface components {
             contactEmail: string | null;
             /** @description Public help link; absolute HTTP(S) without user info or control characters. */
             helpUrl: string | null;
+            /** @description When true, `GET /api/v1/public/pricing` serves active default retail model pricing without authentication. */
+            publicCatalogEnabled?: boolean;
         };
         BusinessReadinessStep: {
             /** @enum {string} */
@@ -27608,6 +27989,220 @@ export interface components {
                 /** @description oxsum's own code — the same list the `GatewayError` schema documents */
                 code?: string | null;
             };
+        };
+        AnalyticsOverview: {
+            /** Format: date-time */
+            windowStart: string;
+            /** Format: date-time */
+            windowEnd: string;
+            /** Format: int64 */
+            totalRevenueMinor: number;
+            /** Format: int64 */
+            trackedRevenueMinor: number;
+            /** Format: int64 */
+            upstreamCostMinor: number;
+            /** Format: int64 */
+            grossMarginMinor: number;
+            /** Format: int64 */
+            grossMarginBps: number | null;
+            /** Format: int64 */
+            untrackedCostTurns: number;
+            /** Format: int64 */
+            totalRequests: number;
+            /** Format: int64 */
+            succeededRequests: number;
+            /** Format: int64 */
+            errorRequests: number;
+            /** Format: int64 */
+            totalInputTokens: number;
+            /** Format: int64 */
+            totalOutputTokens: number;
+            /** Format: int64 */
+            totalCachedTokens: number;
+            /** Format: int64 */
+            collectedCashMinor: number;
+            /** Format: int64 */
+            activeCustomers: number;
+            /** Format: int64 */
+            currentOpenHoldMinor: number;
+        };
+        AnalyticsTimeseriesPoint: {
+            /** Format: date-time */
+            bucketStart: string;
+            /** Format: int64 */
+            revenueMinor: number;
+            /** Format: int64 */
+            trackedRevenueMinor: number;
+            /** Format: int64 */
+            upstreamCostMinor: number;
+            /** Format: int64 */
+            grossMarginMinor: number;
+            /** Format: int64 */
+            untrackedCostTurns: number;
+            /** Format: int64 */
+            requests: number;
+            /** Format: int64 */
+            errorRequests: number;
+            /** Format: int64 */
+            inputTokens: number;
+            /** Format: int64 */
+            outputTokens: number;
+            /** Format: int64 */
+            cachedTokens: number;
+        };
+        AnalyticsTimeseries: {
+            /** @enum {string} */
+            bucket: "hour" | "day";
+            points: components["schemas"]["AnalyticsTimeseriesPoint"][];
+        };
+        AnalyticsBreakdownItem: {
+            key: string;
+            label: string;
+            /** Format: int64 */
+            revenueMinor: number;
+            /** Format: int64 */
+            trackedRevenueMinor: number;
+            /** Format: int64 */
+            upstreamCostMinor: number;
+            /** Format: int64 */
+            grossMarginMinor: number;
+            /** Format: int64 */
+            grossMarginBps: number | null;
+            /** Format: int64 */
+            untrackedCostTurns: number;
+            /** Format: int64 */
+            requests: number;
+            /** Format: int64 */
+            errorRequests: number;
+            negativeMargin: boolean;
+        };
+        AnalyticsBreakdown: {
+            /** @enum {string} */
+            by: "model" | "channel" | "customer";
+            items: components["schemas"]["AnalyticsBreakdownItem"][];
+        };
+        AnalyticsAlert: {
+            /** @enum {string} */
+            kind: "negativeMarginModel" | "negativeMarginCustomer" | "quarantinedCredential" | "unhealthyChannel" | "missingSupplierCost" | "pendingBacklog";
+            /** @enum {string} */
+            severity: "critical" | "warning" | "info";
+            subject: string;
+            message: string;
+            /** Format: int64 */
+            count?: number;
+            /** Format: int64 */
+            impactMinor?: number;
+        };
+        AnalyticsAlerts: {
+            /** Format: date-time */
+            generatedAt: string;
+            alerts: components["schemas"]["AnalyticsAlert"][];
+        };
+        PublicPricingBusiness: {
+            name: string;
+            logoUrl: string | null;
+            accentColor: string | null;
+            helpUrl: string | null;
+        };
+        PublicPricingModel: {
+            model: string;
+            /** @enum {string} */
+            billingMode: "chat" | "embeddings" | "rerank" | "event";
+            modalities: string[];
+            salePrice: components["schemas"]["SalePrice"];
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PublicPricingCatalog: {
+            business: components["schemas"]["PublicPricingBusiness"];
+            currency: string;
+            models: components["schemas"]["PublicPricingModel"][];
+        };
+        GatewayConnectUrls: {
+            openaiBaseUrl: string;
+            anthropicBaseUrl: string;
+            geminiBaseUrl: string;
+        };
+        GatewayConnectModel: {
+            model: string;
+            protocols: string[];
+            /** @enum {string} */
+            billingMode: "chat" | "embeddings" | "rerank" | "event";
+            modalities: string[];
+        };
+        GatewayConnectInfo: {
+            gatewayUrls: components["schemas"]["GatewayConnectUrls"];
+            defaultModel: string | null;
+            models: components["schemas"]["GatewayConnectModel"][];
+        };
+        BusinessMintRedemptionRequest: {
+            idempotencyKey: string;
+            reason: string;
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            amountMinor: number;
+            /** Format: date-time */
+            expiresAt?: string | null;
+            label?: string | null;
+        };
+        BusinessMintRedemptionResult: {
+            /** Format: uuid */
+            mutationId: string;
+            /** Format: uuid */
+            batchId: string;
+            replayed: boolean;
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            amountMinor: number;
+            /** Format: date-time */
+            expiresAt: string | null;
+            label: string | null;
+            codes: string[];
+        };
+        BusinessRedemptionBatchSummary: {
+            /** Format: uuid */
+            batchId: string;
+            label: string | null;
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            amountMinor: number;
+            /** Format: int64 */
+            activeCount: number;
+            /** Format: int64 */
+            redeemedCount: number;
+            /** Format: int64 */
+            expiredCount: number;
+            /** Format: date-time */
+            expiresAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        BusinessRedemptionCodeItem: {
+            /** Format: uuid */
+            codeId: string;
+            /** Format: uuid */
+            batchId: string;
+            /** Format: int64 */
+            amountMinor: number;
+            /** @enum {string} */
+            status: "active" | "redeemed" | "expired";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string | null;
+            /** Format: date-time */
+            redeemedAt: string | null;
+            /** Format: uuid */
+            redeemedByOrganizationId: string | null;
+        };
+        BusinessRedemptionList: {
+            batches: components["schemas"]["BusinessRedemptionBatchSummary"][];
+            codes: components["schemas"]["BusinessRedemptionCodeItem"][];
+            /** Format: int64 */
+            totalCodes: number;
         };
     };
     responses: {

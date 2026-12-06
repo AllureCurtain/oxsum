@@ -1198,7 +1198,7 @@ fn redeem_key(code_id: Uuid) -> String {
 
 /// A new redemption code: the mark plus 32 random bytes, hex-encoded like an API key
 /// secret or an invitation token.
-fn generate_code() -> String {
+pub(crate) fn generate_code() -> String {
     let mut bytes = [0u8; CODE_BYTES];
     rand::rng().fill_bytes(&mut bytes);
     let mut code = String::with_capacity(CODE_MARK.len() + CODE_BYTES * 2);
@@ -1211,7 +1211,7 @@ fn generate_code() -> String {
 }
 
 /// SHA-256 of the code, the only form the database ever holds.
-fn hash_code(code: &str) -> Vec<u8> {
+pub(crate) fn hash_code(code: &str) -> Vec<u8> {
     Sha256::digest(code.as_bytes()).to_vec()
 }
 

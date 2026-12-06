@@ -28,17 +28,20 @@ pub(crate) mod billing;
 mod billing_policies;
 mod bundles;
 mod business;
+mod business_analytics;
 mod business_invitations;
 mod business_prices;
 mod business_profile;
 mod business_providers;
 mod business_readiness;
+mod business_redemptions;
 mod charge_receipts;
 mod customer_readiness;
 mod device;
 mod evidence;
 mod experiments;
 mod financial_facts;
+mod gateway_connect;
 mod integration_applications;
 mod journals;
 mod keys;
@@ -50,6 +53,7 @@ mod ops;
 mod orders;
 mod org;
 mod plans;
+mod public_pricing;
 mod refunds;
 mod report_links;
 mod request_corrections;
@@ -264,6 +268,7 @@ pub fn router(state: AppState) -> Router {
         .route("/org/usage-report", get(financial_facts::org_usage_report))
         .route("/estimate-price", post(usage::estimate_price))
         .route("/pricing", get(usage::pricing))
+        .route("/gateway/connect-info", get(gateway_connect::connect_info))
         .route("/entries/{entry_id}/proof", get(log::proof))
         .route("/log/head", get(log::log_head))
         .route("/log/identity", get(log::accounting_identity))
@@ -409,6 +414,7 @@ pub fn router(state: AppState) -> Router {
         // The seller branding (issue #614, T23): a public cosmetic read — the
         // login and register pages brand themselves before any session exists.
         .route("/branding", get(business_profile::branding))
+        .route("/public/pricing", get(public_pricing::pricing))
         // OAuth is a browser redirect, not a JSON endpoint: the provider sends
         // the browser here, so both answers are `Location` headers, and every
         // failure lands back on /login rather than on an error body.
@@ -480,6 +486,26 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/business", get(business::business))
         .route("/business/readiness", get(business_readiness::get))
+        .route(
+            "/business/analytics/overview",
+            get(business_analytics::overview),
+        )
+        .route(
+            "/business/analytics/timeseries",
+            get(business_analytics::timeseries),
+        )
+        .route(
+            "/business/analytics/breakdown",
+            get(business_analytics::breakdown),
+        )
+        .route(
+            "/business/analytics/alerts",
+            get(business_analytics::alerts),
+        )
+        .route(
+            "/business/redemption-codes",
+            get(business_redemptions::list).post(business_redemptions::mint),
+        )
         .route("/business/applications/{applicationId}/notification-endpoints",get(application_notifications::list).post(application_notifications::create))
         .route("/business/applications/{applicationId}/notification-endpoints/{endpointId}/disable",post(application_notifications::disable))
         .route("/business/applications/{applicationId}/notification-endpoints/{endpointId}/deliveries",get(application_notifications::deliveries))
