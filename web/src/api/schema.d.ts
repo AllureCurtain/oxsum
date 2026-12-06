@@ -5814,6 +5814,157 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/topups/evm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a non-custodial EVM stablecoin deposit intent
+         * @description Allocates a unique deterministic BIP-32 watch-only deposit address (`0/{index}`)
+         *     for the configured chain (`base`, `arbitrum`, `polygon`, `optimism`, `bsc`,
+         *     `ethereum`) and stablecoin (`usdc`, `usdt`) at exact 1:1 USD parity. Returns
+         *     503 when `OXSUM_EVM_XPUB` is unset.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "Idempotency-Key"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EvmTopupRequest"];
+                };
+            };
+            responses: {
+                /** @description The opened (or idempotently replayed) EVM deposit intent */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["EvmIntent"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topups/evm/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify on-chain EVM transfer confirmations and settle idempotently
+         * @description Scans bounded ERC-20 `Transfer` logs to the intent's dedicated HD address,
+         *     checks receipt finality and sender sanctions screening, and credits the ledger
+         *     at most once under `evm:{chainId}:{txHash}:{logIndex}`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EvmConfirmRequest"];
+                };
+            };
+            responses: {
+                /** @description Confirmation progress or settled deposit credit */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["EvmConfirmOutcome"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topups/evm/deposits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the organization's EVM deposit intents */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The organization's EVM deposit intents, newest first */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["EvmDepositSummary"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks/stripe": {
         parameters: {
             query?: never;
@@ -6200,6 +6351,46 @@ export interface paths {
                 401: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/nowpayments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Global NOWPayments IPN callback
+         * @description Verifies the sorted-JSON HMAC-SHA512 `x-nowpayments-sig` header against the environment NOWPayments IPN secret before recording events (`finished`, `partially_paid`, `failed`, `expired`, `refunded`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description acknowledged */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -12454,6 +12645,98 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/business/crypto/exceptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List crypto deposit exceptions across Solana and EVM
+         * @description Current business staff with report-read capability; personal session only.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    rail?: "solana" | "crypto-evm";
+                    status?: "underpaid" | "overpaid" | "late" | "flagged";
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Matching crypto exception rows */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CryptoExceptionRow"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/business/crypto/reconciliation.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download crypto deposits reconciliation CSV
+         * @description Current business staff with report-read capability; returns formula-safe RFC 4180 CSV rows across Solana and EVM deposits.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Reconciliation CSV export */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/csv": string;
+                    };
+                };
                 401: components["responses"]["Error"];
                 403: components["responses"]["Error"];
                 500: components["responses"]["Error"];
@@ -25719,6 +26002,98 @@ export interface components {
             refundAmount?: number | null;
             /** @description the multisig payout's on-chain signature — the refund's proof */
             refundSignature?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        EvmTopupRequest: {
+            chain: string;
+            asset: string;
+            /** Format: int64 */
+            amountMinor: number;
+            idempotencyKey?: string | null;
+        };
+        EvmIntent: {
+            /** Format: uuid */
+            depositId: string;
+            chain: string;
+            /** Format: int64 */
+            chainId: number;
+            asset: string;
+            tokenContract: string;
+            /** Format: int32 */
+            tokenDecimals: number;
+            payTo: string;
+            amountBaseUnits: string;
+            amountDisplay: string;
+            /** Format: int32 */
+            minConfirmations: number;
+            /** Format: int32 */
+            currentConfirmations: number;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        EvmConfirmRequest: {
+            /** Format: uuid */
+            depositId: string;
+            txHash?: string | null;
+        };
+        EvmConfirmOutcome: {
+            /** Format: uuid */
+            depositId: string;
+            status: string;
+            /** Format: int32 */
+            currentConfirmations: number;
+            /** Format: int32 */
+            minConfirmations: number;
+            /** Format: int64 */
+            amountMinor: number;
+            /** Format: uuid */
+            entryId?: string | null;
+            txHash?: string | null;
+        };
+        EvmDepositSummary: {
+            /** Format: uuid */
+            depositId: string;
+            chain: string;
+            /** Format: int64 */
+            chainId: number;
+            asset: string;
+            tokenContract: string;
+            payTo: string;
+            amountBaseUnits: string;
+            amountDisplay: string;
+            /** Format: int64 */
+            amountMinor: number;
+            /** Format: int64 */
+            receivedMinor?: number | null;
+            status: string;
+            /** Format: int32 */
+            minConfirmations: number;
+            /** Format: int32 */
+            currentConfirmations: number;
+            txHash?: string | null;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        CryptoExceptionRow: {
+            /** Format: uuid */
+            depositId: string;
+            /** Format: uuid */
+            organizationId: string;
+            organization: string;
+            rail: string;
+            status: string;
+            /** Format: int64 */
+            amountMinor: number;
+            /** Format: int64 */
+            receivedMinor?: number | null;
+            txHash?: string | null;
+            senderAddress?: string | null;
+            meta: Record<string, never>;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */

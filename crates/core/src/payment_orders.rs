@@ -1148,6 +1148,15 @@ impl Db {
                 .execute(tx.connection())
                 .await?;
             }
+            MerchantEventKind::PartiallyPaid => {
+                sqlx::query(
+                    "UPDATE oxsum.payment_orders SET status='needs_attention',updated_at=now() \
+                     WHERE order_id=$1 AND status IN ('created','provider_pending')",
+                )
+                .bind(order_id)
+                .execute(tx.connection())
+                .await?;
+            }
             // Refunds, disputes and unsupported kinds carry no order
             // transition: `apply_refund_event` owns the refund/dispute arms,
             // and an unsupported kind is intake only.

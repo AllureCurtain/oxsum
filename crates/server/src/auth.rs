@@ -313,6 +313,7 @@ fn customer_route_capability(method: &str, path: &str) -> oxsum_core::CustomerCa
             | "/org/plan"
             | "/org/plan/payment-quote"
             | "/topups/solana/deposits"
+            | "/topups/evm/deposits"
             | "/org/plan/journals"
             | "/org/plan/journals/{journal_id}"
             | "/org/statements"
@@ -349,6 +350,8 @@ fn customer_route_capability(method: &str, path: &str) -> oxsum_core::CustomerCa
             | "/topups/solana"
             | "/topups/solana/confirm"
             | "/topups/solana/{deposit_id}/refund-address"
+            | "/topups/evm"
+            | "/topups/evm/confirm"
             | "/orders"
             | "/orders/{order_id}/refund-request"
             | "/redemptions",

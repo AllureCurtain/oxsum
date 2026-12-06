@@ -501,6 +501,21 @@ impl MerchantVersionInput {
                         "NOWPayments accepts only apiUrl, apiKey, webhookSecret, railOptions, and minOrderMinor",
                     ));
                 }
+                if let Some(obj) = opts
+                    && let Some(whitelist) = obj.get("payCurrencyWhitelist")
+                {
+                    let valid = whitelist.as_array().is_some_and(|arr| {
+                        !arr.is_empty()
+                            && arr
+                                .iter()
+                                .all(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()))
+                    });
+                    if !valid {
+                        return Err(invalid(
+                            "NOWPayments railOptions.payCurrencyWhitelist must be a non-empty array of strings",
+                        ));
+                    }
+                }
             }
         }
         for url in [&self.sdk_url, &self.checkout_url].into_iter().flatten() {

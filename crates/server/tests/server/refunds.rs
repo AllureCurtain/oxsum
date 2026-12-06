@@ -437,6 +437,7 @@ fn ctx() -> JobContext {
         witness: None,
         bill_provider: None,
         solana: None,
+        evm: None,
     }
 }
 

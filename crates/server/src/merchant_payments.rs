@@ -143,9 +143,9 @@ pub(crate) async fn apply_legacy_event(
             }
             db.mark_merchant_event_applied(receipt.id).await
         }
-        MerchantEventKind::Failed | MerchantEventKind::Unsupported => {
-            db.mark_merchant_event_applied(receipt.id).await
-        }
+        MerchantEventKind::Failed
+        | MerchantEventKind::PartiallyPaid
+        | MerchantEventKind::Unsupported => db.mark_merchant_event_applied(receipt.id).await,
     }
 }
 pub(crate) async fn recover(db: &Db, tenants: &Tenants) -> Result<(), WalletError> {

@@ -1,7 +1,7 @@
 //! Settings for config.
 
 use super::types::{Branding, Gateway, RateLimitBackend, Signup, WitnessKey, WitnessServe};
-use super::{policy, providers, rails, solana, types, witness};
+use super::{evm, policy, providers, rails, solana, types, witness};
 
 use crate::airwallex::Airwallex;
 use crate::antibot::Turnstile;
@@ -100,6 +100,8 @@ pub struct Config {
     /// `SolanaRailVerifier` that answers the `RailVerifier` seam. `None` — the
     /// default — runs no rail and the solana endpoints answer 503.
     solana: Option<Arc<oxsum_core::SolanaRailVerifier>>,
+    /// Direct non-custodial EVM deposit rail verifier (`crypto-evm`).
+    evm: Option<Arc<oxsum_core::EvmRailVerifier>>,
     /// The shared secret the optional Helius webhook receiver verifies
     /// (issue #1150): the `authHeader` value Helius echoes in `Authorization`
     /// on every delivery. `None` — the default — mounts no receiver and
@@ -166,6 +168,7 @@ impl Config {
             display_currency: None,
             x402: None,
             solana: None,
+            evm: None,
             solana_helius_webhook_secret: None,
             bill_provider: None,
             branding: Branding::default(),
@@ -336,6 +339,7 @@ impl Config {
         let bill_provider = policy::bill_provider_of(secret.as_ref())?;
         let x402 = providers::x402_of()?;
         let solana = solana::solana_of()?;
+        let evm = evm::evm_of()?;
         // The optional Helius webhook receiver (issue #1150): a shared secret
         // is only meaningful beside a configured rail — set without the rail it
         // warns and mounts nothing, because polling is the default and the push
@@ -354,6 +358,7 @@ impl Config {
             hyperswitch.as_ref(),
             x402.as_ref(),
             solana.as_ref(),
+            evm.as_ref(),
             &merchant_env,
         )?;
         rails::self_register_intent_of(
@@ -389,6 +394,7 @@ impl Config {
             display_currency,
             x402,
             solana,
+            evm,
             solana_helius_webhook_secret,
             bill_provider,
             branding: policy::branding_of()?,
@@ -589,6 +595,20 @@ impl Config {
     #[must_use]
     pub fn with_solana(mut self, verifier: oxsum_core::SolanaRailVerifier) -> Self {
         self.solana = Some(Arc::new(verifier));
+        self
+    }
+
+    /// Direct non-custodial EVM deposit rail verifier (`crypto-evm`).
+    #[must_use]
+    pub fn evm(&self) -> Option<&Arc<oxsum_core::EvmRailVerifier>> {
+        self.evm.as_ref()
+    }
+
+    /// Sets the direct EVM deposit rail verifier. Tests use this; the server
+    /// reads the `OXSUM_EVM_*` environment.
+    #[must_use]
+    pub fn with_evm(mut self, verifier: oxsum_core::EvmRailVerifier) -> Self {
+        self.evm = Some(Arc::new(verifier));
         self
     }
 

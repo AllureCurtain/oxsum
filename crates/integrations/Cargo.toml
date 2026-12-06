@@ -20,6 +20,8 @@ bs58.workspace = true
 # digest that is *not* a curve point (issue #1143).
 curve25519-dalek.workspace = true
 hmac.workspace = true
+k256.workspace = true
+tiny-keccak.workspace = true
 jsonwebtoken.workspace = true
 lettre.workspace = true
 metrics.workspace = true

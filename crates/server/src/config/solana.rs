@@ -120,12 +120,23 @@ pub(super) struct SolanaAssetSpec {
 /// one asset statically (a native-SOL legacy deployment is devnet by
 /// construction — the oracle gate `OXSUM_SOLANA_DEVNET_STATIC_RATE` guards
 /// only the whitelist `sol` key, issue #1139).
+pub(super) fn simple_mode_of(raw: Option<String>) -> Result<bool, String> {
+    match raw.as_deref() {
+        Some("1") | Some("true") => Ok(true),
+        None | Some("0") | Some("false") => Ok(false),
+        Some(_) => Err("OXSUM_SOLANA_SIMPLE_MODE must be 1/true or 0/false".into()),
+    }
+}
+
 pub(super) fn solana_asset_specs(
     rate_micro: i64,
     declared_decimals: Option<u32>,
+    simple_mode: bool,
 ) -> Result<Vec<SolanaAssetSpec>, String> {
     let legacy_mint = types::var("OXSUM_SOLANA_SPL_TOKEN_MINT").filter(|m| !m.is_empty());
-    match types::var("OXSUM_SOLANA_ASSETS") {
+    let raw_assets = types::var("OXSUM_SOLANA_ASSETS")
+        .or_else(|| (simple_mode && legacy_mint.is_none()).then(|| "usdc".to_owned()));
+    match raw_assets {
         None => {
             // The legacy single-asset deployment: native SOL, or one SPL
             // mint under the `spl` key — the shape the rail held before the
@@ -186,6 +197,12 @@ pub(super) fn solana_asset_specs(
                 }
                 let mint = types::var(&format!("OXSUM_SOLANA_MINT_{}", key.to_uppercase()))
                     .filter(|m| !m.is_empty())
+                    .or_else(|| {
+                        (simple_mode && key == "usdc").then(|| {
+                            // Canonical Circle USDC mainnet SPL mint.
+                            "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v".to_owned()
+                        })
+                    })
                     .ok_or_else(|| {
                         format!(
                             "OXSUM_SOLANA_MINT_{} must be set — {key:?} is on \
@@ -438,6 +455,7 @@ pub(super) fn solana_cluster_of(
 /// plural wins and the singular is ignored (a deployment migrating variable
 /// names must not silently double its pool).
 pub(super) fn solana_of() -> Result<Option<Arc<oxsum_core::SolanaRailVerifier>>, String> {
+    let simple_mode = simple_mode_of(types::var("OXSUM_SOLANA_SIMPLE_MODE"))?;
     let rpc_urls = solana_rpc_urls_of(
         types::var("OXSUM_SOLANA_RPC_URLS").as_deref(),
         types::var("OXSUM_SOLANA_RPC_URL").as_deref(),
@@ -492,6 +510,7 @@ pub(super) fn solana_of() -> Result<Option<Arc<oxsum_core::SolanaRailVerifier>>,
     .iter()
     .any(|k| types::var(k).is_some());
     if present == 0
+        && !simple_mode
         && spl_token_mint.is_none()
         && assets_declared.is_none()
         && !devnet_static
@@ -500,7 +519,7 @@ pub(super) fn solana_of() -> Result<Option<Arc<oxsum_core::SolanaRailVerifier>>,
     {
         return Ok(None);
     }
-    if present < 2 {
+    if present < 2 || pay_to.is_none() || rpc_urls.is_empty() {
         return Err(
             "OXSUM_SOLANA_RPC_URLS (or OXSUM_SOLANA_RPC_URL) and OXSUM_SOLANA_PAY_TO are set \
              together, or none"
@@ -554,8 +573,8 @@ pub(super) fn solana_of() -> Result<Option<Arc<oxsum_core::SolanaRailVerifier>>,
                 .map_err(|_| "OXSUM_SOLANA_DECIMALS must be a non-negative integer".to_owned())
         })
         .transpose()?;
-    let mut specs = solana_asset_specs(rate_micro, declared_decimals)?;
-    let legacy_form = assets_declared.is_none();
+    let mut specs = solana_asset_specs(rate_micro, declared_decimals, simple_mode)?;
+    let legacy_form = assets_declared.is_none() && !simple_mode;
     // The gate's flag-on half (issue #1151): `MINT_USDT` beside a whitelist
     // — or legacy form — that does not carry `usdt` is a half-config. The
     // flag-off arm already fired above; a `usdt` entry missing its mint
@@ -785,8 +804,10 @@ pub(super) fn solana_of() -> Result<Option<Arc<oxsum_core::SolanaRailVerifier>>,
     // the flag and then applies the mainnet-shaped-endpoint posture — on
     // mainnet the operator must choose screening on or explicitly off, never
     // inherit the off default.
+    let sanctions_flag = sanctions_enabled_of(types::var("OXSUM_SOLANA_SANCTIONS_ENABLED"))?
+        .or((simple_mode && cluster == oxsum_core::SolanaCluster::MainnetBeta).then_some(true));
     if solana_sanctions_gate(
-        sanctions_enabled_of(types::var("OXSUM_SOLANA_SANCTIONS_ENABLED"))?,
+        sanctions_flag,
         cluster == oxsum_core::SolanaCluster::MainnetBeta,
     )? {
         let screen = oxsum_integrations::sanctions::CompositeSanctions::try_new(

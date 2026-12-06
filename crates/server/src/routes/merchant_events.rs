@@ -58,7 +58,8 @@ fn signed(context: &MerchantSigningContext, headers: &HeaderMap, body: &[u8]) ->
         MerchantRail::Stripe => "stripe-signature",
         MerchantRail::Airwallex => "x-signature",
         MerchantRail::Creem => "creem-signature",
-        MerchantRail::Dodo | MerchantRail::Epay | MerchantRail::Nowpayments => return false,
+        MerchantRail::Nowpayments => "x-nowpayments-sig",
+        MerchantRail::Dodo | MerchantRail::Epay => return false,
     };
     merchant_events::verify(
         context,
@@ -97,8 +98,17 @@ async fn receive(
     webhook_id: Option<&str>,
     body: &[u8],
 ) -> Result<StatusCode, ApiError> {
-    let (event, digest) = merchant_events::normalize_with_headers(context, webhook_id, body)
+    let (mut event, digest) = merchant_events::normalize_with_headers(context, webhook_id, body)
         .map_err(|_| ApiError::Validation("unreadable merchant event".into()))?;
+    if context.rail == MerchantRail::Nowpayments
+        && event.organization_id.is_none()
+        && let Some(payment_id) = event.payment_id
+        && let Some(binding) = state.db.merchant_payment_binding(payment_id).await?
+        && binding.merchant_id == context.merchant_id
+        && binding.version_id == context.version.id
+    {
+        event.organization_id = Some(binding.organization_id);
+    }
     let receipt = state
         .db
         .receive_merchant_event(context, &event, &digest)
@@ -130,7 +140,7 @@ pub(crate) async fn environment(
         if !signed(&context, headers, body) {
             continue;
         }
-        let (event, digest) =
+        let (mut event, digest) =
             merchant_events::normalize_with_headers(&context, webhook_id, body)
                 .map_err(|_| ApiError::Validation("unreadable merchant event".into()))?;
         // Historical provider payloads may omit our metadata. Only an already
@@ -144,10 +154,21 @@ pub(crate) async fn environment(
             }
             None => None,
         };
-        if let Some(bound) = bound
+        if let Some(bound) = &bound
             && bound.version_id != context.version.id
         {
             continue;
+        }
+        if context.rail == MerchantRail::Nowpayments && event.organization_id.is_none() {
+            if let Some(bound) = &bound {
+                event.organization_id = Some(bound.organization_id);
+            } else if let Some(payment_id) = event.payment_id
+                && let Some(binding) = state.db.merchant_payment_binding(payment_id).await?
+                && binding.merchant_id == context.merchant_id
+                && binding.version_id == context.version.id
+            {
+                event.organization_id = Some(binding.organization_id);
+            }
         }
         let receipt = state
             .db
@@ -176,6 +197,15 @@ pub(crate) async fn dodo_webhook(
     body: Bytes,
 ) -> Result<StatusCode, ApiError> {
     environment(&state, MerchantRail::Dodo, &headers, &body).await
+}
+
+/// Compatibility webhook for the environment-bootstrapped NOWPayments merchant.
+pub(crate) async fn nowpayments_webhook(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, ApiError> {
+    environment(&state, MerchantRail::Nowpayments, &headers, &body).await
 }
 
 /// Per-version EPay HTTP GET callback (`notify_url`).

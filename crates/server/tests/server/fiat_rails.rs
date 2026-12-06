@@ -88,6 +88,7 @@ async fn run_reconcile(db: &Db) {
         witness: None,
         bill_provider: None,
         solana: None,
+        evm: None,
     };
     run_due(db, &ctx).await;
 }

@@ -24,6 +24,8 @@ pub enum MerchantEventKind {
     RefundFailed,
     /// A dispute was opened or updated.
     Dispute,
+    /// The provider reported a partial/underpaid payment; parks the order for human review.
+    PartiallyPaid,
     /// An event type this service does not handle; recorded as ignored.
     Unsupported,
 }

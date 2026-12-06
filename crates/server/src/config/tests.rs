@@ -1,13 +1,14 @@
 //! Tests for config.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+use super::evm::evm_sanctions_gate;
 use super::policy::hold_timeout_of;
 use super::providers::SolanaCustody;
 use super::rails::{MerchantEnvConfigs, rails_intent_of, self_register_intent_of};
 use super::settings::Config;
 use super::solana::{
-    sanctions_enabled_of, solana_cluster_of, solana_cluster_of_endpoints, solana_custody_of,
-    solana_intent_ttl_secs_of, solana_rpc_urls_of, solana_sanctions_gate, solana_usdt_declared,
-    solana_usdt_gate, usdt_enabled_of,
+    sanctions_enabled_of, simple_mode_of, solana_asset_specs, solana_cluster_of,
+    solana_cluster_of_endpoints, solana_custody_of, solana_intent_ttl_secs_of, solana_rpc_urls_of,
+    solana_sanctions_gate, solana_usdt_declared, solana_usdt_gate, usdt_enabled_of,
 };
 use super::types::{Gateway, RateLimitBackend, Signup};
 use super::witness::{admin_token_of, head_signing_seed_of, session_cookie_secure_of};
@@ -132,20 +133,50 @@ fn a_hold_timeout_that_is_not_a_sane_duration_is_refused() {
 fn the_rails_declaration_must_match_the_configured_rails() {
     let empty = MerchantEnvConfigs::default();
     // Undeclared intent: any configured set is fine — the default.
-    assert!(rails_intent_of(None, None, None, None, None, None, &empty).is_ok());
+    assert!(rails_intent_of(None, None, None, None, None, None, None, &empty).is_ok());
 
     // A declared rail without credentials names the rail.
-    let err = rails_intent_of(Some("stripe"), None, None, None, None, None, &empty).unwrap_err();
+    let err =
+        rails_intent_of(Some("stripe"), None, None, None, None, None, None, &empty).unwrap_err();
     assert!(err.contains("stripe"), "{err}");
     assert!(err.contains("OXSUM_STRIPE"), "{err}");
 
-    let err = rails_intent_of(Some("creem"), None, None, None, None, None, &empty).unwrap_err();
+    let err =
+        rails_intent_of(Some("creem"), None, None, None, None, None, None, &empty).unwrap_err();
     assert!(err.contains("creem"), "{err}");
     assert!(err.contains("OXSUM_CREEM"), "{err}");
 
+    let err = rails_intent_of(
+        Some("nowpayments"),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        &empty,
+    )
+    .unwrap_err();
+    assert!(err.contains("nowpayments"), "{err}");
+    assert!(err.contains("OXSUM_NOWPAYMENTS"), "{err}");
+
+    let err = rails_intent_of(
+        Some("crypto-evm"),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        &empty,
+    )
+    .unwrap_err();
+    assert!(err.contains("crypto-evm"), "{err}");
+    assert!(err.contains("OXSUM_EVM"), "{err}");
+
     // A rail that is not a rail is a typo, not a config.
     assert!(
-        rails_intent_of(Some("paypal"), None, None, None, None, None, &empty)
+        rails_intent_of(Some("paypal"), None, None, None, None, None, None, &empty)
             .unwrap_err()
             .contains("not a deposit rail")
     );
@@ -589,4 +620,23 @@ fn from_str_and_parse_agree() {
     }
     assert!(RateLimitBackend::from_str("other").is_err());
     assert!(RateLimitBackend::parse("other").is_err());
+}
+
+#[test]
+fn solana_simple_mode_defaults_usdc_without_rate_micro() {
+    assert_eq!(simple_mode_of(None), Ok(false));
+    assert_eq!(simple_mode_of(Some("1".into())), Ok(true));
+    assert_eq!(simple_mode_of(Some("true".into())), Ok(true));
+    assert!(simple_mode_of(Some("maybe".into())).is_err());
+
+    let specs = solana_asset_specs(0, None, true).unwrap();
+    assert_eq!(specs.len(), 1);
+}
+
+#[test]
+fn evm_sanctions_gate_requires_explicit_choice_on_mainnet() {
+    assert!(evm_sanctions_gate(None, true).is_err());
+    assert_eq!(evm_sanctions_gate(Some(true), true), Ok(true));
+    assert_eq!(evm_sanctions_gate(Some(false), true), Ok(false));
+    assert_eq!(evm_sanctions_gate(None, false), Ok(false));
 }
