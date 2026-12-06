@@ -2,6 +2,8 @@
 // Each acceptance module owns its independent setup OnceCell and test database.
 #![allow(clippy::duplicate_mod, clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "../../tests/support/integration.rs"]
+mod bounds_setup;
 #[path = "../../tests/support/legacy_plan.rs"]
 mod legacy_plan;
 #[path = "../../tests/support/plan_payment.rs"]
@@ -48,6 +50,16 @@ async fn world_with_history(
     let db = Db::connect(&url, 16).await.unwrap();
     db.migrate().await.unwrap();
     let owner = setup::owner(&db).await;
+    Some(world_with_database(db, owner, days, legacy, fee, historical_overage).await)
+}
+async fn world_with_database(
+    db: Db,
+    owner: String,
+    days: i64,
+    legacy: bool,
+    fee: i64,
+    historical_overage: Option<i64>,
+) -> World {
     let user = db
         .register(NewUser {
             email: format!("{}@example.com", Uuid::new_v4()),
@@ -149,7 +161,7 @@ async fn world_with_history(
         .unwrap();
         tx.commit().await.unwrap();
     }
-    Some(World {
+    World {
         db,
         owner,
         org,
@@ -160,7 +172,7 @@ async fn world_with_history(
         journal,
         order,
         context,
-    })
+    }
 }
 fn scope(w: &World, basis: TimeBasis) -> Scope {
     Scope {
@@ -1645,9 +1657,15 @@ async fn debt_sources_do_not_collect_balanced_historical_duplicate_usage() {
 #[tokio::test]
 async fn debt_sources_refuse_oversized_history_without_truncating_it() {
     let _guard = TEST_LOCK.lock().await;
-    let Some(w) = world(10, false).await else {
+    // This immutable oversized history must not poison business-wide captures
+    // in other tests sharing the ordinary reconciliation database/process.
+    let Some(url) = oxsum_testkit::suite_db_url("reconciliation_source_bound") else {
         return;
     };
+    let db = Db::connect(&url, 16).await.unwrap();
+    db.migrate().await.unwrap();
+    let owner = bounds_setup::owner(&db).await;
+    let w = world_with_database(db, owner, 10, false, FEE, None).await;
     lost(&w, &w.order).await;
     let statement = unpaid_statement(&w).await;
     // Zero-value immutable lines leave displayed debt unchanged but exceed the
