@@ -88,6 +88,8 @@ mod comparison;
 mod consumption_scope;
 #[path = "server/coordinated.rs"]
 mod coordinated;
+#[path = "server/crypto_rails.rs"]
+mod crypto_rails;
 #[path = "server/customer_credit.rs"]
 mod customer_credit;
 #[path = "server/customer_invitation_delivery.rs"]

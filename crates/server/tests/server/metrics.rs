@@ -371,6 +371,7 @@ async fn the_solana_pass_refreshes_the_rails_operator_gauges() {
         witness: None,
         bill_provider: None,
         solana: Some(std::sync::Arc::new(verifier)),
+        evm: None,
     };
     oxsum_server::jobs::run_due(&db, &ctx).await;
 

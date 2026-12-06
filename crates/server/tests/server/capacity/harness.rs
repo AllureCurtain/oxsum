@@ -250,6 +250,7 @@ pub(super) async fn run() {
             witness: None,
             bill_provider: None,
             solana: None,
+            evm: None,
         },
         shutdown.clone(),
     );

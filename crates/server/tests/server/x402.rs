@@ -632,6 +632,7 @@ fn jobs_ctx() -> oxsum_server::jobs::JobContext {
         witness: None,
         bill_provider: None,
         solana: None,
+        evm: None,
     }
 }
 
