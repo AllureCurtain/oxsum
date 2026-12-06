@@ -10,22 +10,20 @@ use crate::stripe::Stripe;
 use std::sync::Arc;
 
 /// Parses the mailer trio: `OXSUM_SMTP_URL`, `OXSUM_MAIL_FROM` and
-/// `OXSUM_PUBLIC_URL`. All three or none — a subset is a startup error, because
-/// a half-configured mailer only fails at send time, inside a request, where the
-/// operator is not watching.
+/// `OXSUM_PUBLIC_URL`. Either mail setting enables validation of the full trio.
+/// A public origin alone is also used by setup links and does not enable mail.
 pub(super) fn mailer_of() -> Result<Option<Mailer>, String> {
     let smtp_url = types::var("OXSUM_SMTP_URL");
     let from = types::var("OXSUM_MAIL_FROM");
     let public_url = types::var("OXSUM_PUBLIC_URL");
-    if smtp_url.is_none() && from.is_none() && public_url.is_none() {
+    if smtp_url.is_none() && from.is_none() {
         return Ok(None);
     }
     let (smtp_url, from, public_url) = match (smtp_url, from, public_url) {
         (Some(u), Some(f), Some(p)) => (u, f, p),
         _ => {
             return Err(
-                "OXSUM_SMTP_URL, OXSUM_MAIL_FROM and OXSUM_PUBLIC_URL are set together, \
-                 or none of them"
+                "OXSUM_SMTP_URL and OXSUM_MAIL_FROM must be set together and require OXSUM_PUBLIC_URL"
                     .into(),
             );
         }

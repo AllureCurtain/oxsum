@@ -13992,8 +13992,8 @@ export interface paths {
         put?: never;
         /**
          * Authorize an expiring owner setup invitation
-         * @description One business per deployment. Deployment authority binds a 30-minute, one-use
-         *     setup token to the intended owner's email. The owner supplies their own session
+         * @description One business per deployment. Deployment authority binds a one-use setup token to the intended owner's
+         *     email (30 minutes via the administrator API; 15 minutes via setup-link). The owner supplies their own session
          *     or creates a new account with that email. Initialization, owner membership,
          *     token consumption and redacted audit commit together. An initialized business
          *     cannot be claimed again. A token is returned only once; an identical mint retry
@@ -14051,8 +14051,8 @@ export interface paths {
         put?: never;
         /**
          * Accept business ownership as the invited logged-in user
-         * @description One business per deployment. Deployment authority binds a 30-minute, one-use
-         *     setup token to the intended owner's email. The owner supplies their own session
+         * @description One business per deployment. Deployment authority binds a one-use setup token to the intended owner's
+         *     email (30 minutes via the administrator API; 15 minutes via setup-link). The owner supplies their own session
          *     or creates a new account with that email. Initialization, owner membership,
          *     token consumption and redacted audit commit together. An initialized business
          *     cannot be claimed again. A token is returned only once; an identical mint retry
@@ -14110,8 +14110,8 @@ export interface paths {
         put?: never;
         /**
          * Register the invited initial owner and initialize the business
-         * @description One business per deployment. Deployment authority binds a 30-minute, one-use
-         *     setup token to the intended owner's email. The owner supplies their own session
+         * @description One business per deployment. Deployment authority binds a one-use setup token to the intended owner's
+         *     email (30 minutes via the administrator API; 15 minutes via setup-link). The owner supplies their own session
          *     or creates a new account with that email. Initialization, owner membership,
          *     token consumption and redacted audit commit together. An initialized business
          *     cannot be claimed again. A token is returned only once; an identical mint retry

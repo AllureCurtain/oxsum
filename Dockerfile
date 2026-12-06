@@ -29,16 +29,23 @@ RUN npm run codegen && npm run build
 # The CLI is the prebuilt release binary whose version must equal the
 # wasm-bindgen crate's (Cargo.lock) — the generated module embeds a schema
 # version the CLI validates.
-FROM rust:bookworm AS wasm
+FROM --platform=$BUILDPLATFORM rust:bookworm AS wasm
 
 ARG WASM_BINDGEN_VERSION=0.2.129
 # The CLI is a toolchain-independent binary, so its download keeps a layer of
 # its own: a manifest or source edit never re-fetches it.
-RUN curl -fsSL \
-        "https://github.com/rustwasm/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
-        | tar -xz --strip-components=1 \
-            -C /usr/local/bin \
-            "wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl/wasm-bindgen"
+ARG BUILDARCH
+RUN case "$BUILDARCH" in \
+      amd64) triple=x86_64-unknown-linux-musl ;; \
+      arm64) triple=aarch64-unknown-linux-musl ;; \
+      *) echo "Unsupported WASM build architecture: $BUILDARCH" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL \
+        "https://github.com/rustwasm/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/wasm-bindgen-${WASM_BINDGEN_VERSION}-${triple}.tar.gz" \
+        -o /tmp/wasm-bindgen.tar.gz \
+    && tar -xzf /tmp/wasm-bindgen.tar.gz --strip-components=1 \
+        -C /usr/local/bin "wasm-bindgen-${WASM_BINDGEN_VERSION}-${triple}/wasm-bindgen" \
+    && rm /tmp/wasm-bindgen.tar.gz
 
 WORKDIR /app
 # .cargo/config.toml is deliberately not copied: it pins mold for Linux
@@ -68,6 +75,11 @@ RUN bash scripts/build-verify-wasm.sh
 
 # ---------- builder ----------
 FROM rust:bookworm AS builder
+
+# Release promotion retains full LTO; local quickstart may bound build memory.
+ARG CARGO_PROFILE_RELEASE_LTO=true
+ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+ARG CARGO_BUILD_JOBS=4
 
 # The commit the image is built from, baked into the binary for
 # `GET /api/v1/version` — .git is not in the build context, so the caller
@@ -104,8 +116,10 @@ RUN mkdir -p crates/doubleentry/src crates/core/src crates/verify/src \
     && echo "" > crates/server/src/lib.rs \
     && echo 'fn main() {}' > crates/server/src/main.rs \
     && cargo build --release --workspace \
-    && rm -rf target
+    && cargo clean --release -p doubleentry -p oxsum-core -p oxsum-verify \
+        -p oxsum-server -p oxsum-web -p oxsum-integrations -p oxsum-testkit
 
+# Remove only the workspace stubs above; preserve compiled third-party dependencies.
 # Real sources. Only this layer and below rebuild when .rs files change.
 COPY . .
 # The built React app lands over the committed placeholder so rust-embed

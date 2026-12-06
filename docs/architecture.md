@@ -75,6 +75,17 @@ attributed through the current member roster.
 The accepted [design](roadmap/self-hosted-v1/DESIGN.md) (#591) retains existing Organization IDs as customer billing accounts; the Cala candidate creates a fresh proof generation and adds separate Business ownership/staff scope. There is no second commercial wallet or project wholesale charge. Durable single-customer operations coordinate financial and entitlement effects; sale prices remain independent of provider expense. These changes are planned until their [implementation issues](roadmap/self-hosted-v1/STATUS.md) integrate. [Baseline reconciliation](roadmap/self-hosted-v1/BASELINE.md) records the current source and compatibility boundaries.
 
 
+## Deployment initialization
+
+`crates/server/src/db_bootstrap.rs` dispatches migration/provisioning and owner
+setup CLI commands before provider configuration and serving workers. Explicit
+migration uses the owner connection and the shared runtime ACL policy. Serving
+and `setup-link` prefer the restricted runtime connection. Setup invitations
+reuse `business_setup.rs` and its singleton Business lock; automatic issuance
+is suppressed after any invitation exists. The quickstart Compose profile
+orders migration and gateway initialization before serving and keeps the
+financial processor and Agentgateway internal listeners on shared loopback.
+
 ## Inference ingress
 
 [Agentgateway](../examples/agentgateway/README.md) is the sole synchronous AI

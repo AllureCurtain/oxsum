@@ -1305,6 +1305,13 @@ async fn closing_a_month_seals_it_everywhere() {
 
     // Running the claimed job seals the month in every organization's ledger,
     // and the run's row carries the same progress the endpoint answers.
+    // The host and container clocks can differ by milliseconds. Make this
+    // worker tick due by the database's clock, which claim_due_jobs uses.
+    sqlx::query("UPDATE oxsum.jobs SET run_at = now() WHERE job_id = $1")
+        .bind(uuid::Uuid::parse_str(job_id).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
     run_due(&db, &jobs_ctx()).await;
     let (status, body) = call(&app, "GET", &job_path, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");

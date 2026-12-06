@@ -102,7 +102,7 @@ remain the separate N09 customer unit.
 
 ## Initial owner browser setup (shipped, #748)
 
-`/app/setup` accepts the deployment-minted email-bound token through the existing new-user registration or personal-session consent endpoint. It shows the current identity, requires explicit consent, preserves draft fields on errors, and keeps the secret out of URLs and persistent browser storage. Existing users sign in through the normal password/TOTP flow and return to setup. A signed-in staff member can recover a lost acceptance response by opening the console; no token replay can initialize an already-owned business. Registration stays invite-only. Setup does not claim that provider, price, merchant or customer configuration is already complete.
+`/app/setup` accepts the deployment-minted email-bound token through the existing new-user registration or personal-session consent endpoint. It shows the current identity, requires explicit consent, preserves draft fields on errors, and removes an optional deployment token fragment immediately after reading it into memory. The secret stays out of persistent browser storage. Existing users sign in through the normal password/TOTP flow and return to setup. A signed-in staff member can recover a lost acceptance response by opening the console; no token replay can initialize an already-owned business. Registration stays invite-only. Setup does not claim that provider, price, merchant or customer configuration is already complete.
 
 ## Roles
 
@@ -1264,3 +1264,7 @@ The operator gateway panel exposes catalog connectivity and latency, isolated
 credential alerts, proxy health and instance protection limits. Customers see
 published media Hold bounds, routing disclosures, quota/renewal controls and API
 key budgets. Probe latency is not advertised as inference or first-token latency.
+
+Deployment quickstart (#1313) provides an explicitly email-bound, 15-minute CLI
+owner invitation and automatic first-boot issuance at most once. Administrator
+HTTP invitations retain 30 minutes; public signup never appoints the owner.

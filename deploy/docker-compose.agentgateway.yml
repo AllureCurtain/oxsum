@@ -6,8 +6,6 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.agentgateway
-      additional_contexts:
-        agentgateway-binaries: ${OXSUM_AGENTGATEWAY_TOOLS_DIR:?set the directory containing the verified Linux binary}
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |

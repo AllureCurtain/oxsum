@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
@@ -11,7 +11,7 @@ type SetupResult = components["schemas"]["BusinessSetupResult"];
 type SetupRequest = components["schemas"]["BusinessSetupRequest"];
 type RegistrationRequest = components["schemas"]["BusinessSetupRegistrationRequest"];
 
-/** The deployment invitation stays in component memory, never in a URL or storage. */
+/** Consume the private invitation fragment and retain its token only in component memory. */
 export function Setup() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -23,6 +23,14 @@ export function Setup() {
     refetchOnWindowFocus: false,
   });
   const [token, setToken] = useState("");
+  useEffect(() => {
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const invitation = fragment.get("token");
+    if (invitation !== null) {
+      if (/^oxsetup-[0-9a-f]{64}$/.test(invitation)) setToken(invitation);
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    }
+  }, []);
   const [businessName, setBusinessName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

@@ -1,0 +1,11 @@
+# Replace wallet.example.com with the public hostname and set OXSUM_PUBLIC_URL
+# to https://wallet.example.com and OXSUM_SESSION_COOKIE_SECURE=true.
+wallet.example.com {
+    @inference path /v1/* /v1beta/*
+    handle @inference {
+        reverse_proxy 127.0.0.1:18080
+    }
+    handle {
+        reverse_proxy 127.0.0.1:3000
+    }
+}

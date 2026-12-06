@@ -1,14 +1,31 @@
-# Pinned binary is supplied by the checksum-verified installer as a named context.
+# A named context with this stage's name overrides the download for offline builds:
+# docker buildx build --build-context agentgateway-binaries=/verified/tools ...
+FROM debian:bookworm-slim AS agentgateway-binaries
+ARG TARGETARCH
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+RUN case "$TARGETARCH" in \
+      amd64) digest=9f10f53a1b376a67bdcd9cd7b0457d26efc6f0abd8cc108b8082baa696dd640e ;; \
+      arm64) digest=a797d8d74f7536ba93b3622208e4e868f792f35999c9e1fa7ca4af09fab91e42 ;; \
+      *) echo "Unsupported Agentgateway v1.8.0 architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && curl --fail --location --retry 3 --proto '=https' --tlsv1.2 \
+      "https://github.com/agentgateway/agentgateway/releases/download/v1.8.0/agentgateway-linux-${TARGETARCH}" \
+      -o "/agentgateway-linux-${TARGETARCH}" \
+    && printf '%s  %s\n' "$digest" "/agentgateway-linux-${TARGETARCH}" | sha256sum -c -
+
 FROM debian:bookworm-slim
 ARG TARGETARCH
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=agentgateway-binaries /agentgateway-linux-${TARGETARCH} /usr/local/bin/agentgateway
+# Verify offline contexts too. Release artifacts are raw executables, not tarballs.
 RUN case "$TARGETARCH" in \
       amd64) digest=9f10f53a1b376a67bdcd9cd7b0457d26efc6f0abd8cc108b8082baa696dd640e ;; \
       arm64) digest=a797d8d74f7536ba93b3622208e4e868f792f35999c9e1fa7ca4af09fab91e42 ;; \
-      *) exit 1 ;; \
+      *) echo "Unsupported Agentgateway v1.8.0 architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac \
     && printf '%s  %s\n' "$digest" /usr/local/bin/agentgateway | sha256sum -c - \
     && chmod 0755 /usr/local/bin/agentgateway

@@ -609,7 +609,7 @@ continuity checks. It does not establish organizational independence. Customers
 must choose independently trusted witness keys if they need that corroboration;
 no current public-demo witness deployment is certified by this guide.
 
-The mailer trio is all three or none: a subset refuses to boot, because a half-configured mailer would only fail at send time inside a request. Unset, the deployment sends no email — registration answers `verificationSent: false`, forgot-password still answers its indistinguishable 200, and `POST /api/v1/auth/verify/request` alone reports the absence with 503. The GitHub OAuth pair follows the same rule — a client id or secret without `OXSUM_PUBLIC_URL` refuses to boot, and unset the login page draws no GitHub button and the OAuth endpoints answer 404. So does the Stripe trio (`OXSUM_STRIPE_SECRET_KEY`, `OXSUM_STRIPE_WEBHOOK_SECRET`, `OXSUM_PUBLIC_URL`): a subset refuses to boot, and unset, the intent endpoint 503s and the inbound webhook 404s.
+Either SMTP setting requires the complete mailer trio; a public URL alone is also used by setup links and does not enable mail. A half-configured mailer refuses to boot. Unset, the deployment sends no email — registration answers `verificationSent: false`, forgot-password still answers its indistinguishable 200, and `POST /api/v1/auth/verify/request` alone reports the absence with 503. The GitHub OAuth pair follows the same rule — a client id or secret without `OXSUM_PUBLIC_URL` refuses to boot, and unset the login page draws no GitHub button and the OAuth endpoints answer 404. So does the Stripe trio (`OXSUM_STRIPE_SECRET_KEY`, `OXSUM_STRIPE_WEBHOOK_SECRET`, `OXSUM_PUBLIC_URL`): a subset refuses to boot, and unset, the intent endpoint 503s and the inbound webhook 404s.
 
 A deployment's channels and their prices live in the database, and the environment only seeds a
 database that has none. Prices are append-only versions: `POST /api/v1/admin/channels/{name}/prices`
@@ -1986,9 +1986,9 @@ Docker Desktop is not required. On the Kiri development host, first run
 `/Users/yao/.kiri/bin/docker compose up -d`. `docker compose` remains the deployment
 interface. Install the verified native executable with `python3
 scripts/agentgateway.py install`; `install --platform linux-arm64` or
-`--platform linux-amd64` installs the matching container executable. Set
-`OXSUM_AGENTGATEWAY_TOOLS_DIR` to that installation directory for the Compose
-build's named binary context.
+`--platform linux-amd64` installs the matching container executable. Standard Compose builds fetch and verify the binary directly. For offline builds,
+pass that installation directory as the `agentgateway-binaries` named context;
+see the quickstart install guide.
 
 The required configuration file, binary, listener, processor address and token
 settings must be supplied together. The internal listener has a private default. An absent group leaves
@@ -2043,3 +2043,25 @@ operator may also POST `{model?: string}` to `/api/v1/admin/channels/{name}/prob
 Catalog latency is not inference latency. Repeated probes are limited to once
 per credential/model per 30 seconds across processes. Bad keys are disabled with
 a durable alert; only explicit operator reactivation clears their quarantine.
+
+## Quickstart deployment commands (#1313)
+
+`scripts/quickstart.sh --owner-email owner@example.com [--public-url https://wallet.example.com]`
+creates a private `deploy/.env`, builds the quickstart profile and waits for
+readiness. It requires Docker Compose and Python 3. `scripts/quickstart-env.py`
+uses OS randomness without shell-evaluating input; existing secrets are preserved.
+`python3 -m unittest discover -s scripts -p test_quickstart.py` checks this helper.
+
+`oxsum --migrate-only --provision-runtime-role` additionally reads
+`OXSUM_RUNTIME_DB_USER` (default `oxsum_runtime`) and required
+`OXSUM_RUNTIME_DB_PASSWORD`. Only that explicit migration command provisions
+roles. `OXSUM_RUNTIME_DATABASE_URL` takes precedence over `DATABASE_URL` for
+serving and `setup-link`. `oxsum setup-link [--email owner@example.com]` uses
+`OXSUM_OWNER_EMAIL` when no flag is supplied and requires `OXSUM_PUBLIC_URL`.
+Automatic first-boot issuance defaults on with `OXSUM_AUTO_SETUP_LINK=true`,
+requires the owner email, and happens only before any setup token has existed.
+CLI tokens expire in 15 minutes; administrator HTTP tokens remain 30 minutes.
+
+`cargo nextest run -p oxsum-server --test server -E 'test(/^db_bootstrap::/)'`
+runs the actual binary against isolated scratch databases, verifies the runtime
+login's privileges, and tests setup expiry, wrong-email refusal and replay.

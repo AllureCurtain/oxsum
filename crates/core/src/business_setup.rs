@@ -142,6 +142,35 @@ impl Db {
         _authority: SetupAuthority,
         request: &BusinessSetupTokenRequest,
     ) -> Result<BusinessSetupToken, WalletError> {
+        self.mint_setup_invitation(request, 1800, false)
+            .await?
+            .ok_or_else(|| WalletError::Conflict("business is already initialized".into()))
+    }
+
+    /// Mint an email-bound, fifteen-minute deployment CLI invitation. Automatic
+    /// issuance uses one durable key so restarts cannot mint additional secrets.
+    pub async fn mint_business_setup_link(
+        &self,
+        owner_email: &str,
+        automatic: bool,
+    ) -> Result<Option<BusinessSetupToken>, WalletError> {
+        let request = BusinessSetupTokenRequest {
+            idempotency_key: if automatic {
+                "deployment:first-boot-setup-link".into()
+            } else {
+                format!("deployment:setup-link:{}", Uuid::new_v4())
+            },
+            owner_email: owner_email.into(),
+        };
+        self.mint_setup_invitation(&request, 900, automatic).await
+    }
+
+    async fn mint_setup_invitation(
+        &self,
+        request: &BusinessSetupTokenRequest,
+        ttl_seconds: i64,
+        automatic: bool,
+    ) -> Result<Option<BusinessSetupToken>, WalletError> {
         if request.idempotency_key.trim().is_empty()
             || request.idempotency_key.chars().count() > 200
         {
@@ -151,28 +180,42 @@ impl Db {
         }
         let email = users::validate_email(&request.owner_email)?.to_lowercase();
         let mut tx = crate::FinancialOp::begin(self.pool()).await?;
-        let business = lock_business(&mut tx).await?;
+        let business = match lock_business(&mut tx).await {
+            Ok(business) => business,
+            Err(WalletError::Conflict(_)) if automatic => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if automatic
+            && sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM oxsum.business_setup_tokens WHERE business_id=$1)",
+            )
+            .bind(business)
+            .fetch_one(tx.connection())
+            .await?
+        {
+            return Ok(None);
+        }
         if let Some(row)=sqlx::query("SELECT setup_id,owner_email,expires_at FROM oxsum.business_setup_tokens WHERE business_id=$1 AND idempotency_key=$2").bind(business).bind(&request.idempotency_key).fetch_optional(tx.connection()).await? {
             let prior: String=row.try_get("owner_email")?;
             if prior!=email { return Err(WalletError::Conflict("setup key was used for a different owner".into())); }
-            return Ok(BusinessSetupToken{id:row.try_get("setup_id")?,business_id:business,owner_email:prior,token:None,expires_at:row.try_get("expires_at")?});
+            return Ok(Some(BusinessSetupToken{id:row.try_get("setup_id")?,business_id:business,owner_email:prior,token:None,expires_at:row.try_get("expires_at")?}));
         }
         let bytes: [u8; 32] = rand::rng().random();
         let token = format!(
             "oxsetup-{}",
             bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
         );
-        let row=sqlx::query("INSERT INTO oxsum.business_setup_tokens (business_id,idempotency_key,owner_email,token_hash) VALUES ($1,$2,$3,$4) RETURNING setup_id,expires_at").bind(business).bind(&request.idempotency_key).bind(&email).bind(token_hash(&token)).fetch_one(tx.connection()).await?;
+        let row=sqlx::query("INSERT INTO oxsum.business_setup_tokens (business_id,idempotency_key,owner_email,token_hash,expires_at) VALUES ($1,$2,$3,$4,now()+$5 * interval '1 second') RETURNING setup_id,expires_at").bind(business).bind(&request.idempotency_key).bind(&email).bind(token_hash(&token)).bind(ttl_seconds).fetch_one(tx.connection()).await?;
         let id: Uuid = row.try_get("setup_id")?;
         sqlx::query("INSERT INTO oxsum.admin_audit (action,actor,target,detail,idempotency_key) VALUES ('business.setup.authorized','deployment',$1,$2,$3)").bind(business.to_string()).bind(serde_json::json!({"setupId":id})).bind(format!("business-setup:{id}")).execute(tx.connection()).await?;
         tx.commit().await?;
-        Ok(BusinessSetupToken {
+        Ok(Some(BusinessSetupToken {
             id,
             business_id: business,
             owner_email: email,
             token: Some(token),
             expires_at: row.try_get("expires_at")?,
-        })
+        }))
     }
     /// Reauthenticate the session under the singleton lock; a key/user ID is not owner consent.
     pub async fn accept_business_setup(

@@ -197,8 +197,8 @@ impl Config {
     }
 
     /// Sets the mailer. Tests use this; the server reads `OXSUM_SMTP_URL`,
-    /// `OXSUM_MAIL_FROM` and `OXSUM_PUBLIC_URL` together — any subset is a
-    /// startup error, because a half-configured mailer only fails at send time.
+    /// `OXSUM_MAIL_FROM` together, requiring `OXSUM_PUBLIC_URL` when enabled.
+    /// The public origin alone does not enable outbound mail.
     #[must_use]
     pub fn with_mailer(mut self, mailer: Mailer) -> Self {
         self.mailer = Some(mailer);

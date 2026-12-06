@@ -1,6 +1,8 @@
 #![recursion_limit = "256"]
 //! The `oxsum` binary: configuration, database open and the HTTP server.
 
+mod db_bootstrap;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,6 +17,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // and real variables always win over the file.
     dotenvy::dotenv().ok();
     oxsum_server::baseline::init()?;
+
+    // Deployment commands run before provider configuration or serving workers.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if db_bootstrap::run(&args).await? {
+        return Ok(());
+    }
 
     // Preflight needs only database configuration. Run before telemetry,
     // provider configuration and migrations so it has no external side effects
@@ -43,18 +51,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // same parse startup runs, so a bad value fails here with the same named
     // variable it would fail boot with, before a deployment ever opens the
     // database. stdout stays JSON so the compose `config` gate can parse it.
-    // Compose passes its deployment env file to the one-shot migrator too.
-    // Migration neither starts a publisher nor needs its sockets or binary.
-    let gateway_settings = if std::env::args().nth(1).as_deref() == Some("--migrate-only") {
-        None
-    } else {
-        oxsum_server::gateway_config::GatewayConfigSettings::from_env()?
-    };
+    let gateway_settings = oxsum_server::gateway_config::GatewayConfigSettings::from_env()?;
     if std::env::args().nth(1).as_deref() == Some("--gateway-config-sync") {
         let settings = gateway_settings
             .ok_or("--gateway-config-sync requires OXSUM_GATEWAY_CONFIG_* settings")?;
         let secret = oxsum_core::SecretKey::parse(&required_env("OXSUM_SECRET_KEY")?)?;
-        let db = Db::connect(&required_env("DATABASE_URL")?, pool_size()?).await?;
+        let db = Db::connect(&db_bootstrap::runtime_database_url()?, pool_size()?).await?;
         if db.applied_schema_version().await?.as_deref() != Some(Db::latest_schema_version()) {
             return Err("database schema is not current; run --migrate-only first".into());
         }
@@ -79,13 +81,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    let processor = if std::env::args().nth(1).as_deref() == Some("--migrate-only") {
-        None
-    } else {
-        oxsum_server::processor::Processor::from_env()?
-    };
+    let processor = oxsum_server::processor::Processor::from_env()?;
     if std::env::args().nth(1).as_deref() == Some("--check-config") {
-        required_env("DATABASE_URL")?;
+        db_bootstrap::runtime_database_url()?;
         let config = Config::from_env()?;
         pool_size()?;
         println!(
@@ -106,7 +104,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
-    let database_url = required_env("DATABASE_URL")?;
+    let database_url = db_bootstrap::runtime_database_url()?;
     // Mutable while the boot's mint audit fills the whitelist's on-chain
     // decimals into the rail's terms — nothing else shares the `Arc` yet.
     let mut config = Config::from_env()?;
@@ -119,18 +117,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let max_connections = pool_size()?;
     let db = Db::connect(&database_url, max_connections).await?;
     tracing::info!(%max_connections, "database pool ready");
-
-    // `oxsum --migrate-only` brings the schema current and exits — the compose
-    // `oxsum-migrate` service runs this so the serving containers never block on
-    // migrations, and an upgrade can migrate before the new binary rolls out.
-    if std::env::args().nth(1).as_deref() == Some("--migrate-only") {
-        db.migrate().await?;
-        println!(
-            "schema migrated to {}",
-            oxsum_core::Db::latest_schema_version()
-        );
-        return Ok(());
-    }
 
     // Deployment migration runs separately with its privileged database role.
     // Refuse incompatible accounting before starting listeners or workers.
@@ -185,7 +171,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some(other) => {
             return Err(
-                format!("unknown argument {other:?}: supported subcommands are `seed`, `--migrate-only`, `--check-config` `ownership-preview` and `--gateway-config-sync`").into(),
+                format!("unknown argument {other:?}: supported subcommands are `seed`, `setup-link`, `--migrate-only [--provision-runtime-role]`, `--check-config`, `ownership-preview` and `--gateway-config-sync`").into(),
             );
         }
         None => {}
@@ -198,6 +184,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Seeding the bootstrap channel and opening every stored channel credential happen before the
     // listener: a deployment that cannot open its channels must not accept a request at all.
     oxsum_server::prepare(&db, &config).await?;
+    db_bootstrap::auto_setup_link(&db).await?;
     // The app's own metrics registry comes back out so the jobs worker can count its passes into
     // the same registry `/metrics` renders.
     let runtime = oxsum_server::FinancialRuntime::new(db.clone(), config.clone());

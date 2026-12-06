@@ -11,3 +11,8 @@ target
 # "cannot replace to directory …/web/node_modules with file" BuildKit failure,
 # plus ~260 MB of build context. The stage installs its own tree.
 **/node_modules
+
+# Private deployment files and local planning never enter image layers.
+**/.env
+local-notes
+submission-media
