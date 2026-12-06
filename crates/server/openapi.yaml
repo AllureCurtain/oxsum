@@ -13921,6 +13921,243 @@ paths:
         "500": { $ref: "#/components/responses/GatewayError" }
         "502": { $ref: "#/components/responses/GatewayError" }
         "503": { $ref: "#/components/responses/GatewayError" }
+  /api/v1/public/pricing:
+    get:
+      summary: Unauthenticated published model pricing catalog
+      description: |
+        Public model pricing catalog derived from the Business's currently active default sale book.
+        Returns 404 when `publicCatalogEnabled` is false on the Business profile. Never exposes
+        upstream supplier costs, channel names, credentials, or internal IDs.
+      security: []
+      responses:
+        "200":
+          description: Public model pricing catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/PublicPricingCatalog" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/v1/gateway/connect-info:
+    get:
+      security: [{ bearer: [] }, { apiKeyHeader: [] }, { googApiKeyHeader: [] }, { sessionCookie: [] }]
+      x-consumption-key-access: own-records-or-metadata
+      summary: Client one-click gateway connection metadata
+      description: |
+        Returns canonical protocol base URLs (`openaiBaseUrl`, `anthropicBaseUrl`, `geminiBaseUrl`)
+        and the caller's authorized model list with supported protocols, billing mode, and modalities
+        for configuring SDKs and desktop clients.
+      responses:
+        "200":
+          description: Canonical gateway URLs and authorized models
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/GatewayConnectInfo" }
+        "401": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/v1/business/analytics/overview:
+    get:
+      summary: Real-time Business revenue, upstream cost, margin, and cash overview
+      description: |
+        Requires current personal Business session with `reportsRead` (`machine credentials are refused`).
+        Settled turns missing recorded upstream supplier cost are counted separately under `untrackedCostTurns`
+        and excluded from `trackedRevenueMinor` and `grossMarginBps` without fabricating zero costs.
+      security: [{ sessionCookie: [] }]
+      x-consumption-key-access: denied
+      parameters:
+        - name: window
+          in: query
+          schema: { type: string, enum: [24h, 7d, 30d, custom], default: 24h }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Analytics overview snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AnalyticsOverview" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/v1/business/analytics/timeseries:
+    get:
+      summary: Hourly or daily revenue, cost, margin, and token timeseries
+      description: Requires current personal Business session with `reportsRead`. Machine credentials are refused.
+      security: [{ sessionCookie: [] }]
+      x-consumption-key-access: denied
+      parameters:
+        - name: window
+          in: query
+          schema: { type: string, enum: [24h, 7d, 30d, custom], default: 24h }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: bucket
+          in: query
+          schema: { type: string, enum: [hour, day], default: hour }
+      responses:
+        "200":
+          description: Bucketed analytics timeseries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AnalyticsTimeseries" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/v1/business/analytics/breakdown:
+    get:
+      summary: Revenue and margin breakdown by model, channel, or customer
+      description: Requires current personal Business session with `reportsRead`. Machine credentials are refused.
+      security: [{ sessionCookie: [] }]
+      x-consumption-key-access: denied
+      parameters:
+        - name: by
+          in: query
+          schema: { type: string, enum: [model, channel, customer], default: model }
+        - name: window
+          in: query
+          schema: { type: string, enum: [24h, 7d, 30d, custom], default: 24h }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [marginAsc, marginDesc, revenueDesc, costDesc, requestsDesc], default: revenueDesc }
+        - name: limit
+          in: query
+          schema: { type: integer, format: int64, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Grouped analytics breakdown
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AnalyticsBreakdown" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/v1/business/analytics/alerts:
+    get:
+      summary: Real-time Business operational alerts
+      description: |
+        Requires current personal Business session with `reportsRead`. Machine credentials are refused.
+        Surfaces negative-margin models/customers, quarantined credentials (`401`/`402`/`403`),
+        unhealthy probes/channels, missing supplier cost turns, and pending finance/deposit queues.
+      security: [{ sessionCookie: [] }]
+      x-consumption-key-access: denied
+      responses:
+        "200":
+          description: Active operational alerts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AnalyticsAlerts" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/v1/business/redemption-codes:
+    get:
+      summary: List Business redemption batches and redacted code statuses
+      description: |
+        Requires current personal Business session with `reportsRead`. Machine credentials are refused.
+        Never returns plaintext redemption codes or SHA-256 hashes.
+      security: [{ sessionCookie: [] }]
+      x-consumption-key-access: denied
+      parameters:
+        - name: batchId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { type: string, enum: [active, redeemed, expired] }
+        - name: limit
+          in: query
+          schema: { type: integer, format: int64, minimum: 1, maximum: 200, default: 50 }
+        - name: offset
+          in: query
+          schema: { type: integer, format: int64, minimum: 0, default: 0 }
+      responses:
+        "200":
+          description: Redemption batches and paginated code status rows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/BusinessRedemptionList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Mint a Business-scoped batch of redemption codes
+      description: |
+        Requires current personal Business session with `fundsWrite`. Machine credentials are refused.
+        Mints `count` SHA-256 hashed `oxr-` codes idempotently under `idempotencyKey`, returning
+        plaintext codes once (`format=json` default, or `format=csv` download on initial mint only).
+      security: [{ sessionCookie: [] }]
+      x-consumption-key-access: denied
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, csv], default: json }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BusinessMintRedemptionRequest" }
+      responses:
+        "200":
+          description: Minted redemption code batch (JSON envelope or CSV export)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/BusinessMintRedemptionResult" }
+            text/csv:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     bearer:
@@ -14341,6 +14578,9 @@ components:
           type: [string, "null"]
           maxLength: 2048
           description: Public help link; absolute HTTP(S) without user info or control characters.
+        publicCatalogEnabled:
+          type: boolean
+          description: When true, `GET /api/v1/public/pricing` serves active default retail model pricing without authentication.
     BusinessReadinessStep:
       type: object
       additionalProperties: false
@@ -21264,6 +21504,255 @@ components:
             code:
               type: [string, "null"]
               description: "oxsum's own code — the same list the `GatewayError` schema documents"
+    AnalyticsOverview:
+      type: object
+      required:
+        - windowStart
+        - windowEnd
+        - totalRevenueMinor
+        - trackedRevenueMinor
+        - upstreamCostMinor
+        - grossMarginMinor
+        - grossMarginBps
+        - untrackedCostTurns
+        - totalRequests
+        - succeededRequests
+        - errorRequests
+        - totalInputTokens
+        - totalOutputTokens
+        - totalCachedTokens
+        - collectedCashMinor
+        - activeCustomers
+        - currentOpenHoldMinor
+      properties:
+        windowStart: { type: string, format: date-time }
+        windowEnd: { type: string, format: date-time }
+        totalRevenueMinor: { type: integer, format: int64 }
+        trackedRevenueMinor: { type: integer, format: int64 }
+        upstreamCostMinor: { type: integer, format: int64 }
+        grossMarginMinor: { type: integer, format: int64 }
+        grossMarginBps: { type: [integer, "null"], format: int64 }
+        untrackedCostTurns: { type: integer, format: int64 }
+        totalRequests: { type: integer, format: int64 }
+        succeededRequests: { type: integer, format: int64 }
+        errorRequests: { type: integer, format: int64 }
+        totalInputTokens: { type: integer, format: int64 }
+        totalOutputTokens: { type: integer, format: int64 }
+        totalCachedTokens: { type: integer, format: int64 }
+        collectedCashMinor: { type: integer, format: int64 }
+        activeCustomers: { type: integer, format: int64 }
+        currentOpenHoldMinor: { type: integer, format: int64 }
+    AnalyticsTimeseriesPoint:
+      type: object
+      required:
+        - bucketStart
+        - revenueMinor
+        - trackedRevenueMinor
+        - upstreamCostMinor
+        - grossMarginMinor
+        - untrackedCostTurns
+        - requests
+        - errorRequests
+        - inputTokens
+        - outputTokens
+        - cachedTokens
+      properties:
+        bucketStart: { type: string, format: date-time }
+        revenueMinor: { type: integer, format: int64 }
+        trackedRevenueMinor: { type: integer, format: int64 }
+        upstreamCostMinor: { type: integer, format: int64 }
+        grossMarginMinor: { type: integer, format: int64 }
+        untrackedCostTurns: { type: integer, format: int64 }
+        requests: { type: integer, format: int64 }
+        errorRequests: { type: integer, format: int64 }
+        inputTokens: { type: integer, format: int64 }
+        outputTokens: { type: integer, format: int64 }
+        cachedTokens: { type: integer, format: int64 }
+    AnalyticsTimeseries:
+      type: object
+      required: [bucket, points]
+      properties:
+        bucket: { type: string, enum: [hour, day] }
+        points:
+          type: array
+          items: { $ref: "#/components/schemas/AnalyticsTimeseriesPoint" }
+    AnalyticsBreakdownItem:
+      type: object
+      required:
+        - key
+        - label
+        - revenueMinor
+        - trackedRevenueMinor
+        - upstreamCostMinor
+        - grossMarginMinor
+        - grossMarginBps
+        - untrackedCostTurns
+        - requests
+        - errorRequests
+        - negativeMargin
+      properties:
+        key: { type: string }
+        label: { type: string }
+        revenueMinor: { type: integer, format: int64 }
+        trackedRevenueMinor: { type: integer, format: int64 }
+        upstreamCostMinor: { type: integer, format: int64 }
+        grossMarginMinor: { type: integer, format: int64 }
+        grossMarginBps: { type: [integer, "null"], format: int64 }
+        untrackedCostTurns: { type: integer, format: int64 }
+        requests: { type: integer, format: int64 }
+        errorRequests: { type: integer, format: int64 }
+        negativeMargin: { type: boolean }
+    AnalyticsBreakdown:
+      type: object
+      required: [by, items]
+      properties:
+        by: { type: string, enum: [model, channel, customer] }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AnalyticsBreakdownItem" }
+    AnalyticsAlert:
+      type: object
+      required: [kind, severity, subject, message]
+      properties:
+        kind:
+          type: string
+          enum:
+            - negativeMarginModel
+            - negativeMarginCustomer
+            - quarantinedCredential
+            - unhealthyChannel
+            - missingSupplierCost
+            - pendingBacklog
+        severity: { type: string, enum: [critical, warning, info] }
+        subject: { type: string }
+        message: { type: string }
+        count: { type: integer, format: int64 }
+        impactMinor: { type: integer, format: int64 }
+    AnalyticsAlerts:
+      type: object
+      required: [generatedAt, alerts]
+      properties:
+        generatedAt: { type: string, format: date-time }
+        alerts:
+          type: array
+          items: { $ref: "#/components/schemas/AnalyticsAlert" }
+    PublicPricingBusiness:
+      type: object
+      required: [name, logoUrl, accentColor, helpUrl]
+      properties:
+        name: { type: string }
+        logoUrl: { type: [string, "null"] }
+        accentColor: { type: [string, "null"] }
+        helpUrl: { type: [string, "null"] }
+    PublicPricingModel:
+      type: object
+      required: [model, billingMode, modalities, salePrice, updatedAt]
+      properties:
+        model: { type: string }
+        billingMode: { type: string, enum: [chat, embeddings, rerank, event] }
+        modalities:
+          type: array
+          items: { type: string }
+        salePrice: { $ref: "#/components/schemas/SalePrice" }
+        updatedAt: { type: string, format: date-time }
+    PublicPricingCatalog:
+      type: object
+      required: [business, currency, models]
+      properties:
+        business: { $ref: "#/components/schemas/PublicPricingBusiness" }
+        currency: { type: string }
+        models:
+          type: array
+          items: { $ref: "#/components/schemas/PublicPricingModel" }
+    GatewayConnectUrls:
+      type: object
+      required: [openaiBaseUrl, anthropicBaseUrl, geminiBaseUrl]
+      properties:
+        openaiBaseUrl: { type: string }
+        anthropicBaseUrl: { type: string }
+        geminiBaseUrl: { type: string }
+    GatewayConnectModel:
+      type: object
+      required: [model, protocols, billingMode, modalities]
+      properties:
+        model: { type: string }
+        protocols:
+          type: array
+          items: { type: string }
+        billingMode: { type: string, enum: [chat, embeddings, rerank, event] }
+        modalities:
+          type: array
+          items: { type: string }
+    GatewayConnectInfo:
+      type: object
+      required: [gatewayUrls, defaultModel, models]
+      properties:
+        gatewayUrls: { $ref: "#/components/schemas/GatewayConnectUrls" }
+        defaultModel: { type: [string, "null"] }
+        models:
+          type: array
+          items: { $ref: "#/components/schemas/GatewayConnectModel" }
+    BusinessMintRedemptionRequest:
+      type: object
+      additionalProperties: false
+      required: [idempotencyKey, reason, count, amountMinor]
+      properties:
+        idempotencyKey: { type: string, minLength: 1, maxLength: 200 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        count: { type: integer, format: int64, minimum: 1, maximum: 1000 }
+        amountMinor: { type: integer, format: int64, minimum: 1 }
+        expiresAt: { type: [string, "null"], format: date-time }
+        label: { type: [string, "null"], maxLength: 120 }
+    BusinessMintRedemptionResult:
+      type: object
+      required: [mutationId, batchId, replayed, count, amountMinor, expiresAt, label, codes]
+      properties:
+        mutationId: { type: string, format: uuid }
+        batchId: { type: string, format: uuid }
+        replayed: { type: boolean }
+        count: { type: integer, format: int64 }
+        amountMinor: { type: integer, format: int64 }
+        expiresAt: { type: [string, "null"], format: date-time }
+        label: { type: [string, "null"] }
+        codes:
+          type: array
+          items: { type: string }
+    BusinessRedemptionBatchSummary:
+      type: object
+      required: [batchId, label, count, amountMinor, activeCount, redeemedCount, expiredCount, expiresAt, createdAt]
+      properties:
+        batchId: { type: string, format: uuid }
+        label: { type: [string, "null"] }
+        count: { type: integer, format: int64 }
+        amountMinor: { type: integer, format: int64 }
+        activeCount: { type: integer, format: int64 }
+        redeemedCount: { type: integer, format: int64 }
+        expiredCount: { type: integer, format: int64 }
+        expiresAt: { type: [string, "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+    BusinessRedemptionCodeItem:
+      type: object
+      required: [codeId, batchId, amountMinor, status, createdAt, expiresAt, redeemedAt, redeemedByOrganizationId]
+      properties:
+        codeId: { type: string, format: uuid }
+        batchId: { type: string, format: uuid }
+        amountMinor: { type: integer, format: int64 }
+        status: { type: string, enum: [active, redeemed, expired] }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: [string, "null"], format: date-time }
+        redeemedAt: { type: [string, "null"], format: date-time }
+        redeemedByOrganizationId: { type: [string, "null"], format: uuid }
+    BusinessRedemptionList:
+      type: object
+      required: [batches, codes, totalCodes]
+      properties:
+        batches:
+          type: array
+          items: { $ref: "#/components/schemas/BusinessRedemptionBatchSummary" }
+        codes:
+          type: array
+          items: { $ref: "#/components/schemas/BusinessRedemptionCodeItem" }
+        totalCodes: { type: integer, format: int64 }
   responses:
     Receipt:
       description: The ledger receipt
