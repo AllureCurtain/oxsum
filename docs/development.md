@@ -2073,3 +2073,23 @@ CLI tokens expire in 15 minutes; administrator HTTP tokens remain 30 minutes.
 `cargo nextest run -p oxsum-server --test server -E 'test(/^db_bootstrap::/)'`
 runs the actual binary against isolated scratch databases, verifies the runtime
 login's privileges, and tests setup expiry, wrong-email refusal and replay.
+
+## Commercial-v2 local acceptance
+
+For the full deployment path and environment families, see
+[self-hosted installation](self-hosted-install.md#source-build-quickstart-and-initial-owner-link)
+and [payment rails](rails.md). `scripts/quickstart.sh --owner-email owner@example.com`
+builds the local images and provisions the migration/runtime split; add
+`--public-url https://wallet.example.com` for an explicitly configured origin.
+Validate with `docker compose --env-file deploy/.env -f deploy/docker-compose.quickstart.yml config --quiet`
+and `python3 scripts/test_quickstart.py`. Protect generated `deploy/.env` and
+setup-link logs. Docker Compose does not apply the documented host egress firewall.
+
+The closeout gate includes audit, workspace strict Clippy, WASM, generated contract
+checks, Agentgateway config/process suites, focused crate nextest and a disposable
+Compose journey. Cargo does not accept `--lib --doc` together: run
+`cargo test --locked --workspace --lib` and `cargo test --locked --workspace --doc`
+as separate commands. For database-backed tests, configure the existing dev
+PostgreSQL; never point a test harness at the quickstart or production database.
+Results and remaining external gates are recorded in
+[commercial-v2 closeout evidence](roadmap/operator-launch/evidence/commercial-v2-closeout.md).

@@ -25,16 +25,20 @@ amounts for each observation; never record secret credentials or card data.
 | --- | --- | --- |
 | Manual receipt | Staff/deployment-authorized receipt, unique reference, idempotent fulfillment and ledger correction; customer self-credit is retired | Local tests prove the software. The staff member's out-of-band receipt verification remains necessary; fixtures do not prove a bank transfer |
 | Redemption | Minted instrument, hashed redemption secret, one-time credit and concurrency checks | Seed redemption is a local fixture, not a live-money certification. Distinguish promotional grants from purchased funds |
-| Stripe (**active primary rail**) | Compatibility deposit checkout and purpose-specific order adapter, versioned signed intake; order refund adapter; compatibility deposit-refund recovery (`v1/refunds` + `refund.updated`/`charge.refund.updated` event settlement) | The deposit capture→webhook→credit leg is live-verified on test mode 2026-11-11 ([evidence](roadmap/operator-launch/evidence/stripe-sandbox.md)): a real Checkout session cleared, `checkout.session.completed` signed and credited. Deposit-refund recovery (#1047) is stub-certified — a reversed stripe deposit resolves `cs_…`→`pi_…`, mints a `re_…` under `Idempotency-Key`, and settles on a signed `refund.updated`; no live Stripe refund has been exercised. The order-refund adapter resolves the same `cs_…`→`pi_…` before issuing `v1/refunds` (stub-certified), so no arm passes a session id where Stripe expects the intent |
+| Stripe | Compatibility deposit checkout and purpose-specific order adapter, versioned signed intake; order refund adapter; compatibility deposit-refund recovery (`v1/refunds` + `refund.updated`/`charge.refund.updated` event settlement) | The deposit capture→webhook→credit leg is live-verified on test mode 2026-11-11 ([evidence](roadmap/operator-launch/evidence/stripe-sandbox.md)): a real Checkout session cleared, `checkout.session.completed` signed and credited. Deposit-refund recovery (#1047) is stub-certified — a reversed stripe deposit resolves `cs_…`→`pi_…`, mints a `re_…` under `Idempotency-Key`, and settles on a signed `refund.updated`; no live Stripe refund has been exercised. The order-refund adapter resolves the same `cs_…`→`pi_…` before issuing `v1/refunds` (stub-certified), so no arm passes a session id where Stripe expects the intent |
 | Airwallex | Payment intent/checkout adapter and versioned signed intake; order refund adapter; compatibility deposit-refund recovery (`refunds/create` + `refund.settled`/`refund.failed` event settlement) | The 2026-10-25 notes (#377) recorded API/webhook work. The later [T31 follow-up](roadmap/self-hosted-v1/evidence/T31-followup.md) records credential login failure (403). Historical notes do not certify the current account, browser checkout or candidate. Transport note: `api-demo.airwallex.com`'s TLS 1.3 answers are unreadable by rustls, so `ProviderHttp` caps **that destination** at TLS 1.2 (#1040) — env-rail and merchant-scoped calls to it both work; `api.airwallex.com` keeps TLS 1.3. The deposit-refund recovery path (#1041) is stub-certified only — no live Airwallex refund has been exercised |
-| Hyperswitch (**optional orchestration layer — deferred**) | Unified Checkout/payment and refund adapters, versioned callbacks, order fulfillment; distinct compatibility deposit reversal path | #320/#360 contain earlier manual observations. The old disposable switch data is lost. The fresh pinned local-switch work is [#757](https://github.com/AllureCurtain/oxsum/issues/757), using a dummy connector. Genuine PSP credentials, SDK browser completion and automatic callback certification must be recorded separately. **Deployment status**: not mounted on the live deployment — it needs a self-hosted six-service switch and its only distinct value is multi-PSP orchestration, so it is deferred until a second processor is actually needed (feasibility on the `82.*` host: disk fits after cleanup, the 3.6 GiB host RAM does not — see #1048) |
+| Hyperswitch (**maintenance freeze**) | Unified Checkout/payment and refund adapters, versioned callbacks, order fulfillment; distinct compatibility deposit reversal path | #320/#360 contain earlier manual observations. The old disposable switch data is lost. The fresh pinned local-switch work is [#757](https://github.com/AllureCurtain/oxsum/issues/757), using a dummy connector. Genuine PSP credentials, SDK browser completion and automatic callback certification must be recorded separately. **Deployment status**: not mounted on the live deployment — it needs a self-hosted six-service switch and its only distinct value is multi-PSP orchestration, so it is deferred until a second processor is actually needed (feasibility on the `82.*` host: disk fits after cleanup, the 3.6 GiB host RAM does not — see #1048) |
+| Creem / Dodo / EPay | Versioned merchant checkout, exact amount binding and signed event inbox | Software fixtures only; provider account, product, payment-method and automatic callback acceptance remain deployment-specific |
+| NOWPayments | Hosted crypto invoices and authenticated final-payment handling; partial payments stay in review | Software fixtures only; multi-currency selection is not an enforced whitelist |
+| Solana | Existing on-chain top-ups with simplified USDC configuration | Simple mode retains finality/custody checks; see [Solana runbook](runbooks/solana-mainnet-rehearsal.md) for separately scoped evidence |
+| Direct EVM (`crypto-evm`) | Watch-only HD addresses, token receipt verification, confirmation thresholds, exception/CSV reads | RPC/HTTP fixtures only; no withdrawal signing or live-chain acceptance in this closeout |
 | x402 | V1 exact-scheme verification/settlement through a facilitator and compatibility deposit path | On 2026-10-25, Base Sepolia transaction [0xe25f9c…4038](https://sepolia.basescan.org/tx/0xe25f9c399dbb2f620d236246ac382b8d7cf9760bc6ec4d184442a7bff0cc4038) was recorded under #372. This is historical testnet evidence, not live money or current-candidate certification |
 
 The current T31 record and the
 [release checklist](roadmap/self-hosted-v1/RELEASE-CHECKLIST.md) take precedence
 over an older blanket “verified” label. No genuine PSP or live-payment
-certification has been performed by the November 8 operator-launch documentation
-update. Model-provider certification is separate from payment certification.
+certification is claimed by this closeout; the dated Stripe sandbox evidence
+above remains separate. Model-provider certification is separate from payment certification.
 
 ## Refunds, disputes and migration boundaries
 
@@ -74,3 +78,109 @@ suites deliberately start local stubs: changing a credential does not turn them
 into a safe real-provider harness. Use a dedicated isolated exercise, exact
 amount bounds and the provider's test instruments. Live money and public
 publication are outside the current execution authorization.
+
+## Commercial-v2 merchant configuration
+
+Creem, Dodo, EPay and NOWPayments use purpose-specific `/api/v1/orders`, immutable
+merchant versions and the same durable event inbox as Stripe/Airwallex. They do
+not add legacy `/topups/creem`, `/topups/dodo`, `/topups/epay` or
+`/topups/nowpayments` endpoints. Create a merchant, enable it, select its checkout
+route, then open the order from a customer session. A configured merchant is not
+an enabled route. Rotating a version preserves old signing contexts for late
+callbacks; environment bootstrap runs once and does not overwrite saved versions.
+
+| Rail | Version configuration and implemented boundary |
+| --- | --- |
+| Creem | `apiKey`, `webhookSecret`, `railOptions.productId` (or `defaultProductId`); `productMap` can map the display-minor amount string or currency to a product. The adapter sends one product unit; configure a matching provider product. `dynamicAmount: true` sends amount/currency only when the provider product supports it. Raw-byte `creem-signature` HMAC-SHA256 verifies checkout/refund/dispute events. |
+| Dodo | `apiKey`, Standard Webhooks `webhookSecret`, `railOptions.productId` (or `defaultProductId`); optional `allowedPaymentMethods` and `billingCurrency`. The checkout sends a one-item product cart. Signed delivery requires `webhook-id`, `webhook-timestamp` within 300 seconds, and a matching `webhook-signature`. Configure products and payment methods actually supported by the merchant account. |
+| EPay | Explicit opt-in: `apiUrl`, `clientId` (pid), `apiKey` and `webhookSecret` (gateway key). `railOptions.submitMode` is `mapi` or `submit`; `allowedChannels` selects the gateway channels. MD5-signed nonempty parameters, pid, trade reference and exact amount are checked. `verifyByQuery` defaults to true and checks the remote order; transport failure is retryable. Compatible protocol support does not certify a particular aggregator. |
+| Stripe | `railOptions.paymentMethodMode`: `automatic` (default), `cardOnly`, or `explicit`; `paymentMethodTypes` is used for explicit one-time Checkout methods. Availability of Alipay/WeChat Pay depends on the actual Stripe account and currency. Order refunds resolve Checkout sessions to payment intents before submitting a refund. |
+| NOWPayments | `apiKey`, IPN `webhookSecret`, and optional `railOptions.payCurrencyWhitelist`. A single configured currency is sent as `pay_currency`; multiple entries currently leave currency choice to the hosted invoice and are **not an enforced whitelist**. Invoice checkout and recursively sorted-JSON HMAC-SHA512 IPNs are implemented. Only `finished` with positive, complete payment amounts may credit; `confirmed` is ignored, and `partially_paid` or an underpaid `finished` moves the order to review without full credit. |
+
+`config.minOrderMinor` is a **top-level merchant-version field**, in the order's
+**display-currency minor units**: for USD, `1000` means $10.00. It is not a
+wallet-credit amount and not an option nested inside `railOptions`. Wallet and
+redemption `amountMinor` use `1 credit = 1,000,000` instead. A provider's product
+price, charged currency and amount must exactly match the pinned order. Visiting
+a return URL never establishes payment. Do not infer merchant eligibility,
+provider fees or tax treatment from adapter availability.
+
+Versioned callbacks use `/api/v1/webhooks/merchants/{merchantId}/versions/{versionId}`;
+EPay appends `/epay` and accepts GET or form POST. Environment callbacks are
+`/api/v1/webhooks/{creem|dodo|epay|nowpayments}`. The EPay query check must remain
+enabled unless the operator explicitly accepts the different trust boundary.
+Use the redacted merchant event inbox to inspect `pending`, `rejected`, `ignored`
+and `applied` outcomes. A signed callback can be rejected for an amount, currency
+or binding mismatch. Retrying an identical event cannot credit twice; reusing
+its ID with different content conflicts.
+
+NOWPayments reads payment decimals from raw JSON. Missing/invalid/nonpositive
+amounts, scientific notation and nonzero digits beyond the 12th fractional place are
+refused, rather than rounded into a successful payment. Correct the provider
+configuration or investigate the signed delivery; do not manually mark an order
+paid to bypass validation. Inbound refund event normalization does not imply
+an outbound refund API for every new provider; check the supported refund
+adapter before promising an automatic refund.
+
+## Direct blockchain deposits
+
+### Solana simple mode
+
+`OXSUM_SOLANA_SIMPLE_MODE=1` supplies USDC-only, finalized-commitment and embedded
+screening defaults. Set the RPC URL(s) and `OXSUM_SOLANA_PAY_TO`; no static SOL
+rate is needed for USDC. Mainnet still requires the existing custody choice:
+a verified Squads vault, or explicit `OXSUM_SOLANA_ALLOW_HOT_WALLET=1` for an
+operator-managed wallet. Explicit asset/oracle configuration continues to use
+the established Solana checks. Simple mode does not certify an RPC endpoint,
+current sanctions data or a real transfer.
+
+### Non-custodial EVM (`crypto-evm`)
+
+The server holds only a watch-only `OXSUM_EVM_XPUB` (`xpub`/`tpub`); private
+extended keys are refused. Back up the corresponding wallet and database and
+verify the `0/{index}` derivation against your wallet before funding. Each
+intent allocates a unique address per chain; the server cannot sign withdrawals,
+sweep balances or automatically refund EVM deposits. Changing the xpub is not
+a supported way to rotate outstanding deposit addresses.
+
+Configure `OXSUM_EVM_CHAINS`, `OXSUM_EVM_ASSETS`, the chain RPC pools and an
+explicit `OXSUM_EVM_SANCTIONS_ENABLED` choice. Built-in chains are Base,
+Arbitrum, Polygon, Optimism, BSC and Ethereum. USDC/USDT availability follows
+the token table; a chain without a built-in asset needs an explicit validated
+token configuration. Boot checks `eth_chainId` and each token's `decimals()`;
+BSC's configured tokens use 18 decimals while most other configured tokens
+use 6. The chosen confirmation threshold, contract and precision are pinned
+on the intent. Screening uses the bundled EVM address list, optional replacement
+list and optional external screening key; list freshness remains operational work.
+
+`POST /api/v1/topups/evm` opens an intent and returns its chain, asset, exact
+base units, recipient and expiry. Send the **same token on the same chain** to
+that address. Confirmation or the background poller verifies the receipt,
+transfer log, threshold, timestamp, amount and payer screening before one Cala
+credit. A unique `(chainId, txHash, logIndex)` reference prevents transfer reuse.
+Stablecoins use fixed USD parity in this implementation; there is no depeg oracle.
+Network gas, RPC and wallet operations remain the operator/customer's costs.
+
+| Deposit state | Effect and operator follow-up |
+| --- | --- |
+| `pending` | No credit until verification and enough confirmations; inspect `currentConfirmations` and `minConfirmations`. |
+| `credited` | Exactly the opened amount credited once. |
+| `underpaid` | No full credit; the observed transfer is queued for review. Separate partial transfers are not accumulated into one successful intent. |
+| `overpaid` | Only the opened amount credited; excess remains an exception for reconciliation. |
+| `late` | Transfer landed after expiry; no automatic credit. |
+| `flagged` | Screening held the deposit; no automatic credit. |
+| `expired` | Background polling includes recently expired intents for 24 hours; an on-time transfer reaching finality late can be rescued. This is not a guarantee of replaying every block after a prolonged outage. |
+
+RPC scans are bounded to 2,000-block windows. After a long outage or a missed
+scan, reconcile independently and supply the transaction hash to the confirm
+endpoint for an owned intent when appropriate. The Business exception and CSV
+endpoints provide inspection, not an EVM signing/refund workflow. NOWPayments
+orders use the merchant inbox/order review path instead of this direct-deposit
+queue. x402 remains the separate facilitator-based machine-payment path.
+
+## Hyperswitch maintenance status
+
+Hyperswitch is frozen for new commercial-v2 feature work and excluded from the
+recommended quickstart. Its adapters, retained signing versions, historical
+orders and recovery paths remain available for existing installations. This
+policy does not delete records, disable an installed switch or certify its PSPs.

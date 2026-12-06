@@ -1447,3 +1447,19 @@ separates credential sealing, catalog, configuration, aliases and selection.
 `core/solana/` separates locked terms, chain verification, arithmetic, intents,
 settlement, polling, exception and refund handling. Parent modules re-export the
 established public paths; no Cala or vendored accounting implementation moved.
+
+## Commercial-v2 boundaries
+
+Pricing presets feed preview/derivation into the existing immutable sale-book
+and scheduling layer. Analytics reads recorded request/usage/collection data and
+keeps absent supplier cost explicit. Public catalog and connect metadata are
+separate read surfaces with public-opt-in and caller-scoped disclosure,
+respectively. Batch redemption reuses hashed one-time instruments.
+
+Hosted Creem/Dodo/EPay/NOWPayments adapters use merchant versions, payment-order
+bindings and the durable event inbox. Direct EVM uses watch-only address
+derivation and receipt verification before the existing financial credit path;
+it stores no signing key. Shared crypto exception/CSV endpoints are read-only.
+Solana simple mode changes defaults, not settlement authority. See
+[decisions](decisions.md#2026-12-06--commercial-v2-pricing-analytics-and-payment-boundaries-1319)
+and [rails](rails.md) for the exact limits.

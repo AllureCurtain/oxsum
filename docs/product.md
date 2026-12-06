@@ -1268,3 +1268,19 @@ key budgets. Probe latency is not advertised as inference or first-token latency
 Deployment quickstart (#1313) provides an explicitly email-bound, 15-minute CLI
 owner invitation and automatic first-boot issuance at most once. Administrator
 HTTP invitations retain 30 minutes; public signup never appoints the owner.
+
+## Commercial-v2 backend capabilities (shipped)
+
+Operators can derive immutable sale terms from reference presets or supplier
+prices, explicitly schedule the result as default, inspect tracked margins and
+missing costs, opt into a public sale catalog and mint one-time redemption
+batches. Customers can read scoped gateway connection metadata. These APIs use
+existing Business/customer authority; their availability does not assert that
+the separately planned commercial-v2 portal redesign has shipped.
+
+Creem, Dodo, EPay and NOWPayments extend merchant orders. Stripe checkout methods
+are configurable; Solana adds simple configuration and direct EVM accepts
+watch-only non-custodial deposits. Read-only crypto exceptions/CSV support
+reconciliation. See [API behavior](api.md#commercial-v2-pricing-and-operator-apis)
+and [rails and evidence](rails.md) for units, replay, confirmation and refund
+limits. Hyperswitch retains compatibility under a maintenance freeze.

@@ -127,7 +127,7 @@ complete external application journey remain separate N21 work. See
 
 Payment authority is a **merchant**: an encrypted, immutable-versioned configuration
 the business owns. `POST /api/v1/business/merchants` creates one
-(`MerchantCreateRequest`: `rail` ∈ `hyperswitch`/`stripe`/`airwallex`, `mode`
+(`MerchantCreateRequest`: `rail` ∈ `hyperswitch`/`stripe`/`airwallex`/`creem`/`dodo`/`epay`/`nowpayments`, `mode`
 `test`/`live`, `accountId`, `config`); `POST .../versions` rotates credentials by
 appending a version; `POST .../status` sets checkout enablement. Rail-specific config
 (`MerchantVersionInput`): Hyperswitch requires `publishableKey` + `sdkUrl`, Airwallex
@@ -145,17 +145,17 @@ handles durably; only the signed webhook moves an order to `paid`.
 
 | Rail | Checkout form the order serves | Signed webhook intake | Event kinds normalized | Test coverage |
 | --- | --- | --- | --- | --- |
-| `hyperswitch` | Unified Checkout SDK: `sdkUrl` + `publishableKey` + `clientSecret` — no hosted redirect | `X-Webhook-Signature-512`: hex HMAC-SHA-512 over the raw body, no timestamp window | `payment_succeeded`, `payment_failed`, `payment_cancelled`/`payment_expired`, `refund_succeeded`, `refund_failed`, `dispute_opened` | `crates/server/tests/hyperswitch.rs`, `merchant_events.rs` |
-| `stripe` | hosted Checkout redirect URL | `Stripe-Signature` `t=…,v1=…`: HMAC-SHA-256 over `t.body`, 300 s freshness | `checkout.session.completed` (paid, non-subscription), `checkout.session.expired` | `crates/server/tests/stripe.rs` |
-| `airwallex` | hosted payment page: intent + `return_url` | `x-timestamp` (Unix ms) + `x-signature`: HMAC-SHA-256 over `timestamp+body`, 300 s freshness | `payment_intent.succeeded`, `payment_intent.cancelled`/`expired`, `payment_intent.failed` | `crates/server/tests/airwallex.rs` |
+| `hyperswitch` | Unified Checkout SDK: `sdkUrl` + `publishableKey` + `clientSecret` — no hosted redirect | `X-Webhook-Signature-512`: hex HMAC-SHA-512 over the raw body, no timestamp window | `payment_succeeded`, `payment_failed`, `payment_cancelled`/`payment_expired`, `refund_succeeded`, `refund_failed`, `dispute_opened` | `crates/server/tests/server/hyperswitch.rs`, `merchant_events.rs` |
+| `stripe` | hosted Checkout redirect URL | `Stripe-Signature` `t=…,v1=…`: HMAC-SHA-256 over `t.body`, 300 s freshness | `checkout.session.completed` (paid, non-subscription), `checkout.session.expired` | `crates/server/tests/server/stripe.rs` |
+| `airwallex` | hosted payment page: intent + `return_url` | `x-timestamp` (Unix ms) + `x-signature`: HMAC-SHA-256 over `timestamp+body`, 300 s freshness | `payment_intent.succeeded`, `payment_intent.cancelled`/`expired`, `payment_intent.failed` | `crates/server/tests/server/airwallex.rs` |
 
 Signature verification precedes normalization, exactly as coded in
 `crates/integrations/src/merchant_events.rs` (`verify`); the header names live in
-`crates/server/src/routes/merchant_events.rs:37`. Two intake paths verify the same
-bytes the same way:
+`crates/server/src/routes/merchant_events.rs`. JSON rails use the two intake paths below; EPay accepts canonical signed query/form
+parameters at its dedicated `/epay` suffix, as described in [Rails](rails.md):
 
 - the versioned, merchant-scoped callback `POST /api/v1/webhooks/merchants/{merchantId}/versions/{versionId}` — path coordinates select the signing configuration, so the payload cannot pick a secret;
-- the environment callback `POST /api/v1/webhooks/{stripe|airwallex|hyperswitch}` — resolves the env-bootstrapped merchant and tries its retained versions (`crates/server/src/routes/merchant_events.rs`, `environment`).
+- the environment callback `POST /api/v1/webhooks/{stripe|airwallex|hyperswitch|creem|dodo|epay|nowpayments}` — resolves the env-bootstrapped merchant and tries its retained versions (`crates/server/src/routes/merchant_events.rs`, `environment`).
 
 **Airwallex transport.** `api-demo.airwallex.com` returns TLS 1.3 records rustls
 cannot decrypt (issue #374), so `ProviderHttp` caps that destination hostname at
@@ -527,3 +527,57 @@ expand authority, prove provider token truth or attest external payment finality
 The branch includes four selectable configurations for all synchronous protocols, the model catalog and the task lifecycle. The reproducible comparison also exercises credential rotation, model fallback, streaming terminal events, scoped receipts and negotiated charge trailers. See [gateway comparison](../examples/agentgateway/COMPARISON.md).
 
 The opt-in [Chat relay](../examples/agentgateway/CHAT-RELAY.md) adds OpenAI Chat → Anthropic Messages conversion to both the direct and combined evaluation profiles. One shared alias can now pin different supplier models on different channels. It retains legacy billing semantics and explicitly refuses provider-reported text policies for translated routes.
+
+## Commercial-v2 integration sequence
+
+Use a Business staff session to configure supply and sale terms; use a customer
+session or consumption key only where the endpoint permits it. The new staff
+APIs do not expand an embedded application's existing scoped permissions.
+
+1. Read `/api/v1/business/pricing-presets` or configure the optional preview feed.
+   Create a channel and price its models. `applyPresetCost` fills a matched
+   reference cost; `syncToDefaultSaleBook` can publish the matching default sale
+   terms. Supplier cost and customer prices remain separate immutable inputs.
+2. Preview `/api/v1/business/prices/bulk-derive` with `dryRun: true`. Commit with
+   an idempotency key/reason; use both `autoPublish` and `scheduleAsDefault` when
+   the result should become the active default. Neither downloading presets nor
+   merely publishing a version changes the active default schedule.
+3. Read `/api/v1/business/analytics/overview`, `timeseries`, `breakdown` and
+   `alerts` under `reportsRead`. Missing supplier prices remain visible as
+   `untrackedCostTurns`; compare tracked revenue to tracked cost for margins.
+4. Opt into the public sale catalog with `publicCatalogEnabled`; anonymous
+   `/api/v1/public/pricing` otherwise returns 404. Customer
+   `/api/v1/gateway/connect-info` returns scoped models and canonical SDK base
+   URLs. Set `OXSUM_GATEWAY_PUBLIC_URL` when inference uses a separate origin.
+5. Configure/enable a merchant and select its checkout route, or mint Business
+   redemption batches for an external card shop. Save initial plaintext code
+   downloads securely; exact replay returns metadata only, and CSV replay is 409.
+
+The [API conventions](api.md#commercial-v2-pricing-and-operator-apis) describe
+request fields, unit boundaries and replay behavior. These backend endpoints do
+not imply that the commercial-v2 frontend redesign has shipped.
+
+### New hosted rails and direct blockchain funding
+
+Creem, Dodo and EPay join the versioned merchant/order inbox. Stripe supports
+`cardOnly`, `automatic` or explicit one-time Checkout methods. NOWPayments uses
+hosted invoices and signed IPNs; only a completed, sufficiently paid `finished`
+event can credit. The route and immutable version pinned by the order govern
+late callbacks even after configuration changes. Keep product prices/currencies
+consistent with the order; a hosted return URL never credits a wallet.
+
+Creem and Dodo use configured provider product IDs. EPay is opt-in and verifies
+its signature, merchant pid, exact amount and, by default, the remote order.
+NOWPayments' multi-entry `payCurrencyWhitelist` currently does not restrict the
+hosted selector; a single entry pins `pay_currency`. Hyperswitch remains a
+compatibility option under maintenance freeze for new commercial-v2 work.
+Account approval, payment-method eligibility, provider fees and live certification
+remain separate from software adapter support.
+
+Solana's simple mode reduces configuration while retaining finality and custody
+checks. Direct `crypto-evm` uses watch-only HD addresses and RPC verification;
+it holds no withdrawal key. It exposes intent/confirm/list endpoints plus shared
+Business Solana/EVM exception and CSV reads. Hosted NOWPayments orders and x402
+facilitator payments are separate financial paths. Follow
+[the rail guide](rails.md#direct-blockchain-deposits) for amount units,
+confirmation thresholds, partial/late payment behavior and operational limits.

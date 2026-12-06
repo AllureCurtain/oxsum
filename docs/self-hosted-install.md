@@ -1,7 +1,10 @@
 # Self-hosted installation
 
-One binary plus one PostgreSQL, run by Docker Compose. This runbook takes a
-host from nothing to a serving oxsum deployment; the upgrade and restore
+The billing core is one binary plus PostgreSQL. The recommended source
+quickstart adds Agentgateway for paid model traffic; see
+[Source-build quickstart](#source-build-quickstart-and-initial-owner-link) below.
+The numbered image-install procedure runs the billing core from a verified
+image. This runbook takes a host to a serving oxsum deployment; the upgrade and restore
 procedures have their own runbook (`docs/self-hosted-upgrade.md`), and the
 development quick start stays in `docs/development.md` — this file is the
 *deployment* path.
@@ -11,7 +14,7 @@ roles; it does not upgrade an existing financial history. Follow the
 [Cala operations guide](cala-integration/operations.md) and complete the release
 gates before deployment.
 
-What an install produces:
+The numbered core-image procedure produces:
 
 - `postgres` — PostgreSQL 17, the only stateful service (all of oxsum's state
   is database rows in shared `oxsum` and Cala `public` tables).
@@ -23,8 +26,8 @@ What an install produces:
 
 - Docker with the Compose plugin (`docker compose version`), v2.20 or later
   — the `service_completed_successfully` dependency condition needs it.
-- A copy of this repository (or just the `deploy/` directory, this file, and
-  `scripts/` — the compose files reference nothing else).
+- A full checkout and Python 3 for the source-build quickstart. The verified
+  core-image procedure needs only `deploy/`, this file and `scripts/`.
 - 1 GB free memory for PostgreSQL's `/dev/shm` (the compose file sets it;
   restores build indexes in parallel and a smaller `/dev/shm` fails them).
 

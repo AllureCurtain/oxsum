@@ -654,7 +654,7 @@ Mutation, current authority, audit and stable result commit atomically; exact re
 
 ### Business merchant configuration (`/api/v1/business/merchants`)
 
-`GET /api/v1/business/checkout-routes` reads the three rail selections under
+`GET /api/v1/business/checkout-routes` reads the configured rail selections under
 ReportsRead. `POST` requires owner MerchantSecretsWrite, `idempotencyKey`,
 `reason`, `rail`, `expectedRevision` and nullable `merchantId`. A selected merchant
 must be enabled and owned by the business on that rail. Null explicitly disables
@@ -1437,3 +1437,124 @@ refuse 400 before supplier dispatch. Gemini supplier `baseUrl` is an origin or
 custom prefix; Agentgateway appends `/v1beta/models/...` and injects its provider
 API key using the native query credential convention. Customer keys never reach
 that hop. Responses does not receive Chat-only `stream_options`.
+
+## Commercial-v2 pricing and operator APIs
+
+These endpoints use current personal-session authority in Business context;
+scoped application credentials and customer consumption keys do not acquire
+staff privileges. OpenAPI remains authoritative for every field.
+
+| Endpoint | Capability and behavior |
+| --- | --- |
+| `GET /api/v1/business/pricing-presets?provider=&q=` | `overviewRead`; bundled model rates with source URL and update date. These are versioned reference data, not a live pricing guarantee. |
+| `POST /api/v1/business/pricing-presets/fetch` | `catalogWrite`; fetch the configured `OXSUM_PRICING_PRESET_URL` through destination policy, returning a validated difference preview. It does not install the feed or change sale terms. Missing feed configuration returns 503. |
+| `POST /api/v1/business/prices/bulk-derive` | `catalogWrite`; integer markup preview or immutable sale-book mutation. |
+| `GET /api/v1/business/analytics/{overview,timeseries,breakdown,alerts}` | `reportsRead`; recorded revenue/cost/usage and current operational alerts. |
+| `POST /api/v1/business/redemption-codes?format=json\|csv` | `fundsWrite`; reasoned, idempotent batch mint. |
+| `GET /api/v1/business/redemption-codes` | `reportsRead`; batch metadata and redacted code status. |
+
+Bulk derivation accepts `source: officialPresets|channelSupplierPrices`, optional
+`models`/`channelIds`, `markupBps`, `roundingMode: ceil|floor|halfUp`,
+`discountPercent`, `targetBookId`, `createDefaultBook`, `mergeExisting`,
+`autoPublish`, `scheduleAsDefault`, and `dryRun`. `10000` basis points is 1x;
+`12000` is 1.2x. Rates and rounding use checked integer arithmetic. Decimal rate
+companions, where defined by OpenAPI, accept exact nonnegative decimal strings
+with at most six fractional digits, without scientific notation or symbols.
+
+Channel-derived rates use explicit supplier costs where present, otherwise the
+channel rate. When several channels serve a model, each price dimension uses
+the highest selected base rate. Estimated margin in the preview is a primary
+input-rate estimate, not measured profit. A nonempty `models` filter accepts at
+most 500 names; an empty filter is invalid.
+
+A dry run writes nothing. A mutation requires `idempotencyKey` and `reason`;
+changed intent under a reused key conflicts. `autoPublish` creates an immutable
+published version; **`scheduleAsDefault: true` is separately required to activate
+that version as the default** and requires publication. Existing terms remain
+pinned for previous requests. Channel price upserts additionally accept
+`applyPresetCost` and `syncToDefaultSaleBook` options.
+
+Example of previewing a default-book publication (set `dryRun` to false with a
+new idempotency key after reviewing the returned `rows`):
+
+```json
+{
+  "idempotencyKey": "pricing-launch-1",
+  "reason": "Publish reviewed supplier markup",
+  "source": "channelSupplierPrices",
+  "models": ["example-chat"],
+  "markupBps": 12000,
+  "roundingMode": "ceil",
+  "createDefaultBook": true,
+  "mergeExisting": true,
+  "autoPublish": true,
+  "scheduleAsDefault": true,
+  "dryRun": true
+}
+```
+
+Analytics windows are `24h` (default), `7d`, `30d`, or `custom` with RFC3339
+`from`/`to` and an exclusive upper bound (maximum 90 days). Timeseries accepts
+`bucket=hour|day`. Breakdown accepts `by=model|channel|customer`, `limit`, and
+`sort=marginAsc|marginDesc|revenueDesc|costDesc|requestsDesc`.
+`untrackedCostTurns` explicitly counts missing supplier cost. Gross margin uses
+`trackedRevenueMinor - upstreamCostMinor`; its basis-point denominator is
+tracked revenue, not all revenue. A missing cost is not zero cost. Cash
+collection, consumption revenue and open holds are distinct figures; these
+reads do not replace closing/reconciliation or prove provider-reported usage.
+
+Batch mint accepts `{idempotencyKey, reason, count, amountMinor, expiresAt?, label?}`
+with 1–1000 codes and wallet micro-units. Initial JSON/CSV creation returns the
+plaintext codes once. Exact JSON replay returns metadata with `replayed: true`
+and an empty `codes` list; CSV replay returns 409 because plaintext is not stored.
+List filters are `batchId`, `status=active|redeemed|expired`, `limit` (1–200) and
+`offset`. Protect the first download; listing cannot recover lost secrets.
+
+### Public pricing and client connection metadata
+
+`GET /api/v1/public/pricing` is unauthenticated but disabled by default. Set
+`publicCatalogEnabled` through the Business profile update to publish the active
+default sale book. Disabled catalogs return 404. The response contains branding,
+USD sale prices, model billing modes/modalities and timestamps; it excludes
+supplier costs, channel/provider identities, credentials and internal IDs.
+
+`GET /api/v1/gateway/connect-info` accepts a customer personal session or an
+`oxs-` consumption key. It returns `gatewayUrls`, `defaultModel` and the caller's
+authorized, sale-priced model list. The origin resolves in order from
+`OXSUM_GATEWAY_PUBLIC_URL`, `OXSUM_PUBLIC_URL`, then request headers. Configure an
+explicit public origin behind a proxy. OpenAI's base ends in `/v1`, Anthropic's
+is the origin, and Gemini's ends in `/v1beta`. This read creates no key and does
+not itself provide the separately planned frontend copy/configuration cards.
+
+### Commercial-v2 merchant orders and direct crypto APIs
+
+Merchant rails now include `stripe`, `airwallex`, `hyperswitch`, `creem`, `dodo`,
+`epay` and `nowpayments`. Version `config.railOptions` holds provider-specific
+options; top-level `config.minOrderMinor` limits **display-currency minor units**
+(e.g. USD 1000 = $10), distinct from wallet micro-units. Customers discover
+available selections through `/api/v1/checkout-options`, then create
+`/api/v1/orders` with the selected rail and purpose. Unconfigured/unselected
+routes do not become available merely because their adapter exists.
+
+Versioned JSON webhooks use
+`POST /api/v1/webhooks/merchants/{merchantId}/versions/{versionId}`. EPay uses
+GET/form POST on that path plus `/epay`. New environment callbacks are
+`/api/v1/webhooks/{creem|dodo|epay|nowpayments}`. Invalid signatures fail before
+financial application; amount/currency/binding mismatches stay in the durable
+inbox for inspection. NOWPayments `confirmed` is ignored; complete signed
+`finished` events alone can succeed, and partial payment produces review without
+full credit. See [rail configuration and evidence](rails.md) for supported
+options, precision limits and refund boundaries.
+
+| Direct-crypto endpoint | Authority and result |
+| --- | --- |
+| `POST /api/v1/topups/evm` | Customer funding authority; `{chain, asset, amountMinor, idempotencyKey?}` (or `Idempotency-Key` header). Returns pinned chain/token/address/base-unit and expiry details. Amount is wallet micro-units. |
+| `POST /api/v1/topups/evm/confirm` | Same customer organization; `{depositId, txHash?}`. Pending confirmations return 200 with progress; credit returns the ledger reference. An unverified/deferred payment returns 403; underpaid/late/flagged outcomes return 409. A foreign deposit is 404. |
+| `GET /api/v1/topups/evm/deposits?limit=` | Lists the caller organization's intents and confirmation state. |
+| `GET /api/v1/business/crypto/exceptions?rail=&status=&limit=` | `reportsRead`; direct Solana/EVM underpaid, overpaid, late and flagged deposits (default 100, bounded at 500). |
+| `GET /api/v1/business/crypto/reconciliation.csv?limit=` | `reportsRead`; Solana/EVM deposit CSV (default 500, bounded at 5000), with spreadsheet formula prefixes neutralized. This is a bounded recent export, not a complete-history proof or on-chain wallet sweep. |
+
+Direct Solana/EVM and facilitator x402 deposits are separate from merchant
+orders. The shared crypto reads do not include NOWPayments order exceptions and
+do not initiate refunds. Use the merchant event and order/refund APIs for hosted
+rails; retain the existing Solana-specific exception/recovery workflow for Solana.
