@@ -512,7 +512,98 @@
       "colCharged": "Charged",
       "verify": "verify",
       "empty": "No requests match."
+    },
+    "inspect": "Inspect",
+    "lookupById": "Lookup receipt by ID",
+    "drawer": {
+      "charged": "Charged",
+      "cachedTokens": "{{count}} cached tokens",
+      "latency": "Latency (TTFT / Total)",
+      "context": "Channel / Key & Date",
+      "proofTitle": "Independent Proof & Receipt",
+      "entryLabel": "Ledger entry",
+      "verifyOffline": "Verify offline"
     }
+  },
+  "chargeReceipt": {
+    "title": "Charge receipt",
+    "identifierLabel": "Exact request, operation, ledger entry or provider ID",
+    "findButton": "Find charge",
+    "intro": "Reads the durable financial record, including when request analytics are missing. Amounts use 1 credit = 1,000,000 minor units.",
+    "loadError": "Could not load receipt details.",
+    "proofExportError": "Proof export failed.",
+    "exportReceipt": "Export readable receipt",
+    "verifyEvidence": "Verify recorded evidence",
+    "exportProof": "Export proof bundle",
+    "openVerifier": "Open verifier",
+    "customer": "Customer",
+    "pasteHint": "Paste the exported proof bundle into the verifier with the retained hash (original evidence stays separate from the redacted receipt)",
+    "notRecorded": "Not recorded",
+    "unknown": "Unknown",
+    "pending": "Pending",
+    "executing": "Executing",
+    "afterTerminal": "Starts after terminal observation",
+    "noneRecorded": "None recorded",
+    "creditsUnit": "credits",
+    "fields": {
+      "request": "Request",
+      "executionState": "Execution observation",
+      "operationState": "Operation lifecycle",
+      "settlementKind": "Settlement kind",
+      "financialState": "Financial outcome",
+      "models": "Requested / served",
+      "admission": "Admission",
+      "terminal": "Terminal observation",
+      "ceiling": "Ceiling",
+      "totalCharge": "Total charge",
+      "corrected": "Source-linked credits",
+      "netCharge": "Net charge after credits",
+      "walletCharge": "Wallet pool charge",
+      "subscriptionCharge": "Subscription charge",
+      "released": "Unused ceiling released",
+      "usageBasis": "Usage basis"
+    },
+    "corrCols": {
+      "correction": "Correction",
+      "recordedAt": "Recorded at",
+      "credit": "Purchased credit",
+      "reason": "Reason",
+      "hash": "Entry hash"
+    },
+    "recoveryTitle": "Provider evidence recovery",
+    "recoveryObs": "Execution observation: {{terminal}}. Financial close: {{closed}}.",
+    "recoveryDeadline": "Evidence deadline: {{deadline}}.",
+    "recoveryObserved": "Observed input: {{input}}; output: {{output}}; cached: {{cached}}; reasoning: {{reasoning}}.",
+    "recoveryWaived": "Waived components: {{waived}}. Invalid or conflicting evidence: {{invalid}}.",
+    "supplierCostKnown": "A historical supplier cost estimate is available to the Business.",
+    "supplierCostUnknown": "Supplier cost is unknown. Waived customer usage is not evidence of zero supplier consumption.",
+    "versionLine": "Historical price version: {{priceVersion}}; sale version: {{saleVersion}}. Sale digest: {{saleDigest}}.",
+    "lineCols": {
+      "dimension": "Dimension",
+      "units": "Units",
+      "rate": "Minor units / million"
+    },
+    "discountLine": "Recorded discount: {{percent}}%. {{rounding}}",
+    "ledgerCols": {
+      "position": "Ledger position",
+      "day": "Posting day",
+      "pool": "Pool",
+      "reserved": "Reserved",
+      "released": "Reservation released",
+      "settled": "Settled effect"
+    },
+    "attemptCols": {
+      "attempt": "Attempt",
+      "providerId": "Provider ID",
+      "observation": "Observation",
+      "started": "Started",
+      "completed": "Completed",
+      "supplierModel": "Supplier model",
+      "protocol": "Protocol"
+    },
+    "supplierAttempts": "Supplier attempts",
+    "usageEvidence": "Usage evidence",
+    "disclaimer": "Verification checks recorded entry inclusion and supported arithmetic. It does not establish provider usage truth or customer delivery. Retain independently trusted log heads."
   },
   "settlement": {
     "usageLabel": "settled",
@@ -723,6 +814,8 @@
     "colOutput": "Output",
     "colMaxOut": "Max out",
     "colCached": "Cached",
+    "colMediaCeiling": "Media context ceiling",
+    "notPriced": "Not priced",
     "perMtok": "cr / Mtok",
     "inputHint": "empty estimates a prompt-free shape",
     "outputHint": "empty clamps to the model's ceiling",
@@ -1702,7 +1795,15 @@
     "resumePayment": "Resume the existing period payment",
     "retryError": "Retry unchanged to recover this order, or refresh availability to resume it.",
     "retryNote": "A retry recovers the original payment: {{amount}} fiat minor {{currency}}, {{rail}}. Configuration refreshes do not replace it.",
-    "reviewPayment": "Review plan payment"
+    "reviewPayment": "Review plan payment",
+    "states": {
+      "active": "active",
+      "pastDue": "past due",
+      "pendingPayment": "pending payment",
+      "renewalPending": "renewal pending",
+      "cancelled": "cancelled",
+      "expired": "expired"
+    }
   },
   "billing": {
     "title": "Billing",
