@@ -14,16 +14,37 @@ import { CheckoutRoutes } from "./checkout-routes";
 
 type Action = { kind: "create" } | { kind: "version" | "status"; merchant: Merchant };
 
+function defaultApiUrlForRail(rail: MerchantRail, mode: "test" | "live"): string {
+  switch (rail) {
+    case "creem":
+      return mode === "live" ? "https://api.creem.io" : "https://test-api.creem.io";
+    case "dodo":
+      return mode === "live" ? "https://live.dodopayments.com" : "https://test.dodopayments.com";
+    case "stripe":
+      return "https://api.stripe.com";
+    case "nowpayments":
+      return "https://api.nowpayments.io";
+    default:
+      return "";
+  }
+}
+
 function MerchantDialog({ action, onClose, onSaved }: {
   action: Action; onClose: () => void; onSaved: () => void;
 }) {
   const { t } = useTranslation();
   const merchant = action.kind === "create" ? undefined : action.merchant;
   const [name, setName] = useState(merchant?.name ?? "");
-  const [rail, setRail] = useState<MerchantRail>(merchant?.rail ?? "hyperswitch");
+  const [rail, setRail] = useState<MerchantRail>(merchant?.rail ?? "creem");
   const [mode, setMode] = useState<"test" | "live">(merchant?.mode ?? "test");
   const [accountId, setAccountId] = useState(merchant?.accountId ?? "");
-  const [draft, setDraft] = useState(() => merchantDraft(merchant?.currentVersion));
+  const [draft, setDraft] = useState(() => {
+    const initial = merchantDraft(merchant?.currentVersion);
+    if (action.kind === "create" && !initial.apiUrl) {
+      initial.apiUrl = defaultApiUrlForRail("creem", "test");
+    }
+    return initial;
+  });
   const [reason, setReason] = useState("");
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [failed, setFailed] = useState(false);
@@ -68,10 +89,36 @@ function MerchantDialog({ action, onClose, onSaved }: {
         <fieldset disabled={write.isPending} onChange={edited} className="flex min-w-0 flex-col gap-4">
           {action.kind === "create" ? <>
             <Field label={t("biz.integrations.colName")} hint={t("biz.merchant.nameHelp")}><TextInput required maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" /></Field>
-            <Field label={t("biz.integrations.colRail")}><Select value={rail} onChange={(e) => { setRail(e.target.value as MerchantRail); setDraft(merchantDraft()); }}>
-              <option value="hyperswitch">Hyperswitch / Stripe</option><option value="stripe">Stripe</option><option value="airwallex">Airwallex</option>
+            <Field label={t("biz.integrations.colRail")}><Select value={rail} onChange={(e) => {
+              const nextRail = e.target.value as MerchantRail;
+              setRail(nextRail);
+              setDraft({ ...merchantDraft(), apiUrl: defaultApiUrlForRail(nextRail, mode) });
+            }}>
+              <optgroup label={t("biz.merchant.groups.mor")}>
+                <option value="creem">{t("biz.merchant.rails.creem")}</option>
+                <option value="dodo">{t("biz.merchant.rails.dodo")}</option>
+              </optgroup>
+              <optgroup label={t("biz.merchant.groups.china")}>
+                <option value="epay">{t("biz.merchant.rails.epay")}</option>
+              </optgroup>
+              <optgroup label={t("biz.merchant.groups.direct")}>
+                <option value="stripe">{t("biz.merchant.rails.stripe")}</option>
+              </optgroup>
+              <optgroup label={t("biz.merchant.groups.crypto")}>
+                <option value="nowpayments">{t("biz.merchant.rails.nowpayments")}</option>
+              </optgroup>
+              <optgroup label={t("biz.merchant.groups.legacy")}>
+                <option value="hyperswitch">{t("biz.merchant.rails.hyperswitch")}</option>
+                <option value="airwallex">{t("biz.merchant.rails.airwallex")}</option>
+              </optgroup>
             </Select></Field>
-            <Field label={t("biz.integrations.colMode")}><Select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}><option value="test">{t("biz.merchant.test")}</option><option value="live">{t("biz.merchant.live")}</option></Select></Field>
+            <Field label={t("biz.integrations.colMode")}><Select value={mode} onChange={(e) => {
+              const nextMode = e.target.value as typeof mode;
+              setMode(nextMode);
+              if (draft.apiUrl === defaultApiUrlForRail(rail, mode)) {
+                field("apiUrl", defaultApiUrlForRail(rail, nextMode));
+              }
+            }}><option value="test">{t("biz.merchant.test")}</option><option value="live">{t("biz.merchant.live")}</option></Select></Field>
             <Field label={t("biz.integrations.colAccount")} hint={t("biz.merchant.identityHelp")}><TextInput required maxLength={200} value={accountId} onChange={(e) => setAccountId(e.target.value)} autoComplete="off" /></Field>
           </> : null}
           {!isStatus ? <>
@@ -86,7 +133,28 @@ function MerchantDialog({ action, onClose, onSaved }: {
             </> : rail === "airwallex" ? <>
               <Field label={t("biz.merchant.clientId")} hint={t("biz.merchant.secretHelp")}><TextInput type="password" required maxLength={200} value={draft.clientId} onChange={(e) => field("clientId", e.target.value)} autoComplete="new-password" /></Field>
               <Field label={t("biz.merchant.checkoutUrl")}><TextInput type="url" required value={draft.checkoutUrl} onChange={(e) => field("checkoutUrl", e.target.value)} autoComplete="off" /></Field>
-            </> : null}
+            </> : rail === "epay" ? <>
+              <Field label={t("biz.merchant.epayPid")}><TextInput required maxLength={200} value={draft.clientId} onChange={(e) => field("clientId", e.target.value)} autoComplete="off" /></Field>
+              <Field label={t("biz.merchant.epayChannel")}><Select value={draft.epayChannel} onChange={(e) => field("epayChannel", e.target.value)}>
+                <option value="">{t("biz.merchant.epayChannels.default")}</option>
+                <option value="alipay">{t("biz.merchant.epayChannels.alipay")}</option>
+                <option value="wxpay">{t("biz.merchant.epayChannels.wxpay")}</option>
+              </Select></Field>
+            </> : rail === "stripe" ? (
+              <Field label={t("biz.merchant.stripeMode")}><Select value={draft.paymentMethodMode} onChange={(e) => field("paymentMethodMode", e.target.value)}>
+                <option value="">{t("biz.merchant.stripeModes.default")}</option>
+                <option value="automatic">{t("biz.merchant.stripeModes.automatic")}</option>
+                <option value="card">{t("biz.merchant.stripeModes.card")}</option>
+                <option value="alipay">{t("biz.merchant.stripeModes.alipay")}</option>
+                <option value="wechat_pay">{t("biz.merchant.stripeModes.wechatPay")}</option>
+                <option value="card_and_cn">{t("biz.merchant.stripeModes.cardAndCn")}</option>
+              </Select></Field>
+            ) : rail === "creem" || rail === "dodo" ? (
+              <Field label={t("biz.merchant.productId")} hint={t("biz.merchant.productIdHelp")}><TextInput maxLength={200} value={draft.productId} onChange={(e) => field("productId", e.target.value)} autoComplete="off" /></Field>
+            ) : null}
+            <Field label={t("biz.merchant.minOrderMinor")} hint={t("biz.merchant.minOrderMinorHelp")}>
+              <TextInput inputMode="numeric" pattern="[0-9]*" maxLength={16} placeholder="500" value={draft.minOrderMinor} onChange={(e) => field("minOrderMinor", e.target.value)} />
+            </Field>
             {action.kind === "version" ? <Banner tone="warn">{t("biz.merchant.rotationHelp", { revision: merchant?.currentVersion.revision })}</Banner> : null}
           </> : <Banner tone="warn">{t(merchant?.enabled ? "biz.merchant.disableHelp" : "biz.merchant.enableHelp")}</Banner>}
           {mode === "live" ? <Banner tone="warn">{t("biz.merchant.liveHelp")}</Banner> : null}
@@ -142,7 +210,9 @@ function MerchantDetail({ merchant, canWrite, onAction, onBack }: {
           [t("biz.merchant.publishableKey"), version.publishableKey],
           [t("biz.merchant.sdkUrl"), version.sdkUrl],
           [t("biz.merchant.checkoutUrl"), version.checkoutUrl],
-          [t("biz.merchant.callback"), `${window.location.origin}/api/v1/webhooks/merchants/${merchant.id}/versions/${version.id}`],
+          [t("biz.merchant.callback"), `${window.location.origin}/api/v1/webhooks/merchants/${merchant.id}/versions/${version.id}${merchant.rail === "epay" ? "/epay" : ""}`],
+          [t("biz.merchant.minOrderMinor"), version.minOrderMinor != null ? String(version.minOrderMinor) : null],
+          [t("biz.merchant.railOptionsLabel"), Object.keys(version.railOptions ?? {}).length > 0 ? JSON.stringify(version.railOptions) : null],
         ].filter(([, value]) => value != null).map(([label, value]) => <div key={label}><dt className="text-xs text-muted">{label}</dt><dd className="break-all font-mono text-xs">{value}</dd></div>)}</dl>
         <p className="mt-2 text-sm text-ink-secondary">{t("biz.merchant.callbackHelp")}</p>
       </section>)}</div> : null}
