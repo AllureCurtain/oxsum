@@ -65,6 +65,7 @@ const badgeVariants = cva(
         default: "bg-primary-soft text-primary",
         secondary: "bg-secondary text-muted-foreground",
         success: "bg-success/10 text-success",
+        warn: "bg-pending/12 text-pending",
         danger: "bg-danger/10 text-danger",
         outline: "border border-line text-ink",
       },
@@ -78,7 +79,7 @@ const Badge = React.forwardRef<
   React.ComponentProps<"span"> &
     VariantProps<typeof badgeVariants> & {
       /** `variant` kept as an alias of `tone` for the badge's semantic colors. */
-      variant?: "default" | "secondary" | "success" | "danger" | "destructive" | "outline";
+      variant?: "default" | "secondary" | "success" | "warn" | "danger" | "destructive" | "outline";
       live?: boolean;
     }
 >(({ className, tone, variant, live, children, ...props }, ref) => {

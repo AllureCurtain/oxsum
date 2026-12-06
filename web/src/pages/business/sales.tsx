@@ -10,6 +10,7 @@ import { modelDraft, modelsValue, type ModelDraft } from "../../lib/sale-draft";
 import { SaleFields } from "./sale-fields";
 import { SaleSchedules } from "./sale-schedules";
 import { SalePreview } from "./sale-preview";
+import { SaleBulkDerive } from "./sale-bulk-derive";
 
 function DraftEditor({ history }: { history: SaleHistory }) {
   const { t } = useTranslation();
@@ -113,6 +114,9 @@ export function BusinessPrices() {
   const role = principal.data?.role;
   if (role && !["owner", "admin", "finance"].includes(role)) return <Banner tone="info">{t("sale.roleRequired")}</Banner>;
   return <div className="flex flex-col gap-6"><h2 className="text-xl font-bold">{t("sale.title")}</h2>
+    {principal.data?.capabilities.includes("catalogWrite") && books.data ? (
+      <SaleBulkDerive books={books.data} onApplied={(bookId) => setSelected(bookId)} />
+    ) : null}
     {principal.data?.capabilities.includes("catalogWrite") ? <Card title={t("sale.createTitle")}><form className="flex flex-col gap-4" onSubmit={async (e) => {
       e.preventDefault(); setError(null);
       try { const result = await create.submit({ operation: "createBook", name }, reason); setSelected(result.resourceId); setName(""); setReason(""); }

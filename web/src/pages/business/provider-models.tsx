@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useProviderAliases, useProviderFallbacks, useProviderPrices, useProviderWrite, type Channel, type ProviderIntent } from "../../api/hooks";
+import { usePricingPresets, useProviderAliases, useProviderFallbacks, useProviderPrices, useProviderWrite, type Channel, type MarkupRoundingMode, type ProviderIntent } from "../../api/hooks";
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-  Banner, Button, Card, EmptyRows, Field, NativeSelect, Skeleton, TableShell, Td, TextInput, Textarea } from "../../components/ui";
-import { cacheValue, fallbackValue, modelName, providerDraft, providerValue, rateDraft, type ModelPrice, type ProviderDraft } from "../../lib/provider-draft";
+  Badge, Banner, Button, Card, Checkbox, EmptyRows, Field, NativeSelect, NumberInput, Skeleton, TableShell, Td, TextInput, Textarea, credits } from "../../components/ui";
+import { cacheValue, fallbackValue, modelName, providerDraft, providerValue, rateDraft, whole, type ModelPrice, type ProviderDraft } from "../../lib/provider-draft";
 import { ProviderDiscovery } from "./provider-discovery";
 import { ProviderFields } from "./provider-fields";
 
@@ -45,6 +45,17 @@ function ConfigurationForm({ channel, action, fallbacks, onClose, onSaved, onPen
   const [cacheState, setCacheState] = useState<"default" | "disabled" | "enabled">(!cache ? "default" : cache.enabled ? "enabled" : "disabled");
   const [expiry, setExpiry] = useState<"bounded" | "forever">(cache && cache.ttlSeconds == null ? "forever" : "bounded");
   const [ttl, setTtl] = useState(String(cache?.ttlSeconds ?? 300));
+  const [applyPresetCost, setApplyPresetCost] = useState(
+    action.kind === "price" && Boolean(action.discovered),
+  );
+  const [syncToSaleBook, setSyncToSaleBook] = useState(false);
+  const [syncRatio, setSyncRatio] = useState("1.2");
+  const [syncRounding, setSyncRounding] = useState<MarkupRoundingMode>("ceil");
+  const [syncAutoPublish, setSyncAutoPublish] = useState(true);
+  const presets = usePricingPresets(undefined, action.kind === "price");
+  const matchedPreset = action.kind === "price" && draft
+    ? presets.data?.find((p) => p.model === draft.model.trim())
+    : undefined;
   const [reason, setReason] = useState("");
   const [intentKey, setIntentKey] = useState(() => crypto.randomUUID());
   const [failed, setFailed] = useState(false);
@@ -52,6 +63,13 @@ function ConfigurationForm({ channel, action, fallbacks, onClose, onSaved, onPen
   const submitting = useRef(false);
   const write = useProviderWrite();
   function edited() { setIntentKey(crypto.randomUUID()); setFailed(false); setValidation(null); write.reset(); }
+  function parseSyncBps(raw: string): number | null {
+    const cleaned = raw.trim();
+    if (!/^\d+(?:\.\d{1,4})?$/.test(cleaned)) return null;
+    const [w, f = ""] = cleaned.split(".");
+    const bps = Number(w) * 10_000 + Number(f.padEnd(4, "0"));
+    return Number.isSafeInteger(bps) && bps >= 100 && bps <= 1_000_000 ? bps : null;
+  }
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (submitting.current) return;
@@ -59,7 +77,37 @@ function ConfigurationForm({ channel, action, fallbacks, onClose, onSaved, onPen
     let intent: ProviderIntent;
     try {
       switch (action.kind) {
-        case "price": intent = { operation: "price", channel: channel.name, config: providerValue(draft!) }; break;
+        case "price": {
+          const baseHasRates =
+            draft!.price.rates.inputPricePerMillion.trim() !== "" ||
+            draft!.price.rates.outputPricePerMillion.trim() !== "";
+          const syncBps = syncToSaleBook ? parseSyncBps(syncRatio) : null;
+          if (syncToSaleBook && syncBps == null) failValidation("syncRatio");
+          const syncOptions =
+            syncToSaleBook && syncBps != null
+              ? {
+                  markupBps: syncBps,
+                  roundingMode: syncRounding,
+                  discountPercent: 0,
+                  autoPublish: syncAutoPublish,
+                }
+              : undefined;
+          const config =
+            applyPresetCost && !baseHasRates
+              ? {
+                  model: modelName(draft!.model),
+                  weight: whole(draft!.weight, 1, 1000),
+                  applyPresetCost: true,
+                  ...(syncOptions ? { syncToDefaultSaleBook: syncOptions } : {}),
+                }
+              : {
+                  ...providerValue(draft!),
+                  ...(applyPresetCost ? { applyPresetCost: true } : {}),
+                  ...(syncOptions ? { syncToDefaultSaleBook: syncOptions } : {}),
+                };
+          intent = { operation: "price", channel: channel.name, config };
+          break;
+        }
         case "alias": intent = { operation: "alias", channel: channel.name, config: { alias: modelName(alias), upstreamModel: modelName(upstreamModel) } }; break;
         case "removeAlias": intent = { operation: "removeAlias", channel: channel.name, alias: action.alias, config: {} }; break;
         case "fallbacks": intent = { operation: "fallbacks", model: action.model, config: { fallbacks: fallbackValue(action.model, fallbackText) } }; break;
@@ -74,12 +122,73 @@ function ConfigurationForm({ channel, action, fallbacks, onClose, onSaved, onPen
       onSaved(); onClose();
     } catch { setFailed(true); } finally { submitting.current = false; onPending(false); }
   }
+  function failValidation(code: string): never { throw new Error(code); }
+  const hideManualPriceFields =
+    action.kind === "price" &&
+    applyPresetCost &&
+    !draft?.price.rates.inputPricePerMillion.trim() &&
+    !draft?.price.rates.outputPricePerMillion.trim();
   return <form onSubmit={(e) => void submit(e)} className="flex min-w-0 flex-col gap-4">
     <fieldset disabled={write.isPending} className="flex min-w-0 flex-col gap-4" onChange={edited}>
       {action.kind === "price" && draft ? <>
         <Banner>{t("biz.providerModels.priceHelp")}</Banner>
         {action.price ? <p className="text-sm">{t("biz.providerModels.appendHelp", { model: action.price.model, version: action.price.version })}</p> : null}
-        <ProviderFields value={draft} isNew={!action.price} onChange={(next) => { edited(); setDraft(next); }} />
+        <div className="flex flex-col gap-2 rounded-lg border border-line bg-canvas/50 p-3 text-xs">
+          <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-ink">
+            <Checkbox
+              checked={applyPresetCost}
+              onCheckedChange={(v) => { edited(); setApplyPresetCost(v === true); }}
+            />
+            <span>{t("biz.providerModels.applyPresetCost")}</span>
+            {matchedPreset ? (
+              <Badge tone="success">
+                {matchedPreset.provider}: ${credits(matchedPreset.price.inputPricePerMillion)} / ${credits(matchedPreset.price.outputPricePerMillion ?? 0)}
+              </Badge>
+            ) : null}
+          </label>
+          <p className="text-muted">{t("biz.providerModels.applyPresetCostHelp")}</p>
+        </div>
+        {hideManualPriceFields ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label={t("common.model")}>
+              <TextInput value={draft.model} maxLength={200} required onChange={(e) => { edited(); setDraft({ ...draft, model: e.target.value }); }} />
+            </Field>
+            <Field label={t("biz.providerModels.weight")}>
+              <NumberInput min={1} max={1000} step={1} value={draft.weight} onChange={(e) => { edited(); setDraft({ ...draft, weight: e.target.value }); }} />
+            </Field>
+          </div>
+        ) : (
+          <ProviderFields value={draft} isNew={!action.price} onChange={(next) => { edited(); setDraft(next); }} />
+        )}
+        <div className="flex flex-col gap-2.5 rounded-lg border border-line bg-canvas/40 p-3 text-xs">
+          <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-ink">
+            <Checkbox
+              checked={syncToSaleBook}
+              onCheckedChange={(v) => { edited(); setSyncToSaleBook(v === true); }}
+            />
+            <span>{t("biz.providerModels.syncSaleBook")}</span>
+          </label>
+          {syncToSaleBook ? (
+            <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
+              <Field label={t("biz.bulkPricing.multiplierLabel")}>
+                <NumberInput min={0.01} max={100} step="0.05" value={syncRatio} onChange={(e) => { edited(); setSyncRatio(e.target.value); }} />
+              </Field>
+              <Field label={t("biz.bulkPricing.roundingLabel")}>
+                <NativeSelect value={syncRounding} onChange={(e) => { edited(); setSyncRounding(e.target.value as MarkupRoundingMode); }}>
+                  <option value="ceil">{t("biz.bulkPricing.rounding.ceil")}</option>
+                  <option value="halfUp">{t("biz.bulkPricing.rounding.halfUp")}</option>
+                  <option value="floor">{t("biz.bulkPricing.rounding.floor")}</option>
+                </NativeSelect>
+              </Field>
+              <div className="flex items-end pb-1.5">
+                <label className="inline-flex cursor-pointer items-center gap-2">
+                  <Checkbox checked={syncAutoPublish} onCheckedChange={(v) => { edited(); setSyncAutoPublish(v === true); }} />
+                  <span>{t("biz.bulkPricing.optAutoPublish")}</span>
+                </label>
+              </div>
+            </div>
+          ) : null}
+        </div>
       </> : null}
       {action.kind === "alias" ? <>
         <Field label={t("biz.providerModels.aliasName")}><TextInput required value={alias} maxLength={200} onChange={(e) => setAlias(e.target.value)} /></Field>

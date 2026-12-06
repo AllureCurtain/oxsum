@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useBusiness, useBusinessProfile, useCapability, useSaveBusinessProfile, type BusinessProfile } from "../../api/hooks";
-import { Banner, Button, Card, Field, Skeleton, TextInput, Textarea } from "../../components/ui";
+import { Badge, Banner, Button, Card, Field, Skeleton, Switch, TextInput, Textarea } from "../../components/ui";
 import { DetailGrid, Field2 } from "./biz";
 
 function ProfileEditor({ profile, onClose, onSaved }: { profile: BusinessProfile; onClose: () => void; onSaved: () => void }) {
@@ -43,6 +43,21 @@ function ProfileEditor({ profile, onClose, onSaved }: { profile: BusinessProfile
           <Field label={t("biz.profile.accent")} hint={t("biz.profile.accentHelp")}>
             <TextInput pattern="#[0-9A-Fa-f]{6}" maxLength={7} value={draft.accentColor ?? ""} placeholder="#2d5bd8" onChange={(event) => setDraft({ ...draft, accentColor: event.target.value || null })} />
           </Field>
+          <div className="flex items-start justify-between gap-3 rounded-lg border border-line bg-canvas/50 p-3 sm:col-span-2">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-ink">{t("biz.profile.publicCatalog")}</p>
+              <p className="mt-0.5 text-xs text-muted">{t("biz.profile.publicCatalogHelp")}</p>
+            </div>
+            <Switch
+              checked={Boolean(draft.publicCatalogEnabled)}
+              onCheckedChange={(checked) => {
+                setKey(crypto.randomUUID());
+                save.reset();
+                setDraft({ ...draft, publicCatalogEnabled: checked });
+              }}
+              aria-label={t("biz.profile.publicCatalog")}
+            />
+          </div>
           <Field label={t("biz.reason")}>
             <Textarea required maxLength={500} rows={2} value={reason} onChange={(event) => setReason(event.target.value)} />
           </Field>
@@ -80,6 +95,18 @@ export function BusinessProfileSection() {
               ["name", data.branding.name], ["contact", data.branding.contactEmail], ["help", data.branding.helpUrl],
               ["logo", data.branding.logoUrl], ["accent", data.branding.accentColor],
             ] as const).map(([label, value]) => <Field2 key={label} label={t(`biz.profile.${label}`)}><span className="break-all">{value || t("biz.profile.notSet")}</span></Field2>)}
+            <Field2 label={t("biz.profile.publicCatalog")}>
+              <span className="inline-flex flex-wrap items-center gap-2">
+                <Badge tone={data.branding.publicCatalogEnabled ? "success" : "secondary"}>
+                  {data.branding.publicCatalogEnabled ? t("biz.profile.publicCatalogOn") : t("biz.profile.publicCatalogOff")}
+                </Badge>
+                {data.branding.publicCatalogEnabled ? (
+                  <a href="/app/catalog" target="_blank" rel="noreferrer" className="text-xs font-medium text-primary hover:underline">
+                    {t("biz.profile.openCatalog")} →
+                  </a>
+                ) : null}
+              </span>
+            </Field2>
           </DetailGrid>
         </Card>
       ) : null}

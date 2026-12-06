@@ -309,6 +309,22 @@ function ProviderDialog({ action, onClose, onSaved }: {
   );
 }
 
+function channelHealth(channel: Channel): {
+  key: "noKeys" | "quarantined" | "cooldown" | "degraded" | "healthy";
+  tone: "secondary" | "danger" | "warn" | "success";
+  live?: boolean;
+} {
+  const creds = channel.credentials;
+  if (creds.length === 0) return { key: "noKeys", tone: "secondary" };
+  const now = Date.now();
+  const active = creds.filter((c) => c.status === "active");
+  if (active.length === 0) return { key: "quarantined", tone: "danger" };
+  const coolingActive = active.filter((c) => c.cooldownUntil != null && Date.parse(c.cooldownUntil) > now);
+  if (coolingActive.length === active.length) return { key: "cooldown", tone: "warn" };
+  if (coolingActive.length > 0 || active.length < creds.length) return { key: "degraded", tone: "warn" };
+  return { key: "healthy", tone: "success", live: true };
+}
+
 function ChannelDetail({ channel, canWrite, canCatalog, canRoute, onBack, onAction }: {
   channel: Channel; canWrite: boolean; canCatalog: boolean; canRoute: boolean; onBack: () => void; onAction: (action: Action) => void;
 }) {
@@ -335,16 +351,33 @@ function ChannelDetail({ channel, canWrite, canCatalog, canRoute, onBack, onActi
       <Card title={t("biz.channels.credentials")} actions={canWrite ? <Button onClick={() => onAction({ kind: "credential", channel })}>{t("biz.provider.credential")}</Button> : null}>
         <p className="mb-4 text-sm text-ink-secondary">{t("biz.provider.rotateHelp")}</p>
         <TableShell density="compact" sticky={false} head={[t("biz.channels.colKeyTail"), t("common.status"), t("biz.channels.colCooldown"), t("biz.channels.colLastUsed"), ...(canWrite ? [t("biz.provider.actions")] : [])]}>
-          {channel.credentials.map((credential) => <tr key={credential.credentialId}>
-            <Td mono>•••{credential.apiKeyLast4}</Td>
-            <td><Badge tone={credential.status === "active" ? "success" : "secondary"}>{t(`biz.provider.${credential.status}`)}</Badge></td>
-            <Td>{credential.cooldownUntil ?? "—"}</Td>
-            <Td>{credential.lastUsedAt ?? "—"}</Td>
-            {canWrite ? <td><div className="flex gap-2">
-              <Button tone="ghost" onClick={() => onAction({ kind: "status", channel, credential })}>{t(credential.status === "active" ? "biz.provider.disable" : "biz.provider.enable")}</Button>
-              <Button tone="danger" onClick={() => onAction({ kind: "remove", channel, credential })}>{t("biz.provider.remove")}</Button>
-            </div></td> : null}
-          </tr>)}
+          {channel.credentials.map((credential) => {
+            const cooling = credential.cooldownUntil != null && Date.parse(credential.cooldownUntil) > Date.now();
+            return (
+              <tr key={credential.credentialId}>
+                <Td mono>•••{credential.apiKeyLast4}</Td>
+                <td>
+                  <div className="flex flex-col gap-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone={credential.status === "active" ? (cooling ? "warn" : "success") : "danger"}>
+                        {t(`biz.provider.${credential.status}`)}
+                      </Badge>
+                      {cooling ? <Badge tone="warn">{t("biz.channels.healthStates.cooldown")}</Badge> : null}
+                    </div>
+                    {credential.lastError ? (
+                      <p className="max-w-xs break-words text-xs text-danger">{credential.lastError}</p>
+                    ) : null}
+                  </div>
+                </td>
+                <Td>{credential.cooldownUntil ?? "—"}</Td>
+                <Td>{credential.lastUsedAt ?? "—"}</Td>
+                {canWrite ? <td><div className="flex gap-2">
+                  <Button tone="ghost" onClick={() => onAction({ kind: "status", channel, credential })}>{t(credential.status === "active" ? "biz.provider.disable" : "biz.provider.reactivate")}</Button>
+                  <Button tone="danger" onClick={() => onAction({ kind: "remove", channel, credential })}>{t("biz.provider.remove")}</Button>
+                </div></td> : null}
+              </tr>
+            );
+          })}
           {channel.credentials.length === 0 ? <EmptyRows colSpan={canWrite ? 5 : 4}>{t("biz.channels.noCredentials")}</EmptyRows> : null}
         </TableShell>
       </Card>
@@ -391,12 +424,22 @@ export function BusinessChannels() {
           <Button tone="ghost" onClick={() => open({ kind: "connection" })}>{t("biz.provider.create")}</Button>
           <Button onClick={() => open({ kind: "connection", importPreset: IMPORT_PRESETS[0] })}>{t("biz.provider.import")}</Button>
         </div> : null}>
-          <TableShell head={[t("biz.channels.colName"), t("biz.channels.colProtocol"), t("biz.channels.colUrl"), t("biz.channels.colModels"), t("biz.channels.colKeys")]} loading={channels.isLoading ? 4 : 0}>
-            {!channels.isLoading && channels.data?.channels.map((channel) => <tr key={channel.id}>
-              <td><button type="button" className="font-medium text-primary" onClick={() => { setPicked(channel.id); setSaved(false); }}>{channel.name}</button></td>
-              <td>{channel.protocol}</td><Td mono truncate>{channel.baseUrl}</Td><Td mono>{channel.models.length}</Td><Td mono>{channel.credentials.length}</Td>
-            </tr>)}
-            {!channels.isLoading && !channels.isError && !channels.data?.channels.length ? <EmptyRows colSpan={5} icon={<Network />}>{t("biz.channels.empty")}</EmptyRows> : null}
+          <TableShell head={[t("biz.channels.colName"), t("biz.channels.colHealth"), t("biz.channels.colProtocol"), t("biz.channels.colUrl"), t("biz.channels.colModels"), t("biz.channels.colKeys")]} loading={channels.isLoading ? 4 : 0}>
+            {!channels.isLoading && channels.data?.channels.map((channel) => {
+              const health = channelHealth(channel);
+              return (
+                <tr key={channel.id}>
+                  <td><button type="button" className="font-medium text-primary" onClick={() => { setPicked(channel.id); setSaved(false); }}>{channel.name}</button></td>
+                  <td>
+                    <Badge tone={health.tone} live={health.live}>
+                      {t(`biz.channels.healthStates.${health.key}`)}
+                    </Badge>
+                  </td>
+                  <td>{channel.protocol}</td><Td mono truncate>{channel.baseUrl}</Td><Td mono>{channel.models.length}</Td><Td mono>{channel.credentials.length}</Td>
+                </tr>
+              );
+            })}
+            {!channels.isLoading && !channels.isError && !channels.data?.channels.length ? <EmptyRows colSpan={6} icon={<Network />}>{t("biz.channels.empty")}</EmptyRows> : null}
           </TableShell>
           <div className="mt-4 flex flex-wrap justify-between gap-2">
             <Button tone="ghost" disabled={channels.isFetching || cursors.length === 1} onClick={() => setCursors((values) => values.slice(0, -1))}>{t("biz.provider.previous")}</Button>
