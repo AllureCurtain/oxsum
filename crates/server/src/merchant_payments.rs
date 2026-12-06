@@ -187,6 +187,16 @@ pub(crate) async fn checkout(
     amount: i64,
 ) -> Result<serde_json::Value, ApiError> {
     use crate::error::ApiError;
+    if !matches!(
+        rail,
+        oxsum_core::MerchantRail::Hyperswitch
+            | oxsum_core::MerchantRail::Stripe
+            | oxsum_core::MerchantRail::Airwallex
+    ) {
+        return Err(ApiError::ServiceUnavailable(
+            "this rail is served through /api/v1/orders".into(),
+        ));
+    }
     let secret = state.config.secret().ok_or_else(|| {
         ApiError::ServiceUnavailable("merchant encryption is not configured".into())
     })?;
@@ -274,6 +284,14 @@ pub(crate) async fn checkout(
                     )
                     .await?
             }
+            oxsum_core::MerchantRail::Creem
+            | oxsum_core::MerchantRail::Dodo
+            | oxsum_core::MerchantRail::Epay
+            | oxsum_core::MerchantRail::Nowpayments => {
+                return Err(ApiError::ServiceUnavailable(
+                    "this rail is served through /api/v1/orders".into(),
+                ));
+            }
         }
         (
             created.provider_payment_id,
@@ -290,6 +308,14 @@ pub(crate) async fn checkout(
         }
         oxsum_core::MerchantRail::Airwallex => {
             serde_json::json!({"depositId":payment.payment_id,"intentId":provider,"clientSecret":client_secret,"checkoutUrl":url})
+        }
+        oxsum_core::MerchantRail::Creem
+        | oxsum_core::MerchantRail::Dodo
+        | oxsum_core::MerchantRail::Epay
+        | oxsum_core::MerchantRail::Nowpayments => {
+            return Err(ApiError::ServiceUnavailable(
+                "this rail is served through /api/v1/orders".into(),
+            ));
         }
     })
 }

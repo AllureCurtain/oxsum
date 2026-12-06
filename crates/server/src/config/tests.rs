@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::policy::hold_timeout_of;
 use super::providers::SolanaCustody;
-use super::rails::{rails_intent_of, self_register_intent_of};
+use super::rails::{MerchantEnvConfigs, rails_intent_of, self_register_intent_of};
 use super::settings::Config;
 use super::solana::{
     sanctions_enabled_of, solana_cluster_of, solana_cluster_of_endpoints, solana_custody_of,
@@ -130,17 +130,22 @@ fn a_hold_timeout_that_is_not_a_sane_duration_is_refused() {
 
 #[test]
 fn the_rails_declaration_must_match_the_configured_rails() {
+    let empty = MerchantEnvConfigs::default();
     // Undeclared intent: any configured set is fine — the default.
-    assert!(rails_intent_of(None, None, None, None, None, None).is_ok());
+    assert!(rails_intent_of(None, None, None, None, None, None, &empty).is_ok());
 
     // A declared rail without credentials names the rail.
-    let err = rails_intent_of(Some("stripe"), None, None, None, None, None).unwrap_err();
+    let err = rails_intent_of(Some("stripe"), None, None, None, None, None, &empty).unwrap_err();
     assert!(err.contains("stripe"), "{err}");
     assert!(err.contains("OXSUM_STRIPE"), "{err}");
 
+    let err = rails_intent_of(Some("creem"), None, None, None, None, None, &empty).unwrap_err();
+    assert!(err.contains("creem"), "{err}");
+    assert!(err.contains("OXSUM_CREEM"), "{err}");
+
     // A rail that is not a rail is a typo, not a config.
     assert!(
-        rails_intent_of(Some("paypal"), None, None, None, None, None)
+        rails_intent_of(Some("paypal"), None, None, None, None, None, &empty)
             .unwrap_err()
             .contains("not a deposit rail")
     );
