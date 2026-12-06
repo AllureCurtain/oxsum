@@ -3,11 +3,13 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
 import {
+  AlertTriangle,
   ArrowLeftRight,
   ChartColumn,
   FileText,
   Landmark,
   Layers,
+  LayoutDashboard,
   ListChecks,
   Network,
   Receipt,
@@ -27,6 +29,7 @@ import {
 } from "../api/hooks";
 import { Badge, Banner, Card, PageState } from "../components/ui";
 import { BusinessProfileSection } from "./business/profile";
+import { BusinessOverview } from "./business/overview";
 import { BusinessCollection } from "./business/collection";
 import { BusinessSetup } from "./business/setup";
 import { BusinessCustomers } from "./business/customers";
@@ -57,24 +60,12 @@ type Section = {
 
 const SECTION_GROUPS: { group: string; items: Section[] }[] = [
   {
-    group: "operations",
+    group: "insights",
     items: [
-      { key: "profile", labelKey: "profile", Icon: Wrench, cap: "overviewRead" },
+      { key: "overview", labelKey: "overview", Icon: LayoutDashboard, cap: "reportsRead" },
       { key: "setup", labelKey: "setup", Icon: ListChecks, cap: "overviewRead" },
-      { key: "collection", labelKey: "collection", Icon: Landmark, cap: "overviewRead" },
-      { key: "customers", labelKey: "customers", Icon: Users, cap: "customersRead" },
-      { key: "payments", labelKey: "payments", Icon: Wallet, cap: "reportsRead" },
-      { key: "refunds", labelKey: "refunds", Icon: ArrowLeftRight, cap: "refundsWrite" },
-      { key: "disputes", labelKey: "disputes", Icon: ShieldCheck, cap: "refundsWrite" },
-    ],
-  },
-  {
-    group: "receivables",
-    items: [
-      { key: "statements", labelKey: "statements", Icon: FileText, cap: "reportsRead" },
-      { key: "receivables", labelKey: "receivables", Icon: Receipt, cap: "reportsRead" },
       { key: "reports", labelKey: "reports", Icon: ChartColumn, cap: "reportsRead" },
-      { key: "exceptions", labelKey: "exceptions", Icon: Wrench, cap: "reportsRead" },
+      { key: "exceptions", labelKey: "exceptions", Icon: AlertTriangle, cap: "reportsRead" },
     ],
   },
   {
@@ -87,8 +78,21 @@ const SECTION_GROUPS: { group: string; items: Section[] }[] = [
     ],
   },
   {
-    group: "access",
+    group: "revenue",
     items: [
+      { key: "customers", labelKey: "customers", Icon: Users, cap: "customersRead" },
+      { key: "payments", labelKey: "payments", Icon: Wallet, cap: "reportsRead" },
+      { key: "refunds", labelKey: "refunds", Icon: ArrowLeftRight, cap: "refundsWrite" },
+      { key: "disputes", labelKey: "disputes", Icon: ShieldCheck, cap: "refundsWrite" },
+      { key: "statements", labelKey: "statements", Icon: FileText, cap: "reportsRead" },
+      { key: "receivables", labelKey: "receivables", Icon: Receipt, cap: "reportsRead" },
+    ],
+  },
+  {
+    group: "settings",
+    items: [
+      { key: "profile", labelKey: "profile", Icon: Wrench, cap: "overviewRead" },
+      { key: "collection", labelKey: "collection", Icon: Landmark, cap: "overviewRead" },
       { key: "staff", labelKey: "staff", Icon: Users, cap: "staffManage" },
       { key: "integrations", labelKey: "integrations", Icon: Landmark, cap: "reportsRead" },
       { key: "audit", labelKey: "audit", Icon: ScrollText, cap: "reportsRead" },
@@ -107,6 +111,8 @@ function sectionFromHash(hash: string): string | null {
 
 function SectionBody({ name }: { name: string }) {
   switch (name) {
+    case "overview":
+      return <BusinessOverview />;
     case "profile":
       return <BusinessProfileSection />;
     case "collection":
@@ -160,7 +166,7 @@ export function Business() {
   // session with staff membership still lands here, but only after it picks
   // `business`. A non-staff session gets 403 from the backend regardless.
   const [section, setSectionState] = useState<string>(
-    () => sectionFromHash(location.hash) ?? "setup",
+    () => sectionFromHash(location.hash) ?? "overview",
   );
   const setSection = (s: string) => {
     setSectionState(s);
