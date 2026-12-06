@@ -53,7 +53,7 @@ function Catalog() {
         { label: t("pricing.colOutput"), align: "right" },
         { label: t("pricing.colMaxOut"), align: "right" },
         { label: t("pricing.colCached"), align: "right" },
-        "Media context ceiling",
+        t("pricing.colMediaCeiling"),
       ]}
       loading={pricing.isLoading ? 8 : 0}
     >
@@ -71,7 +71,7 @@ function Catalog() {
           <Td mono align="right">{formatRate(m.outputPricePerMillion, perMtok)}</Td>
           <Td mono align="right">{m.maxOutputTokens?.toLocaleString() ?? "—"}</Td>
           <Td mono align="right">{formatRate(m.cacheReadPricePerMillion, perMtok)}</Td>
-          <Td mono align="right">{m.media ? m.media.inputContextTokens.toLocaleString() : "Not priced"}</Td>
+          <Td mono align="right">{m.media ? m.media.inputContextTokens.toLocaleString() : t("pricing.notPriced")}</Td>
         </tr>
       ))}
       {!pricing.isLoading && models.length === 0 ? (

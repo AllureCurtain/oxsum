@@ -43,20 +43,20 @@ import {
 // shown, never smoothed over.
 // ---------------------------------------------------------------------------
 
-function planStateBadge(state: string | undefined) {
+function planStateBadge(state: string | undefined, t: (k: string) => string) {
   switch (state) {
     case "active":
-      return <Badge tone="success" live>active</Badge>;
+      return <Badge tone="success" live>{t("plans.states.active")}</Badge>;
     case "pastDue":
-      return <Badge tone="danger">past due</Badge>;
+      return <Badge tone="danger">{t("plans.states.pastDue")}</Badge>;
     case "pendingPayment":
-      return <Badge tone="secondary">pending payment</Badge>;
+      return <Badge tone="secondary">{t("plans.states.pendingPayment")}</Badge>;
     case "renewalPending":
-      return <Badge tone="secondary">renewal pending</Badge>;
+      return <Badge tone="secondary">{t("plans.states.renewalPending")}</Badge>;
     case "cancelled":
-      return <Badge tone="secondary">cancelled</Badge>;
+      return <Badge tone="secondary">{t("plans.states.cancelled")}</Badge>;
     case "expired":
-      return <Badge tone="secondary">expired</Badge>;
+      return <Badge tone="secondary">{t("plans.states.expired")}</Badge>;
     default:
       return <Badge tone="secondary">{state ?? "—"}</Badge>;
   }
@@ -160,7 +160,7 @@ function CurrentPlan() {
         {sold ? <p className="text-sm text-muted">{t("plans.recognitionPolicy")}: {t(sold.accountingPolicyVersion === 2 ? "plans.policyV2" : "plans.policyV1")}</p> : null}
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-lg font-semibold text-ink">{sold?.name ?? t("plans.unnamed")}</p>
-          {plan.state === "pastDue" ? <Badge tone="danger"><PlanPastDueLabel view={view} /></Badge> : planStateBadge(plan.state)}
+          {plan.state === "pastDue" ? <Badge tone="danger"><PlanPastDueLabel view={view} /></Badge> : planStateBadge(plan.state, t)}
           {plan.cancelAtPeriodEnd ? (
             <Badge tone="secondary">{t("plans.cancelAtPeriodEnd")}</Badge>
           ) : null}
