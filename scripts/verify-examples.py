@@ -22,6 +22,8 @@ import time
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 import urllib.request
 
+import local_gateway
+
 ROOT = Path(__file__).resolve().parent.parent
 # Lines verify.mjs may emit when the committed fixture's shape does not offer a
 # check any target: a missing price/sale binding, an empty exported artifact
@@ -226,7 +228,8 @@ def listener(binary: Path, work: Path, env: dict[str, str], output: Path, eviden
                 time.sleep(.2)
         else:
             raise RuntimeError("Server readiness timed out; inspect private server.log")
-        yield base
+        with local_gateway.serving(env, work, output / "gateway.log"):
+            yield base
     finally:
         stop(process)
         evidence["listenerStopped"] = process.poll() is not None
@@ -257,6 +260,8 @@ def main() -> None:
                     for p in sorted((source / directory).rglob("*")) if p.is_file()
                     and not any(part.startswith(".") or part == "node_modules" for part in p.relative_to(source).parts)},
                 "runnerSha256": digest(Path(__file__)),
+                "gatewayHelperSha256": digest(ROOT / "scripts/local_gateway.py"),
+                "gatewayPinSha256": digest(ROOT / "examples/agentgateway/version.json"),
                 "setupSha256": digest(ROOT / "scripts/verify-examples-setup.mjs")}
     print(f"Private evidence: {output}", flush=True)
     try:
@@ -285,11 +290,15 @@ def main() -> None:
                        "OXSUM_HEAD_SIGNING_KEY": base64.b64encode(secrets.token_bytes(32)).decode(),
                        "OXSUM_ADMIN_TOKEN": secrets.token_urlsafe(32), "OXSUM_SESSION_COOKIE_SECURE": "false",
                        "OXSUM_DISPLAY_CURRENCY": "USD", "OXSUM_DISPLAY_RATE_PER_CREDIT": "1"}
+            runtime.update(local_gateway.configure(work, ROOT))
             with scratch_database(args.database_url, evidence) as database:
                 runtime["DATABASE_URL"] = database
                 run([str(binary), "--migrate-only"], cwd=work, env=runtime, log=output / "migrate.log")
                 with listener(binary, work, runtime, output, evidence) as base:
-                    example_env = {**env, "OXSUM_BASE_URL": base, "OXSUM_ADMIN_TOKEN": runtime["OXSUM_ADMIN_TOKEN"]}
+                    example_env = {**env, "OXSUM_BASE_URL": base, "OXSUM_ADMIN_TOKEN": runtime["OXSUM_ADMIN_TOKEN"],
+                                   "OXSUM_GATEWAY_BASE_URL": runtime["OXSUM_GATEWAY_PUBLIC_URL"],
+                                   "OXSUM_EXAMPLE_GATEWAY_INTERNAL": runtime["OXSUM_GATEWAY_CONFIG_INTERNAL_ADDR"],
+                                   "OXSUM_EXAMPLE_GATEWAY_CONFIG": runtime["OXSUM_GATEWAY_CONFIG_FILE"]}
                     text = run(["node", "consumption.mjs"], cwd=work / "consumption", env=example_env,
                                log=output / "consumption.log")
                     evidence["assertions"]["consumption"] = assertions(text)
