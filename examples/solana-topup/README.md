@@ -13,6 +13,12 @@ APIs these scripts use and is not a drop-in upgrade. The rail handles both
 native-SOL and SPL-token intents; the scripts pick the transfer shape off the
 intent's `splToken` field automatically.
 
+The browser migration in PR #1312 (issue #1232) uses `@solana/kit` and
+Wallet Standard under `web/`. This standalone Node signing example is explicitly
+outside that browser migration and retains its pinned 1.x dependencies. Its
+private-key/CLI lifecycle is separate from the browser wallet adapter; the shared
+deposit API and transfer-reference rules are unchanged.
+
 ## The rail, in one paragraph
 
 `POST /api/v1/topups/solana` opens a `pending` deposit whose `payment_ref`

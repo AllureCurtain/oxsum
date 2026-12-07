@@ -1,5 +1,12 @@
 # Phase 1 control-plane operation
 
+> Historical handoff: implementation through Phase 4, multi-cloud channels and
+> the Solana Kit migration merged in PR #1312 on 2026-12-05. The original
+> branch restrictions, pending checks and phase-specific limitations below
+> describe that handoff, not the current main branch. Current acceptance and
+> remaining external gates are recorded in the
+> [operator execution checkpoint](../operator-launch/EXECUTION.md).
+
 Issue #1311 implements configuration compilation and hot synchronization on
 `refactor/agentgateway-dataplane`. It does not implement ExtProc v2, change the
 financial engine, remove Rig, or replace the production ingress. Stop at this

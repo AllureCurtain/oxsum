@@ -12,7 +12,7 @@ Use this page to pick a document. Longer pages disagree with themselves in place
 | Billing workflow delivery and external pilots | [Implementation evidence](billing-workflow-program.md) and [two-operator pilot protocol](roadmap/operator-launch/billing-workflow-pilots.md) |
 | See an interface | [API](api.md) and `crates/server/openapi.yaml`. Refusals are [unsupported](unsupported.md) |
 | Embed gateway or metering | [Integrations](integrations.md) and `examples/` |
-| Run Agentgateway with oxsum | [Development relay](../examples/agentgateway/README.md) and [direct-client billing processor](../examples/agentgateway/PROCESSOR.md) |
+| Run Agentgateway with oxsum | [Current data plane](../examples/agentgateway/README.md) and [installation topology](self-hosted-install.md#source-build-quickstart-and-initial-owner-link) |
 | Connect a provider and serve the first model | [Gateway model onboarding](gateway-model-onboarding.md) |
 | Commercial-v2 backend delivery and local QA | [Closeout evidence](roadmap/operator-launch/evidence/commercial-v2-closeout.md) |
 | Payments | [Rails](rails.md). A local fixture is not a live-money certification |
@@ -48,4 +48,4 @@ Use this page to pick a document. Longer pages disagree with themselves in place
 
 - [Cala integration](cala-integration/README.md): fixed implementation contract, conversion/proof inventory, validation and operations.
 
-- [Agentgateway Phase 1 control-plane operation](roadmap/agentgateway-dataplane/PHASE-1.md): isolated branch configuration compilation, private hot sync, Kiri/Compose topology and the review boundary.
+- [Agentgateway historical phase evidence](roadmap/agentgateway-dataplane/PHASE-2-TO-4-REVIEW.md): implementation and review checkpoints before PR #1312 merged. Current operation is documented in [the data-plane guide](../examples/agentgateway/README.md).

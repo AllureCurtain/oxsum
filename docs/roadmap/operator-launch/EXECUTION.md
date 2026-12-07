@@ -1,6 +1,49 @@
 # Operator launch execution ledger
 
-## Current checkpoint (2026-12-03)
+## Current checkpoint (2026-12-07)
+
+Main is `0bbf2f056eca67256e9553b0bc6fff1884ebcd77` (#1324). Since the
+December 3 checkpoint, #1312 merged the Agentgateway data plane, ExtProc v2,
+multi-cloud channels and browser Solana Kit migration. #1314–#1320 delivered
+the source quickstart and commercial-v2 backend; #1321–#1324 connected the
+catalog, client setup, margin/pricing, multi-rail collection and request drawer
+to the portal. #1311 and #1232 remain open records; implementation presence
+does not by itself settle their remaining acceptance/scope.
+
+Full CI [47647146488](https://github.com/AllureCurtain/oxsum/actions/runs/47647146488)
+passed on that exact SHA. The new
+[candidate attempt 47779706574](https://github.com/AllureCurtain/oxsum/actions/runs/47779706574)
+failed its fresh-install developer examples gate; manifest/bundle production
+was skipped. The examples still called the management listener for inference
+after the data-plane split. Its image passed the image smoke but is a diagnostic
+artifact from a failed candidate, not a certified release bundle. The older
+December 3 green bundle cannot certify the newly merged implementation.
+
+The [current acceptance report](evidence/operator-acceptance-20261207.md)
+records owner/customer portal setup, redemption funding, whole/SSE calls through
+Agentgateway, independent proofs and fresh Cala backup/restore. Two original
+calls charged 120 minor units each; the restored database preserved both proofs
+and a new call charged 120, ending at available 999,640 and reserved zero.
+Local fixtures and a source frontend are explicitly separated from checks on
+the original candidate image. The follow-up repairs the example/demo gateway
+lifecycle, Stripe method serialization, default 1.2 multiplier validation and
+drawer stacking. Fifty-eight maintained-example assertions, the streamed demo,
+focused regressions and frontend checks passed locally.
+
+#1329 and #744 stay open. After protected integration, freeze the merged SHA,
+run executed full CI and the candidate workflow on that SHA, validate its whole
+bundle, then repeat the repaired portal journeys on the original image. Full
+J01–J18 coverage, including plan/refund/team and remaining localization, is not
+claimed. Current recovery covers a fresh Cala database with retained keys;
+there is no legacy financial-history conversion.
+
+#740 real-provider certification, #741 provider/payment/chain certification,
+#742 native Linux 4-vCPU/8-GiB endurance, #745 two independent pilots and #746
+publication/deployment remain open. DeepSeek's allowance is still **5/5 used**;
+no further provider attempt or real payment occurred. At this checkpoint GitHub
+has no Release; four unrelated dependency PRs (#1325–#1328) remain open.
+
+## Previous checkpoint (2026-12-03)
 
 PRs #1301, #1303, #1306, #1307 and #1309 are merged. The relay includes
 native/Rig/Agentgateway comparison and opt-in shared Chat aliases across OpenAI
