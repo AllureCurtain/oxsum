@@ -1,5 +1,10 @@
 # Release status
 
+> Historical November 7 checkpoint. Current implementation and candidate state
+> are recorded in the [operator execution ledger](../operator-launch/EXECUTION.md).
+> The candidate and legacy financial-layout evidence below do not certify the
+> current Cala/Agentgateway generation.
+
 Updated: 2026-11-07. Contract issue: [#591](https://github.com/AllureCurtain/oxsum/issues/591).
 
 Implementation: **T00–T30 integrated, with closeout fixes**. Release:

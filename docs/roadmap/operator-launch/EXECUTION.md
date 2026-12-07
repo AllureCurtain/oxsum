@@ -43,6 +43,14 @@ publication/deployment remain open. DeepSeek's allowance is still **5/5 used**;
 no further provider attempt or real payment occurred. At this checkpoint GitHub
 has no Release; four unrelated dependency PRs (#1325–#1328) remain open.
 
+The subsequent [remaining-work audit](evidence/remaining-work-20261207.md)
+reproduced the embedded example's separate-origin failure (#1331) and identified
+stale provider/recovery rehearsal assumptions (#1332). These are implementable
+software gaps, not external credential blockers. PR #1330 remains a draft under
+the user's explicit merge hold; its code head `1ddcd6fc` passed required CI
+47790613487. The audit/docs follow-up does not change the tested code. There
+are now 15 open issues; the two new issues define separate minimal repair PRs.
+
 ## Previous checkpoint (2026-12-03)
 
 PRs #1301, #1303, #1306, #1307 and #1309 are merged. The relay includes

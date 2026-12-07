@@ -1,5 +1,10 @@
 # Release checklist — promotion gates and external actions
 
+> Historical November 7 candidate verdicts. Use the
+> [current operator checkpoint](../operator-launch/EXECUTION.md) for present
+> artifacts and blockers. The release requirements remain relevant; these old
+> green results do not transfer to the current Cala/Agentgateway generation.
+
 Updated 2026-11-07. Candidate:
 `813c788613f9f2a737562493c3b305ca1aaff5c1`. See the pinned evidence in
 [closeout-candidate.md](evidence/closeout-candidate.md); documentation added
