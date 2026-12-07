@@ -14,6 +14,7 @@ export type MerchantDraft = {
   allowedIps: string;
   minOrderMinor: string;
   paymentMethodMode: string;
+  paymentMethodTypes: string[];
   productId: string;
   epayChannel: string;
 };
@@ -21,6 +22,16 @@ export type MerchantDraft = {
 /** Redacted versions can seed public fields, never placeholder credentials. */
 export function merchantDraft(version?: Partial<Schemas["MerchantVersion"]>): MerchantDraft {
   const opts = (version?.railOptions ?? {}) as Record<string, unknown>;
+  const methods = Array.isArray(opts.paymentMethodTypes)
+    ? opts.paymentMethodTypes.filter((value): value is string => typeof value === "string")
+    : [];
+  const methodSet = [...methods].sort().join(",");
+  const storedMode = typeof opts.paymentMethodMode === "string" ? opts.paymentMethodMode : "";
+  const paymentMethodMode = storedMode === "cardOnly" ? "card"
+    : storedMode === "explicit" && methodSet === "alipay" ? "alipay"
+    : storedMode === "explicit" && methodSet === "wechat_pay" ? "wechat_pay"
+    : storedMode === "explicit" && methodSet === "alipay,card,wechat_pay" ? "card_and_cn"
+    : storedMode;
   return {
     apiUrl: version?.apiUrl ?? "",
     apiKey: "",
@@ -32,7 +43,8 @@ export function merchantDraft(version?: Partial<Schemas["MerchantVersion"]>): Me
     network: version?.destinationPolicy?.network ?? "public",
     allowedIps: version?.destinationPolicy?.allowedIps?.join("\n") ?? "",
     minOrderMinor: version?.minOrderMinor != null ? String(version.minOrderMinor) : "",
-    paymentMethodMode: typeof opts.paymentMethodMode === "string" ? opts.paymentMethodMode : "",
+    paymentMethodMode,
+    paymentMethodTypes: methods,
     productId: typeof opts.productId === "string" ? opts.productId : "",
     epayChannel: typeof opts.defaultType === "string" ? opts.defaultType : "",
   };
@@ -42,7 +54,12 @@ export function merchantDraft(version?: Partial<Schemas["MerchantVersion"]>): Me
 export function merchantConfig(rail: MerchantRail, draft: MerchantDraft): Schemas["MerchantVersionInput"] {
   const railOptions: Record<string, unknown> = {};
   if (rail === "stripe" && draft.paymentMethodMode.trim()) {
-    railOptions.paymentMethodMode = draft.paymentMethodMode.trim();
+    const mode = draft.paymentMethodMode.trim();
+    const methods = mode === "card_and_cn" ? ["card", "alipay", "wechat_pay"]
+      : mode === "alipay" || mode === "wechat_pay" ? [mode]
+      : mode === "explicit" ? draft.paymentMethodTypes : null;
+    railOptions.paymentMethodMode = mode === "card" ? "cardOnly" : methods ? "explicit" : mode;
+    if (methods) railOptions.paymentMethodTypes = methods;
   }
   if ((rail === "creem" || rail === "dodo") && draft.productId.trim()) {
     railOptions.productId = draft.productId.trim();

@@ -56,7 +56,7 @@ function MerchantDialog({ action, onClose, onSaved }: {
   function edited() {
     setKey(crypto.randomUUID()); setFailed(false); write.reset();
   }
-  function field(name: keyof MerchantDraft, value: string) {
+  function field(name: Exclude<keyof MerchantDraft, "paymentMethodTypes">, value: string) {
     setDraft((previous) => ({ ...previous, [name]: value }));
   }
   async function submit(event: FormEvent) {
@@ -148,6 +148,7 @@ function MerchantDialog({ action, onClose, onSaved }: {
                 <option value="alipay">{t("biz.merchant.stripeModes.alipay")}</option>
                 <option value="wechat_pay">{t("biz.merchant.stripeModes.wechatPay")}</option>
                 <option value="card_and_cn">{t("biz.merchant.stripeModes.cardAndCn")}</option>
+                {draft.paymentMethodMode === "explicit" ? <option value="explicit">{draft.paymentMethodTypes.join(", ")}</option> : null}
               </Select></Field>
             ) : rail === "creem" || rail === "dodo" ? (
               <Field label={t("biz.merchant.productId")} hint={t("biz.merchant.productIdHelp")}><TextInput maxLength={200} value={draft.productId} onChange={(e) => field("productId", e.target.value)} autoComplete="off" /></Field>

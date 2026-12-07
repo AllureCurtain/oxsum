@@ -25,6 +25,40 @@ Each self-hosted deployment belongs to one business. Your organization is your p
 
 Technical operators can collect a [sanitized deployment report](operator-diagnostics.md) with health, configuration presence and recovery queue counts. Personal/business sessions and consumption keys cannot access its protected aggregates. Customers should contact their operator with the original request identity.
 
+## Portal workflow
+
+After accepting ownership, switch to Business and use the setup checklist to
+configure channels, sale prices, collection and customer admission. The Business
+overview shows customer revenue, tracked supplier cost and gross margin; missing
+supplier cost remains an explicit coverage gap. Channel health and pricing alerts
+link back to the corresponding configuration sections.
+
+Channels can discover provider model IDs without publishing them. Review each
+model and its supplier rates before adding it. Bulk pricing previews derived
+customer rates from supplier prices or selected presets. Review the multiplier,
+rounding, publication and default-schedule choices before applying. Multipliers
+accept up to four decimal places, including the default 1.2×; creating a
+price book alone does not make it the customer's effective sale terms.
+
+Enable the public catalog in the Business profile when prices should be visible
+before sign-in. Customers can open `/app/catalog`, then use the connection card
+on Overview or Keys for the configured gateway URLs and SDK/CLI examples. A newly
+created key is shown once; existing-key snippets use a placeholder that must be
+replaced privately. The gateway URL can differ from the portal URL.
+
+The customer Top up page groups available payment methods and supports redeeming
+an issued code. Merchant eligibility, chain support and refund capabilities vary;
+see [payment evidence and configuration](rails.md). Stripe method presets retain
+the selected card, Alipay and WeChat Pay combination when a new configuration
+version is created; custom explicit method lists remain intact when editing.
+An invoice or pending chain transfer does not itself add purchased credit.
+
+In Requests, open a request to inspect charge, usage, latency and route context.
+Expand Independent Proof & Receipt to load the durable financial result and
+verification controls. Keep the original request identity for recovery. The
+request's financial receipt and retained proof are stronger evidence than a
+success badge or provider return URL.
+
 ## Accept initial business ownership
 
 The deployer gives the intended owner a short-lived setup token. Open `/app/setup`, enter the token and business name, and explicitly accept ownership. New users register with the invited email and a password; existing users sign in first, including their normal second factor, and accept as the displayed identity. A deployment setup link prefills the token from its URL fragment and immediately removes that fragment. The token is kept only in the current page, so reopen the private link or paste it again after leaving or refreshing. CLI invitations expire after 15 minutes; administrator API invitations expire after 30 minutes.
