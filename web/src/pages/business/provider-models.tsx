@@ -171,7 +171,7 @@ function ConfigurationForm({ channel, action, fallbacks, onClose, onSaved, onPen
           {syncToSaleBook ? (
             <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
               <Field label={t("biz.bulkPricing.multiplierLabel")}>
-                <NumberInput min={0.01} max={100} step="0.05" value={syncRatio} onChange={(e) => { edited(); setSyncRatio(e.target.value); }} />
+                <NumberInput min={0.01} max={100} step="0.0001" value={syncRatio} onChange={(e) => { edited(); setSyncRatio(e.target.value); }} />
               </Field>
               <Field label={t("biz.bulkPricing.roundingLabel")}>
                 <NativeSelect value={syncRounding} onChange={(e) => { edited(); setSyncRounding(e.target.value as MarkupRoundingMode); }}>

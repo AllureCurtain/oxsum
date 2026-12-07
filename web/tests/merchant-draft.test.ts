@@ -40,6 +40,25 @@ test("commercial rails encode their railOptions and optional minimum order floor
     apiKey: "creem_key",
     webhookSecret: "creem_wh",
     destinationPolicy: { network: "public" },
-    railOptions: { paymentMethodMode: "card_and_cn" },
+    railOptions: { paymentMethodMode: "explicit", paymentMethodTypes: ["card", "alipay", "wechat_pay"] },
   });
+});
+
+test("Stripe portal choices use the checkout adapter contract and survive editing", () => {
+  const choices = [
+    ["automatic", { paymentMethodMode: "automatic" }],
+    ["card", { paymentMethodMode: "cardOnly" }],
+    ["alipay", { paymentMethodMode: "explicit", paymentMethodTypes: ["alipay"] }],
+    ["wechat_pay", { paymentMethodMode: "explicit", paymentMethodTypes: ["wechat_pay"] }],
+    ["card_and_cn", { paymentMethodMode: "explicit", paymentMethodTypes: ["card", "alipay", "wechat_pay"] }],
+  ] as const;
+  for (const [choice, expected] of choices) {
+    const config = merchantConfig("stripe", { ...merchantDraft(), paymentMethodMode: choice });
+    assert.deepEqual(config.railOptions, expected);
+    const edited = merchantDraft({ railOptions: config.railOptions });
+    assert.equal(edited.paymentMethodMode, choice);
+    assert.deepEqual(merchantConfig("stripe", edited).railOptions, expected);
+  }
+  const custom = { paymentMethodMode: "explicit", paymentMethodTypes: ["card", "ideal"] };
+  assert.deepEqual(merchantConfig("stripe", merchantDraft({ railOptions: custom })).railOptions, custom);
 });

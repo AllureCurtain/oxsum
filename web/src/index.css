@@ -105,6 +105,13 @@
   --z-toast: 70;
 }
 
+/* Tailwind does not derive z-index utilities from arbitrary --z-* tokens. */
+@utility z-sticky { z-index: var(--z-sticky); }
+@utility z-topbar { z-index: var(--z-topbar); }
+@utility z-dropdown { z-index: var(--z-dropdown); }
+@utility z-modal { z-index: var(--z-modal); }
+@utility z-toast { z-index: var(--z-toast); }
+
 html {
   font-size: 14px;
 }
