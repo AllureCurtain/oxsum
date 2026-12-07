@@ -111,7 +111,7 @@ serde_json = { version = "1", features = ["raw_value"] }
 # two declaration sites from drifting apart and forcing duplicate sqlx builds.
 sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "time", "chrono", "uuid", "rust_decimal", "json", "sqlx-toml"] }
 cala-ledger = "=0.37.0"
-rust_decimal = "=1.42.0"
+rust_decimal = "=1.43.0"
 chrono = { version = "0.4", features = ["serde"] }
 thiserror = "2"
 time = { version = "0.3", features = ["macros", "serde-well-known"] }
