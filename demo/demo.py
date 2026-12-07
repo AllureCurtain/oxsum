@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import base64
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import hashlib
 import http.server
 import json
@@ -28,6 +28,9 @@ import urllib.error
 import urllib.request
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "scripts"))
+import local_gateway
+
 MODEL = "demo-chat"
 TOPUP_MINOR = 100_000_000
 EXPECTED_CHARGE = 34  # 23 input + 11 output, one integer minor unit per token.
@@ -53,7 +56,7 @@ def run(command: list[str], *, env: dict[str, str], cwd: Path, log: Path) -> Non
 def clean_environment() -> dict[str, str]:
     # In particular, do not inherit paid upstream, mail, database or rail config.
     return {k: v for k, v in os.environ.items()
-            if not k.startswith(("OXSUM_", "DATABASE_", "PG")) and k != "NODE_OPTIONS"}
+            if not k.startswith(("OXSUM_", "DATABASE_", "PG")) and k.upper() not in {"NODE_OPTIONS", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"}}
 
 
 def free_port() -> int:
@@ -158,7 +161,9 @@ def serve_and_capture(binary: Path, env: dict[str, str], cwd: Path, evidence: Pa
     threading.Thread(target=mock.serve_forever, daemon=True).start()
     env = {**env, "OXSUM_ADDR": base.removeprefix("http://")}
     server = None
+    gateway = ExitStack()
     try:
+        run([str(binary), "--migrate-only"], env=env, cwd=cwd, log=log)
         with log.open("a") as output:
             server = subprocess.Popen([str(binary)], cwd=cwd, env=env, stdout=output, stderr=output)
         deadline = time.monotonic() + 60
@@ -182,11 +187,15 @@ def serve_and_capture(binary: Path, env: dict[str, str], cwd: Path, evidence: Pa
         print("Synthetic funding: 100 credits; USD display at exactly 1 credit = USD 1. No payment.", flush=True)
         held = api(base, "/api/v1/log/head", session=session)
         operator_key = api(base, "/api/v1/log/key", session=session)
-        expected_origin = "oxsum/ledgers/" + customer["tenantId"]
-        require(held["origin"] == expected_origin, "Initial head names another ledger")
+        expected_origin = held["origin"]
+        scope = expected_origin.split("/")
+        require(len(scope) == 6 and scope[:2] == ["oxsum", "accounting"]
+                and scope[4] == customer["id"], "Initial head names another customer or protocol")
         write_json(evidence / "held-head.json", {"size": held["size"], "root": held["root"]})
         write_json(evidence / "operator-key.json", operator_key)
-        with OpenAI(base_url=base + "/v1", api_key=state["registration"]["apiKey"]["secret"],
+        gateway_base = gateway.enter_context(local_gateway.serving(env, cwd, log))
+        local_gateway.wait_for_model(env, MODEL)
+        with OpenAI(base_url=gateway_base + "/v1", api_key=state["registration"]["apiKey"]["secret"],
                     max_retries=0, http_client=httpx.Client(trust_env=False, timeout=30.0)) as client:
             raw = client.chat.completions.with_raw_response.create(model=MODEL,
                 messages=[{"role": "user", "content": "Explain a wallet hold."}], max_tokens=32,
@@ -231,10 +240,13 @@ def serve_and_capture(binary: Path, env: dict[str, str], cwd: Path, evidence: Pa
         write_json(evidence / "runtime.json", api(base, "/api/v1/version"))
         print("[PASS] Exact charge 34 minor units; available 99999966; reserved 0", flush=True)
     finally:
-        if server:
-            stop_server(server)
-        mock.shutdown()
-        mock.server_close()
+        try:
+            gateway.close()
+        finally:
+            if server:
+                stop_server(server)
+            mock.shutdown()
+            mock.server_close()
 
 
 def main() -> None:
@@ -242,6 +254,8 @@ def main() -> None:
     parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL", "postgres://postgres:postgres@127.0.0.1:5432/postgres"),
                         help="Provisioning connection with CREATEDB authority; .env is never read")
     parser.add_argument("--output", type=Path, help="New directory for sanitized evidence, tarball and logs; defaults to a unique temp directory")
+    parser.add_argument("--binary", type=Path, help="Use these existing server bytes")
+    parser.add_argument("--sdk-tarball", type=Path, help="Use this existing packed verifier")
     args = parser.parse_args()
     require(all(importlib.util.find_spec(name) for name in ["httpx", "openai", "psycopg"]),
             "Install demo/requirements.txt in this Python environment before running the demo")
@@ -249,21 +263,32 @@ def main() -> None:
         require(shutil.which(tool) is not None, f"Missing prerequisite: {tool}")
     if args.output:
         output = args.output.resolve()
-        output.mkdir(parents=True, exist_ok=False)
+        output.mkdir(parents=True, exist_ok=False, mode=0o700)
     else:
         output = Path(tempfile.mkdtemp(prefix="oxsum-demo-evidence-"))
+    os.chmod(output, 0o700)
     log = output / "build-and-server.log"
     print(f"Evidence directory: {output}", flush=True)
     env = clean_environment()
-    # Build steps do not run the application or read deployment env files.
-    run(["cargo", "build", "-p", "oxsum-server", "--bin", "oxsum"], env=env, cwd=REPO, log=log)
-    metadata = subprocess.check_output(["cargo", "metadata", "--format-version", "1", "--no-deps"], cwd=REPO, env=env)
-    binary = Path(json.loads(metadata)["target_directory"]) / "debug" / ("oxsum.exe" if os.name == "nt" else "oxsum")
-    run(["bash", "scripts/build-verify-wasm.sh"], env=env, cwd=REPO, log=log)
-    run(["npm", "ci", "--no-audit", "--no-fund"], env=env, cwd=REPO / "web/verify-sdk", log=log)
-    run(["npm", "pack", "--pack-destination", str(output)], env=env, cwd=REPO / "web/verify-sdk", log=log)
-    tarballs = list(output.glob("verify-oxsum-bill-*.tgz"))
-    require(len(tarballs) == 1, "Expected one built verifier tarball")
+    # Build only missing artifacts; existing bytes are recorded by checksum.
+    if args.binary:
+        binary = args.binary.resolve()
+    else:
+        run(["cargo", "build", "-p", "oxsum-server", "--bin", "oxsum"], env=env, cwd=REPO, log=log)
+        metadata = subprocess.check_output(["cargo", "metadata", "--format-version", "1", "--no-deps"], cwd=REPO, env=env)
+        binary = Path(json.loads(metadata)["target_directory"]) / "debug" / ("oxsum.exe" if os.name == "nt" else "oxsum")
+    if args.sdk_tarball:
+        tarball = output / "verify-oxsum-bill.tgz"
+        shutil.copyfile(args.sdk_tarball.resolve(), tarball)
+    else:
+        run(["bash", "scripts/build-verify-wasm.sh"], env=env, cwd=REPO, log=log)
+        run(["npm", "ci", "--no-audit", "--no-fund"], env=env, cwd=REPO / "web/verify-sdk", log=log)
+        run(["npm", "pack", "--pack-destination", str(output)], env=env, cwd=REPO / "web/verify-sdk", log=log)
+        tarballs = list(output.glob("verify-oxsum-bill-*.tgz"))
+        require(len(tarballs) == 1, "Expected one built verifier tarball")
+        tarball = tarballs[0]
+    write_json(output / "artifacts.json", {"binarySha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+        "sdkSha256": hashlib.sha256(tarball.read_bytes()).hexdigest(), "tier": "local deterministic fixture"})
     evidence = output / "evidence"
     evidence.mkdir()
     with tempfile.TemporaryDirectory(prefix="oxsum-demo-runtime-") as private:
@@ -275,6 +300,7 @@ def main() -> None:
                 "OXSUM_HEAD_SIGNING_KEY": base64.b64encode(secrets.token_bytes(32)).decode(),
                 "OXSUM_DISPLAY_CURRENCY": "USD", "OXSUM_DISPLAY_RATE_PER_CREDIT": "1", "OXSUM_DISPLAY_DECIMALS": "2",
                 "OXSUM_SESSION_COOKIE_SECURE": "false", "RUST_LOG": "warn"}
+            runtime_env.update(local_gateway.configure(cwd, REPO))
             serve_and_capture(binary, runtime_env, cwd, evidence, log)
     # The application is stopped and its entire database gone before verification.
     with tempfile.TemporaryDirectory(prefix="oxsum-demo-consumer-") as consumer_dir:
@@ -282,7 +308,7 @@ def main() -> None:
         write_json(consumer / "package.json", {"name": "oxsum-demo-consumer", "private": True, "type": "module"})
         shutil.copy(REPO / "examples/verify-consumer/verify.mjs", consumer / "verify.mjs")
         shutil.copy(REPO / "examples/verify-consumer/scope.mjs", consumer / "scope.mjs")
-        run(["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund", str(tarballs[0])], env=env, cwd=consumer, log=log)
+        run(["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund", str(tarball)], env=env, cwd=consumer, log=log)
         with (output / "verification.log").open("w") as verify_log:
             checked = subprocess.run(["node", "verify.mjs", "--dir", str(evidence)], cwd=consumer,
                                      env=env, stdout=verify_log, stderr=subprocess.STDOUT)

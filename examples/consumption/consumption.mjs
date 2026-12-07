@@ -8,6 +8,7 @@
  * Run it against an isolated local server:
  *
  *   OXSUM_BASE_URL=http://127.0.0.1:3000 \
+ *   OXSUM_GATEWAY_BASE_URL=http://127.0.0.1:18080 \
  *   OXSUM_ADMIN_TOKEN=<the deployment's OXSUM_ADMIN_TOKEN> \
  *   node consumption.mjs
  *
@@ -39,6 +40,7 @@
  */
 
 import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
 import { configureFixtureRoute, createClient, HttpError, provisionCustomer, sessionOf } from "./bootstrap.mjs";
 
 const BASE = (process.env.OXSUM_BASE_URL ?? "http://127.0.0.1:3000").replace(
@@ -58,6 +60,7 @@ function report(label, ok, detail) {
 }
 
 const call = createClient(BASE);
+const gateway = createClient(process.env.OXSUM_GATEWAY_BASE_URL ?? BASE);
 
 async function main() {
   const setup = await provisionCustomer(call, {
@@ -125,6 +128,30 @@ async function main() {
     });
     report("loopback route and explicit customer sale assignment", true);
     const model = STUB_MODEL;
+    // The isolated runner supplies its private published config. Wait for a
+    // read-only publication signal; never retry a paid request to test readiness.
+    if (process.env.OXSUM_EXAMPLE_GATEWAY_CONFIG) {
+      const deadline = Date.now() + 30_000;
+      while (true) {
+        const config = JSON.parse(await readFile(process.env.OXSUM_EXAMPLE_GATEWAY_CONFIG, "utf8"));
+        if (config.llm?.virtualModels?.some((entry) => entry.name === model)) break;
+        if (Date.now() >= deadline) throw new Error("Local gateway configuration did not publish the model");
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      while (true) {
+        try {
+          const response = await fetch(`http://${process.env.OXSUM_EXAMPLE_GATEWAY_INTERNAL}/v1/models`, {
+            signal: AbortSignal.timeout(2_000),
+          });
+          const loaded = await response.json();
+          if (response.ok && loaded.data?.some((entry) => entry.id === model)) break;
+        } catch {
+          // The private listener may still be starting or reloading its config.
+        }
+        if (Date.now() >= deadline) throw new Error("Local gateway did not load the published model");
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
     const served = await call("/v1/models", { token: customerKey });
     report(
       "the priced model is served on the gateway",
@@ -134,7 +161,7 @@ async function main() {
 
     // 6 — the customer's key calls the gateway; usage comes back in the
     // answer.
-    const turn = await call("/v1/chat/completions", {
+    const turn = await gateway("/v1/chat/completions", {
       method: "POST",
       token: customerKey,
       body: {
@@ -167,8 +194,7 @@ async function main() {
     const bal = await call("/api/v1/balance", { session: customerSession });
     report(
       "balance reflects the top-up minus the settled charge",
-      (bal.json.data.availableMinor ?? 0) < TOPUP_MINOR &&
-        (bal.json.data.availableMinor ?? 0) > 0,
+      bal.json.data.availableMinor === TOPUP_MINOR - 1 && bal.json.data.reservedMinor === 0,
       `availableMinor=${bal.json.data.availableMinor}`,
     );
     const records = await call("/api/v1/billing-records?limit=5", {
@@ -177,7 +203,7 @@ async function main() {
     const rows = records.json.data.rows ?? [];
     report(
       "billing records carry the settled turn",
-      rows.length > 0 && rows[0].chargedMinor !== undefined,
+      rows.length === 1 && rows[0].kind === "usage" && rows[0].chargedMinor === 1 && rows[0].upstreamAttempts === 1,
       `${rows.length} row(s)`,
     );
 

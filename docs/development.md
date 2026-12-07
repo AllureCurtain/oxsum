@@ -715,7 +715,7 @@ requires a separate fresh Cala database, not an in-place conversion. See
 | Seed the demo world | `OXSUM_DEMO_SEED=true cargo run -p oxsum-server -- seed` (populates, prints the credentials, exits — see "Demo data") |
 | Focused tests (default) | `cargo nextest run -p oxsum-<crate> --test <suite>` or the changed crate's suites |
 | Full workspace | `cargo nextest run --workspace` — only true cross-crate changes/shared traits/configuration/migration ordering/workspace dependencies, or a risky candidate freeze; see validation scope below |
-| Run the end-to-end demo | `python3 demo/demo.py` (Python dependencies in `demo/requirements.txt`, Node 20.16+, WASM toolchain and PostgreSQL CREATEDB role; isolated database, stub SDK call, clean offline consumer; see README) |
+| Run the end-to-end demo | `python3 demo/demo.py` (Python dependencies in `demo/requirements.txt`, Node 22+, WASM toolchain and PostgreSQL CREATEDB role; isolated database, stub SDK call, clean offline consumer; see README) |
 | Generative sequences, quick run | `PROPTEST_CASES=50 cargo test -p oxsum-core --test generative` |
 | Bounded provider exercise | `python3 scripts/bounded-provider-smoke.py --help` (explicit artifacts, shared allowance and isolated runtime; see docs/provider-smoke.md) |
 | doubleentry's Postgres tests | `cargo test -p doubleentry --features postgres --test postgres` (spins up its own container via testcontainers; `DOUBLEENTRY_DATABASE_URL`/`DATABASE_URL` set → that server instead, no Docker) |
@@ -1383,6 +1383,13 @@ is the local Compose postgres database. `--database-url` (or exported
 URL query option. Creation and removal use the same connection. The supplied
 database is never used by the application. A failed create starts no listener;
 a failed cleanup is a failed run with the owned database name retained.
+
+Both the demo and this runner require Python 3.11+ for the pinned gateway helper,
+explicitly migrate their fresh database and start
+checksum-pinned Agentgateway on private loopback listeners. The first run may
+download the pinned binary from GitHub; later runs verify and reuse it. Read-only
+model discovery on the private gateway confirms the new route is loaded before
+any billable call. Management and inference use separate base URLs.
 
 Use `--binary /path/to/oxsum --sdk-tarball /path/to/package.tgz` to exercise exact
 existing artifact bytes without rebuilding. The runner copies both before use

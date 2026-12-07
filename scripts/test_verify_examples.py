@@ -112,5 +112,52 @@ class Isolation(unittest.TestCase):
             self.assertEqual(log.read_text().strip(), "private")
 
 
+class GatewayLifecycle(unittest.TestCase):
+    def test_gateway_stops_on_example_failure(self):
+        gateway = runner.local_gateway
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            config = work / "config.json"
+            config.write_text("{}")
+            process = MagicMock()
+            process.poll.return_value = None
+            env = {"OXSUM_GATEWAY_CONFIG_FILE": str(config), "OXSUM_GATEWAY_CONFIG_BIN": "pinned",
+                   "OXSUM_GATEWAY_CONFIG_LISTENER": "127.0.0.1:12345", "OXSUM_GATEWAY_PUBLIC_URL": "http://127.0.0.1:12345"}
+            with patch.object(gateway.subprocess, "Popen", return_value=process), \
+                 patch.object(gateway.socket, "create_connection"):
+                with self.assertRaisesRegex(RuntimeError, "example failed"):
+                    with gateway.serving(env, work, work / "gateway.log"):
+                        raise RuntimeError("example failed")
+            process.terminate.assert_called_once()
+            process.wait.assert_called_once()
+            self.assertEqual((work / "gateway.log").stat().st_mode & 0o777, 0o600)
+
+    def test_gateway_exit_never_yields_ready_listener(self):
+        gateway = runner.local_gateway
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            config = work / "config.json"
+            config.write_text("{}")
+            process = MagicMock()
+            process.poll.return_value = 1
+            env = {"OXSUM_GATEWAY_CONFIG_FILE": str(config), "OXSUM_GATEWAY_CONFIG_BIN": "pinned",
+                   "OXSUM_GATEWAY_CONFIG_LISTENER": "127.0.0.1:12345"}
+            with patch.object(gateway.subprocess, "Popen", return_value=process):
+                with self.assertRaisesRegex(RuntimeError, "gateway exited"):
+                    with gateway.serving(env, work, work / "gateway.log"):
+                        self.fail("Exited proxy must not be ready")
+
+    def test_published_model_waits_for_actual_proxy_catalog(self):
+        import io
+        gateway = runner.local_gateway
+        opener = MagicMock()
+        opener.open.side_effect = [io.BytesIO(b'{"data":[]}'), io.BytesIO(b'{"data":[{"id":"fixture"}]}')]
+        with patch.object(gateway.urllib.request, "build_opener", return_value=opener), \
+             patch.object(gateway.time, "sleep"):
+            gateway.wait_for_model({"OXSUM_GATEWAY_CONFIG_INTERNAL_ADDR": "127.0.0.1:12345"}, "fixture")
+        self.assertEqual(opener.open.call_count, 2)
+        self.assertTrue(all(c.args[0] == "http://127.0.0.1:12345/v1/models" for c in opener.open.call_args_list))
+
+
 if __name__ == "__main__":
     unittest.main()
