@@ -26,6 +26,16 @@ against the extended-description fixtures. The manifest's numeric dependency
 version alone does not establish that a registry build includes the vendored
 change; this repair does not publish such a registry artifact.
 
+## Current compatibility boundary
+
+The current Cala generation requires a fresh database and has no conversion
+from the legacy per-customer financial layout. The procedure below applies only
+to explicitly compatible sources; it does not authorize migration of legacy
+financial history. For synchronous inference, include the Agentgateway profile
+in lifecycle commands and drain both gateway and financial processing before
+migration. Retain the matching gateway executable, configuration and private
+processor settings alongside the application image.
+
 ## Before you upgrade
 
 ```bash

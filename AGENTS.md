@@ -8,7 +8,7 @@ Self-hosted billing for AI-service businesses. One Business owns suppliers, sale
 - Accounting: Cala 0.37.0 with SQLx 0.9.1; `crates/core/src/accounting` owns scoped posting and `financial_evidence` owns shared proofs. Vendored doubleentry remains pure canonical/Merkle/signature support; its PostgreSQL writer is test-only.
 - Backend: axum 0.8 + sqlx + PostgreSQL 17
 - Frontend: React + Vite dashboard in `web/` (issue #234), embedded into the binary and served at `/app`; the Topcoat server-rendered pages retired to it (issue #256) — `crates/web` now holds only the deliberately server-rendered `/verify` page and the bills-export row types. Legacy `/dashboard/*`, auth and `/admin` paths `301` to `/app`. UI rules in DESIGN.md
-- Deployment: a single binary + PostgreSQL, database runs locally via Docker Compose
+- Deployment: the oxsum binary + PostgreSQL + Agentgateway for synchronous inference; the quickstart runs all three through Docker Compose
 
 ## Layout
 
@@ -67,8 +67,9 @@ and server/web, a shared trait/configuration, migration ordering or workspace
 dependency) or a risky candidate-freeze push. Documentation, frontend-only UI and
 single-crate fixes do not require it. PR-required CI (`fmt`,
 `clippy`, `test`, `wasm`, `frontend`) stays cheap because the `test` job is
-`--lib`/`--doc` only; the heavy integration shards run post-merge on `main`,
-not on pull requests.
+`--lib`/`--doc` only. Heavy integration runs before merge for Rust/migration/
+workspace and heavy-helper changes or the `ci:heavy` label, and on qualifying
+main pushes. Nightly/manual full runs ignore path filtering; see `ci.yml`.
 
 Reuse completed checks when the tested code has not changed. A rebase that only
 changes commit ids or appends docs/TODO/decisions does not require another run.
@@ -143,8 +144,9 @@ after that it is clutter, not history.
 ## Before pushing
 
 PR protection requires the fast tier: fmt, clippy, lib/doc tests, wasm and
-frontend. The three nextest shards and process-shared suites run after merge;
-engine conformance is conditional on relevant changes, or always included in
+frontend. The four nextest shards and process-shared suites also run on
+money-path pull requests, qualifying main pushes and full runs; engine
+conformance is conditional on relevant changes, or always included in
 a manual/nightly full run. A green PR or path-filtered push is therefore not
 full release evidence. The candidate workflow requires an executed green full
 CI run on its exact SHA, including engine conformance, then smokes the built

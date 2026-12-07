@@ -329,7 +329,7 @@ export function SaleBulkDerive({
                 <NumberInput
                   min={0.01}
                   max={100}
-                  step="0.05"
+                  step="0.0001"
                   value={ratio}
                   onChange={(e) => {
                     clearIntent();

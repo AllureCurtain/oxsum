@@ -1,6 +1,6 @@
 # Consumption example
 
-A Node walkthrough (`consumption.mjs`, Node ≥ 20.16) that drives
+A Node walkthrough (`consumption.mjs`, Node ≥ 22) that drives
 the whole customer journey against an explicitly selected **isolated test** deployment and asserts each
 step out loud. It depends on the `verify-oxsum-bill` package for the final
 offline check — install the packed tarball (`scripts/check-verify-consumer.sh`
@@ -41,6 +41,7 @@ builds one, or `npm install ../../web/verify-sdk` after a build).
 ```sh
 npm install /path/to/verify-oxsum-bill-0.1.0.tgz
 OXSUM_BASE_URL=http://127.0.0.1:3000 \
+OXSUM_GATEWAY_BASE_URL=http://127.0.0.1:8080 \
 OXSUM_ADMIN_TOKEN=<the deployment's admin token> \
 node consumption.mjs
 ```
@@ -72,3 +73,7 @@ The owner/customer/funding bootstrap is shared with `demo/demo.py` through `boot
 
 `scripts/verify-examples.sh` runs this script against a clean deployment and
 counts its assertions.
+
+The management URL serves setup, catalog and billing reads. The gateway URL
+serves inference and must point to a running Agentgateway. For automatic
+isolated lifecycle and route-readiness checks, use `scripts/verify-examples.sh`.
