@@ -1,0 +1,167 @@
+{
+  "date": "2026-12-07",
+  "timezone": "Asia/Shanghai",
+  "issue": 1329,
+  "sourceSha": "0bbf2f056eca67256e9553b0bc6fff1884ebcd77",
+  "fullCi": {
+    "runId": 47647146488,
+    "conclusion": "success",
+    "tier": "executed exact-main full CI including conformance"
+  },
+  "candidate": {
+    "runId": 47779706574,
+    "conclusion": "failure",
+    "failedGate": "developer examples (fresh install)",
+    "manifestBundle": "not produced"
+  },
+  "image": {
+    "id": "sha256:60952b9be214a7c8047cb299aaabbdf4e7a963657d558eaca880b72bc592fdf8",
+    "os": "linux",
+    "architecture": "amd64",
+    "sha": "0bbf2f056eca67256e9553b0bc6fff1884ebcd77",
+    "tier": "image from failed candidate 47779706574; no certified bundle"
+  },
+  "runtime": {
+    "gitSha": "0bbf2f056eca67256e9553b0bc6fff1884ebcd77",
+    "schemaVersion": "0157_evm_crypto_rail",
+    "version": "0.1.0"
+  },
+  "portalCalls": {
+    "tier": "source frontend + failed-candidate image + local supplier fixture",
+    "before": {
+      "availableMinor": 1000000,
+      "creditLimitMinor": 0,
+      "creditUsedMinor": 0,
+      "reservedMinor": 0,
+      "spentThisMonthMinor": 0
+    },
+    "after": {
+      "availableMinor": 999760,
+      "creditLimitMinor": 0,
+      "creditUsedMinor": 0,
+      "reservedMinor": 0,
+      "spentThisMonthMinor": 240
+    },
+    "calls": [
+      {
+        "stream": false,
+        "status": 200,
+        "requestId": "537ec4f5-5f70-4971-92b0-bb6be908150f",
+        "chargedMinor": 120
+      },
+      {
+        "stream": true,
+        "status": 200,
+        "requestId": "ac2a5f3b-25ac-4daa-88f9-83928414daf1",
+        "chargedMinor": 120
+      }
+    ]
+  },
+  "offlineProofs": {
+    "status": "passed",
+    "checks": 16,
+    "networkFetches": 0,
+    "tier": "local fixture; retained operator key; no independent identity attestation"
+  },
+  "freshCalaRecovery": {
+    "status": "passed",
+    "sourceSha": "0bbf2f056eca67256e9553b0bc6fff1884ebcd77",
+    "manifestFormat": 3,
+    "existingTargetRefused": true,
+    "retainedProofsEqual": 2,
+    "before": {
+      "availableMinor": 999760,
+      "creditLimitMinor": 0,
+      "creditUsedMinor": 0,
+      "reservedMinor": 0,
+      "spentThisMonthMinor": 240
+    },
+    "after": {
+      "availableMinor": 999640,
+      "creditLimitMinor": 0,
+      "creditUsedMinor": 0,
+      "reservedMinor": 0,
+      "spentThisMonthMinor": 360
+    },
+    "requestId": "ce5eef63-573f-4b55-a2c1-07beb37e38d9",
+    "supplierCallsAfterRestart": 1,
+    "initialFailure": "RemoteDisconnected before gateway startup completed; balance and two billing rows unchanged; supplier seen empty before retry",
+    "tier": "fresh Cala restore; failed-candidate image; local supplier; no legacy conversion"
+  },
+  "maintainedExamples": {
+    "tier": "local deterministic examples; no real provider/payment certification",
+    "status": "passed",
+    "assertions": {
+      "consumption": {
+        "passed": 10,
+        "optionalWitnessAbsent": 0
+      },
+      "event-setup": {
+        "passed": 1,
+        "optionalWitnessAbsent": 0
+      },
+      "management": {
+        "passed": 11,
+        "optionalWitnessAbsent": 0
+      },
+      "signed-events": {
+        "passed": 8,
+        "optionalWitnessAbsent": 0
+      },
+      "dedup": {
+        "passed": 5,
+        "optionalWitnessAbsent": 0
+      },
+      "storm": {
+        "passed": 6,
+        "optionalWitnessAbsent": 0
+      },
+      "offline": {
+        "passed": 17,
+        "optionalWitnessAbsent": 2
+      }
+    },
+    "binarySha256": "06c6288d9116dbd37800e7723799b78260a04a05ff3eae814d99a7ee3b1df6dd",
+    "sdkSha256": "2cce51d827c928115030c32d1046c57e598b45d3aa9e80b8472c5f4b0a2e2fb2",
+    "runnerSha256": "caaa0d3d5d7279cab17c284823e3ec4c110b02528cb5185d144b32f9ef915140",
+    "gatewayHelperSha256": "43a810e53439879b40af083665ed62b846d75fc11ea12574d78d26310c39d6f4",
+    "gatewayPinSha256": "d41e7816cfc97acd735ffb0579d2285161a60ddd31c197bddb7bc8fce1869489",
+    "databaseRemoved": true,
+    "listenerStopped": true
+  },
+  "demo": {
+    "binarySha256": "06c6288d9116dbd37800e7723799b78260a04a05ff3eae814d99a7ee3b1df6dd",
+    "sdkSha256": "2cce51d827c928115030c32d1046c57e598b45d3aa9e80b8472c5f4b0a2e2fb2",
+    "tier": "local deterministic fixture",
+    "status": "passed",
+    "inputTokens": 23,
+    "outputTokens": 11,
+    "chargedMinor": 34,
+    "availableMinor": 99999966,
+    "reservedMinor": 0,
+    "offlineAfterDatabaseRemoval": true
+  },
+  "localChecks": {
+    "exampleIsolation": 11,
+    "demoIsolation": 3,
+    "quickstartEnvironment": 2,
+    "merchantDraft": 4,
+    "frontendContract": 17,
+    "solanaBrowser": 8,
+    "frontendBuild": "passed",
+    "pinnedFormat": "passed"
+  },
+  "retention": {
+    "browserSpaceClosed": true,
+    "ownedComposeRemoved": true,
+    "privateFrontendStopped": true
+  },
+  "limits": [
+    "No complete candidate bundle",
+    "UI repairs tested with source frontend; backend original failed-candidate image",
+    "Local example/demo binary not independently attributed to exact main",
+    "Live WebSocket acceptance excluded due to private proxy setup",
+    "Partial localization and journey coverage",
+    "No external provider, PSP, chain, endurance, pilot, publication or deployment certification"
+  ]
+}

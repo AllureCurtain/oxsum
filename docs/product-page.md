@@ -24,7 +24,8 @@ An admitted request pins its route and sale context before reserving the upper
 bound. Concurrent admission checks and ledger writes enforce the applicable
 limits. A provider failure before output can release the customer hold; that
 customer result does not prove the supplier incurred no cost. Partial responses,
-missing usage, estimation and capped charges retain explicit settlement outcomes.
+missing usage and capped charges retain explicit settlement outcomes. New synchronous
+inference uses reported usage; historical estimated receipts remain verifiable.
 Supplier costs and customer sale revenue are different facts.
 
 Settlement records the charged amount, usage, terms and outcome. Purchased
@@ -60,8 +61,11 @@ operator is a protocol demonstration, not independent corroboration.
 
 ## Operate it
 
-The established architecture is a Rust binary with an embedded React portal,
-PostgreSQL 17 and the vendored doubleentry engine. The operator retains database
+The established architecture is a Rust management binary with an embedded React
+portal, PostgreSQL 17, and a separate Agentgateway process for synchronous
+inference. Embedded Cala owns monetary entries and balances; oxsum records
+customer evidence atomically with the financial effects. Vendored doubleentry
+remains pure canonical, Merkle and signature support. The operator retains database
 backups, sealing/signing keys and release artifacts; customers retain their own
 verification inputs. Start with the [installation runbook](self-hosted-install.md),
 then enter `/app/business` using the initialized owner's session. The deployment

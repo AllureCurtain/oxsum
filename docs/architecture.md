@@ -104,7 +104,7 @@ LLM clients ──→ Gateway /v1/chat/completions, /v1/messages, ────�
                 /v1/embeddings, /v1/rerank                          │
 API callers ──→ axum /api/v1 ──────────────────────────────────────┤
                                                                    ▼
-                     oxsum-core (Wallet / Tenants / Db)  ──→ upstream LLM (gateway relay)
+                     oxsum-core (Wallet / Tenants / Db / financial admission)
                                                                    ▼
                      Cala (bookkeeping) + oxsum financial_evidence (Merkle log)
                                                                    ▼
@@ -112,7 +112,7 @@ API callers ──→ axum /api/v1 ───────────────
                      with immutable Business/customer bindings
 ```
 
-The axum API, core accounting adapter and gateway share one binary, with oxsum's own identity tables in one `oxsum` schema. The user-facing dashboard is the React app under `web/` — built once, embedded into the binary and served at `/app` (issue #234); it reached parity and the server-rendered Topcoat pages retired to it (issue #256), so the legacy page paths now `301` to their `/app` twins and only the public `/verify` check stays server-rendered.
+The axum API, core accounting adapter and private ExtProc processor share one binary; Agentgateway is a separate process, with oxsum's own identity tables in one `oxsum` schema. The user-facing dashboard is the React app under `web/` — built once, embedded into the binary and served at `/app` (issue #234); it reached parity and the server-rendered Topcoat pages retired to it (issue #256), so the legacy page paths now `301` to their `/app` twins and only the public `/verify` check stays server-rendered.
 
 `Db::diagnostic_snapshot` reads only fixed schema/queue/configuration aggregates in a repeatable-read, read-only transaction. The operator-guarded HTTP endpoint adds parsed configuration presence and a six-second deadline; `scripts/operator-diagnostics.py` accepts only allowlisted response fields and optional explicit local env presence. It never reads ledger amounts, copies error bodies, claims jobs or probes external providers. [Diagnostics](operator-diagnostics.md) documents the boundaries.
 

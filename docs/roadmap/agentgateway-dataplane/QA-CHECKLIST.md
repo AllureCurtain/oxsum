@@ -1,5 +1,12 @@
 # QA Handoff Checklist — Agentgateway Dataplane Refactor
 
+> Historical handoff: implementation through Phase 4, multi-cloud channels and
+> the Solana Kit migration merged in PR #1312 on 2026-12-05. The original
+> branch restrictions, pending checks and phase-specific limitations below
+> describe that handoff, not the current main branch. Current acceptance and
+> remaining external gates are recorded in the
+> [operator execution checkpoint](../operator-launch/EXECUTION.md).
+
 - **Branch:** `origin/refactor/agentgateway-dataplane`
 - **Merge gate:** **Do NOT merge into `main`** until all QA checks below pass and sign-off is recorded.
 - **Specification & Phase Evidence:**

@@ -1,5 +1,12 @@
 # Phase 1 architect review
 
+> Historical handoff: implementation through Phase 4, multi-cloud channels and
+> the Solana Kit migration merged in PR #1312 on 2026-12-05. The original
+> branch restrictions, pending checks and phase-specific limitations below
+> describe that handoff, not the current main branch. Current acceptance and
+> remaining external gates are recorded in the
+> [operator execution checkpoint](../operator-launch/EXECUTION.md).
+
 Status: Phase 1 implementation complete and stopped for architect review. Three
 unchanged clock-sensitive regression tests remain red; this is not a green full
 workspace or release certification. Phase 2 has not started.

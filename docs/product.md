@@ -23,6 +23,19 @@ The Business sold-plan editor preserves exact credit amounts with up to six
 decimal places. Invalid precision or unsafe integer amounts cannot publish an
 immutable plan version; explicit zero and blank unmetered quota remain distinct.
 
+## Current portal delivery (2026-12-06)
+
+PRs #1321–#1324 connect the commercial-v2 APIs to the portal: a public model/price
+catalog controlled by the Business profile; customer gateway connection cards;
+a Business revenue/cost/margin overview; model pricing presets and bulk markup
+preview/application; multi-rail merchant setup and unified top-up; redemption
+batch management; crypto exception operations; and a request-details drawer with
+lazy durable receipt/proof loading. Customer and Business authority remains
+scoped by the existing API capabilities. These merged surfaces and their contract
+checks do not replace browser acceptance or real provider/payment certification.
+Current candidate journey evidence belongs in the
+[operator execution checkpoint](roadmap/operator-launch/EXECUTION.md).
+
 ## Self-hosted release target
 
 The accepted [self-hosted release contract](roadmap/self-hosted-v1/README.md) (#591) supersedes the portfolio-only product direction. Operators own providers, sale prices and merchant collection; the oxsum project takes no payment or cut. Release one supports one business with many individual/team customer accounts. Existing organizations remain customers; business staff authority is separate. The contract specifies planned behavior, and [status](roadmap/self-hosted-v1/STATUS.md) distinguishes implementation and external validation. Shipped behavior below changes only as the corresponding issues integrate.

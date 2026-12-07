@@ -1,5 +1,12 @@
 # Agentgateway phases 2–4 review evidence
 
+> Historical handoff: implementation through Phase 4, multi-cloud channels and
+> the Solana Kit migration merged in PR #1312 on 2026-12-05. The original
+> branch restrictions, pending checks and phase-specific limitations below
+> describe that handoff, not the current main branch. Current acceptance and
+> remaining external gates are recorded in the
+> [operator execution checkpoint](../operator-launch/EXECUTION.md).
+
 This report records executed evidence on `refactor/agentgateway-dataplane`.
 Work continues in the designated worktree; no main merge is authorized.
 The requested phase sequence is recorded below. This is local implementation
