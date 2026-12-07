@@ -10,6 +10,8 @@ Open GitHub issues are the queue. This file is only the index. One row per open 
 
 | Issue | Title |
 | --- | --- |
+| [#1332](https://github.com/AllureCurtain/oxsum/issues/1332) | fix: align provider and recovery rehearsals with Cala and Agentgateway |
+| [#1331](https://github.com/AllureCurtain/oxsum/issues/1331) | fix: support separate gateway origin in the embedded application example |
 | [#1329](https://github.com/AllureCurtain/oxsum/issues/1329) | test: complete current operator candidate acceptance and status reconciliation |
 | [#1311](https://github.com/AllureCurtain/oxsum/issues/1311) | feat: compile and hot-sync the Agentgateway control plane |
 | [#1232](https://github.com/AllureCurtain/oxsum/issues/1232) | refactor: migrate the Solana browser stack to the Kit line (web3.js 3.x, spl-token, wallet adapters) |
