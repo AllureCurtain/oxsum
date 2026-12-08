@@ -1,0 +1,7 @@
+{
+  "id": "sha256:60952b9be214a7c8047cb299aaabbdf4e7a963657d558eaca880b72bc592fdf8",
+  "os": "linux",
+  "architecture": "amd64",
+  "sha": "0bbf2f056eca67256e9553b0bc6fff1884ebcd77",
+  "tier": "image from failed candidate 47779706574; no certified bundle"
+}

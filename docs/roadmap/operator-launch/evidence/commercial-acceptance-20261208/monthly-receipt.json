@@ -1,0 +1,11 @@
+[
+  {
+    "organization_id": "54f0c525-aaef-4f24-af14-f818bcc2378d",
+    "statement_id": "66da2a2f-69f1-4681-8f1d-0ca032dc120a",
+    "amount_minor": 1000192,
+    "reference": "LOCAL-FIXTURE-NOVEMBER-REPAYMENT",
+    "entry_id": "3d52141f-ada4-5fbf-9890-2e3260f312f3",
+    "content_hash": "3cd1a4c6da3412b4c7f3f44281e507306ca9d25e5c6ba65364072bcf2bad1dae",
+    "created_at": "2026-12-08T08:47:55.181015+00:00"
+  }
+]
