@@ -31,7 +31,8 @@ struct Shared {
     runtime: FinancialRuntime,
     running: Mutex<Option<Arc<Running>>>,
 }
-struct Running {
+/// Owned real gateway process and processor for a separate inference listener.
+pub struct Running {
     child: std::sync::Mutex<Child>,
     directory: PathBuf,
     compiler: GatewayConfigCompiler,
@@ -40,6 +41,25 @@ struct Running {
     shutdown: CancellationToken,
     task: tokio::task::JoinHandle<Result<(), tonic::transport::Error>>,
 }
+impl Running {
+    /// Public inference origin, separate from the management router.
+    pub fn base(&self) -> &str {
+        &self.base
+    }
+}
+
+/// Start the actual data plane without attaching a forwarding middleware.
+pub async fn start(db: Db, config: Config, runtime: FinancialRuntime) -> Arc<Running> {
+    Shared {
+        db,
+        config,
+        runtime,
+        running: Mutex::new(None),
+    }
+    .running()
+    .await
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         self.shutdown.cancel();
