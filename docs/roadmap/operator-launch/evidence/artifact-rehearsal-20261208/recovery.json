@@ -1,0 +1,74 @@
+{
+  "formatVersion": 1,
+  "evidenceTier": "development-artifact-rehearsal",
+  "candidateAcceptance": false,
+  "startedAt": "2026-12-08T03:41:27.060555+00:00",
+  "artifacts": {
+    "old": {
+      "sourceSha": "342dc3c79caedc5f3264eb9eedd68a09551592d0",
+      "sha256": "90b85d71090e10e855734559689176f23d9b0b9e8ddfa3823abb6823bb8948de",
+      "schemaVersion": "0157_evm_crypto_rail",
+      "version": "0.1.0"
+    },
+    "current": {
+      "sourceSha": "0bbf2f056eca67256e9553b0bc6fff1884ebcd77",
+      "sha256": "302c66f6cb4237480a1db21422d628e5b242a29f1e7a9952899d6b92a873059c",
+      "schemaVersion": "0157_evm_crypto_rail",
+      "version": "0.1.0"
+    },
+    "rollback": {
+      "sourceSha": "342dc3c79caedc5f3264eb9eedd68a09551592d0",
+      "sha256": "90b85d71090e10e855734559689176f23d9b0b9e8ddfa3823abb6823bb8948de",
+      "schemaVersion": "0157_evm_crypto_rail",
+      "version": "0.1.0"
+    }
+  },
+  "sdkSha256": "4212dce909e73b806e04fbf347aad5af93cc319e95d88e354423be703b15b931",
+  "postgresImage": "postgres@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b",
+  "gatewayPin": {
+    "version": "v1.8.0",
+    "commit": "131238ca603537775c76456586825f280f00a32f",
+    "repository": "agentgateway/agentgateway",
+    "sha256": {
+      "darwin-arm64": "06e7baa793d07482e97e17baa225595b2f2880374ad28275d0955b2f84ece17b",
+      "linux-amd64": "9f10f53a1b376a67bdcd9cd7b0457d26efc6f0abd8cc108b8082baa696dd640e",
+      "linux-arm64": "a797d8d74f7536ba93b3622208e4e868f792f35999c9e1fa7ca4af09fab91e42"
+    }
+  },
+  "stages": {
+    "old-runtime": {
+      "status": "passed",
+      "customerCount": 2,
+      "chargedMinor": 34,
+      "availableMinor": 99999966
+    },
+    "graceful-drain": {
+      "status": "passed",
+      "durationMs": 301
+    },
+    "upgrade": {
+      "status": "passed",
+      "migrationDurationMs": 2022,
+      "oldCredentialReused": true,
+      "retainedSigningKey": true
+    },
+    "backup-restore": {
+      "status": "passed",
+      "manifest": "backup/oxsum-backup-20261208T034159Z-988c7fe5392d48869fefd5df87a2f9ec.manifest.json",
+      "receipt": "backup/oxsum-restore-c7f8991c8ecd41beb880bf97c45e8041.json",
+      "availableMinor": 99999864
+    },
+    "compatible-rollback": {
+      "status": "passed",
+      "sameSchema": "0157_evm_crypto_rail",
+      "availableMinor": 99999830,
+      "reservedMinor": 0
+    },
+    "offline-old-and-restored-proof": {
+      "status": "passed",
+      "networkFetches": 0,
+      "tamperedInputsRejected": true
+    }
+  },
+  "status": "passed"
+}

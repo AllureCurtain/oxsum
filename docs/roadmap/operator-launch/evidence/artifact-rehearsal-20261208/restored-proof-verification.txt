@@ -1,0 +1,28 @@
+== Genuine exported evidence ==
+entry 40918aa8-433a-5aa3-aaed-87027fbd5d83
+content hash b86cef05a1312b0d058c6b01eb0fe91c13691e6e42f5116ae49c4689594e3b53
+ledger oxsum/accounting/58dab046-21e9-406d-bab2-a01418c880f5/10e847e3-1b27-4f0d-9320-5dda1d912071/cf2e04f0-1563-45b6-a707-55b9ed94f194/1
+
+[PASS] bill: hash, inclusion, charge, price, sale
+        The recorded charge itself recomputes from the usage and rates inside the entry. The price it names is bound to a checkpoint the operator signed. The customer sale terms it names are bound to a checkpoint the operator signed.
+[PASS] head: operator signature
+       the signed head verifies
+[PASS] consistency: the new head extends the archived head
+       the new head extends the held head and carries the operator's signature
+[SKIP] witnesses: no cosigned checkpoint — this deployment pins no witnesses
+       The bill and head checks above do not depend on this line.
+
+[SKIP] evidence bundle: no evidence-bundle.json fixture in this directory
+
+== Rejection checks (altered inputs) ==
+[PASS] tampered bundle content: rejected — the bundle did not parse as JSON
+[PASS] a changed price catalog row: rejected — the price row does not match the signed checkpoint
+[PASS] sale-priced bill remains verifiable without optional wholesale binding
+[PASS] a changed sale catalog row: rejected — the sale snapshot does not match the signed checkpoint
+[PASS] a missing required sale binding: rejected — Missing required sale binding
+[PASS] a changed recorded rate: rejected — the bundle did not parse as JSON
+[PASS] a different customer-held hash: rejected — fail
+[PASS] a different operator key: rejected — the signed head could not be parsed (the published key is not a valid Ed25519 key)
+[PASS] a different archived head: rejected — the consistency proof does not start from the archived head
+
+All checks behaved as expected. fetch was disabled and never called.
