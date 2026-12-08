@@ -1827,7 +1827,8 @@ for the explicit loopback destination and example-only environment variables.
 ### External application acceptance fixture
 
 Run `scripts/check-embedded-application.sh` for the separate Python/SQLite consumer
-against an actual isolated oxsum listener. It builds the verifier WASM/tarball,
+against separate isolated oxsum management and pinned Agentgateway listeners.
+The management router is used directly, without the test forwarding middleware. It builds the verifier WASM/tarball,
 installs a clean consumer, runs legacy/Cala scope checks and Python
 durability/signature checks, then selects the `embedded_application` module in
 the aggregate `server` test binary. That listener test verifies real offline
