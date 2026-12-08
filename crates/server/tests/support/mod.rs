@@ -13,7 +13,7 @@ use oxsum_server::{BillingEvent, Config, Metrics};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
-mod dataplane;
+pub mod dataplane;
 
 pub fn app(db: Db, config: Config) -> Router {
     app_with_billing(db, config).0
