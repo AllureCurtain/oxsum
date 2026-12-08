@@ -7,7 +7,7 @@ import json
 import os
 import secrets
 import urllib.parse
-from app import Application, data_bytes
+from app import origin_arguments, Application, data_bytes
 
 
 def document(value, nonce):
@@ -73,12 +73,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", required=True)
     parser.add_argument("--application-id", required=True)
-    parser.add_argument("--base-url", default="http://127.0.0.1:3000")
+    origin_arguments(parser)
     parser.add_argument("--customer", required=True)
     parser.add_argument("--operation", required=True)
     args = parser.parse_args()
     os.umask(0o077)
-    app = Application(args.database, args.base_url, args.application_id, os.environ.get("OXSUM_APPLICATION_CREDENTIAL", ""))
+    app = Application(args.database, args.base_url, args.application_id, os.environ.get("OXSUM_APPLICATION_CREDENTIAL", ""),
+        inference_base=args.inference_base_url)
     capability = secrets.token_urlsafe(32)
     server = http.server.HTTPServer(("127.0.0.1", 0), handler(app, args.customer, args.operation, capability))
     print(f"Private checkout URL: http://127.0.0.1:{server.server_port}/{capability}", flush=True)

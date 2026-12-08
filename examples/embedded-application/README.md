@@ -37,18 +37,32 @@ export OXSUM_APPLICATION_CREDENTIAL='<owner-issued oxs-int- credential>'
 APP_ID='<owner-created application UUID>'
 APP_DB='/absolute/private/path/application.sqlite'
 BASE='http://127.0.0.1:3000'
+INFERENCE='http://127.0.0.1:18080'
 app() {
   python3 examples/embedded-application/app.py \
-    --database "$APP_DB" --application-id "$APP_ID" --base-url "$BASE"
+    --database "$APP_DB" --application-id "$APP_ID" --management-base-url "$BASE" --inference-base-url "$INFERENCE"
 }
 ```
 
-The store is bound immutably to one origin and application UUID. Its files are
+Quickstart exposes management on 3000 and Agentgateway inference on 18080.
+Only paid AI requests use the inference origin and a customer consumption key.
+Integration operations, checkout, notifications and receipt/evidence reads use the
+management origin; customer receipt reads use the retained consumption key there.
+Application credentials are never sent to the inference origin. `--base-url`
+remains an alias for `--management-base-url`. Omitting `--inference-base-url`
+retains the unified reverse-proxy option; that origin must route both planes.
+
+The store is bound immutably to both origins and the application UUID. Its files are
 mode 0600; a newly created directory is 0700. The database contains customer
 consumption secrets, checkout handles, prompts and responses. Protect the store
 and its backups. The application management credential comes from the environment
 and is not stored. Credential rotation preserves the store and original operations.
 The example refuses redirects and environment proxies when attaching credentials.
+Both origins are retained with each durable operation. Reopening with either
+origin changed refuses before any network request. Existing single-origin stores
+upgrade in place only with that same origin for both planes; an unknown paid
+operation cannot be silently moved to another gateway. Reconcile existing work
+before intentionally provisioning a new store for a changed deployment.
 
 ## Signup, key and current facts
 
@@ -104,7 +118,7 @@ and retained client handle; open the same order in the local private payment pag
 
 ```sh
 python3 examples/embedded-application/checkout.py \
-  --database "$APP_DB" --application-id "$APP_ID" --base-url "$BASE" \
+  --database "$APP_DB" --application-id "$APP_ID" --management-base-url "$BASE" --inference-base-url "$INFERENCE" \
   --customer alice --operation alice-wallet
 ```
 
@@ -192,7 +206,7 @@ The operator configures a notification endpoint once for this application. Run:
 ```sh
 export OXSUM_NOTIFICATION_SECRET='<one-time whsec- secret>'
 python3 examples/embedded-application/notifications.py \
-  --database "$APP_DB" --application-id "$APP_ID" --base-url "$BASE" --port 8081
+  --database "$APP_DB" --application-id "$APP_ID" --management-base-url "$BASE" --inference-base-url "$INFERENCE" --port 8081
 ```
 
 For the local example explicitly approve the exact loopback endpoint/IP using the
@@ -235,7 +249,9 @@ checks the standalone scope verifier against retained legacy and Cala
 exports. Explicit Cala envelopes use the committed event identity and facts,
 with customer and origin bound to separately retained trust inputs; unknown
 protocols are refused. Original JSON number tokens are preserved.
-The listener fixture starts oxsum and owned model/merchant HTTP stubs, then invokes separate Python
+The listener fixture starts the production oxsum router and a real pinned
+Agentgateway on separate origins, plus owned model/merchant HTTP stubs. It asserts
+that management does not forward inference, then invokes separate Python
 processes against one app SQLite store. It tests signup/mapping, wrong customer/
 namespace/scope, pending-payment denial, verified local event/fulfillment, lost
 inference response/replay with one charge, original receipt and paid-plan statement

@@ -1,12 +1,15 @@
 """Durable operation tests; fake transport never claims real provider certification."""
+import argparse
+import contextlib
 import json
+import sqlite3
 from pathlib import Path
 import tempfile
 import subprocess
 import sys
 import unittest
 import uuid
-from app import Application, RequestFailed, canonical, data_bytes
+from app import Application, RequestFailed, canonical, data_bytes, origin_arguments
 
 
 class FakeTransport:
@@ -140,6 +143,77 @@ finally:a.close()
             stdout, stderr = child.communicate(timeout=10)
             self.assertEqual(child.returncode, 0, stderr.decode())
         self.assertEqual(counter.read_text(), "sent\n")
+
+    def split_origins(self):
+        self.app.close()
+        self.path = Path(self.folder.name) / "split.sqlite"
+        self.gateway = FakeTransport(self.app_id, self.org)
+        self.app = self.open_split()
+
+    def open_split(self):
+        return Application(self.path, "http://127.0.0.1:3000", self.app_id, "oxs-int-test",
+            self.http, lambda: self.clock[0], inference_base="http://127.0.0.1:18080",
+            inference_transport=self.gateway)
+
+    def test_split_origins_keep_credentials_and_reads_on_their_plane(self):
+        self.split_origins()
+        self.signup(); self.key(); self.app.execute(self.ask())
+        self.app.execute({"action": "read", "customer": "alice", "resource": "models"})
+        self.app.read("/api/v1/bills", self.app.key("key-alice", "alice")[0])
+        self.assertEqual([c[1] for c in self.gateway.calls], ["/v1/chat/completions"])
+        self.assertEqual(self.gateway.calls[0][2], "oxs-fixture-private")
+        self.assertEqual([c[2] for c in self.http.calls[:-1]], ["oxs-int-test"] * 3)
+        self.assertEqual(self.http.calls[-1][1:3], ("/api/v1/bills", "oxs-fixture-private"))
+        self.assertEqual(dict(self.app.db.execute("SELECT kind,origin FROM operations")),
+            {"signup": "http://127.0.0.1:3000", "key": "http://127.0.0.1:3000", "ask": "http://127.0.0.1:18080"})
+
+    def test_unknown_split_request_refuses_origin_change_and_replays_exact_bytes(self):
+        self.split_origins()
+        self.signup(); self.key(); self.gateway.fail = True
+        with self.assertRaises(OSError): self.app.execute(self.ask())
+        original = self.gateway.calls[-1]
+        self.app.close()
+        for management, inference in (("http://127.0.0.1:3001", "http://127.0.0.1:18080"),
+                                      ("http://127.0.0.1:3000", "http://127.0.0.1:18081")):
+            with self.assertRaisesRegex(ValueError, "another deployment"):
+                Application(self.path, management, self.app_id, "oxs-int-test", inference_base=inference)
+        self.app = self.open_split(); self.gateway.fail = False
+        self.app.execute(self.ask())
+        self.assertEqual(self.gateway.calls[-1], original)
+        self.assertEqual(self.app.db.execute("SELECT attempts FROM operations WHERE kind='ask'").fetchone()[0], 2)
+        with self.app.db:
+            self.app.db.execute("UPDATE operations SET origin='https://other.example' WHERE kind='ask'")
+        with self.assertRaisesRegex(ValueError, "operation identity"):
+            self.app.execute(self.ask())
+        self.assertEqual(len(self.gateway.calls), 2)
+
+    def test_legacy_store_upgrade_preserves_unknown_intent_origin(self):
+        self.signup(); self.key(); self.http.fail = True
+        with self.assertRaises(OSError): self.app.execute(self.ask())
+        self.app.close()
+        with contextlib.closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("ALTER TABLE binding DROP COLUMN management_base")
+            db.execute("ALTER TABLE binding DROP COLUMN inference_base")
+            db.execute("ALTER TABLE operations DROP COLUMN origin")
+        with self.assertRaisesRegex(ValueError, "another deployment"):
+            Application(self.path, "http://127.0.0.1:3000", self.app_id, "oxs-int-test",
+                inference_base="http://127.0.0.1:18080")
+        self.app = self.open(); self.http.fail = False
+        self.app.execute(self.ask())
+        self.assertEqual(self.app.db.execute("SELECT DISTINCT origin FROM operations").fetchall(),
+            [("http://127.0.0.1:3000",)])
+        self.assertEqual(self.app.db.execute("SELECT attempts FROM operations WHERE kind='ask'").fetchone()[0], 2)
+
+    def test_origin_cli_alias_and_invalid_inference_origin(self):
+        parser = argparse.ArgumentParser()
+        origin_arguments(parser)
+        args = parser.parse_args(["--management-base-url", "https://manage.example", "--inference-base-url", "https://infer.example"])
+        self.assertEqual((args.base_url, args.inference_base_url), ("https://manage.example", "https://infer.example"))
+        args = parser.parse_args(["--base-url", "https://unified.example"])
+        self.assertEqual((args.base_url, args.inference_base_url), ("https://unified.example", None))
+        for origin in ("https://user:secret@example.com", "https://example.com/v1", "http://example.com", "https://example.com?token=secret"):
+            with self.assertRaises(ValueError):
+                Application(self.path, "http://127.0.0.1:3000", self.app_id, "oxs-int-test", inference_base=origin)
 
     def test_store_binding_trust_and_lossless_envelope(self):
         self.signup()

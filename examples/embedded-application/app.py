@@ -100,14 +100,27 @@ def data_bytes(raw):
 
 
 class Application:
-    def __init__(self, path, base, application, credential, transport=None, clock=time.time):
-        self.base = base_url(base)
+    def __init__(self, path, base, application, credential, transport=None, clock=time.time,
+                 inference_base=None, inference_transport=None):
+        """Open a store bound to one management and one inference origin.
+
+        ``base`` remains the compatibility name for the management origin. When
+        ``inference_base`` is omitted, the two planes intentionally use one
+        reverse-proxy origin. A store refuses to reopen against different
+        origins, so an unknown paid operation can never be replayed elsewhere.
+        """
+        self.management_base = base_url(base)
+        self.inference_base = base_url(inference_base or base)
+        self.base = self.management_base
         self.application = identity(application)
         if not credential.startswith("oxs-int-"):
             raise ValueError("an application credential is required; owner credentials are not accepted")
         self.credential = credential
         self.clock = clock
-        self.transport = transport or Transport(base)
+        self.transport = transport or Transport(self.management_base)
+        self.inference_transport = inference_transport or (
+            self.transport if self.inference_base == self.management_base else Transport(self.inference_base)
+        )
         self.path = Path(path).absolute()
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.lock = open(str(self.path) + ".lock", "a+b")
@@ -116,22 +129,46 @@ class Application:
         os.chmod(self.path, 0o600)
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript("""
-          CREATE TABLE IF NOT EXISTS binding (id INTEGER PRIMARY KEY CHECK(id=1), base TEXT NOT NULL, application TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS binding (id INTEGER PRIMARY KEY CHECK(id=1), base TEXT NOT NULL, application TEXT NOT NULL,
+            management_base TEXT, inference_base TEXT);
           CREATE TABLE IF NOT EXISTS customers (external TEXT PRIMARY KEY, organization TEXT NOT NULL UNIQUE, mapping TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, customer TEXT NOT NULL, kind TEXT NOT NULL, arguments TEXT NOT NULL,
             path TEXT NOT NULL, body BLOB NOT NULL, key_ref TEXT, created INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
-            response BLOB, headers TEXT, error TEXT);
+            response BLOB, headers TEXT, error TEXT, origin TEXT);
           CREATE TABLE IF NOT EXISTS keys (operation TEXT PRIMARY KEY REFERENCES operations(id), customer TEXT NOT NULL, key_id TEXT NOT NULL, secret TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS trust (customer TEXT PRIMARY KEY, organization TEXT NOT NULL, origin TEXT NOT NULL, key_json TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS receipts (operation TEXT PRIMARY KEY REFERENCES operations(id), entry TEXT NOT NULL, content_hash TEXT NOT NULL);
         """)
-        with self.serialized(), self.db:
-            row = self.db.execute("SELECT base,application FROM binding WHERE id=1").fetchone()
-            if row is None:
-                self.db.execute("INSERT INTO binding VALUES(1,?,?)", (self.base, self.application))
-        if row is not None and row != (self.base, self.application):
+        try:
+            with self.serialized(), self.db:
+                self.bind_origins()
+        except Exception:
             self.close()
-            raise ValueError("store belongs to another deployment/application")
+            raise
+
+    def bind_origins(self):
+        """Upgrade legacy stores without changing the destination of any intent."""
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(binding)")}
+        if "management_base" not in columns:
+            self.db.execute("ALTER TABLE binding ADD COLUMN management_base TEXT")
+        if "inference_base" not in columns:
+            self.db.execute("ALTER TABLE binding ADD COLUMN inference_base TEXT")
+        operation_columns = {row[1] for row in self.db.execute("PRAGMA table_info(operations)")}
+        if "origin" not in operation_columns:
+            self.db.execute("ALTER TABLE operations ADD COLUMN origin TEXT")
+        row = self.db.execute("SELECT base,application,management_base,inference_base FROM binding WHERE id=1").fetchone()
+        if row is None:
+            self.db.execute("INSERT INTO binding(base,application,management_base,inference_base) VALUES(?,?,?,?)",
+                (self.management_base, self.application, self.management_base, self.inference_base))
+        else:
+            old_management = row[2] or row[0]
+            old_inference = row[3] or row[0]
+            if old_management != self.management_base or old_inference != self.inference_base or row[1] != self.application:
+                raise ValueError("store belongs to another deployment/application origin")
+            self.db.execute("UPDATE binding SET management_base=?,inference_base=? WHERE id=1",
+                (old_management, old_inference))
+            self.db.execute("UPDATE operations SET origin=CASE WHEN kind='ask' THEN ? ELSE ? END WHERE origin IS NULL",
+                (old_inference, old_management))
 
     @contextlib.contextmanager
     def serialized(self):
@@ -165,16 +202,18 @@ class Application:
         if not isinstance(op, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", op):
             raise ValueError("operation must be a stable 1–100 character local identifier")
         encoded = canonical(args)
-        row = self.db.execute("SELECT customer,kind,arguments,path,body,key_ref,created,attempts,response,headers FROM operations WHERE id=?", (op,)).fetchone()
+        row = self.db.execute("SELECT customer,kind,arguments,path,body,key_ref,created,attempts,response,headers,origin FROM operations WHERE id=?", (op,)).fetchone()
         if row is None:
             path, body = build()
             raw = canonical(body).encode()
+            origin = self.inference_base if kind == "ask" else self.management_base
             # Persist BEFORE any state-changing network request. A quote is a read.
             with self.db:
-                self.db.execute("INSERT INTO operations(id,customer,kind,arguments,path,body,key_ref,created) VALUES(?,?,?,?,?,?,?,?)",
-                    (op, customer, kind, encoded, path, raw, key_ref, int(self.clock())))
-            row = (customer, kind, encoded, path, raw, key_ref, int(self.clock()), 0, None, None)
-        if row[:3] != (customer, kind, encoded) or row[5] != key_ref:
+                self.db.execute("INSERT INTO operations(id,customer,kind,arguments,path,body,key_ref,created,origin) VALUES(?,?,?,?,?,?,?,?,?)",
+                    (op, customer, kind, encoded, path, raw, key_ref, int(self.clock()), origin))
+            row = (customer, kind, encoded, path, raw, key_ref, int(self.clock()), 0, None, None, origin)
+        expected_origin = self.inference_base if kind == "ask" else self.management_base
+        if row[:3] != (customer, kind, encoded) or row[5] != key_ref or row[10] != expected_origin:
             raise ValueError("operation identity already binds different inputs/customer/key")
         if row[8] is not None:
             return row[8], json.loads(row[9])
@@ -185,8 +224,9 @@ class Application:
         secret = self.key(key_ref, customer)[0] if key_ref else self.credential
         with self.db:
             self.db.execute("UPDATE operations SET attempts=attempts+1,error=NULL WHERE id=?", (op,))
+        transport = self.inference_transport if kind == "ask" else self.transport
         try:
-            raw, headers = self.transport.request("POST", row[3], secret, row[4], {"Idempotency-Key": op} if kind == "ask" else None)
+            raw, headers = transport.request("POST", row[3], secret, row[4], {"Idempotency-Key": op} if kind == "ask" else None)
         except (OSError, ValueError, RequestFailed) as error:
             with self.db:
                 self.db.execute("UPDATE operations SET error=? WHERE id=?", (f"HTTP {error.status}" if isinstance(error, RequestFailed) else "response unavailable", op))
@@ -364,11 +404,19 @@ class Application:
         return self.write_export(directory, {"evidence-bundle.json": raw})
 
 
+def origin_arguments(parser):
+    """Use the same origin options for commands, checkout and notifications."""
+    parser.add_argument("--management-base-url", "--base-url", dest="base_url",
+        default="http://127.0.0.1:3000", help="management origin (--base-url is a compatibility alias)")
+    parser.add_argument("--inference-base-url",
+        help="Agentgateway origin; omit only when a reverse proxy serves both planes on the management origin")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", required=True)
     parser.add_argument("--application-id", required=True)
-    parser.add_argument("--base-url", default="http://127.0.0.1:3000")
+    origin_arguments(parser)
     args = parser.parse_args()
     os.umask(0o077)
     application = None
@@ -377,7 +425,8 @@ def main():
         if len(raw) > 65536:
             raise ValueError("command exceeds 64 KiB")
         request = json.loads(raw)
-        application = Application(args.database, args.base_url, args.application_id, os.environ.get("OXSUM_APPLICATION_CREDENTIAL", ""))
+        application = Application(args.database, args.base_url, args.application_id, os.environ.get("OXSUM_APPLICATION_CREDENTIAL", ""),
+            inference_base=args.inference_base_url)
         print(canonical(application.execute(request)))
     except (ValueError, KeyError, TypeError, OSError, sqlite3.Error, RequestFailed) as error:
         # Inputs, provider error bodies and tokens stay out of logs.
