@@ -488,6 +488,11 @@ original receipt/evidence exports, offline verification and archive. Runtime nev
 holds owner cookies. The optional loopback payment page shows one retained order;
 only verified server payment/fulfillment state determines success.
 
+The example accepts `--management-base-url` and `--inference-base-url` for the
+quickstart two-listener deployment. Receipt/evidence reads stay on management.
+Omitting the inference origin is supported for a unified reverse proxy. Both
+origins are bound to the store and durable operations; changed origins refuse.
+
 Commands bind the local customer and complete input before writes; POSIX file
 locking serializes processes, retries consume a three-attempt durable budget and
 unknown inference refuses after 23 hours. Preserve the store across restarts and
@@ -496,7 +501,7 @@ local control; a public application must bind it to its own authenticated user.
 The paired signed receiver shares the store for durable inbox/current facts and
 uses exact statement reads. Initial/on-use reads still reconcile time boundaries.
 
-`scripts/check-embedded-application.sh` exercises the actual local listener,
+`scripts/check-embedded-application.sh` exercises separate management and real Agentgateway listeners,
 owned model/merchant stubs and separate consumer processes with a clean installed
 verifier tarball. Local verified-event fixtures remain distinct from PSP/provider
 certification, browser acceptance and exact-candidate J18. No new runtime billing
