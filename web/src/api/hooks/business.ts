@@ -820,6 +820,7 @@ export function useMonthlyPayment(customer: string, statement: string) {
       void client.invalidateQueries({ queryKey: ["biz-monthly-statements", customer] });
       void client.invalidateQueries({ queryKey: ["biz-monthly-statement", customer] });
       void client.invalidateQueries({ queryKey: ["biz-customer", customer] });
+      void client.invalidateQueries({ queryKey: ["biz-customer-credit", customer] });
     },
   });
 }

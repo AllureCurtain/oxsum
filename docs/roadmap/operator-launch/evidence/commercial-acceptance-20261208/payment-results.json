@@ -1,0 +1,91 @@
+{
+  "before": {
+    "availableMinor": 99999904,
+    "creditLimitMinor": 0,
+    "creditUsedMinor": 0,
+    "reservedMinor": 0,
+    "spentThisMonthMinor": 96
+  },
+  "order": {
+    "orderId": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+    "merchantId": "c10d93c6-a82d-4f68-998b-f90b1302da73",
+    "merchantVersionId": "7b010844-0b8b-406f-82aa-c32c1af44dae",
+    "organizationId": "383686f2-47fb-496c-89b7-12c2074df003",
+    "purpose": "walletTopup",
+    "amountMinor": 10000000,
+    "currency": "USD",
+    "displayCurrency": "USD",
+    "displayAmountMinor": 1000,
+    "rateMantissa": 1,
+    "rateScale": 0,
+    "purposeRef": null,
+    "promoMinor": 0,
+    "bundleOffer": null,
+    "planPayment": null,
+    "statementPayment": null,
+    "providerPaymentId": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+    "source": "provider",
+    "evidence": {},
+    "status": "provider_pending",
+    "createdAt": "2026-12-08T04:02:41.06998Z",
+    "paidAt": null
+  },
+  "event": {
+    "merchant_id": "relay-fixture",
+    "event_id": "local-5d0a108d-5185-434a-bf44-dff5aa2d1d99",
+    "event_type": "payment_succeeded",
+    "livemode": false,
+    "content": {
+      "type": "payment_details",
+      "object": {
+        "payment_id": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+        "amount": 1000,
+        "currency": "USD",
+        "metadata": {
+          "payment_id": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+          "order_id": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+          "organization_id": "383686f2-47fb-496c-89b7-12c2074df003"
+        }
+      }
+    }
+  },
+  "statuses": [
+    200,
+    200
+  ],
+  "afterOrder": {
+    "orderId": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+    "merchantId": "c10d93c6-a82d-4f68-998b-f90b1302da73",
+    "merchantVersionId": "7b010844-0b8b-406f-82aa-c32c1af44dae",
+    "organizationId": "383686f2-47fb-496c-89b7-12c2074df003",
+    "purpose": "walletTopup",
+    "amountMinor": 10000000,
+    "currency": "USD",
+    "displayCurrency": "USD",
+    "displayAmountMinor": 1000,
+    "rateMantissa": 1,
+    "rateScale": 0,
+    "purposeRef": null,
+    "promoMinor": 0,
+    "bundleOffer": null,
+    "planPayment": null,
+    "statementPayment": null,
+    "providerPaymentId": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+    "source": "provider",
+    "evidence": {},
+    "status": "fulfilled",
+    "createdAt": "2026-12-08T04:02:41.06998Z",
+    "paidAt": "2026-12-08T04:03:50.457099Z"
+  },
+  "after": {
+    "availableMinor": 109999904,
+    "creditLimitMinor": 0,
+    "creditUsedMinor": 0,
+    "reservedMinor": 0,
+    "spentThisMonthMinor": 96
+  },
+  "refunds": {
+    "refundableMinor": 10000000,
+    "refunds": []
+  }
+}

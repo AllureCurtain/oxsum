@@ -1,0 +1,63 @@
+//! Controlled preparation for the isolated commercial browser rehearsal.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+use crate::{Db, NewSoldPlan, PeriodAuthorization, PeriodKind, SecretKey, Tenants, Wallet};
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+#[path = "../tests/support/plan_payment.rs"]
+mod payment;
+
+#[tokio::test]
+#[ignore = "requires explicitly prepared private local fixture input"]
+async fn prepare_commercial_browser_fixture() {
+    let path = std::env::var("OXSUM_COMMERCIAL_FIXTURE_INPUT").unwrap();
+    let input: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let db = Db::connect(input["databaseUrl"].as_str().unwrap(), 16).await.unwrap();
+    let secret = SecretKey::parse(input["secret"].as_str().unwrap()).unwrap();
+    let context = db.merchant_signing_context(
+        Uuid::parse_str(input["merchantId"].as_str().unwrap()).unwrap(),
+        Uuid::parse_str(input["versionId"].as_str().unwrap()).unwrap(), &secret,
+    ).await.unwrap().unwrap();
+    let now: OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(db.pool()).await.unwrap();
+    let start = now - Duration::days(31);
+    let mut plans = Vec::new();
+    for (index, customer) in input["customers"].as_array().unwrap().iter().enumerate() {
+        let org = Uuid::parse_str(customer["organizationId"].as_str().unwrap()).unwrap();
+        let sold = db.publish_sold_plan(db.default_business().await.unwrap(), &NewSoldPlan {
+            plan_id: None, name: format!("Commercial {}", if index == 0 { "renewal" } else { "expiry" }),
+            price_minor: 1_000_001, currency: "USD".into(), quota_minor: Some(7_000_000),
+            period_kind: PeriodKind::Anniversary, overage_enabled: true, sort_order: 0,
+        }).await.unwrap();
+        let plan = db.bind_customer_plan(org, sold.plan_version_id, PeriodAuthorization::PaymentOrder(Uuid::nil())).await.unwrap();
+        let order = payment::created_order(&db, &context, org, plan.customer_plan_id).await;
+        payment::mark_paid(&db, &context, &order).await;
+        db.activate_plan_period_at(order.order_id, plan.customer_plan_id, start).await.unwrap();
+        payment::fulfill(&db, &order).await;
+        let periods = db.plan_periods(plan.customer_plan_id).await.unwrap();
+        plans.push(serde_json::json!({"organizationId":org,"planId":plan.customer_plan_id,"order":order,"periods":periods}));
+    }
+    db.run_plan_recognition(100).await.unwrap();
+    db.rollover_due_subscriptions().await.unwrap();
+    // Original past-month ledger operations, never edits to financial history.
+    let customer = &input["customers"][1];
+    let org = Uuid::parse_str(customer["organizationId"].as_str().unwrap()).unwrap();
+    let tenant = customer["tenantId"].as_str().unwrap();
+    let wallet = Wallet::open(db.pool().clone(), tenant).await.unwrap();
+    let on = start.date();
+    wallet.set_credit_limit("commercial-postpaid-facility", 5_000_000, on).await.unwrap();
+    wallet.hold("commercial-postpaid-usage", "Local synthetic postpaid usage", 101_000_000, on).await.unwrap();
+    let receipt = wallet.settle("commercial-postpaid-usage", "Local synthetic postpaid usage", 101_000_000, on).await.unwrap();
+    db.record_usage(&crate::UsageRow {
+        request_id: Uuid::new_v4().to_string(), tenant_id: tenant.into(), key_id: None, mandate_id: None,
+        model: "commercial-local-postpaid".into(), channel: "local".into(), price_version: 1,
+        kind: crate::SettlementKind::Usage, entry_id: *receipt.entry_id.as_uuid(), status: "settled".into(),
+        failure_reason: None, usage: crate::UsageRecord {input_tokens:7,output_tokens:3,..Default::default()},
+        counts:crate::CountsProvenance::Provider {input:7,output:3}, charged_minor:101_000_000,
+        freeze_minor:101_000_000, upstream_cost_minor:None,cost_basis:crate::CostBasis::Missing,upstream_attempts:1,
+    }).await.unwrap();
+    let tenants=Tenants::new(db.pool().clone());
+    let period=format!("{:04}-{:02}",on.year(),u8::from(on.month()));
+    let monthly=db.mutate_business_monthly_statement(input["ownerSession"].as_str().unwrap(),&tenants,org,&crate::BusinessMonthlyStatementAction::Generate {
+        period:period.clone(),idempotency_key:"commercial-monthly-generate".into(),reason:"Review local postpaid fixture".into(),
+    }).await.unwrap();
+    std::fs::write(input["output"].as_str().unwrap(),serde_json::to_vec_pretty(&serde_json::json!({"controlledStart":start.to_string(),"preparedAt":now.to_string(),"plans":plans,"monthly":monthly,"monthlyPeriod":period,"monthlyOrganization":org})).unwrap()).unwrap();
+}

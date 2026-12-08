@@ -1,0 +1,5 @@
+{
+  "supportStaffRead": 403,
+  "revocation": 200,
+  "currentSessionAfterRevoke": 403
+}

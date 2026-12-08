@@ -1,0 +1,131 @@
+{
+  "before": {
+    "availableMinor": 109999904,
+    "creditLimitMinor": 0,
+    "creditUsedMinor": 0,
+    "reservedMinor": 0,
+    "spentThisMonthMinor": 96
+  },
+  "order": {
+    "orderId": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+    "merchantId": "c10d93c6-a82d-4f68-998b-f90b1302da73",
+    "merchantVersionId": "7b010844-0b8b-406f-82aa-c32c1af44dae",
+    "organizationId": "383686f2-47fb-496c-89b7-12c2074df003",
+    "purpose": "walletTopup",
+    "amountMinor": 10000000,
+    "currency": "USD",
+    "displayCurrency": "USD",
+    "displayAmountMinor": 1000,
+    "rateMantissa": 1,
+    "rateScale": 0,
+    "purposeRef": null,
+    "promoMinor": 0,
+    "bundleOffer": null,
+    "planPayment": null,
+    "statementPayment": null,
+    "providerPaymentId": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+    "source": "provider",
+    "evidence": {},
+    "status": "fulfilled",
+    "createdAt": "2026-12-08T04:02:41.06998Z",
+    "paidAt": "2026-12-08T04:03:50.457099Z"
+  },
+  "event": {
+    "merchant_id": "relay-fixture",
+    "event_id": "local-5388f11d-ffc1-4b31-983b-6dd23ae7ab28",
+    "event_type": "refund_succeeded",
+    "livemode": false,
+    "content": {
+      "type": "refund_details",
+      "object": {
+        "payment_id": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+        "amount": 1000,
+        "currency": "USD",
+        "refund_id": "b8d3803e-edcc-4a9c-9ecc-15029dcd5e2e",
+        "metadata": {
+          "payment_id": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+          "order_id": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+          "organization_id": "383686f2-47fb-496c-89b7-12c2074df003"
+        }
+      }
+    }
+  },
+  "statuses": [
+    200,
+    200
+  ],
+  "afterOrder": {
+    "orderId": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+    "merchantId": "c10d93c6-a82d-4f68-998b-f90b1302da73",
+    "merchantVersionId": "7b010844-0b8b-406f-82aa-c32c1af44dae",
+    "organizationId": "383686f2-47fb-496c-89b7-12c2074df003",
+    "purpose": "walletTopup",
+    "amountMinor": 10000000,
+    "currency": "USD",
+    "displayCurrency": "USD",
+    "displayAmountMinor": 1000,
+    "rateMantissa": 1,
+    "rateScale": 0,
+    "purposeRef": null,
+    "promoMinor": 0,
+    "bundleOffer": null,
+    "planPayment": null,
+    "statementPayment": null,
+    "providerPaymentId": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+    "source": "provider",
+    "evidence": {},
+    "status": "fulfilled",
+    "createdAt": "2026-12-08T04:02:41.06998Z",
+    "paidAt": "2026-12-08T04:03:50.457099Z"
+  },
+  "after": {
+    "availableMinor": 99999904,
+    "creditLimitMinor": 0,
+    "creditUsedMinor": 0,
+    "reservedMinor": 0,
+    "spentThisMonthMinor": 10000096
+  },
+  "refunds": {
+    "refundableMinor": 0,
+    "refunds": [
+      {
+        "amountMinor": 10000000,
+        "cashEffect": {
+          "bookedAt": "2026-12-08T04:06:17.009650536Z",
+          "cashBookingDate": "2026-12-08",
+          "cashEntryHash": "6f35c6bc0cab8c4ff3263813abfad0748bea5c64856731603a3ea81d547dd7f9",
+          "cashEntryId": "0f0fe14c-c40c-5e5f-8c48-733b477f46e2",
+          "cashMinor": 10000000,
+          "correctionEntryHash": null,
+          "correctionEntryId": null,
+          "eventReceiptId": "7e5bb432-e01f-4fdd-94ff-c3ef022962db",
+          "legacyRecovery": false,
+          "orderId": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+          "organizationId": "383686f2-47fb-496c-89b7-12c2074df003",
+          "originalFundingEntryHash": "9e28b573005d97a2610b52dffdd63a1a394123370b63b7138e0cda5cbc2b4de5",
+          "originalFundingEntryId": "8e15af42-52cb-586b-a60c-7ffab0d97beb",
+          "policy": "nonplan-refund-v1",
+          "refundId": "b8d3803e-edcc-4a9c-9ecc-15029dcd5e2e",
+          "requiresReview": false,
+          "reviewReasons": [],
+          "suspenseMinor": 0,
+          "walletMinor": 10000000,
+          "walletRestoredMinor": 0
+        },
+        "createdAt": "2026-12-08T04:05:41.73101Z",
+        "displayAmountMinor": 1000,
+        "displayCurrency": "USD",
+        "nextRetryAt": null,
+        "noteId": "f334a122-5330-4b79-9299-c623435a3445",
+        "orderId": "b6ebc401-c20a-4a20-aaad-74bde017f7a3",
+        "organizationId": "383686f2-47fb-496c-89b7-12c2074df003",
+        "providerRefundId": "b8d3803e-edcc-4a9c-9ecc-15029dcd5e2e",
+        "reason": "Local fixture refund acceptance; no real payment",
+        "refundId": "b8d3803e-edcc-4a9c-9ecc-15029dcd5e2e",
+        "retryCount": 1,
+        "state": "succeeded",
+        "updatedAt": "2026-12-08T04:06:16.936463Z"
+      }
+    ]
+  }
+}
