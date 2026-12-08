@@ -1,6 +1,6 @@
 # TODO
 
-Updated: 2026-12-13
+Updated: 2026-12-14
 
 Open GitHub issues are the queue. This file is only the index. One row per open issue, title copied from the issue. Do not append test transcripts, evidence paths, or a second row for the same issue. The narrative log that used to grow here is frozen at [docs/history/TODO-log.md](docs/history/TODO-log.md).
 
@@ -10,6 +10,7 @@ Open GitHub issues are the queue. This file is only the index. One row per open 
 
 | Issue | Title |
 | --- | --- |
+| [#1334](https://github.com/AllureCurtain/oxsum/issues/1334) | build: coordinate metrics facade and Prometheus exporter upgrade |
 | [#1331](https://github.com/AllureCurtain/oxsum/issues/1331) | fix: support separate gateway origin in the embedded application example |
 | [#1329](https://github.com/AllureCurtain/oxsum/issues/1329) | test: complete current operator candidate acceptance and status reconciliation |
 | [#1311](https://github.com/AllureCurtain/oxsum/issues/1311) | feat: compile and hot-sync the Agentgateway control plane |
