@@ -25,6 +25,12 @@ import { ApiError } from "../../api/client";
 /** The finance-state vocabulary → the badge tone the pages color it. One map
  * so a receivable, a refund and a journal never disagree on a state's color. */
 export function stateBadge(state: string | undefined | null) {
+  return <BusinessStateBadge state={state} />;
+}
+
+function BusinessStateBadge({ state }: { state: string | undefined | null }) {
+  const { t } = useTranslation();
+  const label = t(`businessStates.${state}`, { defaultValue: state ?? "—" });
   switch (state) {
     case "active":
     case "paid":
@@ -36,7 +42,7 @@ export function stateBadge(state: string | undefined | null) {
     case "resolved":
     case "won":
     case "reachable":
-      return <Badge tone="success">{state ?? "—"}</Badge>;
+      return <Badge tone="success">{label}</Badge>;
     case "requested":
     case "created":
     case "provider_pending":
@@ -49,7 +55,7 @@ export function stateBadge(state: string | undefined | null) {
     case "opened":
     case "evidence_due":
     case "draft":
-      return <Badge tone="secondary" live={state === "requested" || state === "open"}>{state ?? "—"}</Badge>;
+      return <Badge tone="secondary" live={state === "requested" || state === "open"}>{label}</Badge>;
     case "pastDue":
     case "past_due":
     case "needs_attention":
@@ -60,7 +66,7 @@ export function stateBadge(state: string | undefined | null) {
     case "authenticationFailed":
     case "httpError":
     case "unreachable":
-      return <Badge tone="danger">{state ?? "—"}</Badge>;
+      return <Badge tone="danger">{label}</Badge>;
     case "void":
     case "declined":
     case "waived":
@@ -72,9 +78,9 @@ export function stateBadge(state: string | undefined | null) {
     case "reversed":
     case "ignored":
     case "rejected":
-      return <Badge tone="secondary">{state ?? "—"}</Badge>;
+      return <Badge tone="secondary">{label}</Badge>;
     default:
-      return <Badge tone="secondary">{state ?? "—"}</Badge>;
+      return <Badge tone="secondary">{label}</Badge>;
   }
 }
 

@@ -488,9 +488,13 @@ Each deployment has one Business; existing organizations are its individual/team
 
 The deployment administrator explicitly invites the initial business owner by email through a short-lived, single-use setup token. The named person accepts while logged in, or registers with the token on a new installation. Setup cannot be publicly claimed by an arbitrary customer owner and cannot run again after initialization. Setup records the business name and invite-only policy. Business staff sessions, role management and registration policy follow the explicit-context rules below.
 
+Order details retire checkout controls and checkout errors once the authoritative order leaves the pending checkout state. A fulfilled transition refreshes its durable fulfillment receipt; plan-period fulfillment explicitly reports entitlement activation without wallet credit. Monthly repayment refreshes both the statement and the separate wallet-credit terms projection. Commercial state badges and plan guidance follow the selected portal language; raw evidence and unknown states retain their original values.
+
 ## Business staff and explicit session context (#630)
 
 Logins retain customer context by default. `POST /api/v1/session/context` explicitly selects `customer` or `business`; each use rechecks the live session and current membership. A business context cannot use customer ledger/team endpoints, and a customer context cannot call business operations. API keys and the deployment token cannot stand in for a staff session. Removing a customer membership never removes a staff role; a user without a customer seat can still log in and explicitly select business context. Personal verification, second-factor settings and account deletion accept a personal session in either context.
+
+If the portal cannot confirm current session authority, it replaces the protected shell with a localized retry/sign-out screen, including when a staff-only session receives a forbidden context read after revocation. Cached authority does not keep the protected shell visible after a failed read.
 
 Owner appoints already registered users as admin, finance, support or viewer. Only protected ownership transfer assigns the owner role; it promotes an existing staff member and demotes the actor atomically. Owners must transfer before deleting their personal account. Staff removal immediately prevents subsequent business calls while preserving independent customer access. Password reset, logout and expiry invalidate staff access too. A confirmed second factor must have been satisfied by the session before business access; older/OAuth-only sessions need a new password-plus-TOTP login. Re-enrollment cannot replace a confirmed factor without first disabling it with a valid code.
 

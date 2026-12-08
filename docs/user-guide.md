@@ -58,6 +58,8 @@ Steps:
 
 ## Log in and out
 
+If the portal cannot confirm your current access, use **Retry** or **Log out** on the error screen. This includes staff access revoked while you were signed in. You can switch English/Chinese there.
+
 Purpose: act as yourself in a browser instead of as an API key.
 
 Steps:
@@ -587,6 +589,8 @@ reason, or `off` for a revoked key.
 Purpose: add balance to the organization's wallet.
 
 Checkout and code redemption require a personal session in customer context.
+
+Order details update after verified fulfillment and remove the pending checkout. A fulfilled plan order activates the purchased period without adding wallet credit; its exact fee remains visible separately from the fiat payment. Wallet top-up orders show their credited amount.
 
 Steps:
 
