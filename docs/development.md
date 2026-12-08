@@ -918,6 +918,8 @@ and operation recovery require their own drill; a successful dump/restore count
 check does not exercise those workers.
 
 The [development artifact recovery rehearsal](artifact-recovery-rehearsal.md)
+uses separate management/Agentgateway processes and current Cala evidence; it
+refuses legacy financial conversion. The helper
 accepts frozen old/current/compatible binaries and verifier tarball identities,
 then exercises two customers, real SIGTERM drain, upgrade, separate restore,
 retained keys, offline old/new proofs and new calls. It is a development tier,
