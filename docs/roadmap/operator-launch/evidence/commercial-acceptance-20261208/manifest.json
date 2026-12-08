@@ -28,9 +28,9 @@
     "screenshots/reconciliation-mobile-zh.png": "f6bdfaf5ca2df96f3bdfe44217d9a31953850056520839e92ab64c50947e760d",
     "screenshots/refund-completed-mobile-en.png": "7c89c78267f4766bdcb29df71d55811b71f4f08105fd141c1e1cb7031e6e16a4",
     "screenshots/renewal-fulfilled-mobile-zh.png": "6d9218c50fce7840a457f13013d34f7738a472b3364a16a06f3afc1b4f5ac1e9",
-    "screenshots/revoked-after-mobile-en.png": "e225aec4af4307c7c87fb04da55d7003148c08d517a2ff4f262737348f1081d7",
-    "screenshots/revoked-after-mobile-zh.png": "4aa31ff491d25c84c13aaf8d6f6e182c0d8c787816b20696248351d8a2ab10ee",
-    "screenshots/revoked-before-mobile-en.png": "94c320becdfe56f8cc956ef9cc1ec2598e0fb2c18e944fd65142a7975e71d890",
+    "screenshots/revoked-after-desktop-en.png": "e225aec4af4307c7c87fb04da55d7003148c08d517a2ff4f262737348f1081d7",
+    "screenshots/revoked-after-desktop-zh.png": "4aa31ff491d25c84c13aaf8d6f6e182c0d8c787816b20696248351d8a2ab10ee",
+    "screenshots/revoked-before-desktop-en.png": "94c320becdfe56f8cc956ef9cc1ec2598e0fb2c18e944fd65142a7975e71d890",
     "screenshots/support-mobile-en.png": "b721515bf2a610d581d357e8f758e1403007c1d19e234a711a1e5aa374ef61fb"
   },
   "frontendSources": {
