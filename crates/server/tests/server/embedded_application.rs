@@ -22,6 +22,7 @@ impl Drop for ReceiverProcess {
 
 struct Client {
     base: String,
+    inference_base: String,
     application: Uuid,
     credential: String,
     directory: PathBuf,
@@ -29,6 +30,7 @@ struct Client {
 impl Client {
     async fn run(&self, request: Value, lost: bool) -> (bool, Value) {
         let base = self.base.clone();
+        let inference_base = self.inference_base.clone();
         let application = self.application.to_string();
         let credential = self.credential.clone();
         let database = self.directory.join("app.sqlite");
@@ -44,14 +46,14 @@ class Lost(Transport):
   answer=super().request(*args,**kwargs)
   if args[0]=='POST' and args[1]=='/v1/chat/completions': raise OSError('simulated lost committed response')
   return answer
-app=Application(sys.argv[2],sys.argv[3],sys.argv[4],os.environ['OXSUM_APPLICATION_CREDENTIAL'],Lost(sys.argv[3]) if sys.argv[5]=='lost' else None)
+app=Application(sys.argv[2],sys.argv[3],sys.argv[4],os.environ['OXSUM_APPLICATION_CREDENTIAL'],inference_base=sys.argv[6],inference_transport=Lost(sys.argv[6]) if sys.argv[5]=='lost' else None)
 try:
  try: print(canonical(app.execute(json.load(sys.stdin))))
  except Exception as error:
   print(canonical({'error':str(error)}));sys.exit(1)
 finally:app.close()
 "#;
-            let mut child = Command::new("python3").arg("-c").arg(code).arg(source).arg(database).arg(base).arg(application).arg(if lost {"lost"} else {"normal"})
+            let mut child = Command::new("python3").arg("-c").arg(code).arg(source).arg(database).arg(base).arg(application).arg(if lost {"lost"} else {"normal"}).arg(inference_base)
                 .env("OXSUM_APPLICATION_CREDENTIAL",credential).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
             child.stdin.take().unwrap().write_all(request.to_string().as_bytes()).unwrap();
             let output=child.wait_with_output().unwrap();
@@ -165,21 +167,34 @@ async fn external_application_persists_scope_checkout_receipt_and_lost_response_
         .unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    let router = crate::support::app(
-        db.clone(),
-        Config::new(Signup::Invite, None)
-            .with_secret(secret.clone())
-            .with_head_signing_seed([97; 32])
-            .with_public_url(&base),
-    );
+    let config = Config::new(Signup::Invite, None)
+        .with_secret(secret.clone())
+        .with_head_signing_seed([97; 32])
+        .with_public_url(&base);
+    let runtime = oxsum_server::FinancialRuntime::new(db.clone(), config.clone());
+    let gateway = crate::support::dataplane::start(db.clone(), config, runtime.clone()).await;
+    let router = oxsum_server::app_with_runtime(runtime);
     let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let directory = std::env::temp_dir().join(format!("oxsum-embedded-{}", Uuid::new_v4()));
     let client = Client {
         base,
+        inference_base: gateway.base().to_owned(),
         application: app_id,
         credential: credential.clone(),
         directory: directory.clone(),
     };
+    // Management must not hide the topology regression by forwarding inference.
+    assert_eq!(
+        reqwest::Client::new()
+            .post(format!("{}/v1/chat/completions", client.base))
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        axum::http::StatusCode::NOT_FOUND
+    );
+    assert_ne!(client.base, client.inference_base);
     let signup =
         json!({"action":"signup","customer":"alice","operation":"alice-signup","name":"Alice"});
     let mapped = client.ok(signup.clone()).await;
@@ -272,6 +287,7 @@ async fn external_application_persists_scope_checkout_receipt_and_lost_response_
     assert_eq!(count, 1);
     let narrow = Client {
         base: client.base.clone(),
+        inference_base: client.inference_base.clone(),
         application: app_id,
         credential: grant(&db, &owner, app_id, vec![IntegrationScope::CustomersRead]).await,
         directory: directory.clone(),
@@ -301,6 +317,7 @@ async fn external_application_persists_scope_checkout_receipt_and_lost_response_
         .application_id;
     let wrong_namespace = Client {
         base: client.base.clone(),
+        inference_base: client.inference_base.clone(),
         application: app_id,
         credential: grant(&db, &owner, foreign, vec![IntegrationScope::BillingRead]).await,
         directory: directory.clone(),
