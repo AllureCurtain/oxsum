@@ -44,16 +44,73 @@ class RecoveryTest(unittest.TestCase):
 
     def test_runtime_identity_mismatch_is_fatal_and_not_a_wait_loop(self):
         class Process:
-            def poll(self):return None
+            returncode = None
+            def poll(self):return self.returncode
+            def terminate(self):self.returncode = 0
+            def wait(self, timeout):return self.returncode
         artifact={"path":"/fixture/oxsum","sourceSha":"a"*40,"schemaVersion":"0111_fixture","version":"0.1.0"}
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             runtime=recovery.Runtime(artifact,{},root,root/"log")
-            with mock.patch.object(recovery.subprocess,"Popen",return_value=Process()), \
+            with mock.patch.object(recovery.local_gateway,"configure",return_value={}), \
+                 mock.patch.object(recovery.subprocess,"Popen",return_value=Process()), \
                  mock.patch.object(recovery,"api",return_value={"version":"0.1.0","gitSha":"b"*40,"schemaVersion":"0111_fixture"}), \
                  mock.patch.object(recovery,"request",return_value=(b"ready (0111_fixture)",{})):
                 with self.assertRaisesRegex(ValueError,"identity"):
                     runtime.start()
+
+    def test_current_evidence_binds_customer_origin_and_rejects_legacy(self):
+        fixture = Path(__file__).resolve().parent.parent/"examples/verify-consumer/fixtures/cala"
+        bundle = json.loads((fixture/"settlement-bundle.json").read_text())
+        manifest = json.loads((fixture/"manifest.json").read_text())
+        self.assertEqual(recovery.accounting_origin(bundle, manifest["organizationId"], manifest["origin"]), manifest["origin"])
+        for changed in ({"entry": {}}, {"entry": {"protocol": "unknown"}}):
+            with self.assertRaisesRegex(ValueError, "Cala evidence"):
+                recovery.accounting_origin(changed, manifest["organizationId"], manifest["origin"])
+        with self.assertRaisesRegex(ValueError, "customer"):
+            recovery.accounting_origin(bundle, "00000000-0000-0000-0000-000000000000", manifest["origin"])
+        with self.assertRaisesRegex(ValueError, "origin"):
+            recovery.accounting_origin(bundle, manifest["organizationId"], manifest["origin"]+"/other")
+
+    def test_failed_gateway_start_still_reaps_server(self):
+        process = mock.Mock()
+        process.poll.side_effect = [None, None]
+        process.wait.return_value = 0
+        identity = {"version": "0.1.0", "gitSha": "a"*40, "schemaVersion": "0157_evm_crypto_rail"}
+        artifact = {"path": "/fixture/oxsum", "sourceSha": "a"*40, "schemaVersion": identity["schemaVersion"], "version": "0.1.0"}
+        gateway = mock.MagicMock()
+        gateway.__enter__.side_effect = ValueError("gateway failed")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = recovery.Runtime(artifact, {}, root, root/"log")
+            with mock.patch.object(recovery.local_gateway, "configure", return_value={}), \
+                 mock.patch.object(recovery.local_gateway, "serving", return_value=gateway), \
+                 mock.patch.object(recovery.subprocess, "Popen", return_value=process), \
+                 mock.patch.object(recovery, "api", return_value=identity), \
+                 mock.patch.object(recovery, "request", return_value=(b"ready (0157_evm_crypto_rail)", {})):
+                with self.assertRaisesRegex(ValueError, "gateway failed"):
+                    runtime.start()
+            process.terminate.assert_called_once()
+            process.wait.assert_called_once_with(timeout=12)
+            self.assertIsNone(runtime.gateway_context)
+
+    def test_gateway_stops_before_processor_and_cleanup_survives_gateway_error(self):
+        events = []
+        process = mock.Mock()
+        process.poll.return_value = None
+        process.terminate.side_effect = lambda: events.append("processor")
+        gateway = mock.MagicMock()
+        def stop(*_):
+            events.append("gateway")
+            raise ValueError("gateway shutdown failed")
+        gateway.__exit__.side_effect = stop
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = recovery.Runtime({}, {}, Path(directory), Path(directory)/"log")
+            runtime.process, runtime.gateway_context = process, gateway
+            with self.assertRaisesRegex(ValueError, "gateway shutdown"):
+                runtime.stop()
+        self.assertEqual(events, ["gateway", "processor"])
+        process.wait.assert_called_once_with(timeout=12)
 
     def test_nonconserving_settlement_cannot_be_reported_as_a_pass(self):
         customer={"customerSession":"fixture"}

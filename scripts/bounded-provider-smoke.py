@@ -104,11 +104,11 @@ def fixture_journal(path):
         'fixture_only': True})
 
 
-def retain_turn(base, state, scenario, evidence, cumulative):
+def retain_turn(base, gateway_base, state, scenario, evidence, cumulative):
     session = state['customerSession']
     held = recovery.api(base, '/api/v1/log/head', session=session)
     key = recovery.api(base, '/api/v1/log/key', session=session)
-    raw, headers = recovery.request(base, '/v1/chat/completions', token=state['registration']['apiKey']['secret'],
+    raw, headers = recovery.request(gateway_base, '/v1/chat/completions', token=state['registration']['apiKey']['secret'],
         body=payload(scenario.startswith('sse')), headers={'idempotency-key': 'provider-smoke-'+secrets.token_hex(16)})
     request_id = next((v for k,v in headers.items() if k.lower() == 'x-oxsum-request-id'), None)
     require(bool(request_id), 'Missing gateway request identity')
@@ -138,15 +138,16 @@ def retain_turn(base, state, scenario, evidence, cumulative):
     entry = next((row for row in entries if row['id'] == record['entryId']), None)
     require(entry is not None, 'Missing retained entry hash')
     bundle = recovery.api(base, '/api/v1/entries/'+record['entryId']+'/proof', session=session)
-    require(bundle.get('sale') and bundle.get('price'), 'Supply/sale bindings missing')
+    require(bundle.get('sale'), 'Customer sale binding missing')
     head = recovery.api(base, '/api/v1/log/head', session=session)
-    origin = 'oxsum/ledgers/'+state['registration']['organization']['tenantId']
+    origin = recovery.accounting_origin(bundle, state['registration']['organization']['id'], held['origin'])
     require(head['origin'] == held['origin'] == origin, 'Ledger origin changed')
     artifacts = {'held-head.json': {'size': held['size'], 'root': held['root']}, 'operator-key.json': key,
         'settlement-bundle.json': bundle, 'billing-record.json': record, 'signed-head.json': head,
         'consistency.json': recovery.api(base, '/api/v1/log/consistency?from='+str(held['size']), session=session),
         'checkpoint.json': {'data': recovery.api(base, '/api/v1/log/checkpoint', session=session)},
         'manifest.json': {'entryId': record['entryId'], 'contentHash': entry['contentHash'], 'origin': origin,
+            'organizationId': state['registration']['organization']['id'],
             'headSize': head['size'], 'headRoot': head['root'], 'requestId': request_id, 'chargedMinor': expected,
             'sale': state['sale'], 'keyTrust': 'Generated isolated operator identity retained before inference'},
         'usage.json': usage}
@@ -173,9 +174,8 @@ def main():
     require(parsed_database.scheme in ('postgres', 'postgresql') and parsed_database.hostname in ('127.0.0.1', 'localhost')
             and not parsed_database.query and not parsed_database.fragment, 'Only explicit local database provisioning is supported')
     # Fixture mode may never initialize the real shared budget, even if absent.
-    canonical = REPO
-    while canonical.name != 'oxsum' and canonical.parent != canonical:
-        canonical = canonical.parent
+    canonical = Path(subprocess.check_output(
+        ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=REPO, text=True).strip()).parent
     real_budget = canonical/'local-notes/operator-launch/provider-budget.json'
     require(not args.fixture or args.budget.resolve() != real_budget.resolve(), 'Fixture cannot reset the real allowance')
     require(args.fixture or args.budget.resolve() == real_budget.resolve(), 'Live calls require the original shared run-wide allowance')
@@ -208,7 +208,8 @@ def main():
     run_id = secrets.token_hex(16)
     report = {'runtime': {k:v for k,v in artifact.items() if k != 'path'}, 'sdkSha256': args.sdk_sha256,
         'model': MODEL, 'runId': run_id, 'fixture': args.fixture, 'scenarios': {},
-        'scope': 'Controlled loopback guard forwards fixed requests over public-pinned TLS; not direct production transport certification'}
+        'scope': ('Local fixture transport only; no external provider credential or request' if args.fixture else
+                  'Controlled loopback guard forwards fixed requests over public-pinned TLS; not direct production transport certification')}
     relay = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Guard)
     relay.budget, relay.run_id, relay.provider_key = budget, run_id, provider_key
     relay.local_token, relay.transport, relay.active_scenario = secrets.token_urlsafe(32), transport, None
@@ -226,18 +227,21 @@ def main():
                     'OXSUM_SESSION_COOKIE_SECURE': 'false', 'RUST_LOG': 'warn'}
                 runtime = recovery.Runtime(artifact, env, directory, directory/'server.log')
                 try:
+                    report['migrationDurationMs'] = runtime.migrate()
                     report['observedRuntime'] = runtime.start()
+                    report['gatewayPin'] = recovery.local_gateway.agentgateway.PIN
                     state_path = directory/'customer.json'
                     recovery.run(['node', str(REPO/'scripts/provider-smoke-provision.mjs')], env={**env,
                         'OXSUM_DEMO_BASE': runtime.base, 'OXSUM_DEMO_UPSTREAM': f'http://127.0.0.1:{relay.server_port}/v1',
                         'OXSUM_DEMO_STATE': str(state_path), 'OXSUM_SMOKE_RELAY_TOKEN': relay.local_token},
                         cwd=directory, log=directory/'provision.log')
                     state = json.loads(state_path.read_text())
+                    runtime.wait_for_model(MODEL)
                     cumulative = 0
                     for scenario in scenarios:
                         budget.claim(scenario, run_id)
                         relay.active_scenario = scenario
-                        charged = retain_turn(runtime.base, state, scenario, output/scenario, cumulative)
+                        charged = retain_turn(runtime.base, runtime.gateway_base, state, scenario, output/scenario, cumulative)
                         relay.active_scenario = None
                         cumulative += charged
                         budget.complete(scenario, run_id)
