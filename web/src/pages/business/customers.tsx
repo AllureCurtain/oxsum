@@ -277,6 +277,7 @@ function CustomerDetail({ customer, onBack }: { customer: BusinessCustomer; onBa
       {/* statements */}
       <Card title={t("biz.customers.statements")}>
         <TableShell
+          className="[&_th]:whitespace-nowrap [&_td]:whitespace-nowrap"
           head={[t("biz.statements.colId"), t("common.status"), { label: t("common.total"), align: "right" }, { label: t("biz.statements.colOwed"), align: "right" }, t("biz.statements.colDue")]}
           loading={statements.isLoading ? 3 : 0}
         >
@@ -299,6 +300,7 @@ function CustomerDetail({ customer, onBack }: { customer: BusinessCustomer; onBa
       {/* orders */}
       <Card title={t("biz.customers.orders")}>
         <TableShell
+          className="[&_th]:whitespace-nowrap [&_td]:whitespace-nowrap"
           head={[t("biz.payments.colId"), t("biz.payments.colPurpose"), t("common.status"), { label: t("common.amount"), align: "right" }, t("biz.payments.colWhen")]}
           loading={orders.isLoading ? 3 : 0}
         >

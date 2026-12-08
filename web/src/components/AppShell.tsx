@@ -330,9 +330,25 @@ export function AppShell() {
     if (publicPricing.isLoading) return <p className="p-8 text-muted">{t("common.loading")}</p>;
     return null;
   }
+  if (context.isError && !isUnauth) return <SessionReadError retry={() => void context.refetch()} busy={context.isFetching} />;
   if (!context.data) return <p className="p-8 text-muted">{t("common.loading")}</p>;
   if (surface === "revoked") return <RevokedShell email={context.data.user.email} />;
   return surface === "business" ? <BusinessShell /> : <CustomerShell />;
+}
+
+/** A denied or unavailable authority read must leave a usable way out. */
+function SessionReadError({ retry, busy }: { retry: () => void; busy: boolean }) {
+  const { t } = useTranslation();
+  const logout = useLogout();
+  const navigate = useNavigate();
+  return <div className="mx-auto mt-24 flex max-w-sm flex-col gap-4 px-4">
+    <LanguageSwitcher />
+    <Banner tone="error">{t("auth.sessionReadError")}</Banner>
+    <Button isLoading={busy} onClick={retry}>{t("common.retry")}</Button>
+    <Button tone="ghost" isLoading={logout.isPending} onClick={() => logout.mutate(undefined, {
+      onSettled: () => navigate("/login", { replace: true }),
+    })}>{t("nav.logout")}</Button>
+  </div>;
 }
 
 /**

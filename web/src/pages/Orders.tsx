@@ -49,13 +49,13 @@ function fiat(minor: number, currency: string): string {
   return `${sign}${whole}.${frac} ${currency}`;
 }
 
-function orderStatusLabel(status: string): string {
-  // `provider_pending`/`needs_attention` read awkward raw; the badge keeps the
-  // wire vocabulary while the text softens the snake_case.
-  return status.replace(/_/g, " ");
-}
-
 function OrderStatusBadge({ status }: { status: string }) {
+  const { t } = useTranslation();
+  const labels: Record<string, string> = {
+    created: "statusCreated", provider_pending: "statusProviderPending", paid: "statusPaid",
+    fulfilled: "statusFulfilled", failed: "statusFailed", expired: "statusExpired",
+    needs_attention: "statusNeedsAttention",
+  };
   const cls =
     status === "fulfilled"
       ? "text-success"
@@ -67,7 +67,7 @@ function OrderStatusBadge({ status }: { status: string }) {
   return (
     <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${cls}`}>
       <span className="inline-block h-1.5 w-1.5 rounded-full bg-current" />
-      {orderStatusLabel(status)}
+      {labels[status] ? t(`orders.${labels[status]}`) : status}
     </span>
   );
 }
@@ -467,6 +467,9 @@ function FulfillmentBlock({ order }: { order: PaymentOrder }) {
   const fulfillment = useOrderFulfillment(order.orderId, {
     refetchInterval: live ? 2_000 : false,
   });
+  useEffect(() => {
+    if (order.status === "fulfilled") void fulfillment.refetch();
+  }, [order.status, fulfillment.refetch]);
   const record = fulfillment.data?.fulfillment;
   if (order.status === "fulfilled" && record) {
     const payload = record.purposePayload as FulfillmentPayload;
@@ -474,6 +477,9 @@ function FulfillmentBlock({ order }: { order: PaymentOrder }) {
       return <Banner tone={payload.requiresReview ? "warn" : "success"}>{payload.requiresReview
         ? t("statementPayment.payable", { amount: credits(payload.payableMinor ?? 0) })
         : t("statementPayment.paid", { amount: credits(payload.repaidMinor ?? 0) })}</Banner>;
+    }
+    if (order.purpose === "planPeriod") {
+      return <Banner tone="success">{t("orders.planFulfilled")}</Banner>;
     }
     const credited =
       typeof payload.creditedMinor === "number" ? payload.creditedMinor : order.amountMinor;
@@ -500,22 +506,24 @@ function FulfillmentBlock({ order }: { order: PaymentOrder }) {
 // the server computes; a `requested` refund's state shows as it resolves.
 // ---------------------------------------------------------------------------
 
-function refundStateBadge(state: string) {
+function RefundStateBadge({ state }: { state: string }) {
+  const { t } = useTranslation();
+  const label = t(`businessStates.${state}`, { defaultValue: state });
   switch (state) {
     case "succeeded":
-      return <Badge tone="success">succeeded</Badge>;
+      return <Badge tone="success">{label}</Badge>;
     case "requested":
-      return <Badge tone="secondary">requested</Badge>;
+      return <Badge tone="secondary">{label}</Badge>;
     case "declined":
-      return <Badge tone="danger">declined</Badge>;
+      return <Badge tone="danger">{label}</Badge>;
     case "failed":
-      return <Badge tone="danger">failed</Badge>;
+      return <Badge tone="danger">{label}</Badge>;
     case "provider_pending":
-      return <Badge tone="secondary">provider pending</Badge>;
+      return <Badge tone="secondary">{label}</Badge>;
     case "released":
-      return <Badge tone="secondary">released</Badge>;
+      return <Badge tone="secondary">{label}</Badge>;
     default:
-      return <Badge tone="secondary">{state}</Badge>;
+      return <Badge tone="secondary">{label}</Badge>;
   }
 }
 
@@ -580,7 +588,7 @@ function RefundCard({ order }: { order: PaymentOrder }) {
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2"
               >
                 <div className="flex items-center gap-3">
-                  {refundStateBadge(r.state)}
+                  <RefundStateBadge state={r.state} />
                   <span className="tabular-nums text-sm">
                     <Cr minor={r.amountMinor} currency={display} />
                   </span>
@@ -659,12 +667,13 @@ export function OrderDetail() {
   const s = session.data;
   const evidence = o.evidence as OrderEvidence;
   const canMountCheckout =
+    o.status === "provider_pending" &&
     s?.status === "provider_pending" &&
     Boolean(s.clientSecret) &&
     Boolean(s.sdkUrl) &&
     Boolean(s.publishableKey);
   const hostedCheckout =
-    s?.status === "provider_pending" && Boolean(s.checkoutUrl) && !s.clientSecret;
+    o.status === "provider_pending" && s?.status === "provider_pending" && Boolean(s.checkoutUrl) && !s.clientSecret;
 
   return (
     <div className="flex flex-col gap-6">
@@ -749,7 +758,7 @@ export function OrderDetail() {
           </a>
         </Card>
       ) : null}
-      {session.isError ? <Banner tone="error">{t("orders.sessionError")}</Banner> : null}
+      {session.isError && live ? <Banner tone="error">{t("orders.sessionError")}</Banner> : null}
       {o.status === "paid" || o.status === "fulfilled" ? <RefundCard order={o} /> : null}
       <div>
         <Link to="/orders" className="text-sm text-muted hover:text-ink">
