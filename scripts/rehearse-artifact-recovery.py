@@ -25,6 +25,7 @@ import urllib.request
 import uuid
 
 import backup_restore as backup
+import local_gateway
 
 REPO = Path(__file__).resolve().parent.parent
 PG_IMAGE = "postgres@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b"
@@ -153,7 +154,7 @@ def settlement(base, customer, request_id, expected_calls):
     return record, balance
 
 
-def capture(base, customer, record, held, directory):
+def capture(base, customer, record, held, trusted_key, directory):
     directory.mkdir(mode=0o700)
     session = customer["customerSession"]
     entries = api(base, "/api/v1/entries?limit=100", session=session)["rows"]
@@ -161,14 +162,17 @@ def capture(base, customer, record, held, directory):
     bundle = api(base, "/api/v1/entries/"+record["entryId"]+"/proof", session=session)
     head = api(base, "/api/v1/log/head", session=session)
     key = api(base, "/api/v1/log/key")
-    require(bundle.get("price") and bundle.get("sale"), "signed supplier/customer terms missing")
+    require(key == trusted_key, "operator key differs from pre-call retained trust")
+    origin = accounting_origin(bundle, customer["registration"]["organization"]["id"], held["origin"])
+    require(bundle.get("sale"), "signed customer terms missing")
+    require(head["origin"] == origin, "captured origin differs from retained trust")
     require(bundle["head"] == {"size": head["size"], "root": head["root"]}, "proof head does not match captured head")
     values = {"settlement-bundle.json": bundle, "signed-head.json": head, "operator-key.json": key,
               "held-head.json": {"size": held["size"], "root": held["root"]},
               "consistency.json": api(base, "/api/v1/log/consistency?from="+str(held["size"]), session=session),
               "checkpoint.json": {"data": api(base, "/api/v1/log/checkpoint", session=session)},
               "manifest.json": {"entryId": record["entryId"], "contentHash": entry["contentHash"],
-                  "origin": "oxsum/ledgers/"+customer["registration"]["organization"]["tenantId"],
+                  "origin": origin, "organizationId": customer["registration"]["organization"]["id"],
                   "headSize": head["size"], "headRoot": head["root"], "requestId": record["requestId"],
                   "chargedMinor": CHARGE, "keyTrust": "Retained private fixture key; not independent operator identity attestation"}}
     for name, value in values.items():
@@ -176,11 +180,27 @@ def capture(base, customer, record, held, directory):
     return key
 
 
+def accounting_origin(bundle, customer_id, retained_origin):
+    """Bind current shared evidence to trust retained before the paid request."""
+    entry = bundle.get("entry", {})
+    require(entry.get("protocol") == "oxsum/accounting-evidence/v1",
+            "rehearsal requires current Cala evidence; legacy financial conversion is unsupported")
+    record = entry["record"]
+    require(uuid.UUID(record["customerId"]) == uuid.UUID(customer_id), "accounting customer differs")
+    origin = "/".join(("oxsum/accounting", record["deploymentId"], record["businessId"],
+                       record["customerId"], str(record["generation"])))
+    require(origin == retained_origin, "accounting origin differs from retained trust")
+    return origin
+
+
 class Runtime:
     def __init__(self, artifact, environment, directory, log):
         self.artifact, self.environment, self.directory, self.log = artifact, environment, directory, log
         self.base = "http://127.0.0.1:"+str(free_port())
         self.process = None
+        self.gateway_context = None
+        self.gateway_base = None
+        self.gateway_environment = None
 
     def migrate(self):
         started = time.monotonic()
@@ -188,33 +208,50 @@ class Runtime:
         return int((time.monotonic()-started)*1000)
 
     def start(self):
-        output = self.log.open("ab")
-        self.process = subprocess.Popen([str(self.artifact["path"])], cwd=self.directory,
-            env={**self.environment, "OXSUM_ADDR": self.base.removeprefix("http://")}, stdout=output, stderr=output)
-        output.close()
-        for _ in range(200):
-            require(self.process.poll() is None, "selected artifact exited before readiness")
-            try:
-                identity = api(self.base, "/api/v1/version")
-                ready = request(self.base, "/readyz")[0].decode().strip()
-                require(identity == {"version": self.artifact["version"], "gitSha": self.artifact["sourceSha"], "schemaVersion": self.artifact["schemaVersion"]}, "runtime identity differs from explicit artifact")
-                require(ready == "ready ("+identity["schemaVersion"]+")", "runtime schema not ready")
-                return identity
-            except (OSError, urllib.error.URLError):
-                time.sleep(.1)
-        raise ValueError("runtime did not become ready")
+        try:
+            work = Path(tempfile.mkdtemp(prefix="gateway-runtime-", dir=self.directory))
+            self.gateway_environment = {**self.environment, **local_gateway.configure(work, REPO)}
+            with self.log.open("ab") as output:
+                self.process = subprocess.Popen([str(self.artifact["path"])], cwd=self.directory,
+                    env={**self.gateway_environment, "OXSUM_ADDR": self.base.removeprefix("http://")}, stdout=output, stderr=output)
+            for _ in range(200):
+                require(self.process.poll() is None, "selected artifact exited before readiness")
+                try:
+                    identity = api(self.base, "/api/v1/version")
+                    ready = request(self.base, "/readyz")[0].decode().strip()
+                    require(identity == {"version": self.artifact["version"], "gitSha": self.artifact["sourceSha"], "schemaVersion": self.artifact["schemaVersion"]}, "runtime identity differs from explicit artifact")
+                    require(ready == "ready ("+identity["schemaVersion"]+")", "runtime schema not ready")
+                    self.gateway_context = local_gateway.serving(self.gateway_environment, self.directory, work/"proxy.log")
+                    self.gateway_base = self.gateway_context.__enter__()
+                    return identity
+                except (OSError, urllib.error.URLError):
+                    time.sleep(.1)
+            raise ValueError("runtime did not become ready")
+        except BaseException:
+            self.stop()
+            raise
+
+    def wait_for_model(self, model):
+        require(self.gateway_environment is not None, "runtime has not started")
+        local_gateway.wait_for_model(self.gateway_environment, model)
 
     def stop(self, strict=False):
-        if self.process and self.process.poll() is None:
-            self.process.terminate()
-            try:
-                self.process.wait(timeout=12)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(timeout=5)
-                require(not strict, "runtime exceeded graceful shutdown deadline")
-        if strict and self.process:
-            require(self.process.returncode == 0, "runtime shutdown was unsuccessful")
+        # Stop ingress while its processor still exists, then drain the server.
+        try:
+            if self.gateway_context is not None:
+                context, self.gateway_context = self.gateway_context, None
+                context.__exit__(None, None, None)
+        finally:
+            if self.process and self.process.poll() is None:
+                self.process.terminate()
+                try:
+                    self.process.wait(timeout=12)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+                    self.process.wait(timeout=5)
+                    require(not strict, "runtime exceeded graceful shutdown deadline")
+            if strict and self.process:
+                require(self.process.returncode == 0, "runtime shutdown was unsuccessful")
 
 
 def freeze_artifact(path, sha, expected_hash, schema, version, destination):
@@ -247,8 +284,10 @@ def main():
     args = parser().parse_args()
     os.umask(0o077)
     require(args.confirm_compatible_rollback and args.rollback_schema == args.current_schema, "rollback requires explicit behavior compatibility and identical schema")
-    require(args.old_schema < args.current_schema, "upgrade must advance the schema in this rehearsal")
-    require(len({args.old_sha,args.current_sha,args.rollback_sha}) == 3, "rehearsal requires distinct actual artifacts")
+    require(args.old_schema <= args.current_schema, "upgrade cannot regress the schema")
+    require(args.old_schema >= "0152_gateway_config_sync", "only current Cala/Agentgateway artifacts are supported; legacy conversion is unsupported")
+    require(args.old_sha != args.current_sha, "upgrade requires distinct source artifacts")
+    require(args.rollback_sha != args.current_sha, "rollback must select a different source artifact")
     args.output.mkdir(mode=0o700, exist_ok=False)
     output = args.output.resolve()
     artifacts = output/"artifacts"
@@ -274,7 +313,7 @@ def main():
     threading.Thread(target=mock.serve_forever,daemon=True).start()
     report = {"formatVersion":1,"evidenceTier":"development-artifact-rehearsal","candidateAcceptance":False,
               "startedAt":datetime.now(timezone.utc).isoformat(), "artifacts":{role:{k:v for k,v in artifact.items() if k!="path"} for role,artifact in frozen.items()},
-              "sdkSha256":args.sdk_sha256,"postgresImage":PG_IMAGE,"stages":{}}
+              "sdkSha256":args.sdk_sha256,"postgresImage":PG_IMAGE,"gatewayPin":local_gateway.agentgateway.PIN,"stages":{}}
     try:
         with tempfile.TemporaryDirectory(prefix="oxsum-recovery-private-") as private:
             private = Path(private)
@@ -307,16 +346,18 @@ def main():
             run(["node",str(REPO/"scripts/recovery-provision.mjs")],env={**runtime_env,"OXSUM_DEMO_BASE":old.base,"OXSUM_DEMO_UPSTREAM":"http://127.0.0.1:"+str(mock.server_port)+"/v1","OXSUM_DEMO_STATE":str(state_path)},cwd=private,log=private/"provision.log")
             customers=json.loads(state_path.read_text())
             first=customers[0]
+            old.wait_for_model(MODEL)
             held=api(old.base,"/api/v1/log/head",session=first["customerSession"])
-            request_id=gateway(old.base,first,"before-upgrade")
+            original_key=api(old.base,"/api/v1/log/key")
+            request_id=gateway(old.gateway_base,first,"before-upgrade")
             record,balance=settlement(old.base,first,request_id,1)
-            original_key=capture(old.base,first,record,held,output/"old-proof")
-            second_id=gateway(old.base,customers[1],"second-customer")
+            capture(old.base,first,record,held,original_key,output/"old-proof")
+            second_id=gateway(old.gateway_base,customers[1],"second-customer")
             settlement(old.base,customers[1],second_id,1)
             report["stages"][stage]={"status":"passed","customerCount":2,"chargedMinor":CHARGE,"availableMinor":balance["availableMinor"]}
             stage="graceful-drain"
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                future=executor.submit(gateway,old.base,first,"drain")
+                future=executor.submit(gateway,old.gateway_base,first,"drain")
                 require(mock.started.wait(5),"controlled stream never reached upstream")
                 require(api(old.base,"/api/v1/balance",session=first["customerSession"])["reservedMinor"]>0,"controlled request did not reserve funds")
                 started=time.monotonic();old.process.terminate();time.sleep(.25)
@@ -326,13 +367,14 @@ def main():
                 old.process.wait(timeout=10)
                 require(old.process.returncode==0,"old artifact did not drain cleanly")
                 report["stages"][stage]={"status":"passed","durationMs":int((time.monotonic()-started)*1000)}
+            old.stop(strict=True)
             stage="upgrade"
             current=runtime("current",runtime_env)
-            duration=current.migrate();current.start()
+            duration=current.migrate();current.start();current.wait_for_model(MODEL)
             settlement(current.base,first,drain_id,2)
             require(api(current.base,"/api/v1/log/key")==original_key,"signing identity changed during upgrade")
             require(api(current.base,"/api/v1/balance",session=customers[1]["customerSession"])["availableMinor"]==FUNDING-CHARGE,"other customer balance changed")
-            upgraded_id=gateway(current.base,first,"after-upgrade")
+            upgraded_id=gateway(current.gateway_base,first,"after-upgrade")
             settlement(current.base,first,upgraded_id,3)
             report["stages"][stage]={"status":"passed","migrationDurationMs":duration,"oldCredentialReused":True,"retainedSigningKey":True}
             stage="backup-restore"
@@ -340,23 +382,24 @@ def main():
             source=backup.Connection(container=postgres[0]["name"],database="fixture",environ=env)
             target=backup.Connection(container=postgres[1]["name"],database="fixture",environ=env)
             manifest=backup.backup(source,output/"backup")
+            require(json.loads(manifest.read_text()).get("accounting", {}).get("layout") == "cala/0.37.0/shared-v1", "legacy backup conversion is unsupported")
             receipt=backup.restore(target,manifest,"restored")
             restore_env={**runtime_env,"DATABASE_URL":postgres[1]["url"].rsplit("/",1)[0]+"/restored"}
             restored=runtime("current",restore_env)
-            restored.migrate();restored.start()
+            restored.migrate();restored.start();restored.wait_for_model(MODEL)
             require(api(restored.base,"/api/v1/log/key")==original_key,"restored signing identity differs")
-            capture(restored.base,first,record,held,output/"restored-old-proof")
-            restored_id=gateway(restored.base,first,"after-restore")
+            capture(restored.base,first,record,held,original_key,output/"restored-old-proof")
+            restored_id=gateway(restored.gateway_base,first,"after-restore")
             restored_record,restored_balance=settlement(restored.base,first,restored_id,4)
-            capture(restored.base,first,restored_record,held,output/"restored-proof")
+            capture(restored.base,first,restored_record,held,original_key,output/"restored-proof")
             require(api(restored.base,"/api/v1/balance",session=customers[1]["customerSession"])["availableMinor"]==FUNDING-CHARGE,"restored second customer changed")
             report["stages"][stage]={"status":"passed","manifest":str(manifest.relative_to(output)),"receipt":str(receipt.relative_to(output)),"availableMinor":restored_balance["availableMinor"]}
             stage="compatible-rollback"
             restored.stop(strict=True)
             rollback=runtime("rollback",restore_env)
-            rollback.migrate();rollback.start()
+            rollback.migrate();rollback.start();rollback.wait_for_model(MODEL)
             require(api(rollback.base,"/api/v1/log/key")==original_key,"rollback signing identity differs")
-            rollback_id=gateway(rollback.base,first,"after-compatible-rollback")
+            rollback_id=gateway(rollback.gateway_base,first,"after-compatible-rollback")
             settlement(rollback.base,first,rollback_id,5)
             rollback.stop(strict=True)
             require(mock.attempts==6,"unexpected duplicate provider calls")
