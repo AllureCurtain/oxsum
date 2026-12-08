@@ -21,7 +21,11 @@ Install `psycopg[binary]` in a task-owned Python environment and have Node/npm
 available. Supply actual existing native binary and verifier tarball identities;
 the runner freezes and rechecks the bytes before use. It does not build them.
 Only a local PostgreSQL provisioning URL with CREATEDB authority is accepted;
-its ordinary database is never selected as the server database.
+its ordinary database is never selected as the server database. The scratch
+database is explicitly migrated before serving. A repository-pinned Agentgateway
+runs on a separate inference origin with private processor/config listeners; model
+readiness reads the internal catalog without inference. Management and proof reads
+remain on oxsum. Both subprocesses are cleaned up on success and startup failure.
 
 ```sh
 python3 scripts/test-provider-smoke.py
@@ -35,10 +39,16 @@ python3 scripts/bounded-provider-smoke.py \
 ```
 
 Fixture mode creates a fresh separate test journal and never reads a provider
-credential or sends an inference. It refuses the real run-wide journal path.
+credential or sends an external inference. Local whole/SSE calls still traverse
+the real gateway and processor. The shared real journal resolves through the Git
+common directory, including from a worktree. It refuses the real run-wide journal path.
 Its numerical usage/cost values are synthetic and are labeled as such.
 
 ## Authorized live exercise
+
+As of 2026-12-08 the original five-attempt allowance is exhausted. The historical
+commands below require new explicit authority before any additional real call;
+fixture work never resets or reuses that journal.
 
 The operator-launch authority allows CNY 0.10 total and five upstream attempts
 across all worktrees/resumes. The default exercise makes exactly two. The original
@@ -91,7 +101,8 @@ retry automatically; recover its retained evidence or record the incomplete row.
 
 The output records exact binary/SDK hashes, observed runtime identity, public
 DNS observation, request IDs, usage, settled charge, balance/reservation checks,
-price/sale proofs, retained operator key, signed head and consistency proof. Each
+current Cala evidence, customer sale proof (optional supplier proof), retained
+customer/origin/hash/operator key, signed head and consistency proof. Each
 scenario's packed SDK check runs in a clean consumer after the listener stops and
 the database is dropped. It checks the bill and rejects altered content, hash,
 operator key and retained head. No provider key, customer session or private

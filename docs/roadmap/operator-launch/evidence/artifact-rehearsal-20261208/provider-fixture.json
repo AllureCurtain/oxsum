@@ -1,0 +1,81 @@
+{
+  "runtime": {
+    "sourceSha": "0bbf2f056eca67256e9553b0bc6fff1884ebcd77",
+    "sha256": "302c66f6cb4237480a1db21422d628e5b242a29f1e7a9952899d6b92a873059c",
+    "schemaVersion": "0157_evm_crypto_rail",
+    "version": "0.1.0"
+  },
+  "sdkSha256": "4212dce909e73b806e04fbf347aad5af93cc319e95d88e354423be703b15b931",
+  "model": "deepseek-flash",
+  "runId": "ad55b0e8dfdce6a0cf7ac3c27e70f342",
+  "fixture": true,
+  "scenarios": {
+    "whole": {
+      "chargedMinor": 34,
+      "captured": true,
+      "offlineVerified": true
+    },
+    "sse": {
+      "chargedMinor": 34,
+      "captured": true,
+      "offlineVerified": true
+    }
+  },
+  "scope": "Local fixture transport only; no external provider credential or request",
+  "migrationDurationMs": 1930,
+  "observedRuntime": {
+    "gitSha": "0bbf2f056eca67256e9553b0bc6fff1884ebcd77",
+    "schemaVersion": "0157_evm_crypto_rail",
+    "version": "0.1.0"
+  },
+  "gatewayPin": {
+    "version": "v1.8.0",
+    "commit": "131238ca603537775c76456586825f280f00a32f",
+    "repository": "agentgateway/agentgateway",
+    "sha256": {
+      "darwin-arm64": "06e7baa793d07482e97e17baa225595b2f2880374ad28275d0955b2f84ece17b",
+      "linux-amd64": "9f10f53a1b376a67bdcd9cd7b0457d26efc6f0abd8cc108b8082baa696dd640e",
+      "linux-arm64": "a797d8d74f7536ba93b3622208e4e868f792f35999c9e1fa7ca4af09fab91e42"
+    }
+  },
+  "allowance": {
+    "attempts": 2,
+    "reservedMicros": 16896,
+    "observedUsagePeakCostMicros": 268,
+    "halted": null,
+    "attemptRecords": [
+      {
+        "id": "65197e42-7edb-4168-abfa-68bd04de89c8",
+        "scenario": "whole",
+        "run_id": "ad55b0e8dfdce6a0cf7ac3c27e70f342",
+        "model": "deepseek-flash",
+        "reserved_at": "2026-12-08T03:44:58.832170+00:00",
+        "reserved_micros": 8448,
+        "actual_micros": 134,
+        "request_sha256": "dbbbf51a048dfb61ef9db558a86cd9ffa7644347739df872e86635264f2b5e3a",
+        "status": "http_200",
+        "finished_at": "2026-12-08T03:44:58.833558+00:00",
+        "usage": {
+          "prompt_tokens": 23,
+          "completion_tokens": 11
+        }
+      },
+      {
+        "id": "0a260c83-25d7-48ca-8e22-08f75021a322",
+        "scenario": "sse",
+        "run_id": "ad55b0e8dfdce6a0cf7ac3c27e70f342",
+        "model": "deepseek-flash",
+        "reserved_at": "2026-12-08T03:44:59.049443+00:00",
+        "reserved_micros": 8448,
+        "actual_micros": 134,
+        "request_sha256": "2c0160dcfd77f814438f8144727ab63745b0f776cae0f9da30d70947af9bfa57",
+        "status": "http_200",
+        "finished_at": "2026-12-08T03:44:59.049903+00:00",
+        "usage": {
+          "prompt_tokens": 23,
+          "completion_tokens": 11
+        }
+      }
+    ]
+  }
+}
