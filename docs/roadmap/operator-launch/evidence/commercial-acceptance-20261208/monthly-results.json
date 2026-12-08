@@ -1,0 +1,49 @@
+{
+  "statement": {
+    "statement": {
+      "id": "66da2a2f-69f1-4681-8f1d-0ca032dc120a",
+      "organizationId": "54f0c525-aaef-4f24-af14-f818bcc2378d",
+      "period": "2026-11",
+      "status": "finalized",
+      "paymentStatus": "paid",
+      "totalMinor": 101000000,
+      "creditDrawnMinor": 1000192,
+      "paidMinor": 1000192,
+      "outstandingMinor": 0,
+      "paymentTermsDays": 30,
+      "dueDate": "2027-01-07",
+      "logFromIndex": 36,
+      "logToIndex": 36,
+      "entryCount": 1,
+      "finalizedAt": "2026-12-08T08:42:45.182422Z",
+      "paidAt": "2026-12-08T08:47:55.181015Z",
+      "overdueAt": null,
+      "suspendedAt": null,
+      "anchorEntryId": "50497281-5412-5121-801e-0343162d7e07",
+      "anchorLogIndex": 37,
+      "windowHash": "bfdb08ea028199e015222762d07f31c301baac944aceb8cb7ed7563186c33566",
+      "rollupHash": "db2c02f08a60aaff45492de8670d444bada6a0cbb443937e41587ef5e148f1da",
+      "createdAt": "2026-12-08T08:29:39.641674Z"
+    },
+    "lines": [
+      {
+        "channel": "local",
+        "model": "commercial-local-postpaid",
+        "turns": 1,
+        "inputTokens": 7,
+        "outputTokens": 3,
+        "cachedTokens": 0,
+        "reasoningTokens": 0,
+        "amountMinor": 101000000
+      }
+    ],
+    "reviewDigest": null
+  },
+  "credit": {
+    "organizationId": "54f0c525-aaef-4f24-af14-f818bcc2378d",
+    "creditLimitMinor": 5000000,
+    "creditUsedMinor": 0,
+    "paymentTermsDays": 30,
+    "dunningGraceDays": null
+  }
+}

@@ -1,0 +1,115 @@
+{
+  "before": {
+    "availableMinor": 99999904,
+    "creditLimitMinor": 0,
+    "creditUsedMinor": 0,
+    "reservedMinor": 0,
+    "spentThisMonthMinor": 10000096
+  },
+  "order": {
+    "orderId": "b69e927b-62a3-4bcc-bca5-21d9390f4f68",
+    "merchantId": "c10d93c6-a82d-4f68-998b-f90b1302da73",
+    "merchantVersionId": "7b010844-0b8b-406f-82aa-c32c1af44dae",
+    "organizationId": "383686f2-47fb-496c-89b7-12c2074df003",
+    "purpose": "planPeriod",
+    "amountMinor": 1000001,
+    "currency": "USD",
+    "displayCurrency": "USD",
+    "displayAmountMinor": 101,
+    "rateMantissa": 1,
+    "rateScale": 0,
+    "purposeRef": "24d64dd0-2ca0-4747-8870-36124b16fd94",
+    "promoMinor": 0,
+    "bundleOffer": null,
+    "planPayment": {
+      "customerPlanId": "24d64dd0-2ca0-4747-8870-36124b16fd94",
+      "planVersionId": "ab0bbe4c-57f6-4ca3-8c9e-f027f16b14a0",
+      "periodIndex": 1,
+      "periodStart": "2026-12-07T00:00:00Z",
+      "periodEnd": "2027-01-07T00:00:00Z",
+      "feeMinor": 1000001,
+      "collectionRevision": 1,
+      "displayCurrency": "USD",
+      "displayAmountMinor": 101,
+      "rateMantissa": "1",
+      "rateScale": 0
+    },
+    "statementPayment": null,
+    "providerPaymentId": "b69e927b-62a3-4bcc-bca5-21d9390f4f68",
+    "source": "provider",
+    "evidence": {},
+    "status": "provider_pending",
+    "createdAt": "2026-12-08T08:33:44.491316Z",
+    "paidAt": null
+  },
+  "event": {
+    "merchant_id": "relay-fixture",
+    "event_id": "local-3e3fe8c7-9bed-4c38-91e9-6b89fe3eb2df",
+    "event_type": "payment_succeeded",
+    "livemode": false,
+    "content": {
+      "type": "payment_details",
+      "object": {
+        "payment_id": "b69e927b-62a3-4bcc-bca5-21d9390f4f68",
+        "amount": 101,
+        "currency": "USD",
+        "metadata": {
+          "payment_id": "b69e927b-62a3-4bcc-bca5-21d9390f4f68",
+          "order_id": "b69e927b-62a3-4bcc-bca5-21d9390f4f68",
+          "organization_id": "383686f2-47fb-496c-89b7-12c2074df003"
+        }
+      }
+    }
+  },
+  "statuses": [
+    200,
+    200
+  ],
+  "afterOrder": {
+    "orderId": "b69e927b-62a3-4bcc-bca5-21d9390f4f68",
+    "merchantId": "c10d93c6-a82d-4f68-998b-f90b1302da73",
+    "merchantVersionId": "7b010844-0b8b-406f-82aa-c32c1af44dae",
+    "organizationId": "383686f2-47fb-496c-89b7-12c2074df003",
+    "purpose": "planPeriod",
+    "amountMinor": 1000001,
+    "currency": "USD",
+    "displayCurrency": "USD",
+    "displayAmountMinor": 101,
+    "rateMantissa": 1,
+    "rateScale": 0,
+    "purposeRef": "24d64dd0-2ca0-4747-8870-36124b16fd94",
+    "promoMinor": 0,
+    "bundleOffer": null,
+    "planPayment": {
+      "customerPlanId": "24d64dd0-2ca0-4747-8870-36124b16fd94",
+      "planVersionId": "ab0bbe4c-57f6-4ca3-8c9e-f027f16b14a0",
+      "periodIndex": 1,
+      "periodStart": "2026-12-07T00:00:00Z",
+      "periodEnd": "2027-01-07T00:00:00Z",
+      "feeMinor": 1000001,
+      "collectionRevision": 1,
+      "displayCurrency": "USD",
+      "displayAmountMinor": 101,
+      "rateMantissa": "1",
+      "rateScale": 0
+    },
+    "statementPayment": null,
+    "providerPaymentId": "b69e927b-62a3-4bcc-bca5-21d9390f4f68",
+    "source": "provider",
+    "evidence": {},
+    "status": "fulfilled",
+    "createdAt": "2026-12-08T08:33:44.491316Z",
+    "paidAt": "2026-12-08T08:34:35.972907Z"
+  },
+  "after": {
+    "availableMinor": 99999904,
+    "creditLimitMinor": 0,
+    "creditUsedMinor": 0,
+    "reservedMinor": 0,
+    "spentThisMonthMinor": 10000096
+  },
+  "refunds": {
+    "refundableMinor": 1000001,
+    "refunds": []
+  }
+}

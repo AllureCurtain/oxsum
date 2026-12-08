@@ -1,0 +1,183 @@
+{
+  "run": {
+    "runId": "9c39bdd0-e71d-40b9-bd6d-dd706f2f0a2e",
+    "kind": "manual",
+    "periodStart": "2026-11-01",
+    "periodEnd": "2026-12-08",
+    "state": "exceptions",
+    "timeBasis": "booking",
+    "latestSnapshotId": "95967876-dd07-4ae4-8b7b-7e858d2b594b",
+    "coverage": {
+      "version": 1,
+      "complete": true,
+      "comparedFields": [
+        "billedMinor",
+        "earnedMinor",
+        "deferredMinor",
+        "collectedMinor",
+        "receivableMinor",
+        "refundMinor"
+      ],
+      "notCompared": [
+        "usageMinor",
+        "requestCreditsMinor",
+        "ratedMinor",
+        "entitlementMinor",
+        "fundingMinor",
+        "discountMinor",
+        "legacyDeferredBalance",
+        "actualServiceDelivery",
+        "providerCosts"
+      ],
+      "organizations": 3,
+      "sources": 71,
+      "verifiedSources": 71,
+      "entries": 77,
+      "verifiedEntries": 77,
+      "basis": "V1: captured net journal positions selected by original posted date. V2: signed effect movements under Booking; booking comes from official entries, service/payment attribution from original immutable sources. Refunds follow their retained cash-source cohort. Payable and suspense are separate source movements in evidence, excluded from income and receivables. This is not complete business accounting.",
+      "limits": {
+        "entries": 20000,
+        "evidenceBytes": 16777216,
+        "organizations": 1000,
+        "periodDays": 366,
+        "sources": 10000
+      }
+    },
+    "expectedTotals": {
+      "billedMinor": 3000003,
+      "collectedMinor": 3000003,
+      "deferredMinor": 967743,
+      "earnedMinor": 2032260,
+      "receivableMinor": 0,
+      "refundMinor": 10000000
+    },
+    "actualTotals": {
+      "billedMinor": 3000003,
+      "collectedMinor": 3000003,
+      "deferredMinor": 967743,
+      "earnedMinor": 2032260,
+      "receivableMinor": 0,
+      "refundMinor": 10000000
+    },
+    "exceptionCount": 3,
+    "requestedBy": "e9837f15-757a-40de-afac-e4a55521e29e",
+    "startedAt": "2026-12-08T08:52:34.611077Z",
+    "finishedAt": "2026-12-08T08:52:34.72213Z",
+    "lastError": null
+  },
+  "exceptions": [
+    {
+      "exceptionId": "fc2bef22-0bd4-4248-b523-6eca8d993549",
+      "runId": "9c39bdd0-e71d-40b9-bd6d-dd706f2f0a2e",
+      "organizationId": "383686f2-47fb-496c-89b7-12c2074df003",
+      "kind": "missing_cost",
+      "expectedMinor": null,
+      "actualMinor": null,
+      "sourceTable": "usage_records",
+      "sourceRef": "1be68737-90ef-4a28-a402-1eb049a59425",
+      "fact": "upstreamCost",
+      "detail": "Settled turn has no tracked upstream cost; financial source comparison does not certify provider cost",
+      "state": "open",
+      "resolvedBy": null,
+      "resolution": null,
+      "resolvedAt": null,
+      "createdAt": "2026-12-08T08:52:34.611077Z"
+    },
+    {
+      "exceptionId": "b26f2ef0-f0cf-4796-a201-8f622246d866",
+      "runId": "9c39bdd0-e71d-40b9-bd6d-dd706f2f0a2e",
+      "organizationId": "54f0c525-aaef-4f24-af14-f818bcc2378d",
+      "kind": "missing_cost",
+      "expectedMinor": null,
+      "actualMinor": null,
+      "sourceTable": "usage_records",
+      "sourceRef": "48c5b848-bc29-4fe6-ac96-af67db1d64ea",
+      "fact": "upstreamCost",
+      "detail": "Settled turn has no tracked upstream cost; financial source comparison does not certify provider cost",
+      "state": "open",
+      "resolvedBy": null,
+      "resolution": null,
+      "resolvedAt": null,
+      "createdAt": "2026-12-08T08:52:34.611077Z"
+    },
+    {
+      "exceptionId": "c9c121a5-c07f-4e39-b62e-73388694eb3c",
+      "runId": "9c39bdd0-e71d-40b9-bd6d-dd706f2f0a2e",
+      "organizationId": "54f0c525-aaef-4f24-af14-f818bcc2378d",
+      "kind": "missing_cost",
+      "expectedMinor": null,
+      "actualMinor": null,
+      "sourceTable": "usage_records",
+      "sourceRef": "6d07cda6-9c2f-4bdd-85f3-bb001802397a",
+      "fact": "upstreamCost",
+      "detail": "Settled turn has no tracked upstream cost; financial source comparison does not certify provider cost",
+      "state": "open",
+      "resolvedBy": null,
+      "resolution": null,
+      "resolvedAt": null,
+      "createdAt": "2026-12-08T08:52:34.611077Z"
+    }
+  ],
+  "snapshots": [
+    {
+      "snapshotId": "95967876-dd07-4ae4-8b7b-7e858d2b594b",
+      "runId": "9c39bdd0-e71d-40b9-bd6d-dd706f2f0a2e",
+      "state": "exceptions",
+      "expectedTotals": {
+        "billedMinor": 3000003,
+        "collectedMinor": 3000003,
+        "deferredMinor": 967743,
+        "earnedMinor": 2032260,
+        "receivableMinor": 0,
+        "refundMinor": 10000000
+      },
+      "actualTotals": {
+        "billedMinor": 3000003,
+        "collectedMinor": 3000003,
+        "deferredMinor": 967743,
+        "earnedMinor": 2032260,
+        "receivableMinor": 0,
+        "refundMinor": 10000000
+      },
+      "coverage": {
+        "version": 1,
+        "complete": true,
+        "comparedFields": [
+          "billedMinor",
+          "earnedMinor",
+          "deferredMinor",
+          "collectedMinor",
+          "receivableMinor",
+          "refundMinor"
+        ],
+        "notCompared": [
+          "usageMinor",
+          "requestCreditsMinor",
+          "ratedMinor",
+          "entitlementMinor",
+          "fundingMinor",
+          "discountMinor",
+          "legacyDeferredBalance",
+          "actualServiceDelivery",
+          "providerCosts"
+        ],
+        "organizations": 3,
+        "sources": 71,
+        "verifiedSources": 71,
+        "entries": 77,
+        "verifiedEntries": 77,
+        "basis": "V1: captured net journal positions selected by original posted date. V2: signed effect movements under Booking; booking comes from official entries, service/payment attribution from original immutable sources. Refunds follow their retained cash-source cohort. Payable and suspense are separate source movements in evidence, excluded from income and receivables. This is not complete business accounting.",
+        "limits": {
+          "entries": 20000,
+          "evidenceBytes": 16777216,
+          "organizations": 1000,
+          "periodDays": 366,
+          "sources": 10000
+        }
+      },
+      "exceptionCount": 3,
+      "capturedAt": "2026-12-08T08:52:34.611077Z",
+      "evidence": null
+    }
+  ]
+}

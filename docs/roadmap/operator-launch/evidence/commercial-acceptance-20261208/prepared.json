@@ -1,0 +1,144 @@
+{
+  "controlledStart": "2026-11-07 8:29:38.5975 +00:00:00",
+  "monthly": {
+    "id": "ad4b2672-9706-4246-a7a1-18fdac12e6c9",
+    "statementId": "66da2a2f-69f1-4681-8f1d-0ca032dc120a"
+  },
+  "monthlyOrganization": "54f0c525-aaef-4f24-af14-f818bcc2378d",
+  "monthlyPeriod": "2026-11",
+  "plans": [
+    {
+      "order": {
+        "amountMinor": 1000001,
+        "bundleOffer": null,
+        "createdAt": "2026-12-08T08:29:38.886271Z",
+        "currency": "USD",
+        "displayAmountMinor": 101,
+        "displayCurrency": "USD",
+        "evidence": {},
+        "merchantId": "c10d93c6-a82d-4f68-998b-f90b1302da73",
+        "merchantVersionId": "7b010844-0b8b-406f-82aa-c32c1af44dae",
+        "orderId": "7c8ec5b4-f6cf-49fb-88b6-2eb6a89d9b6b",
+        "organizationId": "383686f2-47fb-496c-89b7-12c2074df003",
+        "paidAt": null,
+        "planPayment": {
+          "collectionRevision": 1,
+          "customerPlanId": "24d64dd0-2ca0-4747-8870-36124b16fd94",
+          "displayAmountMinor": 101,
+          "displayCurrency": "USD",
+          "feeMinor": 1000001,
+          "periodEnd": null,
+          "periodIndex": 0,
+          "periodStart": null,
+          "planVersionId": "ab0bbe4c-57f6-4ca3-8c9e-f027f16b14a0",
+          "rateMantissa": "1",
+          "rateScale": 0
+        },
+        "promoMinor": 0,
+        "providerPaymentId": null,
+        "purpose": "planPeriod",
+        "purposeRef": "24d64dd0-2ca0-4747-8870-36124b16fd94",
+        "rateMantissa": 1,
+        "rateScale": 0,
+        "source": "provider",
+        "statementPayment": null,
+        "status": "created"
+      },
+      "organizationId": "383686f2-47fb-496c-89b7-12c2074df003",
+      "periods": [
+        {
+          "accountingPolicyVersion": 2,
+          "authorizationKind": "paymentOrder",
+          "authorizationRef": "7c8ec5b4-f6cf-49fb-88b6-2eb6a89d9b6b",
+          "consumedMinor": 0,
+          "createdAt": [
+            2026,
+            342,
+            8,
+            29,
+            38,
+            934829000,
+            0,
+            0,
+            0
+          ],
+          "customerPlanId": "24d64dd0-2ca0-4747-8870-36124b16fd94",
+          "periodEnd": "2026-12-07T00:00:00Z",
+          "periodIndex": 0,
+          "periodStart": "2026-11-07T08:29:38.5975Z",
+          "planPeriodId": "d2887236-9f31-425d-b207-7e06a2d501b8",
+          "quotaMinor": 7000000,
+          "state": "active"
+        }
+      ],
+      "planId": "24d64dd0-2ca0-4747-8870-36124b16fd94"
+    },
+    {
+      "order": {
+        "amountMinor": 1000001,
+        "bundleOffer": null,
+        "createdAt": "2026-12-08T08:29:39.113117Z",
+        "currency": "USD",
+        "displayAmountMinor": 101,
+        "displayCurrency": "USD",
+        "evidence": {},
+        "merchantId": "c10d93c6-a82d-4f68-998b-f90b1302da73",
+        "merchantVersionId": "7b010844-0b8b-406f-82aa-c32c1af44dae",
+        "orderId": "b85cf262-8979-47f8-9dd5-aeb0dc6a2c82",
+        "organizationId": "54f0c525-aaef-4f24-af14-f818bcc2378d",
+        "paidAt": null,
+        "planPayment": {
+          "collectionRevision": 1,
+          "customerPlanId": "0eed20df-ae80-4b16-842a-36dca19802ed",
+          "displayAmountMinor": 101,
+          "displayCurrency": "USD",
+          "feeMinor": 1000001,
+          "periodEnd": null,
+          "periodIndex": 0,
+          "periodStart": null,
+          "planVersionId": "3f559692-8a7f-4071-a5d8-a2ca3f77f47d",
+          "rateMantissa": "1",
+          "rateScale": 0
+        },
+        "promoMinor": 0,
+        "providerPaymentId": null,
+        "purpose": "planPeriod",
+        "purposeRef": "0eed20df-ae80-4b16-842a-36dca19802ed",
+        "rateMantissa": 1,
+        "rateScale": 0,
+        "source": "provider",
+        "statementPayment": null,
+        "status": "created"
+      },
+      "organizationId": "54f0c525-aaef-4f24-af14-f818bcc2378d",
+      "periods": [
+        {
+          "accountingPolicyVersion": 2,
+          "authorizationKind": "paymentOrder",
+          "authorizationRef": "b85cf262-8979-47f8-9dd5-aeb0dc6a2c82",
+          "consumedMinor": 0,
+          "createdAt": [
+            2026,
+            342,
+            8,
+            29,
+            39,
+            160513000,
+            0,
+            0,
+            0
+          ],
+          "customerPlanId": "0eed20df-ae80-4b16-842a-36dca19802ed",
+          "periodEnd": "2026-12-07T00:00:00Z",
+          "periodIndex": 0,
+          "periodStart": "2026-11-07T08:29:38.5975Z",
+          "planPeriodId": "3043c49a-3e8f-474b-9bf8-019e441fe681",
+          "quotaMinor": 7000000,
+          "state": "active"
+        }
+      ],
+      "planId": "0eed20df-ae80-4b16-842a-36dca19802ed"
+    }
+  ],
+  "preparedAt": "2026-12-08 8:29:38.5975 +00:00:00"
+}

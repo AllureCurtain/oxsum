@@ -1,0 +1,64 @@
+[
+  {
+    "organizationId": "383686f2-47fb-496c-89b7-12c2074df003",
+    "sale": {
+      "bookId": "82e23be6-42c6-4deb-8a23-e7ba171f71ec",
+      "version": 1
+    },
+    "status": 200,
+    "body": "{\"model\":\"acceptance-chat\",\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":50,\"total_tokens\":150},\"choices\":[{\"message\":{\"content\":\"Hello world\",\"role\":\"assistant\"},\"index\":0,\"finish_reason\":\"stop\"}],\"id\":\"chat_fixture\",\"object\":\"chat.completion\"}",
+    "bills": {
+      "rows": [
+        {
+          "index": 2,
+          "entryId": "ed9a4fd7-cace-548e-847c-5b90b0468223",
+          "bookedOn": "2026-12-08",
+          "kind": "settlement",
+          "amountMinor": -96,
+          "description": "{\"v\":15,\"request\":\"1be68737-90ef-4a28-a402-1eb049a59425\",\"channel\":\"commercial-local\",\"model\":\"acceptance-chat\",\"servedModel\":\"acceptance-chat\",\"priceVersion\":2,\"kind\":\"capped\",\"usage\":{\"inputTokens\":100,\"outputTokens\":50},\"lines\":[[\"input\",100,1000000],[\"output\",50,1000000]],\"upstreamAttempts\":1,\"charged\":96,\"freeze\":96,\"sale\":{\"digest\":\"6124173681be2d54806f6807120a567af3a94df270b0aec75e769ee9be9242b0\"}}",
+          "contentHash": "ceea484b9d1aca31ebfc1d3f12ea880fb663ab0d5c8759a9d7f5d82d8729a021"
+        },
+        {
+          "index": 0,
+          "entryId": "9dec9427-5500-5688-854c-e46a3159c7c1",
+          "bookedOn": "2026-12-08",
+          "kind": "topUp",
+          "amountMinor": 100000000,
+          "description": "",
+          "contentHash": "e34a12eeec36944a75c77fe4cf9163d5b72a97f0aade8da7986e538c01b16e3e"
+        }
+      ]
+    }
+  },
+  {
+    "organizationId": "54f0c525-aaef-4f24-af14-f818bcc2378d",
+    "sale": {
+      "bookId": "42aa0e5b-14c0-4a32-931f-725b431ce1c3",
+      "version": 1
+    },
+    "status": 200,
+    "body": "{\"model\":\"acceptance-chat\",\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":50,\"total_tokens\":150},\"choices\":[{\"message\":{\"content\":\"Hello world\",\"role\":\"assistant\"},\"index\":0,\"finish_reason\":\"stop\"}],\"id\":\"chat_fixture\",\"object\":\"chat.completion\"}",
+    "bills": {
+      "rows": [
+        {
+          "index": 2,
+          "entryId": "fd8ebd70-e728-5513-b821-ac2baf945db2",
+          "bookedOn": "2026-12-08",
+          "kind": "settlement",
+          "amountMinor": -192,
+          "description": "{\"v\":15,\"request\":\"6d07cda6-9c2f-4bdd-85f3-bb001802397a\",\"channel\":\"commercial-local\",\"model\":\"acceptance-chat\",\"servedModel\":\"acceptance-chat\",\"priceVersion\":2,\"kind\":\"capped\",\"usage\":{\"inputTokens\":100,\"outputTokens\":50},\"lines\":[[\"input\",100,2000000],[\"output\",50,2000000]],\"upstreamAttempts\":1,\"charged\":192,\"freeze\":192,\"sale\":{\"digest\":\"23e206cebc66a5d01477a0577a5d94992687e5a87738e8c76f1ff7a186b13809\"}}",
+          "contentHash": "d673c2395bb9f74ed93f23f7080e236d633777ddcd2b913213f8663f26fb768a"
+        },
+        {
+          "index": 0,
+          "entryId": "6338fb65-891f-53eb-9f6c-04ca36329d8d",
+          "bookedOn": "2026-12-08",
+          "kind": "topUp",
+          "amountMinor": 100000000,
+          "description": "",
+          "contentHash": "87639428c6541899f874da69f15504e4321573af450b3d1d1e5758438b13c621"
+        }
+      ]
+    }
+  }
+]
