@@ -7,6 +7,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::net::TcpListener;
+
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -19,7 +21,6 @@ use oxsum_server::gateway_config::{
 };
 use oxsum_server::processor::Processor;
 use oxsum_server::{Config, FinancialRuntime};
-use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
@@ -70,13 +71,6 @@ impl Drop for Running {
         let _ = std::fs::remove_dir_all(&self.directory);
     }
 }
-async fn spare() -> std::net::SocketAddr {
-    TcpListener::bind("127.0.0.1:0")
-        .await
-        .unwrap()
-        .local_addr()
-        .unwrap()
-}
 impl Shared {
     async fn running(&self) -> Arc<Running> {
         let mut slot = self.running.lock().await;
@@ -111,7 +105,14 @@ impl Shared {
         }
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let processor_address = listener.local_addr().unwrap();
-        let public = spare().await;
+        let listeners = [
+            TcpListener::bind("127.0.0.1:0").await.unwrap(),
+            TcpListener::bind("127.0.0.1:0").await.unwrap(),
+            TcpListener::bind("127.0.0.1:0").await.unwrap(),
+        ];
+        let public = listeners[0].local_addr().unwrap();
+        let internal = listeners[1].local_addr().unwrap();
+        let stats = listeners[2].local_addr().unwrap();
         let compiler = GatewayConfigCompiler::try_new(
             public,
             processor_address,
@@ -122,9 +123,9 @@ impl Shared {
                 .unwrap_or_else(|| SecretKey::from_bytes([0; 32])),
         )
         .unwrap()
-        .with_internal_listener(spare().await)
+        .with_internal_listener(internal)
         .unwrap()
-        .with_stats_listener(spare().await)
+        .with_stats_listener(stats)
         .unwrap();
         let path = directory.join("config.json");
         let sync = FileGatewayConfigSync::try_new(&binary, &path)
@@ -148,6 +149,7 @@ impl Shared {
                 ),
         );
         let log = std::fs::File::create(directory.join("proxy.log")).unwrap();
+        drop(listeners);
         let child = Command::new(binary)
             .arg("-f")
             .arg(&path)
