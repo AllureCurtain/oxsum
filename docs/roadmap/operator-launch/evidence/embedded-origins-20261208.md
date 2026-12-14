@@ -46,6 +46,13 @@ references before recording or sending an inference request. Only an omitted
 inference origin selects the unified proxy. All 12 application tests and six
 receiver tests passed after these input checks.
 
+After rebasing onto `f5f3db09`, a fresh-store test reproduced an invalid port
+being retained before the first request. The shared parser now checks both
+origins before opening SQLite. The app, checkout and notification commands each
+refused nine invalid or changed configurations. The complete local listener
+fixture passed again with 13 application tests, six notification tests, ten
+packed SDK checks and nine offline rejection cases.
+
 These are local source and real-process fixture results. Supplier responses and
 payment events are synthetic. Current merged-image J18, independent review,
 provider/PSP certification and final candidate gates remain separate.

@@ -29,13 +29,20 @@ def identity(value):
 
 
 def base_url(base):
-    parsed = urllib.parse.urlsplit(base)
-    if parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ("", "/"):
+    if not isinstance(base, str) or not base.isprintable() or re.search(r"\s|\\", base):
+        raise ValueError("invalid server origin")
+    try:
+        parsed = urllib.parse.urlsplit(base)
+        # urlsplit defers port validation until access. Check before binding a store.
+        port = parsed.port
+    except ValueError:
+        raise ValueError("invalid server host or port") from None
+    if parsed.username is not None or "?" in base or "#" in base or parsed.path not in ("", "/"):
         raise ValueError("use an origin without credentials, path, query or fragment")
     if parsed.scheme != "https" and not (parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1", "::1")):
         raise ValueError("use HTTPS or explicit loopback HTTP")
-    if not parsed.hostname:
-        raise ValueError("missing server host")
+    if not parsed.hostname or port == 0 or parsed.netloc.endswith(":"):
+        raise ValueError("invalid server host or port")
     return base.rstrip("/")
 
 

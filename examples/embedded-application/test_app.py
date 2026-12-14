@@ -215,16 +215,29 @@ finally:a.close()
             [("http://127.0.0.1:3000",)])
         self.assertEqual(self.app.db.execute("SELECT attempts FROM operations WHERE kind='ask'").fetchone()[0], 2)
 
-    def test_origin_cli_alias_and_invalid_inference_origin(self):
+    def test_origin_cli_alias(self):
         parser = argparse.ArgumentParser()
         origin_arguments(parser)
         args = parser.parse_args(["--management-base-url", "https://manage.example", "--inference-base-url", "https://infer.example"])
         self.assertEqual((args.base_url, args.inference_base_url), ("https://manage.example", "https://infer.example"))
         args = parser.parse_args(["--base-url", "https://unified.example"])
         self.assertEqual((args.base_url, args.inference_base_url), ("https://unified.example", None))
-        for origin in ("", "https://user:secret@example.com", "https://example.com/v1", "http://example.com", "https://example.com?token=secret"):
-            with self.assertRaises(ValueError):
-                Application(self.path, "http://127.0.0.1:3000", self.app_id, "oxs-int-test", inference_base=origin)
+
+    def test_invalid_origins_refuse_before_binding_a_new_store(self):
+        valid = "http://127.0.0.1:3000"
+        invalid_origins = (
+            "", "https://user:secret@example.com", "https://example.com/v1", "http://example.com",
+            "https://example.com?token=secret", "https://bad host", "https://example.com:",
+            "http://127.0.0.1:invalid", "https://example.com:65536", "http://127.0.0.1:0",
+            "https://example.com#", "https://example.com?", "https://@example.com", "https://bad\\host",
+        )
+        for invalid in invalid_origins:
+            for management, inference in ((valid, invalid), (invalid, valid)):
+                with self.subTest(management=management, inference=inference):
+                    path = Path(self.folder.name) / f"{uuid.uuid4()}.sqlite"
+                    with self.assertRaises(ValueError):
+                        Application(path, management, self.app_id, "oxs-int-test", inference_base=inference).close()
+                    self.assertFalse(path.exists())
 
     def test_store_binding_trust_and_lossless_envelope(self):
         self.signup()
