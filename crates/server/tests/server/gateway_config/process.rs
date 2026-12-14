@@ -13,6 +13,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::post;
 use axum::{Json, Router};
+use envoy_types::pb::envoy::config::core::v3 as core;
 use envoy_types::pb::envoy::service::ext_proc::v3 as proto;
 use envoy_types::pb::envoy::service::ext_proc::v3::external_processor_server::{
     ExternalProcessor, ExternalProcessorServer,
@@ -37,6 +38,67 @@ struct Probe {
     headers: Arc<Mutex<Vec<String>>>,
     bodies: Arc<Mutex<Vec<Value>>>,
 }
+fn probe_header(key: &str, value: Vec<u8>) -> core::HeaderValueOption {
+    let mut header = core::HeaderValue::default();
+    header.key = key.into();
+    header.raw_value = value;
+    let mut option = core::HeaderValueOption::default();
+    option.header = Some(header);
+    option
+}
+
+fn remove_headers(names: &[&str]) -> proto::HeadersResponse {
+    let mut mutation = proto::HeaderMutation::default();
+    mutation.remove_headers = names.iter().map(|name| (*name).into()).collect();
+    let mut common = proto::CommonResponse::default();
+    common.header_mutation = Some(mutation);
+    let mut message = proto::HeadersResponse::default();
+    message.response = Some(common);
+    message
+}
+
+impl Probe {
+    async fn request_body(&self, bytes: &[u8]) -> proto::BodyResponse {
+        self.bodies
+            .lock()
+            .unwrap()
+            .push(serde_json::from_slice(bytes).unwrap());
+        let mut common = proto::CommonResponse::default();
+        if let Some(db) = &self.db {
+            let snapshot = db.gateway_config_snapshot().await.unwrap();
+            let config: Value = serde_json::from_slice(
+                super::default_compiler()
+                    .compile(&snapshot)
+                    .unwrap()
+                    .as_bytes(),
+            )
+            .unwrap();
+            let grants: String = config["llm"]["models"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|model| {
+                    model["authorization"]["rules"][0]["allow"]
+                        .as_str()
+                        .unwrap()
+                        .split('\'')
+                        .nth(3)
+                        .unwrap()
+                })
+                .collect();
+            let mut mutation = proto::HeaderMutation::default();
+            mutation.set_headers = vec![
+                probe_header("x-oxsum-admitted-routes", grants.into_bytes()),
+                probe_header("x-oxsum-route-seed", b"12345".to_vec()),
+            ];
+            common.header_mutation = Some(mutation);
+        }
+        let mut message = proto::BodyResponse::default();
+        message.response = Some(common);
+        message
+    }
+}
+
 #[tonic::async_trait]
 impl ExternalProcessor for Probe {
     type ProcessStream = ReceiverStream<Result<proto::ProcessingResponse, Status>>;
@@ -61,61 +123,13 @@ impl ExternalProcessor for Probe {
         tokio::spawn(async move {
             while let Ok(Some(frame)) = input.message().await {
                 let response = match frame.request.unwrap() {
-                    Input::RequestHeaders(_) => Output::RequestHeaders(proto::HeadersResponse {
-                        response: Some(proto::CommonResponse {
-                            header_mutation: Some(proto::HeaderMutation {
-                                remove_headers: vec![
-                                    "authorization".into(),
-                                    "x-api-key".into(),
-                                    "x-oxsum-backend".into(),
-                                ],
-                                ..Default::default()
-                            }),
-                            ..Default::default()
-                        }),
-                    }),
+                    Input::RequestHeaders(_) => Output::RequestHeaders(remove_headers(&[
+                        "authorization",
+                        "x-api-key",
+                        "x-oxsum-backend",
+                    ])),
                     Input::RequestBody(body) => {
-                        probe
-                            .bodies
-                            .lock()
-                            .unwrap()
-                            .push(serde_json::from_slice(&body.body).unwrap());
-                        Output::RequestBody(proto::BodyResponse {
-                            response: Some(proto::CommonResponse {
-                                header_mutation: if let Some(db) = &probe.db {
-                                    let snapshot = db.gateway_config_snapshot().await.unwrap();
-                                    let config: Value = serde_json::from_slice(
-                                        super::default_compiler()
-                                            .compile(&snapshot)
-                                            .unwrap()
-                                            .as_bytes(),
-                                    )
-                                    .unwrap();
-                                    let grants: String = config["llm"]["models"]
-                                        .as_array()
-                                        .unwrap()
-                                        .iter()
-                                        .map(|m| {
-                                            m["authorization"]["rules"][0]["allow"]
-                                                .as_str()
-                                                .unwrap()
-                                                .split('\'')
-                                                .nth(3)
-                                                .unwrap()
-                                                .to_owned()
-                                        })
-                                        .collect();
-                                    Some(proto::HeaderMutation { set_headers: vec![envoy_types::pb::envoy::config::core::v3::HeaderValueOption {
-                                        header: Some(envoy_types::pb::envoy::config::core::v3::HeaderValue { key: "x-oxsum-admitted-routes".into(), raw_value: grants.into_bytes(), ..Default::default() }), ..Default::default()
-                                    }, envoy_types::pb::envoy::config::core::v3::HeaderValueOption {
-                                        header: Some(envoy_types::pb::envoy::config::core::v3::HeaderValue { key: "x-oxsum-route-seed".into(), raw_value: b"12345".to_vec(), ..Default::default() }), ..Default::default()
-                                    }], ..Default::default() })
-                                } else {
-                                    None
-                                },
-                                ..Default::default()
-                            }),
-                        })
+                        Output::RequestBody(probe.request_body(&body.body).await)
                     }
                     Input::ResponseHeaders(headers) => {
                         let attribution = headers
@@ -134,45 +148,32 @@ impl ExternalProcessor for Probe {
                         if let Some(value) = attribution {
                             probe.headers.lock().unwrap().push(value);
                         }
-                        Output::ResponseHeaders(proto::HeadersResponse {
-                            response: Some(proto::CommonResponse {
-                                header_mutation: Some(proto::HeaderMutation {
-                                    remove_headers: vec!["x-oxsum-backend".into()],
-                                    ..Default::default()
-                                }),
-                                ..Default::default()
-                            }),
-                        })
+                        Output::ResponseHeaders(remove_headers(&["x-oxsum-backend"]))
                     }
-                    Input::ResponseBody(body) => Output::ResponseBody(proto::BodyResponse {
-                        response: Some(proto::CommonResponse {
-                            body_mutation: Some(proto::BodyMutation {
-                                mutation: Some(proto::body_mutation::Mutation::StreamedResponse(
-                                    proto::StreamedBodyResponse {
-                                        body: body.body,
-                                        end_of_stream: body.end_of_stream,
-                                        ..Default::default()
-                                    },
-                                )),
-                            }),
-                            ..Default::default()
-                        }),
-                    }),
+                    Input::ResponseBody(body) => {
+                        let mut streamed = proto::StreamedBodyResponse::default();
+                        streamed.body = body.body;
+                        streamed.end_of_stream = body.end_of_stream;
+                        let mut mutation = proto::BodyMutation::default();
+                        mutation.mutation =
+                            Some(proto::body_mutation::Mutation::StreamedResponse(streamed));
+                        let mut common = proto::CommonResponse::default();
+                        common.body_mutation = Some(mutation);
+                        let mut message = proto::BodyResponse::default();
+                        message.response = Some(common);
+                        Output::ResponseBody(message)
+                    }
                     Input::RequestTrailers(_) => {
                         Output::RequestTrailers(proto::TrailersResponse::default())
                     }
                     Input::ResponseTrailers(_) => {
                         Output::ResponseTrailers(proto::TrailersResponse::default())
                     }
+                    _ => panic!("unexpected ExtProc request in the gateway probe"),
                 };
-                if tx
-                    .send(Ok(proto::ProcessingResponse {
-                        response: Some(response),
-                        ..Default::default()
-                    }))
-                    .await
-                    .is_err()
-                {
+                let mut message = proto::ProcessingResponse::default();
+                message.response = Some(response);
+                if tx.send(Ok(message)).await.is_err() {
                     return;
                 }
             }
