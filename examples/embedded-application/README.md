@@ -58,7 +58,7 @@ consumption secrets, checkout handles, prompts and responses. Protect the store
 and its backups. The application management credential comes from the environment
 and is not stored. Credential rotation preserves the store and original operations.
 The example refuses redirects and environment proxies when attaching credentials.
-Both origins are retained with each durable operation. Reopening with either
+Each durable operation records its destination. Reopening with either
 origin changed refuses before any network request. Existing single-origin stores
 upgrade in place only with that same origin for both planes; an unknown paid
 operation cannot be silently moved to another gateway. Reconcile existing work

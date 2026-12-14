@@ -110,7 +110,7 @@ class Application:
         origins, so an unknown paid operation can never be replayed elsewhere.
         """
         self.management_base = base_url(base)
-        self.inference_base = base_url(inference_base or base)
+        self.inference_base = self.management_base if inference_base is None else base_url(inference_base)
         self.base = self.management_base
         self.application = identity(application)
         if not credential.startswith("oxs-int-"):
@@ -201,19 +201,20 @@ class Application:
     def operation(self, op, customer, kind, args, build, key_ref=None):
         if not isinstance(op, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", op):
             raise ValueError("operation must be a stable 1–100 character local identifier")
+        if kind == "ask" and (not isinstance(key_ref, str) or not key_ref):
+            raise ValueError("inference requires a customer key operation")
+        origin = self.inference_base if kind == "ask" else self.management_base
         encoded = canonical(args)
         row = self.db.execute("SELECT customer,kind,arguments,path,body,key_ref,created,attempts,response,headers,origin FROM operations WHERE id=?", (op,)).fetchone()
         if row is None:
             path, body = build()
             raw = canonical(body).encode()
-            origin = self.inference_base if kind == "ask" else self.management_base
             # Persist BEFORE any state-changing network request. A quote is a read.
             with self.db:
                 self.db.execute("INSERT INTO operations(id,customer,kind,arguments,path,body,key_ref,created,origin) VALUES(?,?,?,?,?,?,?,?,?)",
                     (op, customer, kind, encoded, path, raw, key_ref, int(self.clock()), origin))
             row = (customer, kind, encoded, path, raw, key_ref, int(self.clock()), 0, None, None, origin)
-        expected_origin = self.inference_base if kind == "ask" else self.management_base
-        if row[:3] != (customer, kind, encoded) or row[5] != key_ref or row[10] != expected_origin:
+        if row[:3] != (customer, kind, encoded) or row[5] != key_ref or row[10] != origin:
             raise ValueError("operation identity already binds different inputs/customer/key")
         if row[8] is not None:
             return row[8], json.loads(row[9])
@@ -221,10 +222,14 @@ class Application:
             raise ValueError("three durable attempts exhausted; inspect current server state")
         if kind == "ask" and self.clock() - row[6] >= GATEWAY_RETRY_SECONDS:
             raise ValueError("unknown gateway result is past the safe replay window; do not infer again")
-        secret = self.key(key_ref, customer)[0] if key_ref else self.credential
+        if kind == "ask":
+            transport = self.inference_transport
+            secret = self.key(key_ref, customer)[0]
+        else:
+            transport = self.transport
+            secret = self.credential
         with self.db:
             self.db.execute("UPDATE operations SET attempts=attempts+1,error=NULL WHERE id=?", (op,))
-        transport = self.inference_transport if kind == "ask" else self.transport
         try:
             raw, headers = transport.request("POST", row[3], secret, row[4], {"Idempotency-Key": op} if kind == "ask" else None)
         except (OSError, ValueError, RequestFailed) as error:
