@@ -12,7 +12,6 @@ use envoy_types::pb::envoy::extensions::filters::http::ext_proc::v3::processing_
 use envoy_types::pb::envoy::service::ext_proc::v3 as proto;
 use envoy_types::pb::envoy::service::ext_proc::v3::processing_request::Request as Input;
 use envoy_types::pb::envoy::service::ext_proc::v3::processing_response::Response as Output;
-use envoy_types::pb::envoy::r#type::v3::HttpStatus;
 use oxsum_core::{Claim, SettlementKind};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::Sender;
@@ -23,12 +22,11 @@ const MAX_BODY: usize = 16 * 1024 * 1024;
 type InputStream = Streaming<proto::ProcessingRequest>;
 
 async fn send(tx: &Sender<proto::ProcessingResponse>, response: Output) -> Result<(), Status> {
-    tx.send(proto::ProcessingResponse {
-        response: Some(response),
-        ..Default::default()
-    })
-    .await
-    .map_err(|_| Status::cancelled("proxy disconnected"))
+    let mut message = proto::ProcessingResponse::default();
+    message.response = Some(response);
+    tx.send(message)
+        .await
+        .map_err(|_| Status::cancelled("proxy disconnected"))
 }
 async fn next(input: &mut InputStream, activity: &Activity) -> Result<Input, Status> {
     let frame = input
@@ -74,23 +72,14 @@ async fn deliver(
     let bytes = body::to_bytes(body, MAX_BODY)
         .await
         .map_err(|_| Status::internal("error encoding failed"))?;
+    let fields = head
+        .headers
+        .iter()
+        .map(|(k, v)| wire::field(k.as_str(), v.as_bytes()))
+        .collect();
     send(
         tx,
-        Output::ImmediateResponse(proto::ImmediateResponse {
-            status: Some(HttpStatus {
-                code: i32::from(head.status.as_u16()),
-            }),
-            headers: Some(proto::HeaderMutation {
-                set_headers: head
-                    .headers
-                    .iter()
-                    .map(|(k, v)| wire::field(k.as_str(), v.as_bytes()))
-                    .collect(),
-                ..Default::default()
-            }),
-            body: bytes.to_vec(),
-            ..Default::default()
-        }),
+        wire::immediate(i32::from(head.status.as_u16()), fields, bytes.to_vec()),
     )
     .await
 }
@@ -228,30 +217,22 @@ pub(super) async fn run(
         )
         .await;
     }
-    send(
-        tx,
-        wire::headers(
-            true,
-            proto::HeaderMutation {
-                remove_headers: vec![
-                    "authorization".into(),
-                    "x-api-key".into(),
-                    "x-goog-api-key".into(),
-                    "cookie".into(),
-                    "x-oxsum-backend".into(),
-                    "x-oxsum-route".into(),
-                    "x-oxsum-route-seed".into(),
-                    "x-oxsum-admitted-routes".into(),
-                    "x-oxsum-processor-token".into(),
-                    "x-oxsum-mandate".into(),
-                    "x-oxsum-experiment".into(),
-                    "idempotency-key".into(),
-                ],
-                ..Default::default()
-            },
-        ),
-    )
-    .await?;
+    let mut request_headers = proto::HeaderMutation::default();
+    request_headers.remove_headers = vec![
+        "authorization".into(),
+        "x-api-key".into(),
+        "x-goog-api-key".into(),
+        "cookie".into(),
+        "x-oxsum-backend".into(),
+        "x-oxsum-route".into(),
+        "x-oxsum-route-seed".into(),
+        "x-oxsum-admitted-routes".into(),
+        "x-oxsum-processor-token".into(),
+        "x-oxsum-mandate".into(),
+        "x-oxsum-experiment".into(),
+        "idempotency-key".into(),
+    ];
+    send(tx, wire::headers(true, request_headers)).await?;
     let Input::RequestBody(body) = next(&mut input, activity).await? else {
         return Err(Status::invalid_argument("expected buffered request"));
     };
@@ -293,25 +274,15 @@ pub(super) async fn run(
                 body,
             }) => {
                 crate::metrics::claim(&state.metrics, "replay");
-                return send(
-                    tx,
-                    Output::ImmediateResponse(proto::ImmediateResponse {
-                        status: Some(HttpStatus { code: status }),
-                        headers: Some(proto::HeaderMutation {
-                            set_headers: vec![
-                                wire::field("content-type", b"application/json"),
-                                wire::field("x-oxsum-request-id", request_id.as_bytes()),
-                                wire::field("x-oxsum-replayed", b"true"),
-                                wire::field("idempotent-replayed", b"true"),
-                            ],
-                            ..Default::default()
-                        }),
-                        body: serde_json::to_vec(&body)
-                            .map_err(|_| Status::internal("replay encoding"))?,
-                        ..Default::default()
-                    }),
-                )
-                .await;
+                let fields = vec![
+                    wire::field("content-type", b"application/json"),
+                    wire::field("x-oxsum-request-id", request_id.as_bytes()),
+                    wire::field("x-oxsum-replayed", b"true"),
+                    wire::field("idempotent-replayed", b"true"),
+                ];
+                let bytes =
+                    serde_json::to_vec(&body).map_err(|_| Status::internal("replay encoding"))?;
+                return send(tx, wire::immediate(status, fields, bytes)).await;
             }
             Ok(Claim::InFlight) => {
                 crate::metrics::claim(&state.metrics, "in_flight");
@@ -393,28 +364,16 @@ pub(super) async fn run(
         None => serde_json::to_vec(&admitted.body)
             .map_err(|_| Status::internal("request encoding failed"))?,
     };
-    send(
-        tx,
-        Output::RequestBody(proto::BodyResponse {
-            response: Some(proto::CommonResponse {
-                header_mutation: Some(proto::HeaderMutation {
-                    set_headers: vec![
-                        wire::field("x-oxsum-admitted-routes", admitted.grants.as_bytes()),
-                        wire::field(
-                            "x-oxsum-route-seed",
-                            rand::random::<u32>().to_string().as_bytes(),
-                        ),
-                    ],
-                    remove_headers: vec!["content-length".into()],
-                }),
-                body_mutation: Some(proto::BodyMutation {
-                    mutation: Some(proto::body_mutation::Mutation::Body(bytes)),
-                }),
-                ..Default::default()
-            }),
-        }),
-    )
-    .await?;
+    let mut route_headers = proto::HeaderMutation::default();
+    route_headers.set_headers = vec![
+        wire::field("x-oxsum-admitted-routes", admitted.grants.as_bytes()),
+        wire::field(
+            "x-oxsum-route-seed",
+            rand::random::<u32>().to_string().as_bytes(),
+        ),
+    ];
+    route_headers.remove_headers = vec!["content-length".into()];
+    send(tx, wire::request_body(route_headers, bytes)).await?;
     let dispatched = std::time::Instant::now();
     let Input::ResponseHeaders(head) = next(&mut input, activity).await? else {
         return Err(Status::invalid_argument("expected response headers"));
@@ -514,24 +473,23 @@ pub(super) async fn run(
         )
         .await;
     }
-    let mut mutation = proto::HeaderMutation {
-        remove_headers: vec![
-            "x-oxsum-backend".into(),
-            "x-oxsum-route".into(),
-            "x-oxsum-route-seed".into(),
-            "x-oxsum-admitted-routes".into(),
-            "x-oxsum-processor-token".into(),
-            "set-cookie".into(),
-            "content-length".into(),
-        ],
-        set_headers: vec![
-            wire::field("x-oxsum-request-id", admitted.request_id.as_bytes()),
-            wire::field(
-                "x-oxsum-freeze-minor",
-                admitted.freeze.to_string().as_bytes(),
-            ),
-        ],
-    };
+    let mut mutation = proto::HeaderMutation::default();
+    mutation.remove_headers = vec![
+        "x-oxsum-backend".into(),
+        "x-oxsum-route".into(),
+        "x-oxsum-route-seed".into(),
+        "x-oxsum-admitted-routes".into(),
+        "x-oxsum-processor-token".into(),
+        "set-cookie".into(),
+        "content-length".into(),
+    ];
+    mutation.set_headers = vec![
+        wire::field("x-oxsum-request-id", admitted.request_id.as_bytes()),
+        wire::field(
+            "x-oxsum-freeze-minor",
+            admitted.freeze.to_string().as_bytes(),
+        ),
+    ];
     if admitted.stream {
         send(tx, wire::headers(false, mutation.clone())).await?;
     }
@@ -795,11 +753,11 @@ pub(super) async fn run(
                 }
                 send(tx, wire::headers(false, mutation)).await?;
             }
-            send(tx, wire::body(false, &outgoing, true)).await?;
+            send(tx, wire::response_body(outgoing, true)).await?;
             return Ok(());
         }
         if admitted.stream {
-            send(tx, wire::body(false, &outgoing, false)).await?;
+            send(tx, wire::response_body(outgoing, false)).await?;
         }
     }
 }

@@ -3,6 +3,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue};
 use envoy_types::pb::envoy::config::core::v3 as core;
 use envoy_types::pb::envoy::service::ext_proc::v3 as proto;
 use envoy_types::pb::envoy::service::ext_proc::v3::processing_response::Response;
+use envoy_types::pb::envoy::r#type::v3::HttpStatus;
 use tonic::Status;
 
 pub(super) struct Headers {
@@ -39,24 +40,37 @@ impl Headers {
 }
 
 pub(super) fn field(key: &str, raw: &[u8]) -> core::HeaderValueOption {
-    core::HeaderValueOption {
-        header: Some(core::HeaderValue {
-            key: key.into(),
-            raw_value: raw.to_vec(),
-            ..Default::default()
-        }),
-        append_action: core::header_value_option::HeaderAppendAction::OverwriteIfExistsOrAdd.into(),
-        ..Default::default()
-    }
+    let mut header = core::HeaderValue::default();
+    header.key = key.into();
+    header.raw_value = raw.to_vec();
+    let mut option = core::HeaderValueOption::default();
+    option.header = Some(header);
+    option.append_action =
+        core::header_value_option::HeaderAppendAction::OverwriteIfExistsOrAdd.into();
+    option
+}
+
+pub(super) fn immediate(
+    code: i32,
+    fields: Vec<core::HeaderValueOption>,
+    body: Vec<u8>,
+) -> Response {
+    let mut status = HttpStatus::default();
+    status.code = code;
+    let mut headers = proto::HeaderMutation::default();
+    headers.set_headers = fields;
+    let mut message = proto::ImmediateResponse::default();
+    message.status = Some(status);
+    message.headers = Some(headers);
+    message.body = body;
+    Response::ImmediateResponse(message)
 }
 
 pub(super) fn headers(request: bool, mutation: proto::HeaderMutation) -> Response {
-    let message = proto::HeadersResponse {
-        response: Some(proto::CommonResponse {
-            header_mutation: Some(mutation),
-            ..Default::default()
-        }),
-    };
+    let mut common = proto::CommonResponse::default();
+    common.header_mutation = Some(mutation);
+    let mut message = proto::HeadersResponse::default();
+    message.response = Some(common);
     if request {
         Response::RequestHeaders(message)
     } else {
@@ -64,24 +78,33 @@ pub(super) fn headers(request: bool, mutation: proto::HeaderMutation) -> Respons
     }
 }
 
-pub(super) fn body(request: bool, bytes: &[u8], end_of_stream: bool) -> Response {
-    let streamed = proto::StreamedBodyResponse {
-        body: bytes.to_vec(),
-        end_of_stream,
-        ..Default::default()
-    };
-    let mutation = proto::BodyMutation {
-        mutation: Some(proto::body_mutation::Mutation::StreamedResponse(streamed)),
-    };
-    let message = proto::BodyResponse {
-        response: Some(proto::CommonResponse {
-            body_mutation: Some(mutation),
-            ..Default::default()
-        }),
-    };
-    if request {
-        Response::RequestBody(message)
-    } else {
-        Response::ResponseBody(message)
-    }
+fn body_message(
+    headers: Option<proto::HeaderMutation>,
+    mutation: proto::body_mutation::Mutation,
+) -> proto::BodyResponse {
+    let mut body = proto::BodyMutation::default();
+    body.mutation = Some(mutation);
+    let mut common = proto::CommonResponse::default();
+    common.header_mutation = headers;
+    common.body_mutation = Some(body);
+    let mut message = proto::BodyResponse::default();
+    message.response = Some(common);
+    message
+}
+
+pub(super) fn request_body(headers: proto::HeaderMutation, bytes: Vec<u8>) -> Response {
+    Response::RequestBody(body_message(
+        Some(headers),
+        proto::body_mutation::Mutation::Body(bytes),
+    ))
+}
+
+pub(super) fn response_body(bytes: Vec<u8>, end_of_stream: bool) -> Response {
+    let mut streamed = proto::StreamedBodyResponse::default();
+    streamed.body = bytes;
+    streamed.end_of_stream = end_of_stream;
+    Response::ResponseBody(body_message(
+        None,
+        proto::body_mutation::Mutation::StreamedResponse(streamed),
+    ))
 }
