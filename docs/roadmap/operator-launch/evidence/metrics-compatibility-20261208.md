@@ -32,19 +32,55 @@ No registry, instrumentation, endpoint or authentication code changes.
   a green run. These results do not establish a root cause or a clean full
   workspace run; candidate acceptance must still meet its own gates.
 
+## Dependency audit follow-up
+
+On December 14, 2026, the branch was rebased onto
+`d2d470f75aa0d486bc535a747f0c923880f17fd4`. The lockfile updates
+`serde_json` to 1.0.157, `lettre` to 0.11.26, `email-encoding` to 0.4.4,
+`serde` and its derive/core crates to 1.0.230, and `pin-project-lite` to
+0.2.19. `cargo audit` passes with three warnings for `astral-tokio-tar`
+0.6.4, `chrono` 0.4.45 and `parquet` 58.4.1.
+
+Strict Clippy for oxsum-server and oxsum-integrations, all targets, passed.
+All four release dependency guard tests and the active dependency graph check
+passed. `cargo tree --locked -i metrics` resolved one facade at 0.25.1.
+The five focused metrics/telemetry tests passed against the rebased tree.
+The workspace run also verified the upstream latency histogram in
+`gateway::a_scrape_counts_the_settled_turn` and passed the earlier funding
+preview regression.
+
+The four-thread workspace run finished in 1133.600 seconds with **2766 passed,
+1 failed, 33 skipped**. `the_deferred_backend_conforms` failed its residual and
+dimension checks. The test harness prefers a dedicated PostgreSQL instance
+because concurrent transactions in other databases can hold back the cluster's
+sequencing watermark. The Docker CLI used a custom socket outside the default
+testcontainers search paths and `DOCKER_HOST` was unset.
+
+With `DOCKER_HOST` set to the active local Docker context's Unix socket, all
+four deferred-sequencing tests passed in parallel in 1.590 seconds under the
+same workspace features. Docker events confirmed four separate `postgres:17-alpine`
+containers started and were removed. These focused results cover the one
+failure from the full run. The same test also failed on the base commit in
+[nightly shard 3](https://github.com/AllureCurtain/oxsum/actions/runs/49143450191/job/151176017539)
+and passed in that run's [37-test engine job](https://github.com/AllureCurtain/oxsum/actions/runs/49143450191/job/151176017277).
+
 Reproduction (with the local test database and pinned Agentgateway available):
 
 ```sh
 scripts/fmt-check.sh
-cargo tree -i metrics
+cargo tree --locked -i metrics
+python3 scripts/test_release_dependencies.py
+python3 scripts/check-release-dependencies.py
+cargo audit
 cargo clippy -p oxsum-server -p oxsum-integrations --all-targets -- -D warnings
 cargo nextest run -p oxsum-server --test server \
   -E 'test(/^(metrics|telemetry)::/)'
-cargo nextest run --workspace --no-fail-fast --test-threads 4
-cargo nextest run --workspace --test-threads 1 \
-  -E 'test(the_deferred_backend_conforms) | test(retained_sold_quota_preserves_debt_restrictions_without_closing_or_renewing)'
+cargo nextest run --locked --workspace --no-fail-fast --test-threads 4
+# For a local Docker context with a nonstandard Unix socket
+DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')" \
+  cargo nextest run --locked --workspace --no-fail-fast --test-threads 4 \
+  -E 'package(=doubleentry) and binary(=postgres) and (test(deferred) or test(=concurrent_sequencing_passes_do_not_duplicate_positions))'
 ```
 
-The coordinated PR replaces the incompatible split-upgrade approach in
-#1327/#1328 for review. Those PRs remain open under the merge hold. No running
-deployment was upgraded.
+The coordinated dependency update supersedes the separate upgrades proposed in
+#1327 and #1328.
