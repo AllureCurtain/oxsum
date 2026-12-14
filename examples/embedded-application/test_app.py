@@ -167,6 +167,17 @@ finally:a.close()
         self.assertEqual(dict(self.app.db.execute("SELECT kind,origin FROM operations")),
             {"signup": "http://127.0.0.1:3000", "key": "http://127.0.0.1:3000", "ask": "http://127.0.0.1:18080"})
 
+    def test_ask_requires_a_customer_key_before_recording_or_sending(self):
+        self.split_origins()
+        self.signup()
+        for invalid in (None, "", False, 0, [], {}):
+            with self.subTest(key_operation=invalid):
+                with self.assertRaisesRegex(ValueError, "customer key operation"):
+                    self.app.execute({**self.ask(), "keyOperation": invalid})
+        self.assertEqual(self.gateway.calls, [])
+        self.assertEqual(len(self.http.calls), 1)
+        self.assertIsNone(self.app.db.execute("SELECT id FROM operations WHERE kind='ask'").fetchone())
+
     def test_unknown_split_request_refuses_origin_change_and_replays_exact_bytes(self):
         self.split_origins()
         self.signup(); self.key(); self.gateway.fail = True
@@ -211,7 +222,7 @@ finally:a.close()
         self.assertEqual((args.base_url, args.inference_base_url), ("https://manage.example", "https://infer.example"))
         args = parser.parse_args(["--base-url", "https://unified.example"])
         self.assertEqual((args.base_url, args.inference_base_url), ("https://unified.example", None))
-        for origin in ("https://user:secret@example.com", "https://example.com/v1", "http://example.com", "https://example.com?token=secret"):
+        for origin in ("", "https://user:secret@example.com", "https://example.com/v1", "http://example.com", "https://example.com?token=secret"):
             with self.assertRaises(ValueError):
                 Application(self.path, "http://127.0.0.1:3000", self.app_id, "oxs-int-test", inference_base=origin)
 

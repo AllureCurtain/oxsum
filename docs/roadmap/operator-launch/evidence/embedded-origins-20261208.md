@@ -1,7 +1,7 @@
 # Embedded application separate origins — 2026-12-08
 
-Refs #1331, #744 and J18. Branch `fix/embedded-gateway-origin` starts from
-main `0bbf2f05`; the merge hold remains in effect.
+Refs #1331, #744 and J18. Branch `fix/embedded-gateway-origin` started from
+main `0bbf2f05` and was rebased onto `d2d470f7`.
 
 The Python/SQLite consumer accepts separate management and inference origins.
 Provisioning, checkout, notification reconciliation and proof reads stay on
@@ -36,6 +36,15 @@ Run `scripts/check-embedded-application.sh` with the development PostgreSQL URL
 and `OXSUM_AGENTGATEWAY_BIN` identifying the pinned executable. The fixture's
 scratch database was dropped on completion. Pinned formatting and strict server
 Clippy are the accompanying Rust gates.
+
+## December 14 follow-up
+
+The fixture now reserves the public, internal and stats ports together through
+configuration validation. The focused listener test, strict server Clippy and
+formatting passed. The application rejects empty or non-string customer key
+references before recording or sending an inference request. Only an omitted
+inference origin selects the unified proxy. All 12 application tests and six
+receiver tests passed after these input checks.
 
 These are local source and real-process fixture results. Supplier responses and
 payment events are synthetic. Current merged-image J18, independent review,
